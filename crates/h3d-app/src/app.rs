@@ -5,7 +5,8 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind};
 use glam::Vec2;
 
 use crate::camera::{Orbit, PlanView};
-use crate::platform::Platform;
+use crate::platform::{Inbox, Platform};
+use crate::project::Opened;
 use crate::render::{self, SceneCallback};
 use crate::stats::{self, FrameStats};
 
@@ -16,6 +17,12 @@ const HOME: Vec2 = Vec2::ZERO;
 #[derive(Debug)]
 pub struct App {
     platform: Box<dyn Platform>,
+    /// Files picked or dropped, waiting to be opened.
+    inbox: Inbox,
+    /// The project open, if any.
+    opened: Option<Opened>,
+    /// Why the last file could not be opened.
+    error: Option<String>,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
     backend: Option<String>,
     orbit: Orbit,
@@ -45,6 +52,9 @@ impl App {
         });
         Self {
             platform,
+            inbox: Inbox::default(),
+            opened: None,
+            error: None,
             backend,
             orbit: Orbit::looking_at(HOME),
             plan: None,
@@ -84,10 +94,74 @@ impl App {
         });
     }
 
-    fn side_panel(&mut self, ui: &mut egui::Ui) {
+    /// Opens what was picked or dropped since the last frame; the last file wins.
+    fn receive_files(&mut self, ctx: &egui::Context) {
+        for file in ctx.input(|input| input.raw.dropped_files.clone()) {
+            self.platform.receive_drop(file, &self.inbox, ctx);
+        }
+        // Several files at once (a drop): the last project read opens, and every refusal is shown.
+        let mut refusals = Vec::new();
+        let mut last = None;
+        for delivered in self.inbox.take() {
+            match delivered.and_then(|file| Opened::read(&file.name, &file.bytes)) {
+                Ok(opened) => last = Some(opened),
+                Err(error) => refusals.push(error),
+            }
+        }
+        if let Some(opened) = last {
+            self.open(opened);
+        }
+        if !refusals.is_empty() {
+            self.error = Some(refusals.join("\n"));
+        }
+    }
+
+    fn open(&mut self, opened: Opened) {
+        self.opened = Some(opened);
+        self.error = None;
+        self.plan = None;
+        self.plan_fit_width = Some(0.0);
+    }
+
+    fn project_panel(&mut self, ui: &mut egui::Ui) {
         ui.heading("Project");
-        ui.label("No project yet.");
-        ui.separator();
+        ui.horizontal(|ui| {
+            if ui.button("Open…").clicked() {
+                self.platform.pick_file(&self.inbox, ui.ctx());
+            }
+            if ui.button("Sample house").clicked() {
+                self.open(Opened::sample());
+            }
+        });
+        if let Some(error) = &self.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        let Some(opened) = &mut self.opened else {
+            ui.label("No project yet: open a .h3d or a Live Home 3D .lhzd, or drop one here.");
+            return;
+        };
+        ui.strong(opened.bundle.project.name.clone());
+        for (index, name) in opened.level_names().into_iter().enumerate() {
+            ui.selectable_value(&mut opened.level, index, name);
+        }
+        if let Some(report) = &opened.report {
+            egui::CollapsingHeader::new("Import report").show(ui, |ui| {
+                for line in report {
+                    ui.label(line);
+                }
+            });
+        }
+    }
+
+    fn side_panel(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            self.project_panel(ui);
+            ui.separator();
+            self.view_panel(ui);
+        });
+    }
+
+    fn view_panel(&mut self, ui: &mut egui::Ui) {
         ui.heading("View");
         if ui.button("Reset views").clicked() {
             self.orbit = Orbit::looking_at(HOME);
@@ -286,9 +360,31 @@ fn to_glam(vector: egui::Vec2) -> Vec2 {
     Vec2::new(vector.x, vector.y)
 }
 
+/// While files are dragged over the app, a veil saying what dropping them does.
+fn drop_veil(ctx: &egui::Context) {
+    if ctx.input(|input| input.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::unique("drop veil"),
+    ));
+    let screen = ctx.content_rect();
+    painter.rect_filled(screen, 0.0, Color32::from_black_alpha(160));
+    painter.text(
+        screen.center(),
+        egui::Align2::CENTER_CENTER,
+        "Drop a project to open it",
+        egui::FontId::proportional(24.0),
+        Color32::WHITE,
+    );
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.time_frame();
+        self.receive_files(&ui.ctx().clone());
+        drop_veil(ui.ctx());
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::left("side")
             .exact_size(240.0)

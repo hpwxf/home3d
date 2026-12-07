@@ -10,6 +10,8 @@ publish = false
 
 [dependencies]
 h3d-core.workspace = true
+h3d-lh3d.workspace = true
+rfd.workspace = true
 eframe.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
@@ -30,6 +32,7 @@ web-sys.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

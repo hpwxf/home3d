@@ -5,6 +5,7 @@
 mod app;
 pub mod camera;
 pub mod platform;
+pub mod project;
 mod render;
 mod stats;
 

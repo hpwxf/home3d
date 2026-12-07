@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-07 (last revision, [R2](#r2)) |
+| **Date** | 2026-12-07 (last revision, [R3](#r3)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/etape-2-plan-view.md` |
 
 ## 1. Context
@@ -132,9 +132,10 @@ What the drawing must handle:
   the drawing is a level's, and north belongs to the project.
 * **Underlays are decoded by `image`**, with only its PNG and JPEG decoders, in the app, and downscaled at load to
   egui's `max_texture_side` when larger.
-* **Files reach the app through the `Platform` trait** (D-002): `pick_file` returns the bytes and the name of a file,
-  asynchronously, with `rfd` on the desktop and on the web; dropped files (egui's `dropped_files`, with their bytes
-  on the web) take the same path. A `.lhzd` is imported in the app, on bytes (D-005), and its report is shown.
+* **Files reach the app through the `Platform` trait** (D-002): `pick_file`, with `rfd` on the desktop and on the
+  web, and dropped files (egui's `dropped_files`) deliver a file's name and bytes, or why it could not be read, into
+  an inbox the app reads at each frame ([R3](#r3)): the desktop's dialog holds the frame while it is open, the
+  browser answers later. A `.lhzd` is imported in the app, on bytes (D-005), and its report is shown.
 * **Selection** is a query on the drawing: the element under a point, by its fills first, then its lines within a
   tolerance in metres, which the front end converts from a few points at the current scale.
 
@@ -207,3 +208,10 @@ Lot 2c. The drawing gained what its first version left to the front end: underla
 their own beneath the others, so that the debug SVG and the print draw them as the app does; and how a text sits on
 its point, so that a dimension's value stands on its line. Sizes in output points were defined (1/72 inch on the
 medium, never a pixel).
+
+<a id="r3"></a>
+### R3 — 2026-12-07
+
+Lot 2e. `pick_file` was to return a file asynchronously; a browser answers after the frame that asked, and a file
+may fail to read (evicted from iCloud, not allowed). Files, and the reasons they could not be read, now arrive in an
+inbox the app reads at each frame, whatever the platform.
