@@ -72,10 +72,10 @@ cargo xtask arch
   them one per step; a change to one changes all three.
 * **A lot is reviewed by a fresh context before it closes** (journal/D-001, R3). Once the commands pass, someone
   with no part in the lot reviews its diff against its row of the step plan and `AGENTS.md`, following
-  `docs/plan/review.md`: a new session of any agent given that brief (in Claude Code, a subagent; not
-  `/code-review`, which follows its own recipe and may run in the author's session), or a person. Each finding is
-  fixed in the lot's change or recorded as a reserve in the progress file; the lot's row there says who reviewed it
-  and what came of it. Work outside a step has no progress file: its review goes in the message of its last change
+  `docs/plan/review.md`: a new session of any agent given that brief, or a person. A command that follows its own
+  review recipe, or may run in the author's session, is not such a review. Each finding is fixed in the lot's
+  change or recorded as a reserve in the progress file; the lot's row there says who reviewed it and what came of
+  it. Work outside a step has no progress file: its review goes in the message of its last change
   (who reviewed, what was fixed, what was set aside and why). A reserve still open, from any review, also goes in
   `docs/plan/roadmap.md`, under the step that will treat it, and leaves it when treated.
 * **CI minutes are counted while the repository is private**: run `cargo xtask ci` locally before any push, push
