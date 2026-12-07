@@ -9,14 +9,18 @@ use serde::{Deserialize, Serialize};
 pub struct Polygon(Vec<DVec2>);
 
 impl Polygon {
-    /// A polygon through `points`; a last point equal to the first is dropped, as LH3D's contours repeat it.
+    /// A polygon through `points`. Repeated points are dropped: consecutive duplicates, and closing points equal to
+    /// the first, as LH3D's contours repeat them (sometimes twice).
     #[must_use]
     pub fn new(mut points: Vec<DVec2>) -> Self {
-        if points.len() > 1
+        // 0.01 mm: below what a house needs, above the float noise LH3D leaves (6 µm seen).
+        const SAME: f64 = 1e-5;
+        points.dedup_by(|a, b| a.distance(*b) < SAME);
+        while points.len() > 1
             && points
                 .first()
                 .zip(points.last())
-                .is_some_and(|(a, b)| a.distance(*b) < 1e-9)
+                .is_some_and(|(a, b)| a.distance(*b) < SAME)
         {
             points.pop();
         }
@@ -138,6 +142,19 @@ mod tests {
     fn a_repeated_closing_point_is_dropped() {
         let closed = Polygon::new(vec![DVec2::ZERO, DVec2::X, DVec2::ONE, DVec2::ZERO]);
         assert_eq!(closed.points().len(), 3);
+    }
+
+    #[test]
+    fn repeated_points_are_dropped() {
+        let polygon = Polygon::new(vec![
+            DVec2::ZERO,
+            DVec2::X,
+            DVec2::X,
+            DVec2::ONE,
+            DVec2::ZERO,
+            DVec2::ZERO,
+        ]);
+        assert_eq!(polygon.points(), [DVec2::ZERO, DVec2::X, DVec2::ONE]);
     }
 
     #[test]

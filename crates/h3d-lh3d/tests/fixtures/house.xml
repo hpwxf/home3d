@@ -66,7 +66,7 @@
 									</measurementLimits>
 								</_1>
 							</auxiliaryProducts>
-							<products count="9">
+							<products count="10">
 								<_0 class="Wall" GUID="{00000000-0000-4000-8000-000000000050}" wallType="0" thickness="0.2" control0="0,0,2.5" control1="4,0,2.5" control2="8,0,2.5">
 									<place location="0,0,0" direction="0,0,0,1" />
 									<openings count="1" _0="{00000000-0000-4000-8000-000000000060}" />
@@ -97,6 +97,15 @@
 										</_0>
 									</openingFillings>
 								</_5>
+								<_9 class="Opening" GUID="{00000000-0000-4000-8000-000000000062}" materialContour="F1M0 0 0.8 0 0.8 2.0 0 2.0 0 0" thickness="0.2">
+									<!-- Listed by no wall, as LH3D sometimes writes them: found in the north wall by geometry. -->
+									<place location="5,6,0" direction="0,0,1,1.9470718e-07" />
+									<openingFillings count="1">
+										<_0 class="Door" GUID="{00000000-0000-4000-8000-000000000072}" customName="Back door">
+											<place location="4.6,6,0" direction="0,0,1,1.9470718e-07" />
+										</_0>
+									</openingFillings>
+								</_9>
 								<_6 class="RoomSlab" GUID="{00000000-0000-4000-8000-000000000080}" customName="Living room" materialContour="F1M0 0 7.8 0 7.8 5.8 0 5.8 0 0" thickness="0" slabType="0">
 									<place location="0.1,0.1,0" direction="0,0,0,1" />
 								</_6>

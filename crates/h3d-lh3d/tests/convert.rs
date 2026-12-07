@@ -1,0 +1,138 @@
+//! Converting a project's structure (lot 1e), on the invented fixture and, when present, on the user's project
+//! against the values LH3D displays, kept in `projects/expectations.toml` (never committed).
+
+mod common;
+
+use h3d_core::model::{FillingKind, RoofSideKind};
+use h3d_lh3d::{Lh3dFile, import};
+
+fn fixture() -> h3d_lh3d::Import {
+    import(&Lh3dFile::read(&common::fixture_lhzd()).unwrap()).unwrap()
+}
+
+#[test]
+fn the_fixture_structure_converts() {
+    let imported = fixture();
+    let project = &imported.bundle.project;
+    assert_eq!(project.validate(), Vec::new(), "{:#?}", imported.report);
+    assert_eq!(project.site.walls.len(), 1);
+    assert_eq!(project.storeys.len(), 1);
+
+    let storey = &project.storeys[0];
+    assert_eq!(storey.name, "Ground floor");
+    assert!((storey.height.in_metres() - 2.7).abs() < 1e-9);
+    let floor = storey.floor.as_ref().unwrap();
+    assert!((floor.outline.area() - 48.0).abs() < 1e-9);
+
+    let level = &storey.level;
+    assert_eq!(level.walls.len(), 4);
+    let east = &level.walls[1];
+    assert!(east.start.distance(glam::DVec2::new(8.0, 0.0)) < 1e-6);
+    assert!(east.end.distance(glam::DVec2::new(8.0, 6.0)) < 1e-6);
+    assert!((east.height_end.in_metres() - 2.5).abs() < 1e-9);
+}
+
+#[test]
+fn openings_sit_in_their_walls() {
+    let project = fixture().bundle.project;
+    let level = &project.storeys[0].level;
+    assert_eq!(level.openings.len(), 3);
+
+    let door = &level.openings[0];
+    assert_eq!(door.filling.kind, FillingKind::Door);
+    assert_eq!(door.filling.name, "Front door");
+    let extent = door.extent().unwrap();
+    assert!((extent.start.in_metres() - 2.0).abs() < 1e-9);
+    assert!((extent.width.in_metres() - 0.9).abs() < 1e-9);
+    assert!(extent.sill.in_metres().abs() < 1e-9);
+
+    let window = &level.openings[1];
+    assert_eq!(window.filling.kind, FillingKind::Window);
+    assert_eq!(window.wall, level.walls[1].id);
+    let extent = window.extent().unwrap();
+    assert!((extent.start.in_metres() - 2.0).abs() < 1e-6);
+    assert!((extent.sill.in_metres() - 0.9).abs() < 1e-9);
+    assert!((extent.head.in_metres() - 2.1).abs() < 1e-9);
+
+    // The back door, listed by no wall: placed in the north wall, which runs from x = 8 to x = 0.
+    let back = &level.openings[2];
+    assert_eq!(back.wall, level.walls[2].id);
+    let extent = back.extent().unwrap();
+    assert!((extent.start.in_metres() - 3.0).abs() < 1e-6, "{extent:?}");
+}
+
+#[test]
+fn rooms_and_roofs() {
+    let imported = fixture();
+    let level = &imported.bundle.project.storeys[0].level;
+    assert_eq!(level.rooms.len(), 1, "the ceiling slab is not a room");
+    assert!((level.rooms[0].area() - 7.8 * 5.8).abs() < 1e-9);
+    assert_eq!(level.rooms[0].name, "Living room");
+
+    let roof = &level.roofs[0];
+    assert!((roof.base.in_metres() - 2.5).abs() < 1e-9);
+    assert_eq!(roof.sides.len(), 4);
+    match roof.sides[0].kind {
+        RoofSideKind::Slope { pitch } => assert!((pitch.in_degrees() - 35.0).abs() < 1e-3),
+        other => panic!("side 0 should slope, is {other:?}"),
+    }
+    assert_eq!(roof.sides[1].kind, RoofSideKind::Gable);
+    assert_eq!(roof.imported_faces.len(), 1);
+    assert!(
+        roof.imported_faces[0]
+            .iter()
+            .all(|p| (p.z - 2.5).abs() < 1e-9)
+    );
+}
+
+#[test]
+fn what_is_left_out_is_counted() {
+    let report = fixture().report;
+    assert_eq!(report.skipped["Sprite: out of scope for now"], 1);
+    assert_eq!(
+        report.skipped["RoomSlab ceilings: derived from the storey"],
+        1
+    );
+    assert_eq!(report.converted["Wall"], 5);
+    assert_eq!(report.notes.len(), 1, "{:#?}", report.notes);
+    assert!(report.notes[0].contains("by geometry"));
+}
+
+/// The values LH3D displays for the user's house, kept out of the repository.
+#[derive(Debug, serde::Deserialize)]
+struct Expectations {
+    storeys: usize,
+    /// Room areas as LH3D labels them, square metres, to one decimal.
+    room_areas: Vec<f64>,
+}
+
+#[test]
+fn the_user_project_matches_what_lh3d_displays() {
+    let Some(path) = common::user_project() else {
+        eprintln!("skipped: no .lhzd in projects/");
+        return;
+    };
+    let expectations_path = path.with_file_name("expectations.toml");
+    let Ok(text) = std::fs::read_to_string(&expectations_path) else {
+        eprintln!("skipped: no projects/expectations.toml");
+        return;
+    };
+    let expected: Expectations = toml::from_str(&text).unwrap();
+    let imported = import(&Lh3dFile::read(&std::fs::read(&path).unwrap()).unwrap()).unwrap();
+    eprintln!("{:#?}", imported.report);
+    let project = &imported.bundle.project;
+
+    assert_eq!(project.storeys.len(), expected.storeys);
+    let areas: Vec<f64> = project
+        .levels()
+        .flat_map(|level| level.rooms.iter().map(h3d_core::model::Room::area))
+        .collect();
+    for area in &expected.room_areas {
+        assert!(
+            areas.iter().any(|a| (a - area).abs() < 0.05 + 1e-9),
+            "no room of {area} m² among {areas:?}"
+        );
+    }
+    let invalid: Vec<_> = project.validate();
+    assert!(invalid.is_empty(), "{invalid:#?}");
+}

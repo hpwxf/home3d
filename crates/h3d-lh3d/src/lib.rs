@@ -4,9 +4,11 @@
 //! has no specification: what this crate knows of it is written down in `docs/lh3d-format.md`.
 
 mod archive;
+mod convert;
 pub mod xml;
 
 pub use archive::{Error, Inventory, Lh3dFile};
+pub use convert::{Import, Report, import};
 
 /// The object classes the importer turns into model elements (lots 1e to 1g), or reads as part of one.
 pub const CONVERTED: &[&str] = &[

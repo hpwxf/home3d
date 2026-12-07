@@ -1,0 +1,506 @@
+//! From `project.xml` to the model (journal/D-005): the building's structure. What is not converted is counted in the
+//! report, with the reason, so nothing is dropped silently.
+
+use std::collections::{BTreeMap, HashMap};
+
+use glam::{DVec2, DVec3};
+use h3d_core::bundle::Bundle;
+use h3d_core::model::{
+    Filling, FillingKind, FloorSlab, Level, Opening, Project, Roof, RoofSide, RoofSideKind, Room,
+    SlabOpening, Storey, Wall,
+};
+use h3d_core::{Angle, Id, Length, Polygon};
+use roxmltree::Node;
+
+use crate::archive::{Error, Lh3dFile};
+use crate::xml::{Place, child, child_objects, class, contour, guid, number, numbers, point3};
+
+/// What an import produced: the bundle, and an account of what was read, left out and noticed.
+#[derive(Debug, Clone)]
+pub struct Import {
+    /// The project and its files.
+    pub bundle: Bundle,
+    /// What happened.
+    pub report: Report,
+}
+
+/// An account of an import.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Report {
+    /// How many objects of each kind became model elements.
+    pub converted: BTreeMap<String, usize>,
+    /// How many were left out, by reason.
+    pub skipped: BTreeMap<String, usize>,
+    /// Anything noticed on the way that the user may want to check.
+    pub notes: Vec<String>,
+}
+
+impl Report {
+    fn converted(&mut self, what: &str) {
+        *self.converted.entry(what.to_owned()).or_default() += 1;
+    }
+
+    fn skipped(&mut self, why: &str) {
+        *self.skipped.entry(why.to_owned()).or_default() += 1;
+    }
+
+    fn note(&mut self, note: String) {
+        self.notes.push(note);
+    }
+}
+
+/// How a level's local coordinates reach the plan: a rotation then a move, composed down the containers.
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    origin: DVec2,
+    rotation: f64,
+}
+
+impl Frame {
+    const IDENTITY: Self = Self {
+        origin: DVec2::ZERO,
+        rotation: 0.0,
+    };
+
+    fn apply(self, local: DVec2) -> DVec2 {
+        DVec2::from_angle(self.rotation).rotate(local) + self.origin
+    }
+
+    /// The frame of a child placed by `place` in this one.
+    fn then(self, place: &Place) -> Self {
+        Self {
+            origin: self.apply(place.location.truncate()),
+            rotation: self.rotation + place.rotation.in_radians(),
+        }
+    }
+}
+
+/// Imports a project.
+///
+/// # Errors
+/// `project.xml` is not well-formed, or an object misses what its kind requires.
+pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
+    let document = roxmltree::Document::parse(file.xml())?;
+    let project_node = child(document.root_element(), "Project").ok_or(Error::NoProject)?;
+    let site_node =
+        child(project_node, "Site").ok_or_else(|| Error::Unexpected("no Site".to_owned()))?;
+    let mut importer = Importer::default();
+    let site_frame = Frame::IDENTITY.then(&Place::of(site_node)?);
+    let mut project = Project::default();
+
+    for node in child_objects(site_node) {
+        match class(node) {
+            "Building" => {
+                let frame = site_frame.then(&Place::of(node)?);
+                let elevation = Place::of(node)?.location.z;
+                project.storeys = importer.building(node, frame, elevation)?;
+            }
+            "Wall" => {
+                let wall = importer.wall(node, site_frame)?;
+                project.site.walls.push(wall);
+            }
+            other => importer.skip(other),
+        }
+    }
+    for issue in project.validate() {
+        importer
+            .report
+            .note(format!("{}: {}", issue.element, issue.problem));
+    }
+    Ok(Import {
+        bundle: Bundle {
+            project,
+            files: BTreeMap::new(),
+        },
+        report: importer.report,
+    })
+}
+
+#[derive(Default)]
+struct Importer {
+    report: Report,
+}
+
+impl Importer {
+    /// Records an object left out, with its reason.
+    fn skip(&mut self, class: &str) {
+        let why = match class {
+            "Sprite" | "PathBasedBlock" | "PlanarTerrain" | "WallPanel" => {
+                format!("{class}: out of scope for now")
+            }
+            "RoomSlab (ceiling)" => "RoomSlab ceilings: derived from the storey".to_owned(),
+            "Opening (roof)" => "Opening in a roof (roof window): not supported yet".to_owned(),
+            other => format!("{other}: not converted yet"),
+        };
+        self.report.skipped(&why);
+    }
+
+    /// The storeys, each with the floor slab that precedes it in the building's list.
+    fn building(
+        &mut self,
+        node: Node<'_, '_>,
+        frame: Frame,
+        elevation: f64,
+    ) -> Result<Vec<Storey>, Error> {
+        let mut storeys = Vec::new();
+        let mut floor = None;
+        for item in child_objects(node) {
+            match class(item) {
+                "BuildingSlab" => {
+                    let place = Place::of(item)?;
+                    let outline = Polygon::new(
+                        contour(item.attribute("materialContour").unwrap_or_default())
+                            .into_iter()
+                            .map(|p| frame.then(&place).apply(p))
+                            .collect(),
+                    );
+                    floor = Some(FloorSlab {
+                        outline,
+                        thickness: Length::metres(number(item, "slabThickness")?),
+                    });
+                    self.report.converted("BuildingSlab");
+                }
+                "BuildingStorey" => {
+                    let place = Place::of(item)?;
+                    let storey = Storey {
+                        id: guid(item)?,
+                        name: item.attribute("customName").unwrap_or_default().to_owned(),
+                        elevation: Length::metres(elevation + place.location.z),
+                        height: Length::metres(number(item, "storeyHeight")?),
+                        floor: floor.take(),
+                        level: self.level(item, frame.then(&place))?,
+                    };
+                    storeys.push(storey);
+                    self.report.converted("BuildingStorey");
+                }
+                other => self.skip(other),
+            }
+        }
+        if floor.is_some() {
+            self.report
+                .skipped("BuildingSlab above the top storey (its ceiling): not modelled");
+        }
+        Ok(storeys)
+    }
+
+    /// A storey's elements. Openings come last: they need their walls.
+    fn level(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Level, Error> {
+        let mut level = Level::default();
+        let mut openings = Vec::new();
+        for item in child_objects(node) {
+            match class(item) {
+                "Wall" => level.walls.push(self.wall(item, frame)?),
+                "Opening" => openings.push(item),
+                "RoomSlab" => {
+                    if item.attribute("slabType") == Some("1") {
+                        self.skip("RoomSlab (ceiling)");
+                    } else {
+                        level.rooms.push(self.room(item, frame)?);
+                    }
+                }
+                "SlabOpening" => {
+                    let outline = outline(item, "materialContour", frame)?;
+                    level.slab_openings.push(SlabOpening {
+                        id: guid(item)?,
+                        outline,
+                    });
+                    self.report.converted("SlabOpening");
+                }
+                "Roof" => level.roofs.push(self.roof(item, frame)?),
+                other => self.skip(other),
+            }
+        }
+        // Which wall holds which opening, from each wall's `openings` list.
+        let mut hosts: HashMap<Id, Id> = HashMap::new();
+        for item in child_objects(node).filter(|item| class(*item) == "Wall") {
+            let wall = guid(item)?;
+            if let Some(list) = child(item, "openings") {
+                for (name, value) in list.attributes().map(|a| (a.name(), a.value())) {
+                    if name.starts_with('_')
+                        && let Ok(opening) = value.parse()
+                    {
+                        hosts.insert(opening, wall);
+                    }
+                }
+            }
+        }
+        for item in openings {
+            let id = guid(item)?;
+            let listed = hosts.get(&id).and_then(|wall| level.wall(*wall));
+            let host = if let Some(wall) = listed {
+                Some(wall)
+            } else {
+                // LH3D sometimes lists an opening under a wall of another storey: find its wall by geometry.
+                let found = host_by_geometry(item, &level.walls, frame)?;
+                if let Some(wall) = found {
+                    self.report.note(format!(
+                        "opening {id}: no wall of its storey lists it; placed in wall {} by geometry",
+                        wall.id
+                    ));
+                }
+                found
+            };
+            if let Some(wall) = host {
+                let opening = self.opening(item, wall, frame)?;
+                level.openings.push(opening);
+            } else {
+                self.report
+                    .skipped("Opening outside every wall of its storey");
+                self.report
+                    .note(format!("opening {id}: in no wall of its storey; left out"));
+            }
+        }
+        Ok(level)
+    }
+
+    fn wall(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Wall, Error> {
+        let place = Place::of(node)?;
+        let local = frame.then(&place);
+        let control = |name: &str| -> Result<DVec3, Error> {
+            point3(
+                node.attribute(name)
+                    .ok_or_else(|| Error::Unexpected(format!("a Wall without {name}")))?,
+            )
+        };
+        let (start, middle, end) = (
+            control("control0")?,
+            control("control1")?,
+            control("control2")?,
+        );
+        let id = guid(node)?;
+        if (middle.z - f64::midpoint(start.z, end.z)).abs() > 0.001 {
+            self.report.note(format!(
+                "wall {id}: its top is curved (heights {:.2}, {:.2}, {:.2} m); imported as a straight slope",
+                start.z, middle.z, end.z
+            ));
+        }
+        if place.tilted {
+            self.report.note(format!(
+                "wall {id}: tilted out of the plan; its tilt is ignored"
+            ));
+        }
+        self.report.converted("Wall");
+        Ok(Wall {
+            id,
+            start: local.apply(DVec2::new(start.x, 0.0)),
+            end: local.apply(DVec2::new(end.x, 0.0)),
+            thickness: Length::metres(number(node, "thickness")?),
+            height_start: Length::metres(place.location.z + start.z),
+            height_end: Length::metres(place.location.z + end.z),
+        })
+    }
+
+    /// An opening, its outline carried into its wall's frame: along the wall from the wall's start, up from the
+    /// level's floor (the opening's `place` `z` is its sill).
+    fn opening(&mut self, node: Node<'_, '_>, wall: &Wall, frame: Frame) -> Result<Opening, Error> {
+        let place = Place::of(node)?;
+        let local = frame.then(&place);
+        let origin = local.apply(DVec2::ZERO);
+        let along = local.apply(DVec2::X) - origin;
+        let sense = if along.dot(wall.direction()) < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let position = (origin - wall.start).dot(wall.direction());
+        let outline = Polygon::new(
+            contour(node.attribute("materialContour").unwrap_or_default())
+                .into_iter()
+                .map(|p| DVec2::new(sense * p.x, p.y + place.location.z))
+                .collect(),
+        );
+        let filling = child_objects(node)
+            .find(|item| matches!(class(*item), "Door" | "Window"))
+            .map_or(
+                Filling {
+                    kind: FillingKind::None,
+                    name: String::new(),
+                    asset: None,
+                },
+                |item| Filling {
+                    kind: if class(item) == "Door" {
+                        FillingKind::Door
+                    } else {
+                        FillingKind::Window
+                    },
+                    name: item.attribute("customName").unwrap_or_default().to_owned(),
+                    asset: None,
+                },
+            );
+        self.report.converted(match filling.kind {
+            FillingKind::Door => "Opening (door)",
+            FillingKind::Window => "Opening (window)",
+            FillingKind::None => "Opening (empty)",
+        });
+        Ok(Opening {
+            id: guid(node)?,
+            wall: wall.id,
+            position: Length::metres(position),
+            outline,
+            filling,
+        })
+    }
+
+    fn room(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Room, Error> {
+        self.report.converted("RoomSlab (room)");
+        Ok(Room {
+            id: guid(node)?,
+            name: node.attribute("customName").unwrap_or_default().to_owned(),
+            outline: outline(node, "materialContour", frame)?,
+        })
+    }
+
+    /// A roof: its outline and sides, and LH3D's computed faces as an imported shape (journal/D-005). A face's points
+    /// reach the roof's frame through the face's matrix, then its side's base point and orientation.
+    fn roof(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Roof, Error> {
+        let place = Place::of(node)?;
+        let local = frame.then(&place);
+        let id = guid(node)?;
+        let outline = Polygon::new(
+            contour(node.attribute("customContour").unwrap_or_default())
+                .into_iter()
+                .map(|p| local.apply(p))
+                .collect(),
+        );
+        let mut sides: Vec<(i64, RoofSide)> = Vec::new();
+        let mut faces = Vec::new();
+        for item in child_objects(node) {
+            match class(item) {
+                "RoofSide" => {
+                    let (side, side_faces) = Self::roof_side(item, local, place.location.z)?;
+                    let index = item
+                        .attribute("roofIndex")
+                        .and_then(|text| text.parse().ok())
+                        .unwrap_or(i64::MAX);
+                    sides.push((index, side));
+                    faces.extend(side_faces);
+                }
+                "Opening" => self.skip("Opening (roof)"),
+                other => self.skip(other),
+            }
+        }
+        sides.sort_by_key(|(index, _)| *index);
+        let sides: Vec<RoofSide> = sides.into_iter().map(|(_, side)| side).collect();
+        if sides.len() != outline.points().len() {
+            self.report.note(format!(
+                "roof {id}: {} sides for an outline of {} edges",
+                sides.len(),
+                outline.points().len()
+            ));
+        }
+        self.report.converted("Roof");
+        Ok(Roof {
+            id,
+            name: node.attribute("customName").unwrap_or_default().to_owned(),
+            outline,
+            base: Length::metres(place.location.z),
+            sides,
+            imported_faces: faces,
+        })
+    }
+
+    fn roof_side(
+        node: Node<'_, '_>,
+        roof: Frame,
+        base: f64,
+    ) -> Result<(RoofSide, Vec<Vec<DVec3>>), Error> {
+        let attributes = child(node, "roofAttributes")
+            .and_then(|list| list.attribute("_0"))
+            .map_or_else(Vec::new, numbers);
+        let [kind, value, _, thickness, overhang, ..] = attributes.as_slice() else {
+            return Err(Error::Unexpected(format!(
+                "roof side {} without its five attributes",
+                guid(node)?
+            )));
+        };
+        #[allow(clippy::cast_possible_truncation)] // a small code written as a number
+        let code = *kind as i32;
+        let kind = match code {
+            0 if *value > 0.0 => RoofSideKind::Slope {
+                pitch: Angle::radians(value.recip().atan()),
+            },
+            1 => RoofSideKind::Gable,
+            _ => RoofSideKind::Other { code },
+        };
+        let base_point = point3(node.attribute("roofBasePt0").unwrap_or("0,0,0"))?;
+        let orientation = match numbers(node.attribute("roofBaseOri").unwrap_or("1,0")).as_slice() {
+            [x, y, ..] => DVec2::new(*x, *y).normalize_or(DVec2::X),
+            _ => DVec2::X,
+        };
+        let mut faces = Vec::new();
+        for face in child(node, "roofFaces")
+            .into_iter()
+            .flat_map(|list| list.children())
+            .filter(|face| face.attribute("matrix4").is_some())
+        {
+            let m = numbers(face.attribute("matrix4").unwrap_or_default());
+            if m.len() != 16 {
+                continue;
+            }
+            let transform = |x: f64, y: f64| {
+                let p = DVec3::new(
+                    m[0] * x + m[1] * y + m[3],
+                    m[4] * x + m[5] * y + m[7],
+                    m[8] * x + m[9] * y + m[11],
+                );
+                let along = orientation * p.x + orientation.perp() * p.y;
+                let plan = roof.apply(base_point.truncate() + along);
+                plan.extend(base + base_point.z + p.z)
+            };
+            for contour in child(face, "polyContour")
+                .into_iter()
+                .flat_map(|list| list.attributes())
+                .filter(|a| a.name().starts_with('_'))
+            {
+                let points: Vec<DVec3> = numbers(contour.value())
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&[x, y]| transform(x, y))
+                    .collect();
+                if points.len() >= 3 {
+                    faces.push(points);
+                }
+            }
+        }
+        Ok((
+            RoofSide {
+                kind,
+                overhang: Length::metres(*overhang),
+                thickness: Length::metres(*thickness),
+            },
+            faces,
+        ))
+    }
+}
+
+/// The wall an opening stands in, by geometry: parallel to it, its origin on the axis within half the thickness and
+/// between the ends.
+fn host_by_geometry<'w>(
+    node: Node<'_, '_>,
+    walls: &'w [Wall],
+    frame: Frame,
+) -> Result<Option<&'w Wall>, Error> {
+    const SLACK: f64 = 0.01;
+    let local = frame.then(&Place::of(node)?);
+    let origin = local.apply(DVec2::ZERO);
+    let along = local.apply(DVec2::X) - origin;
+    Ok(walls.iter().find(|wall| {
+        let direction = wall.direction();
+        let offset = origin - wall.start;
+        along.dot(direction).abs() > 0.99
+            && offset.perp_dot(direction).abs() <= wall.thickness.in_metres() / 2.0 + SLACK
+            && (-SLACK..=wall.length().in_metres() + SLACK).contains(&offset.dot(direction))
+    }))
+}
+
+/// A contour attribute carried into the plan through the object's place and its level's frame.
+fn outline(node: Node<'_, '_>, attribute: &str, frame: Frame) -> Result<Polygon, Error> {
+    let local = frame.then(&Place::of(node)?);
+    Ok(Polygon::new(
+        contour(node.attribute(attribute).unwrap_or_default())
+            .into_iter()
+            .map(|p| local.apply(p))
+            .collect(),
+    ))
+}

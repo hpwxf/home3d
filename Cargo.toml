@@ -12,6 +12,7 @@ authors = ["Pascal Havé"]
 [workspace.dependencies]
 h3d-core = { path = "crates/h3d-core" }
 roxmltree = "0.21"
+toml = "1"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts"] }
 egui_kittest = { version = "0.38", features = ["eframe"] }
 bytemuck = { version = "1", features = ["derive"] }
