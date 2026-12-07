@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-08 (last revision, [R7](#r7)) |
+| **Date** | 2026-12-08 (last revision, [R8](#r8)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/etape-3-3d-view.md` (the step) |
 
 ## 1. Context
@@ -129,15 +129,14 @@ What the 3D view must handle:
   generator exists; a **room's
   floor** is its polygon less its level's slab openings, 5 mm over its storey's slab, facing up, as a floor covering
   would lie, so the depth buffer tells them apart at the distances the orbit fits a house to; a ceiling is the
-  underside of the slab above, or of the roof, shown when the storey above is: the walk camera will need it (3g)
-  ([R3](#r3)).
+  underside of the slab above, or of the roof, shown when the storey above is, as the walk shows it ([R3](#r3),
+  [R8](#r8)).
 * **Meshes are read with the `gltf` crate**, without default features (only `utils`, for the accessors), in the core:
   objects' meshes from the bundle and from our library, door and window meshes, which the importer converts into
   their opening's frame (D-005, R3), and roof windows' meshes, which it converts into the level's frame (D-005, R5).
   An object is placed by its position, its rotation about `z` and the level's elevation; a door or window by its
-  opening's frame; a roof window by the level's elevation alone ([R7](#r7)); an object whose mesh is missing or unreadable is drawn as its
-  box; our library's meshes are read from step 5 ([R5](#r5)). A
-  spike read the user's project's 11 meshes (22 261 triangles); the crate adds 219 KiB to the wasm (6413 → 6632 KiB,
+  opening's frame; a roof window by the level's elevation alone ([R7](#r7)); an object whose mesh is missing or
+  unreadable is drawn as its box; our library's meshes are read from step 5 ([R5](#r5)). A spike read the user's project's 11 meshes (22 261 triangles); the crate adds 219 KiB to the wasm (6413 → 6632 KiB,
   +3.4 %), 65 KiB with `gzip -9` (2484 → 2549 KiB, +2.6 %). glTF's `y` up is turned back to `z` up at
   reading, as `h3d_lh3d::glb` turned it on writing.
 * **The renderer draws the scene into targets of its own**, in the paint callback's `prepare`: a colour target
@@ -153,14 +152,17 @@ What the 3D view must handle:
   every opaque one, blended, both their sides shown, the depth tested but not written ([R6](#r6)). The palette by
   surface, where the model gives no colour, is the front end's, as the plan's colours by layer (D-007). Textures
   come at 3k, as the user asked ([R6](#r6)), sampled in the fragment shader with mipmaps made as 3h makes them.
-* **The selection shows** as a second draw of the selected element's parts, tinted, over the level's; the level's
-  buffers are not rewritten.
-* **Picking is a ray in the core** (`solid` module): from the camera through the tapped point, against the shown
-  levels' triangles, after each part's bounding box; the nearest hit's element is selected, the same selection as
-  the plan's (D-007).
+* **The selection shows** as a second draw of the selected element's parts, tinted the plan's orange and blended,
+  over the scene, the depth test passing on equal so that it lies on its own triangles; the level's buffers are not
+  rewritten ([R8](#r8)).
+* **Picking is a ray in the core** (`Solids::hit`, `Mesh::hit`): from the camera through the tapped point, against
+  the shown levels' triangles as the view draws them (an opaque part's front faces, a see-through part's both); the
+  nearest hit's element is selected, the same selection as the plan's
+  (D-007); a part of no element (a storey's slab) stops the ray and selects nothing ([R8](#r8)).
 * **Two cameras**: the orbit (step 0), fitted to the project when it opens; and a **walk** at eye height (1.6 m)
   above the chosen storey's floor, looking round by a drag, moving on the floor (keys on the desktop; on the iPad,
-  two fingers, the user's choice ([R1](#r1))), through walls (no collision).
+  two fingers, the user's choice ([R1](#r1))), through walls (no collision); walking shows every storey, the one
+  above as the ceiling ([R8](#r8)).
 * **The storey chosen and those below it show**, the site always; showing all storeys is an option of the view; the
   site chosen shows every level, the house whole seen from it. The user's choice ([R1](#r1)).
 * **The ground grid** is drawn a centimetre under the project's zero, so that a floor at zero hides it rather than
@@ -196,8 +198,8 @@ What the 3D view must handle:
   context, its own layout kept in step with egui's panels, and on the web a second WebGL2 context; the paint
   callback already places the view in egui's layout.
 * **A ray in the core rather than an identifier pass.** A read-back from the GPU is asynchronous in a browser and a
-  frame late; a ray against a storey's triangles, culled by each part's box, is estimated well under a frame (measured
-  at 3g), and tests call it without a GPU.
+  frame late; a ray against every level's triangles takes 0.15 ms on the user's project (45 469 triangles, native,
+  no culling needed), and tests call it without a GPU.
 * **A walk at eye height rather than a free camera.** Walking through rooms at eye height is what LH3D's walk mode
   offers; a free camera is easy to lose on a tablet. Collision is left out: walking through a wall is a feature when looking for a
   room.
@@ -298,3 +300,14 @@ within 25 cm of it, its outline laid in the face's plane: LH3D lays a window hal
 and inside for an upright window in a gable; the eaves' underside, 33 cm under a glazed bay pitched 15°, is not.
 Its mesh is drawn in the level's frame. The roof's thickness has no reveal round the window: its frame's mesh
 covers it. After review: the reach was half a metre, which cut that eaves' underside.
+
+<a id="r8"></a>
+### R8 — 2026-12-08
+
+Lot 3g. Picking as built: every triangle of the shown levels without the parts' boxes, which a ray taking 0.15 ms
+on the user's project does not need; as the view draws them: an opaque part's front faces only, its back faces
+being culled (from inside a wall, where a walk may stand, the room beyond is seen and tapped), a see-through part's
+both; a part of no element stops the ray and selects nothing, as a tap on a slab sees the slab. The selection is
+drawn again over the scene, tinted and blended, its depth test passing on equal (the blended pipeline's, glass
+included), the vertex position `@invariant` so that both pipelines give the same depth. Walking shows every storey: the one above is the ceiling, those
+further up out of sight.

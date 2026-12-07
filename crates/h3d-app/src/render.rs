@@ -10,7 +10,9 @@ use bytemuck::{Pod, Zeroable};
 use eframe::egui_wgpu::{self, wgpu};
 use glam::Mat4;
 
-use crate::scene::{Scene, Vertex};
+use h3d_core::Id;
+
+use crate::scene::{LevelMesh, Scene, Vertex};
 
 /// Half the grid's side, metres.
 const GRID_HALF: i16 = 15;
@@ -97,7 +99,8 @@ fn line_fs(in: LineOut) -> @location(0) vec4<f32> {
 }
 
 struct SceneOut {
-    @builtin(position) position: vec4<f32>,
+    // The same depth in every pipeline drawing a triangle: the selection lies on its own (`LessEqual`).
+    @invariant @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) colour: vec4<f32>,
 };
@@ -206,6 +209,39 @@ struct Gpu {
     levels: Vec<Option<LevelBuffers>>,
     /// The scene's generation uploaded, if any.
     uploaded: Option<u64>,
+    /// The selection's tinted parts, and the scene's generation, the element and the levels they were made for.
+    selection: Option<(SelectionKey, Option<LevelBuffers>)>,
+}
+
+/// What the selection's buffers were made for: the scene's generation, the element, the levels shown.
+type SelectionKey = (u64, Id, Vec<usize>);
+
+/// A level's buffers, or `None` for a level with nothing to draw.
+fn level_buffers(device: &wgpu::Device, level: &LevelMesh) -> Option<LevelBuffers> {
+    use wgpu::util::DeviceExt as _;
+
+    let indices = |indices: &[u32], label| {
+        let count = u32::try_from(indices.len())
+            .ok()
+            .filter(|&count| count > 0)?;
+        Some((
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents: bytemuck::cast_slice(indices),
+                usage: wgpu::BufferUsages::INDEX,
+            }),
+            count,
+        ))
+    };
+    (!level.vertices.is_empty()).then(|| LevelBuffers {
+        vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("level vertices"),
+            contents: bytemuck::cast_slice(&level.vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        }),
+        indices: indices(&level.indices, "level indices"),
+        see_through: indices(&level.see_through, "level see-through indices"),
+    })
 }
 
 /// Four samples where the GPU takes them for both targets, otherwise one.
@@ -273,7 +309,12 @@ fn drawing_pipeline(
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(!drawing.see_through),
-            depth_compare: Some(wgpu::CompareFunction::Less),
+            // Equal passes for what is blended: the selection drawn again over its own triangles.
+            depth_compare: Some(if drawing.see_through {
+                wgpu::CompareFunction::LessEqual
+            } else {
+                wgpu::CompareFunction::Less
+            }),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
@@ -500,6 +541,7 @@ pub(crate) fn install(render_state: &egui_wgpu::RenderState) {
             targets: None,
             levels: Vec::new(),
             uploaded: None,
+            selection: None,
         });
 }
 
@@ -560,40 +602,39 @@ impl Gpu {
 
     /// Uploads the scene's levels when its generation is not the one on the GPU.
     fn upload(&mut self, device: &wgpu::Device, scene: &Scene) {
-        use wgpu::util::DeviceExt as _;
-
         if self.uploaded == Some(scene.generation) {
             return;
         }
         self.levels = scene
             .levels
             .iter()
-            .map(|level| {
-                let indices = |indices: &[u32], label| {
-                    let count = u32::try_from(indices.len())
-                        .ok()
-                        .filter(|&count| count > 0)?;
-                    Some((
-                        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some(label),
-                            contents: bytemuck::cast_slice(indices),
-                            usage: wgpu::BufferUsages::INDEX,
-                        }),
-                        count,
-                    ))
-                };
-                (!level.vertices.is_empty()).then(|| LevelBuffers {
-                    vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("level vertices"),
-                        contents: bytemuck::cast_slice(&level.vertices),
-                        usage: wgpu::BufferUsages::VERTEX,
-                    }),
-                    indices: indices(&level.indices, "level indices"),
-                    see_through: indices(&level.see_through, "level see-through indices"),
-                })
-            })
+            .map(|level| level_buffers(device, level))
             .collect();
         self.uploaded = Some(scene.generation);
+    }
+
+    /// Uploads the selection's tinted parts when the selection, the levels shown or the scene changed.
+    fn upload_selection(
+        &mut self,
+        device: &wgpu::Device,
+        scene: &Scene,
+        selected: Option<Id>,
+        shown: &[usize],
+    ) {
+        let Some(id) = selected else {
+            self.selection = None;
+            return;
+        };
+        let key = (scene.generation, id, shown.to_vec());
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|(made, _)| *made == key)
+        {
+            return;
+        }
+        let buffers = level_buffers(device, &scene.selection(id, shown));
+        self.selection = Some((key, buffers));
     }
 
     /// Draws the grid and the levels `shown` into the targets.
@@ -643,11 +684,15 @@ impl Gpu {
                 .iter()
                 .filter_map(|&index| self.levels.get(index).and_then(Option::as_ref))
         };
-        // Every opaque triangle first, then the glass over them, which writes no depth.
+        let selection = self
+            .selection
+            .as_ref()
+            .and_then(|(_, buffers)| buffers.as_ref());
+        // Every opaque triangle first, then the glass over them, which writes no depth, then the selection.
         for (pipeline, see_through) in [(&self.scene_pipeline, false), (&self.glass_pipeline, true)]
         {
             pass.set_pipeline(pipeline);
-            for level in levels() {
+            for level in levels().chain(selection.filter(|_| see_through)) {
                 let indices = if see_through {
                     &level.see_through
                 } else {
@@ -673,6 +718,8 @@ pub(crate) struct SceneCallback {
     pub(crate) scene: Option<Arc<Scene>>,
     /// The levels drawn, as indices into the scene's.
     pub(crate) shown: Vec<usize>,
+    /// The element selected, drawn again tinted.
+    pub(crate) selected: Option<Id>,
 }
 
 impl egui_wgpu::CallbackTrait for SceneCallback {
@@ -705,6 +752,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         }
         if let Some(scene) = &self.scene {
             gpu.upload(device, scene);
+            gpu.upload_selection(device, scene, self.selected, &self.shown);
         }
         queue.write_buffer(
             &gpu.uniforms,

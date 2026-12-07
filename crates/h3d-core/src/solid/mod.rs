@@ -77,6 +77,21 @@ impl Solids {
             .reduce(|(low, high), (l, h)| (low.min(l), high.max(h)))
     }
 
+    /// What a ray from `origin` along `direction` meets first, and how far, in units of `direction`: the element of
+    /// the part it meets (`None` for a part of no element, a storey's slab, which hides what is behind it), or `None`
+    /// when it meets nothing. It meets what the view draws (journal/D-008): an opaque part's front faces, its back
+    /// ones culled (from inside a wall, as a walk stands, the wall is not seen), a see-through part's both.
+    #[must_use]
+    pub fn hit(&self, origin: DVec3, direction: DVec3) -> Option<(Option<Id>, f64)> {
+        self.parts
+            .iter()
+            .filter_map(|part| {
+                let both_faces = part.colour.is_some_and(Colour::is_see_through);
+                Some((part.element, part.mesh.hit(origin, direction, both_faces)?))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
     /// The parts of one element.
     pub fn of(&self, element: Id) -> impl Iterator<Item = &Part> {
         self.parts
@@ -349,6 +364,54 @@ mod tests {
                 .collect(),
             ..Level::default()
         }
+    }
+
+    #[test]
+    fn a_ray_finds_the_nearest_element() {
+        // A 6 × 4 m ring of walls 0.2 m thick, 2.5 m high: a ray from the west, through both long walls'
+        // middle, meets the west wall first.
+        let level = ring(6.0, 4.0, 0.2, [2.5, 2.5]);
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
+        let west = level.walls[3].id;
+        let (hit, distance) = solids
+            .hit(DVec3::new(-5.0, 2.0, 1.0), DVec3::X)
+            .expect("the ray meets the ring");
+        assert_eq!(hit, Some(west));
+        assert!((distance - 4.9).abs() < 1e-9, "{distance}");
+        // From inside the west wall, as a walk through it stands: the wall's faces are seen from their back, which
+        // the view culls; the east wall is what shows, and what a tap selects.
+        let (hit, _) = solids
+            .hit(DVec3::new(0.0, 2.0, 1.0), DVec3::X)
+            .expect("the ray meets the east wall");
+        assert_eq!(hit, Some(level.walls[1].id));
+        // From inside, looking east, the east wall.
+        let (hit, _) = solids
+            .hit(DVec3::new(3.0, 2.0, 1.0), DVec3::X)
+            .expect("the ray meets the east wall");
+        assert_eq!(hit, Some(level.walls[1].id));
+        // Over the walls, nothing; backwards, nothing.
+        assert_eq!(solids.hit(DVec3::new(-5.0, 2.0, 3.0), DVec3::X), None);
+        assert_eq!(solids.hit(DVec3::new(-5.0, 2.0, 1.0), -DVec3::X), None);
+        // A part of no element (a storey's slab) stops the ray, and is no element.
+        let mut covered = solids.clone();
+        covered.parts.insert(
+            0,
+            super::Part {
+                element: None,
+                surface: super::Surface::Slab,
+                colour: None,
+                mesh: whole(&solids, west),
+            },
+        );
+        covered.parts[0]
+            .mesh
+            .positions
+            .iter_mut()
+            .for_each(|p| p.x -= 1.0);
+        let (hit, _) = covered
+            .hit(DVec3::new(-5.0, 2.0, 1.0), DVec3::X)
+            .expect("the ray meets the slab");
+        assert_eq!(hit, None);
     }
 
     #[test]

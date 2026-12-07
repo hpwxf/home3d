@@ -145,6 +145,34 @@ impl Mesh {
         ))
     }
 
+    /// How far a ray from `origin` along `direction` goes before it meets a triangle, in units of `direction`;
+    /// `None` when it meets none ahead (Möller and Trumbore). A triangle met from its back counts only when
+    /// `both_faces`: an opaque solid's back faces are culled, never seen.
+    #[must_use]
+    pub fn hit(&self, origin: DVec3, direction: DVec3, both_faces: bool) -> Option<f64> {
+        self.corners()
+            .filter_map(|[first, second, third]| {
+                let (edge1, edge2) = (second - first, third - first);
+                let normal = direction.cross(edge2);
+                let det = edge1.dot(normal);
+                // Positive when the ray meets the triangle's front, counter-clockwise seen from where it comes.
+                if det.abs() < 1e-15 || (!both_faces && det < 0.0) {
+                    return None;
+                }
+                let offset = origin - first;
+                let along1 = offset.dot(normal) / det;
+                let turn = offset.cross(edge1);
+                let along2 = direction.dot(turn) / det;
+                let at = edge2.dot(turn) / det;
+                ((0.0..=1.0).contains(&along1)
+                    && along2 >= 0.0
+                    && along1 + along2 <= 1.0
+                    && at > 0.0)
+                    .then_some(at)
+            })
+            .min_by(f64::total_cmp)
+    }
+
     /// Each triangle's three corners.
     pub fn corners(&self) -> impl Iterator<Item = [DVec3; 3]> + '_ {
         self.indices

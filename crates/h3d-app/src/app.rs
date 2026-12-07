@@ -9,12 +9,13 @@ use glam::Vec2;
 use h3d_core::Id;
 use h3d_core::plan::{Drawing, Layer, Symbols};
 
-use crate::camera::{Orbit, PlanView};
+use crate::camera::{Orbit, PlanView, Walk};
 use crate::painting::{Painting, Textures};
 use crate::platform::{Inbox, Platform};
 use crate::project::Opened;
 use crate::render::{self, SceneCallback};
 use crate::scene::{Scene, shown_levels};
+use crate::settings::{Keyboard, Settings};
 use crate::stats::{self, FrameStats};
 
 /// Where the views look first: the origin, until a project gives them a house.
@@ -60,8 +61,8 @@ pub struct App {
     error: Option<String>,
     /// Counts the projects opened and their changes, so that cached drawings know theirs.
     generation: u64,
-    /// How doors and windows are drawn (journal/D-007, R5).
-    symbols: Symbols,
+    /// What holds across projects: how doors and windows are drawn, which keys walk.
+    settings: Settings,
     plans: Option<Plans>,
     /// The project in 3D, kept until it changes (journal/D-008).
     scene: Option<Arc<Scene>>,
@@ -74,10 +75,14 @@ pub struct App {
     site_under: bool,
     /// The element tapped last.
     selected: Option<Id>,
+    /// What the element list searches for.
+    element_query: String,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
     backend: Option<String>,
     /// The 3D view's camera; `None` until the view fits it to the project, at its next frame, knowing its shape.
     orbit: Option<Orbit>,
+    /// The walk camera, while the 3D view walks through the house rather than orbits it (journal/D-008).
+    walk: Option<Walk>,
     plan: Option<PlanView>,
     /// The size the plan was last fitted to, while it still follows its area (the canvas settling, a rotated
     /// tablet, another level); `None` once the user moved it.
@@ -108,7 +113,7 @@ impl App {
             opened: None,
             error: None,
             generation: 0,
-            symbols: Symbols::default(),
+            settings: Settings::default(),
             plans: None,
             scene: None,
             all_storeys: false,
@@ -120,8 +125,10 @@ impl App {
                 .collect(),
             site_under: true,
             selected: None,
+            element_query: String::new(),
             backend,
             orbit: None,
+            walk: None,
             plan: None,
             plan_fit: Some(egui::Vec2::ZERO),
             stats: FrameStats::default(),
@@ -191,6 +198,7 @@ impl App {
         self.selected = None;
         self.refit();
         self.orbit = None;
+        self.walk = None;
     }
 
     /// The project in 3D, derived again when the project changed.
@@ -209,10 +217,11 @@ impl App {
     /// The levels the 3D view shows, as indices into the project's levels.
     fn shown_levels(&self) -> Vec<usize> {
         self.opened.as_ref().map_or_else(Vec::new, |opened| {
+            // Walking, every storey: the one above is the ceiling, those further up are out of sight.
             shown_levels(
                 opened.level,
                 opened.bundle.project.levels().count(),
-                self.all_storeys,
+                self.all_storeys || self.walk.is_some(),
             )
         })
     }
@@ -232,13 +241,14 @@ impl App {
     /// The drawings of the level shown, drawn again when the project or the level changed.
     fn plans(&mut self) -> Option<&Plans> {
         let opened = self.opened.as_ref()?;
-        let key = (self.generation, opened.level, self.symbols);
+        let key = (self.generation, opened.level, self.settings.symbols);
         if self.plans.as_ref().is_none_or(|plans| plans.key != key) {
             self.plans = Some(Plans {
                 key,
-                level: h3d_core::plan::drawing(opened.shown(), self.symbols),
-                site: (opened.level > 0)
-                    .then(|| h3d_core::plan::drawing(&opened.bundle.project.site, self.symbols)),
+                level: h3d_core::plan::drawing(opened.shown(), self.settings.symbols),
+                site: (opened.level > 0).then(|| {
+                    h3d_core::plan::drawing(&opened.bundle.project.site, self.settings.symbols)
+                }),
             });
         }
         self.plans.as_ref()
@@ -269,6 +279,11 @@ impl App {
         if opened.level != before {
             self.selected = None;
             self.refit();
+            // Walking, onto the chosen storey's floor, where it stood in plan.
+            let floor = self.walk_floor();
+            if let Some(walk) = &mut self.walk {
+                walk.eye.z = floor + Walk::EYE_HEIGHT;
+            }
         }
         let Some(opened) = &self.opened else { return };
         if let Some(report) = &opened.report {
@@ -285,10 +300,62 @@ impl App {
             self.project_panel(ui);
             self.selection_panel(ui);
             ui.separator();
+            self.elements_panel(ui);
             self.layers_panel(ui);
             ui.separator();
             self.view_panel(ui);
+            ui.separator();
+            egui::CollapsingHeader::new("Settings").show(ui, |ui| self.settings.ui(ui));
         });
+    }
+
+    /// The elements of the level shown, found by identifier or name: a click selects one (journal/D-008), for finding
+    /// an element and, later, giving elements properties.
+    fn elements_panel(&mut self, ui: &mut egui::Ui) {
+        /// The most rows listed at once: the search narrows the rest.
+        const ROWS: usize = 200;
+        let Some(opened) = &self.opened else { return };
+        let (query, selected) = (&mut self.element_query, &mut self.selected);
+        egui::CollapsingHeader::new("Elements").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let label = ui.label("Find");
+                ui.add(
+                    egui::TextEdit::singleline(query)
+                        .hint_text("identifier or name")
+                        .desired_width(140.0),
+                )
+                .labelled_by(label.id);
+            });
+            // Built only while the list is open.
+            let found: Vec<_> = opened
+                .elements()
+                .into_iter()
+                .filter(|e| e.matches(query))
+                .collect();
+            egui::ScrollArea::vertical()
+                .max_height(240.0)
+                .id_salt("elements")
+                .show(ui, |ui| {
+                    for element in found.iter().take(ROWS) {
+                        let text = format!(
+                            "{} {} {}",
+                            element.kind.name(),
+                            element.name,
+                            element.id.short()
+                        );
+                        if ui
+                            .selectable_label(*selected == Some(element.id), text)
+                            .clicked()
+                        {
+                            *selected = Some(element.id);
+                        }
+                    }
+                    if found.len() > ROWS {
+                        ui.label(format!("{} more: narrow the search", found.len() - ROWS));
+                    }
+                });
+        });
+        ui.separator();
     }
 
     fn selection_panel(&mut self, ui: &mut egui::Ui) {
@@ -342,7 +409,7 @@ impl App {
         }
     }
 
-    /// Selects the element `id` of the level shown, as a tap on it does; `None` clears the selection.
+    /// Selects the element `id`, of any level, as a tap on it in the plan or in 3D does; `None` clears the selection.
     pub fn select(&mut self, id: Option<Id>) {
         self.selected = id;
     }
@@ -368,10 +435,6 @@ impl App {
                     }
                 }
                 ui.checkbox(&mut self.site_under, "Site under storeys");
-                ui.label("Doors and windows:");
-                for symbols in Symbols::ALL {
-                    ui.radio_value(&mut self.symbols, symbols, symbols.name());
-                }
             });
     }
 
@@ -399,9 +462,21 @@ impl App {
         ui.heading("View");
         if ui.button("Reset views").clicked() {
             self.orbit = None;
+            self.walk = None;
             self.refit();
         }
-        ui.checkbox(&mut self.all_storeys, "Every storey in 3D");
+        ui.horizontal(|ui| {
+            if ui.radio(self.walk.is_none(), "Orbit").clicked() {
+                self.walk = None;
+            }
+            if ui.radio(self.walk.is_some(), "Walk").clicked() && self.walk.is_none() {
+                self.walk = Some(self.walk_in());
+            }
+        });
+        ui.add_enabled(
+            self.walk.is_none(),
+            egui::Checkbox::new(&mut self.all_storeys, "Every storey in 3D"),
+        );
         ui.separator();
         egui::CollapsingHeader::new("Diagnostics").show(ui, |ui| {
             if let Some(first) = self.first_frame_ms {
@@ -451,6 +526,43 @@ impl App {
         });
     }
 
+    /// The chosen level's floor, metres: its storey's elevation, zero for the site.
+    fn walk_floor(&self) -> f32 {
+        let floor = self.opened.as_ref().map_or(0.0, |opened| {
+            opened
+                .level
+                .checked_sub(1)
+                .and_then(|storey| opened.bundle.project.storeys.get(storey))
+                .map_or(0.0, |storey| storey.elevation.in_metres())
+        });
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a storey's height in metres, far inside f32"
+        )]
+        let floor = floor as f32;
+        floor
+    }
+
+    /// The walk camera standing on the chosen level's floor, where the orbit looks, facing the way it faces.
+    fn walk_in(&self) -> Walk {
+        let orbit = self
+            .orbit
+            .clone()
+            .unwrap_or_else(|| Orbit::looking_at(HOME));
+        Walk::standing(
+            orbit.target.truncate(),
+            self.walk_floor(),
+            orbit.yaw + std::f32::consts::PI,
+        )
+    }
+
+    /// Where the walk camera's eye stands, metres, while the 3D view walks; for the tests, which have no GPU to
+    /// look through.
+    #[must_use]
+    pub fn walking_eye(&self) -> Option<[f32; 3]> {
+        self.walk.as_ref().map(|walk| walk.eye.to_array())
+    }
+
     fn view_3d(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let aspect = rect.width() / rect.height().max(1.0);
         let bounds = self.scene().and_then(|scene| scene.bounds);
@@ -461,30 +573,27 @@ impl App {
             )
         });
         let response = ui.interact(rect, ui.scope_id().with("3d"), Sense::click_and_drag());
-        if response.hovered() || response.dragged() {
-            let (multi_touch, zoom, scroll) = ui.input(|input| {
-                (
-                    input.multi_touch(),
-                    input.zoom_delta(),
-                    input.smooth_scroll_delta(),
-                )
-            });
-            if let Some(touch) = multi_touch {
-                orbit.zoom(touch.zoom_delta);
-                orbit.pan(to_glam(touch.translation_delta), rect.height());
-            } else {
-                if response.dragged_by(egui::PointerButton::Primary) {
-                    orbit.rotate(to_glam(response.drag_delta()));
-                }
-                if response.dragged_by(egui::PointerButton::Secondary)
-                    || response.dragged_by(egui::PointerButton::Middle)
-                {
-                    orbit.pan(to_glam(response.drag_delta()), rect.height());
-                }
-                orbit.zoom(zoom * (scroll.y * 0.002).exp());
-            }
+        let view_projection = if let Some(walk) = &mut self.walk {
+            walk_about(ui, &response, walk, self.settings.keyboard);
+            walk.view_projection(aspect)
+        } else {
+            orbit_about(ui, &response, rect, orbit);
+            orbit.view_projection(aspect)
+        };
+        if response.clicked()
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            let offset = pos - rect.center();
+            let ndc = Vec2::new(
+                offset.x / rect.width() * 2.0,
+                -offset.y / rect.height() * 2.0,
+            );
+            let (origin, direction) = crate::camera::ray(view_projection, ndc);
+            let shown = self.shown_levels();
+            self.selected = self
+                .scene()
+                .and_then(|scene| scene.pick(&shown, origin.as_dvec3(), direction.as_dvec3()));
         }
-        let view_projection = orbit.view_projection(aspect);
         let painter = ui.painter_at(rect);
         // Under the scene, which covers it, for a view without a GPU.
         let [r, g, b] = render::BACKGROUND;
@@ -496,15 +605,17 @@ impl App {
                 rect,
                 scene: self.scene().cloned(),
                 shown,
+                selected: self.selected,
             };
             painter.add(eframe::egui_wgpu::Callback::new_paint_callback(
                 rect, callback,
             ));
         } else {
-            // A label rather than painted text: screen readers and the UI tests see it.
+            // A label rather than painted text: screen readers and the UI tests see it; not selectable, so that a tap
+            // goes through it to the view.
             ui.put(
                 Rect::from_center_size(rect.center(), egui::vec2(rect.width(), 24.0)),
-                egui::Label::new("The 3D view needs a GPU."),
+                egui::Label::new("The 3D view needs a GPU.").selectable(false),
             );
         }
         view_title(&painter, rect, "3D");
@@ -587,6 +698,82 @@ impl App {
         );
         view_title(&painter, rect, "Plan");
         self.plan = Some(plan);
+    }
+}
+
+/// Turns, pans and zooms the orbit with a drag (a right or middle one pans), two fingers, a wheel.
+fn orbit_about(ui: &egui::Ui, response: &egui::Response, rect: Rect, orbit: &mut Orbit) {
+    if !(response.hovered() || response.dragged()) {
+        return;
+    }
+    let (multi_touch, zoom, scroll) = ui.input(|input| {
+        (
+            input.multi_touch(),
+            input.zoom_delta(),
+            input.smooth_scroll_delta(),
+        )
+    });
+    if let Some(touch) = multi_touch {
+        orbit.zoom(touch.zoom_delta);
+        orbit.pan(to_glam(touch.translation_delta), rect.height());
+    } else {
+        if response.dragged_by(egui::PointerButton::Primary) {
+            orbit.rotate(to_glam(response.drag_delta()));
+        }
+        if response.dragged_by(egui::PointerButton::Secondary)
+            || response.dragged_by(egui::PointerButton::Middle)
+        {
+            orbit.pan(to_glam(response.drag_delta()), rect.height());
+        }
+        orbit.zoom(zoom * (scroll.y * 0.002).exp());
+    }
+}
+
+/// How fast the walk camera goes with the keys, metres per second.
+const WALK_SPEED: f32 = 2.0;
+
+/// How far two fingers or a wheel move the walk camera, metres per point.
+const WALK_PER_POINT: f32 = 0.02;
+
+/// Walks through the house: a drag looks round; the arrow keys or WASD step, unless a text field has the keys;
+/// two fingers step (up ahead, sideways aside), as a pinch or a wheel does ahead (journal/D-008, R1).
+fn walk_about(ui: &egui::Ui, response: &egui::Response, walk: &mut Walk, keyboard: Keyboard) {
+    let typing = ui.ctx().egui_wants_keyboard_input();
+    let [ahead_keys, back_keys, left_keys, right_keys] = keyboard.walking_keys();
+    let (ahead, aside, dt) = ui.input(|input| {
+        let key = |keys: [egui::Key; 2]| keys.iter().any(|&k| input.key_down(k));
+        let axis = |plus, minus| f32::from(u8::from(key(plus))) - f32::from(u8::from(key(minus)));
+        (
+            axis(ahead_keys, back_keys),
+            axis(right_keys, left_keys),
+            input.stable_dt.min(0.1),
+        )
+    });
+    if !typing && (ahead != 0.0 || aside != 0.0) {
+        walk.step(ahead * WALK_SPEED * dt, aside * WALK_SPEED * dt);
+        ui.ctx().request_repaint();
+    }
+    if !(response.hovered() || response.dragged()) {
+        return;
+    }
+    let (multi_touch, zoom, scroll) = ui.input(|input| {
+        (
+            input.multi_touch(),
+            input.zoom_delta(),
+            input.smooth_scroll_delta(),
+        )
+    });
+    if let Some(touch) = multi_touch {
+        walk.slide(
+            to_glam(touch.translation_delta),
+            touch.zoom_delta,
+            WALK_PER_POINT,
+        );
+    } else {
+        if response.dragged() {
+            walk.look(to_glam(response.drag_delta()));
+        }
+        walk.step(scroll.y * WALK_PER_POINT + (zoom - 1.0) * 2.0, 0.0);
     }
 }
 

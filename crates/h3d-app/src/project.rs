@@ -5,6 +5,76 @@ use h3d_core::model::{Filling, FillingKind, HingeEnd, Level, WallFace};
 use h3d_core::{Bundle, Id, Length};
 use h3d_lh3d::{Lh3dFile, joins};
 
+/// What an element is, as the element list names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ElementKind {
+    /// A wall.
+    Wall,
+    /// An opening with a door.
+    Door,
+    /// An opening with a window.
+    Window,
+    /// An opening left empty.
+    Opening,
+    /// A room.
+    Room,
+    /// A hole in a storey's floor.
+    SlabOpening,
+    /// A roof.
+    Roof,
+    /// A window, a solar panel or a glazed bay in a roof.
+    RoofWindow,
+    /// A piece of furniture, the car…
+    Object,
+    /// A dimension line.
+    Dimension,
+    /// An underlay image.
+    Underlay,
+}
+
+impl ElementKind {
+    /// Its name in the list, which the search finds too.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Wall => "Wall",
+            Self::Door => "Door",
+            Self::Window => "Window",
+            Self::Opening => "Opening",
+            Self::Room => "Room",
+            Self::SlabOpening => "Slab opening",
+            Self::Roof => "Roof",
+            Self::RoofWindow => "Roof window",
+            Self::Object => "Object",
+            Self::Dimension => "Dimension",
+            Self::Underlay => "Underlay",
+        }
+    }
+}
+
+/// An element as the element list shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Element {
+    /// Its identifier.
+    pub id: Id,
+    /// What it is.
+    pub kind: ElementKind,
+    /// Its name, possibly empty.
+    pub name: String,
+}
+
+impl Element {
+    /// Whether `query` finds it: in its short or whole identifier, its kind or its name, whatever the case.
+    #[must_use]
+    pub fn matches(&self, query: &str) -> bool {
+        let query = query.trim().to_lowercase();
+        query.is_empty()
+            || self.id.to_string().to_lowercase().contains(&query)
+            || self.kind.name().to_lowercase().contains(&query)
+            || self.name.to_lowercase().contains(&query)
+    }
+}
+
 /// A project open in the app, and what the user looks at in it.
 #[derive(Debug, Clone)]
 pub struct Opened {
@@ -93,6 +163,75 @@ impl Opened {
         }
     }
 
+    /// The elements of the level shown, as the element list shows them: their kind, their name (possibly empty)
+    /// and their identifier, in the level's order, walls first.
+    #[must_use]
+    pub fn elements(&self) -> Vec<Element> {
+        let level = self.shown();
+        let element = |id: Id, kind: ElementKind, name: &str| Element {
+            id,
+            kind,
+            name: name.to_owned(),
+        };
+        let mut elements: Vec<Element> = level
+            .walls
+            .iter()
+            .map(|w| element(w.id, ElementKind::Wall, ""))
+            .collect();
+        elements.extend(level.openings.iter().map(|o| {
+            let kind = match o.filling.kind {
+                FillingKind::Door => ElementKind::Door,
+                FillingKind::Window => ElementKind::Window,
+                FillingKind::None => ElementKind::Opening,
+            };
+            element(o.id, kind, &o.filling.name)
+        }));
+        elements.extend(
+            level
+                .rooms
+                .iter()
+                .map(|r| element(r.id, ElementKind::Room, &r.name)),
+        );
+        elements.extend(
+            level
+                .slab_openings
+                .iter()
+                .map(|o| element(o.id, ElementKind::SlabOpening, "")),
+        );
+        elements.extend(
+            level
+                .roofs
+                .iter()
+                .map(|r| element(r.id, ElementKind::Roof, &r.name)),
+        );
+        elements.extend(
+            level
+                .roofs
+                .iter()
+                .flat_map(|r| &r.windows)
+                .map(|w| element(w.id, ElementKind::RoofWindow, &w.name)),
+        );
+        elements.extend(
+            level
+                .objects
+                .iter()
+                .map(|o| element(o.id, ElementKind::Object, &o.name)),
+        );
+        elements.extend(
+            level
+                .measurements
+                .iter()
+                .map(|m| element(m.id, ElementKind::Dimension, "")),
+        );
+        elements.extend(
+            level
+                .underlays
+                .iter()
+                .map(|u| element(u.id, ElementKind::Underlay, "")),
+        );
+        elements
+    }
+
     /// The level shown.
     #[must_use]
     pub fn shown(&self) -> &Level {
@@ -109,10 +248,17 @@ impl Opened {
 }
 
 impl Opened {
-    /// What the selection panel says of element `id` on the level shown: a title and lines of properties.
+    /// What the selection panel says of element `id`, on whichever level holds it (a tap in 3D may find one of a
+    /// storey below the one shown): a title and lines of properties.
     #[must_use]
     pub fn describe(&self, id: Id) -> Option<(String, Vec<String>)> {
-        let level = self.shown();
+        // The level that holds it, the shown one or another (a tap in 3D): identifiers are unique in a project.
+        let level = self
+            .bundle
+            .project
+            .levels()
+            .find(|level| level.ids().any(|element| element == id))
+            .unwrap_or_else(|| self.shown());
         let metres = |length: Length| format!("{:.2} m", length.in_metres());
         if let Some(wall) = level.walls.iter().find(|w| w.id == id) {
             let height = if wall.height_start == wall.height_end {
@@ -184,8 +330,8 @@ impl Opened {
                 vec![format!("Area: {:.2} m²", hole.outline.area())],
             ));
         }
-        if let Some(roof) = level.roofs.iter().find(|r| r.id == id) {
-            return Some(("Roof".to_owned(), vec![roof.name.clone()]));
+        if let Some(roof) = describe_roof(level, id) {
+            return Some(roof);
         }
         if let Some(measurement) = level.measurements.iter().find(|m| m.id == id) {
             return Some((
@@ -205,6 +351,19 @@ impl Opened {
             ],
         ))
     }
+}
+
+/// What the selection panel says of a roof or a roof window `id` of `level`; `None` for any other element.
+fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
+    if let Some(roof) = level.roofs.iter().find(|r| r.id == id) {
+        return Some(("Roof".to_owned(), vec![roof.name.clone()]));
+    }
+    let window = level
+        .roofs
+        .iter()
+        .flat_map(|roof| &roof.windows)
+        .find(|w| w.id == id)?;
+    Some(("Roof window".to_owned(), vec![window.name.clone()]))
 }
 
 impl Opened {
@@ -265,6 +424,21 @@ fn report(imported: &h3d_lh3d::Import) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::Opened;
+
+    #[test]
+    fn the_search_finds_a_name_a_kind_or_an_identifier_whatever_the_case() {
+        let element = super::Element {
+            id: h3d_core::Id::from_u128(0xabcd_ef12_0000_0000_0000_0000_0000_0000),
+            kind: super::ElementKind::RoofWindow,
+            name: "Velux bathroom".to_owned(),
+        };
+        for query in ["", "  ", "velux", "BATH", "roof win", "abcdef", "ABCD"] {
+            assert!(element.matches(query), "{query:?}");
+        }
+        for query in ["door", "kitchen", "0000ffff"] {
+            assert!(!element.matches(query), "{query:?}");
+        }
+    }
 
     #[test]
     fn the_sample_opens_on_its_ground_floor() {

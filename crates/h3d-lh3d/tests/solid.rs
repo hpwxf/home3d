@@ -85,6 +85,8 @@ fn the_user_project_builds_closed_solids() {
         }
     }
     let meshes = meshes_drawn(project, &all);
+    let (milliseconds, hits, rays) = time_taps(&all);
+    eprintln!("a tap's ray through every level: {milliseconds:.2} ms ({hits} of {rays} hit)");
     let roof_windows = roof_windows_cut(project, &all);
     eprintln!("{roof_windows} roof windows cut");
     eprintln!("{meshes} meshes drawn");
@@ -165,6 +167,39 @@ fn meshes_drawn(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) ->
 
 /// How far a door's or window's frame may reach past its opening, metres.
 const FRAME: f64 = 0.05;
+
+/// How long a tap's ray takes, milliseconds, from above every level down through the middle of the house, against
+/// every level's triangles, as the app searches them; how many of the rays met something, of how many.
+fn time_taps(all: &[h3d_core::solid::Solids]) -> (f64, usize, u32) {
+    let (low, high) = all
+        .iter()
+        .filter_map(h3d_core::solid::Solids::bounds)
+        .reduce(|(l, h), (a, b)| (l.min(a), h.max(b)))
+        .expect("the house has solids");
+    let started = std::time::Instant::now();
+    let rays = 20;
+    let mut hits = 0;
+    for i in 0..rays {
+        let t = f64::from(i) / f64::from(rays);
+        let origin = glam::DVec3::new(
+            low.x + (high.x - low.x) * t,
+            f64::midpoint(low.y, high.y),
+            high.z + 10.0,
+        );
+        let direction = glam::DVec3::new(0.2, 0.1, -1.0).normalize();
+        // Every level searched, as the app does, the nearest hit kept.
+        let nearest = all
+            .iter()
+            .filter_map(|solids| solids.hit(origin, direction))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        hits += usize::from(nearest.is_some());
+    }
+    (
+        started.elapsed().as_secs_f64() * 1e3 / f64::from(rays),
+        hits,
+        rays,
+    )
+}
 
 /// How many roof windows there are, each over its roof and cutting it, its mesh within its outline (journal/D-005,
 /// R5): a segment square to it through its middle meets its roof uncut, and no face of its roof cut; its mesh, laid

@@ -9,6 +9,7 @@ pub mod platform;
 pub mod project;
 mod render;
 mod scene;
+pub mod settings;
 mod stats;
 
 pub use app::App;
