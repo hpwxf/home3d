@@ -1,0 +1,176 @@
+# D-007 — Plan geometry and drawing: derived in the core as a drawing of primitives, painted by each front end
+
+| | |
+|---|---|
+| **Identifier** | D-007 |
+| **Date** | 2026-12-07 (initial, [R0](#r0)) |
+| **Author** | Pascal Havé |
+| **Status** | adopted |
+| **Changes** | lot 2a; the code from 2b |
+| **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/etape-2-plan-view.md` |
+
+## 1. Context
+
+Step 2 shows each storey's plan in the app, as LH3D draws it: walls joined at their corners and merged, openings cut
+with their door and window symbols, rooms with their names and areas, dimension lines, objects, the scanned underlay
+beneath, north. The same plan will be printed at step 6 (PDF, SVG, DXF) and cut into sections later; the debug SVG
+of step 1 already draws a level, without joins.
+
+What the model gives (D-005): wall axes with a centred thickness, openings as a position and an outline along their
+wall, rooms as polygons, measurements as two points and an offset, objects as a position, a rotation and a size,
+underlays as a picture and its rectangle. Joins are not stored: they come from geometry.
+
+What the drawing must handle:
+
+* walls meeting at a point (L, Y, X), an end on another wall (T), walls of different thicknesses;
+* a level's walls drawn as one filled outline with holes (the rooms), concave, cut by openings;
+* text that stays readable at every zoom (room names and areas, dimension values);
+* underlay pictures of a few megapixels (the user's are about 3300 × 2300 px), on an iPad whose WebGL2 may limit a
+  texture's side to 4096 px;
+* a project reaching the app: no path in a browser, only the bytes the file picker hands over.
+
+## 2. Options considered
+
+**Where plan geometry is computed:**
+
+* in the app, with egui's shapes;
+* **in the core, as plain geometry** (`f64` polygons, lines, arcs, text anchors) that every front end draws: the app
+  with egui, the debug SVG now, the print exports at step 6.
+
+**What the core hands over:**
+
+* finished polygons per element, each front end deciding how to draw them;
+* **a drawing**: a list of primitives (filled shapes with holes, polylines, arcs, text) tagged with their layer and
+  their element, plus the triangles of the filled shapes;
+* draw calls on a trait the front end implements (a canvas).
+
+**Wall joins:**
+
+* LH3D's corner points (`wallConnect`), read at import;
+* **derived**: nodes found from geometry (ends within 1 mm; an end on another wall's axis), faces intersected around
+  each node;
+* a full straight skeleton of the walls' axes.
+
+**Polygon booleans (merging walls, cutting openings):**
+
+* `geo` (its boolean operations are built on `i_overlay`), carrying the geospatial types and their dependencies;
+* **`i_overlay`** directly: robust union and difference on `f64` contours with holes, an integer core;
+* `cavalier_contours` (offsets and booleans of polylines with arcs);
+* our own clipper.
+
+**Triangulation of filled shapes** (egui fills convex shapes only):
+
+* `earcutr`, a port of earcut: fast, not robust on touching holes;
+* `spade`, a constrained Delaunay library, which needs the constraints prepared;
+* **`i_triangle`**, from the same authors as `i_overlay`, which takes its output as is (holes, touching contours).
+
+**Room label anchors:** the centre of the bounding box (the debug SVG); the centroid; **the pole of inaccessibility**
+(the inner point farthest from the outline), which stays inside L-shaped and U-shaped rooms.
+
+**Drawing in the app:**
+
+* **egui's painter**: meshes of triangles, lines, text, in the plan view's rectangle;
+* our `wgpu` pipeline in a paint callback, as the 3D view.
+
+**Underlay pictures:** decoded by `image` (PNG and JPEG only); `png` alone; egui's image loaders (`egui_extras`).
+
+**Opening a file:**
+
+* `rfd` on every platform (native dialogs; on the web, a file input);
+* our own file input through `web-sys` on the web, `rfd` on the desktop;
+* drag and drop only.
+
+## 3. Decision
+
+* **Plan geometry is derived in `h3d-core`**, in a `plan` module, from a level and nothing else: no egui, no `wgpu`.
+  It is recomputed when the level changes and cached by the front end; nothing of it is stored (D-003).
+* **The core hands over a drawing**: `plan::Drawing`, a list of primitives in plan coordinates (metres, `y` up):
+  * `Fill`: a shape (an outline and its holes) and its triangles;
+  * `Line`: a polyline, solid or dashed, with a width in metres or in output points (hairlines);
+  * `Arc`: a centre, a radius, a start angle from `+x` and a sweep, counter-clockwise when positive (door swings);
+  * `Text`: an anchor, a string, a height in metres or in output points, a rotation, an alignment.
+
+  An **output point** is 1/72 inch on the medium that shows the drawing: a point on paper at print, a point of the
+  UI on screen. It is not a pixel: the core knows no screen (D-002).
+
+  Each primitive carries its **layer** (walls, openings, rooms, dimensions, objects, roofs, slab openings) and the
+  `Id` of its element, for the layers panel and for selection. Colours are chosen by the front end from the layer;
+  widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6 start
+  from it.
+* **Wall joins are derived** (D-005), in `plan::joins`:
+  * a **node** gathers wall ends within 1 mm; at a node, walls are sorted by angle and each pair of neighbours'
+    facing sides are intersected, giving the corner points (L, Y, X);
+  * an end lying on another wall's axis, inside it, is a **T**: the end is cut at that wall's face;
+  * collinear walls at a node continue straight; a corner farther from the node than a mitre limit (2 × the larger
+    thickness) is cut square;
+  * each wall gets its **footprint**, a polygon; LH3D's corners (`wallConnect`) are read by the importer for
+    diagnosis only, to measure our joins (2b), never kept in the model.
+* **Booleans with `i_overlay`, triangles with `i_triangle`** (both MIT or Apache-2.0, pure Rust, wasm32 clean; a
+  spike merged four walls, cut a door and triangulated the result, with errors below 10 nm). Openings are cut from
+  the footprints; a level's footprints are merged into shapes with holes; each shape is triangulated in the core.
+* **Room labels at the pole of inaccessibility**, our own short implementation (grid refinement), with the room's
+  name and area.
+* **Dimension marks** are built in the core: extension lines, the dimension line at its offset, ticks, the value as
+  text centred above the line, rotated with it and kept upright.
+* **The app draws with egui's painter**: triangles as an `egui::Mesh`, lines and arcs as paths, text as galleys,
+  transformed from plan to screen each frame; sizes in output points stay constant while zooming. Underlays are
+  textures drawn beneath, with their opacity. The north arrow is the front end's, from the project's north (D-005):
+  the drawing is a level's, and north belongs to the project.
+* **Underlays are decoded by `image`**, with only its PNG and JPEG decoders, in the app, and downscaled at load to
+  egui's `max_texture_side` when larger.
+* **Files reach the app through the `Platform` trait** (D-002): `pick_file` returns the bytes and the name of a file,
+  asynchronously, with `rfd` on the desktop and on the web; dropped files (egui's `dropped_files`, with their bytes
+  on the web) take the same path. A `.lhzd` is imported in the app, on bytes (D-005), and its report is shown.
+* **Selection** is a query on the drawing: the element under a point, by its fills first, then its lines within a
+  tolerance in metres, which the front end converts from a few points at the current scale.
+
+## 4. Why
+
+* **In the core rather than in the app.** The plan must also be printed (step 6), drawn as SVG and tested without a
+  screen; egui would tie it to one front end and keep it out of reach of the exports.
+* **A drawing of primitives rather than polygons per element or a canvas trait.** Symbols, dimension marks and labels
+  are layout decisions that must look the same on screen and on paper: per-element polygons would push them into
+  every front end. A canvas trait would make the drawing invisible to tests; a list of primitives can be inspected
+  and compared.
+* **Widths and text heights in the drawing, in output points.** A hairline and a label are layout decisions, the
+  same on screen and on paper; a size in points keeps them readable at every zoom and at every print scale, and
+  says nothing of a screen.
+* **Derived joins rather than LH3D's corners or a straight skeleton.** LH3D's corners go stale at the first edit
+  (D-005). A straight skeleton solves a harder problem (whole regions) than a node at a time and gives the same
+  corners on walls.
+* **`i_overlay` rather than `geo`, `cavalier_contours` or our own.** `geo` adds geospatial types and dependencies to
+  reach the same engine; `cavalier_contours` is built for offsets of polylines with arcs, which walls do not need yet;
+  booleans on touching and collinear edges, which joined walls produce everywhere, are where a home-made clipper
+  fails.
+* **`i_triangle` rather than `earcutr` or `spade`.** The merged walls have holes that touch the outline where a
+  door is cut; earcut is not robust there, and `spade` would need the constraints repaired first. `i_triangle`
+  shares `i_overlay`'s integer core and reads its output directly.
+* **The pole of inaccessibility rather than a box centre or a centroid.** Both fall outside an L-shaped room or on
+  its walls; the pole stays inside, as far from the walls as the room allows.
+* **egui's painter rather than our `wgpu` pipeline.** A storey is a few thousand triangles and a few hundred lines and
+  labels: the painter draws that, with text, hit areas and clipping for free. Our pipeline is kept for 3D.
+* **`image` with two decoders rather than `png` alone or `egui_extras`.** LH3D's underlays are PNG, but a scan may be
+  JPEG; `egui_extras` hides the decoded size, which we need to downscale for the iPad.
+* **`rfd` behind the `Platform` trait rather than our own file input.** It gives native dialogs and the web's file
+  input with one API; the trait keeps the switch to our own input local if Safari refuses it.
+
+## 5. What would change our mind
+
+* A storey drawn below 60 frames per second on the iPad (2g): draw fills and lines with our `wgpu` pipeline, or cache
+  the tessellated meshes in screen space between zooms.
+* Joins differing from LH3D's on more than 5 % of the corners of the user's project (2b): read the rules LH3D applies
+  (wall types, priorities), or keep its corners as an imported shape until the first edit.
+* Safari on the iPad refusing a file input opened from an egui click (no user activation): our own file input in the
+  page, shown over the canvas.
+* Print needing curves through the whole chain (arched openings, curved walls): `Arc` in fills, or
+  `cavalier_contours`.
+* `i_overlay` or `i_triangle` failing on the user's project (slivers, lost holes): repair the input (snap to 0.1 mm)
+  before reconsidering the crates.
+
+## Revisions
+
+<a id="r0"></a>
+### R0 — 2026-12-07
+
+Initial decision, lot 2a, after a spike on `i_overlay` 9.2 and `i_triangle` 0.52 (union, difference, triangulation,
+wasm32 build).
