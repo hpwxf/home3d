@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-07 (last revision, [R1](#r1)) |
+| **Date** | 2026-12-07 (last revision, [R2](#r2)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/etape-2-plan-view.md` |
 
 ## 1. Context
@@ -88,12 +88,15 @@ What the drawing must handle:
   * `Fill`: a shape (an outline and its holes) and its triangles;
   * `Line`: a polyline, solid or dashed, with a width in metres or in output points (hairlines);
   * `Arc`: a centre, a radius, a start angle from `+x` and a sweep, counter-clockwise when positive (door swings);
-  * `Text`: an anchor, a string, a height in metres or in output points, a rotation, an alignment.
+  * `Text`: a point, a string of one or more lines, a height in metres or in output points, a rotation, and how it
+    sits on its point (centred, or its bottom on it) ([R2](#r2));
+  * `Image`: a picture of the bundle under its rectangle, rotated, with its opacity (underlays) ([R2](#r2)).
 
   An **output point** is 1/72 inch on the medium that shows the drawing: a point on paper at print, a point of the
   UI on screen. It is not a pixel: the core knows no screen (D-002).
 
-  Each primitive carries its **layer** (walls, openings, rooms, dimensions, objects, roofs, slab openings) and the
+  Each primitive carries its **layer** (underlays, rooms, slab openings, walls, openings, objects, roofs, dimensions,
+  bottom first) and the
   `Id` of its element, for the layers panel and for selection. Colours are chosen by the front end from the layer;
   widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6
   start from it.
@@ -124,8 +127,8 @@ What the drawing must handle:
 * **Dimension marks** are built in the core: extension lines, the dimension line at its offset, ticks, the value as
   text centred above the line, rotated with it and kept upright.
 * **The app draws with egui's painter**: triangles as an `egui::Mesh`, lines and arcs as paths, text as galleys,
-  transformed from plan to screen each frame; sizes in output points stay constant while zooming. Underlays are
-  textures drawn beneath, with their opacity. The north arrow is the front end's, from the project's north (D-005):
+  transformed from plan to screen each frame; sizes in output points stay constant while zooming. Underlays
+  are `Image` items, painted as textures. The north arrow is the front end's, from the project's north (D-005):
   the drawing is a level's, and north belongs to the project.
 * **Underlays are decoded by `image`**, with only its PNG and JPEG decoders, in the app, and downscaled at load to
   egui's `max_texture_side` when larger.
@@ -194,5 +197,13 @@ Lot 2b. Ends within 1 mm of each other, and ends on another wall's axis, found o
 made on the user's project: LH3D joins ends a few centimetres apart, ends inside the other wall, and L corners whose
 walls overshoot. Nodes now gather ends closer than half the thicker wall, and free ends whose axes cross within a
 thickness; walls nearly in line meet in a long mitre or narrow to the thinner wall; a side whose corners cross is
-cut square (found by a property test). The outliers left (6 corners of
-190) are walls in line of different thicknesses at a node of three, and duplicated walls on top of each other.
+cut square (found by a property test). The outliers left (6 corners of 190) are walls in line of different
+thicknesses at a node of three, and duplicated walls on top of each other.
+
+<a id="r2"></a>
+### R2 — 2026-12-07
+
+Lot 2c. The drawing gained what its first version left to the front end: underlays, as `Image` items on a layer of
+their own beneath the others, so that the debug SVG and the print draw them as the app does; and how a text sits on
+its point, so that a dimension's value stands on its line. Sizes in output points were defined (1/72 inch on the
+medium, never a pixel).

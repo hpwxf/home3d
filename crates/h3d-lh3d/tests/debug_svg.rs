@@ -15,11 +15,14 @@ fn a_level_draws_what_it_holds() {
     let level = &imported.bundle.project.storeys[0].level;
     let svg = debug_svg::level(&imported.bundle, level, "Ground floor");
     assert!(svg.starts_with("<svg") && svg.ends_with("</svg>"));
-    // The underlay embedded, the four walls, the room and its area, the measurement's length.
+    // The underlay embedded, the walls cut by the door and the window, the room's name and area, the
+    // measurement's value.
     assert!(svg.contains("data:image/png;base64,"));
-    assert_eq!(svg.matches("fill=\"#666666\"").count(), 4);
-    assert!(svg.contains("Living room 45.2 m²"));
-    assert!(svg.contains("8.00 m"));
+    let walls = svg.matches("fill=\"#555555\"").count();
+    // Four walls, three of them cut in two by an opening.
+    assert_eq!(walls, 7);
+    assert!(svg.contains(">Living room</tspan>") && svg.contains(">45.2 m²</tspan>"));
+    assert!(svg.contains(">8.00</tspan>"));
 }
 
 #[test]

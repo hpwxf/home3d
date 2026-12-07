@@ -1,21 +1,25 @@
-//! A debug drawing of one level as SVG, to check an import by eye against LH3D (lot 1h): the underlay under walls,
-//! openings, rooms with their areas, slab openings, roof outlines, measurements and objects. Not a drawing for print
-//! (that is step 6): walls joined (journal/D-007) but not merged, no conventions, plain colours.
+//! A debug drawing of one level as SVG, to check an import by eye against LH3D: the level's plan drawing
+//! (`h3d_core::plan`, journal/D-007) written as SVG at 1:100, the underlays embedded from the bundle. Not a drawing
+//! for print (that is step 6): plain colours, no conventions beyond the plan's.
 
 use std::fmt::Write as _;
 
 use glam::DVec2;
 use h3d_core::Bundle;
-use h3d_core::model::{Level, Wall};
-use h3d_core::plan::footprints;
+use h3d_core::model::Level;
+use h3d_core::plan::{self, Anchor, Layer, Primitive, Size};
 
 /// Space around the drawing, metres.
 const MARGIN: f64 = 1.0;
 
+/// A point in metres of the plan, at 1:100 (a point is 0.3528 mm on paper).
+const POINT: f64 = 0.035_28;
+
 /// The level as an SVG document, `title` written in its corner. Underlay pictures are embedded from the bundle.
 #[must_use]
 pub fn level(bundle: &Bundle, level: &Level, title: &str) -> String {
-    let Some((min, max)) = bounds(level) else {
+    let drawing = plan::drawing(level);
+    let Some((min, max)) = drawing.bounds() else {
         return format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"60\"><text x=\"10\" y=\"30\">{}: empty</text></svg>",
             escape(title)
@@ -24,11 +28,11 @@ pub fn level(bundle: &Bundle, level: &Level, title: &str) -> String {
     let (min, max) = (min - DVec2::splat(MARGIN), max + DVec2::splat(MARGIN));
     let size = max - min;
     let mut svg = String::new();
-    // Metres, y up: the group flips y around the drawing; text is flipped back where it is written.
+    // Metres, y up: the group flips y around the drawing; text and pictures are flipped back where they are written.
     let _ = write!(
         svg,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{} {} {} {}\" width=\"{:.0}mm\" height=\"{:.0}mm\">\
-         <g transform=\"scale(1,-1)\" font-family=\"sans-serif\">",
+         <g transform=\"scale(1,-1)\" font-family=\"sans-serif\" stroke-linejoin=\"round\">",
         min.x,
         -max.y,
         size.x,
@@ -36,9 +40,9 @@ pub fn level(bundle: &Bundle, level: &Level, title: &str) -> String {
         size.x * 10.0,
         size.y * 10.0
     );
-    underlays(&mut svg, bundle, level);
-    structure(&mut svg, level);
-    annotations(&mut svg, level);
+    for item in &drawing.items {
+        primitive(&mut svg, bundle, item.layer, &item.primitive);
+    }
     svg.push_str("</g>");
     let _ = write!(
         svg,
@@ -50,227 +54,181 @@ pub fn level(bundle: &Bundle, level: &Level, title: &str) -> String {
     svg
 }
 
-/// The underlays, under everything else.
-fn underlays(svg: &mut String, bundle: &Bundle, level: &Level) {
-    for underlay in &level.underlays {
-        if let Some(bytes) = bundle.files.get(&underlay.image) {
-            let corner = underlay.centre - underlay.size / 2.0;
+/// The colours of a layer: fill, its opacity, stroke.
+fn style(layer: Layer) -> (&'static str, f64, &'static str) {
+    match layer {
+        Layer::Underlays => ("none", 0.0, "none"),
+        Layer::Rooms => ("#9fc5e8", 0.35, "#3d85c6"),
+        Layer::SlabOpenings => ("none", 0.0, "#e69138"),
+        Layer::Walls => ("#555555", 0.9, "#000000"),
+        Layer::Openings => ("none", 0.0, "#cc0000"),
+        Layer::Objects => ("#b4a7d6", 0.4, "#674ea7"),
+        Layer::Roofs => ("none", 0.0, "#6aa84f"),
+        Layer::Dimensions => ("none", 0.0, "#cc0099"),
+    }
+}
+
+fn metres(size: Size) -> f64 {
+    match size {
+        Size::Metres(metres) => metres,
+        Size::Points(points) => points * POINT,
+    }
+}
+
+fn primitive(svg: &mut String, bundle: &Bundle, layer: Layer, primitive: &Primitive) {
+    let (fill, opacity, stroke) = style(layer);
+    match primitive {
+        Primitive::Fill { shape, .. } => {
+            let mut path = String::new();
+            for contour in shape.contours() {
+                path_of(&mut path, contour, true);
+            }
             let _ = write!(
                 svg,
-                "<image href=\"data:image/png;base64,{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" opacity=\"{}\" \
-                 preserveAspectRatio=\"none\" transform=\"rotate({} {} {}) translate(0 {}) scale(1,-1) translate(0 {})\"/>",
-                base64(bytes),
-                corner.x,
-                corner.y,
-                underlay.size.x,
-                underlay.size.y,
-                underlay.opacity.clamp(0.0, 1.0),
-                underlay.rotation.in_degrees(),
-                underlay.centre.x,
-                underlay.centre.y,
-                corner.y + underlay.size.y / 2.0,
-                -(corner.y + underlay.size.y / 2.0)
+                "<path d=\"{path}\" fill=\"{fill}\" fill-opacity=\"{opacity}\" fill-rule=\"evenodd\" stroke=\"none\"/>"
             );
         }
-    }
-}
-
-/// Rooms, slab openings, walls and their openings.
-fn structure(svg: &mut String, level: &Level) {
-    for room in &level.rooms {
-        polygon(
-            svg,
-            room.outline.points(),
-            "#9fc5e8",
-            0.35,
-            "#3d85c6",
-            0.02,
-            false,
-        );
-        if let Some((low, high)) = room.outline.bounds() {
-            let centre = (low + high) / 2.0;
-            let label = if room.name.is_empty() {
-                format!("{:.1} m²", room.area())
+        Primitive::Line {
+            points,
+            closed,
+            width,
+            dashed,
+        } => {
+            let mut path = String::new();
+            path_of(&mut path, points, *closed);
+            let dash = if *dashed {
+                " stroke-dasharray=\"0.15 0.1\""
             } else {
-                format!("{} {:.1} m²", room.name, room.area())
+                ""
             };
-            text(svg, centre, &label, 0.25, "#0b5394");
+            let _ = write!(
+                svg,
+                "<path d=\"{path}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{}\"{dash}/>",
+                metres(*width)
+            );
+        }
+        Primitive::Arc {
+            centre,
+            radius,
+            start,
+            sweep,
+            width,
+        } => {
+            let from = *centre + DVec2::from_angle(start.in_radians()) * *radius;
+            let to = *centre + DVec2::from_angle(start.in_radians() + sweep.in_radians()) * *radius;
+            let large = u8::from(sweep.in_radians().abs() > std::f64::consts::PI);
+            let positive = u8::from(sweep.in_radians() > 0.0);
+            let _ = write!(
+                svg,
+                "<path d=\"M{} {} A{radius} {radius} 0 {large} {positive} {} {}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{}\"/>",
+                from.x,
+                from.y,
+                to.x,
+                to.y,
+                metres(*width)
+            );
+        }
+        Primitive::Text {
+            at,
+            text,
+            height,
+            rotation,
+            anchor,
+        } => {
+            let colour = if layer == Layer::Rooms {
+                "#0b5394"
+            } else {
+                stroke
+            };
+            text_of(
+                svg,
+                *at,
+                text,
+                metres(*height),
+                rotation.in_degrees(),
+                *anchor,
+                colour,
+            );
+        }
+        Primitive::Image { file, .. } => {
+            if let Some(bytes) = bundle.files.get(file) {
+                image_of(svg, primitive, bytes);
+            }
         }
     }
-    for hole in &level.slab_openings {
-        polygon(
-            svg,
-            hole.outline.points(),
-            "none",
-            0.0,
-            "#e69138",
-            0.03,
-            true,
-        );
-    }
-    for footprint in footprints(&level.walls) {
-        polygon(
-            svg,
-            footprint.outline().points(),
-            "#666666",
-            0.85,
-            "#000000",
-            0.01,
-            false,
-        );
-    }
-    for opening in &level.openings {
-        let (Some(wall), Some(extent)) = (level.wall(opening.wall), opening.extent()) else {
-            continue;
-        };
-        let along = wall.direction();
-        let a = wall.start + along * extent.start.in_metres();
-        let b = a + along * extent.width.in_metres();
-        let colour = match opening.filling.kind {
-            h3d_core::model::FillingKind::Door => "#cc0000",
-            h3d_core::model::FillingKind::Window => "#00a0c0",
-            h3d_core::model::FillingKind::None => "#999999",
-        };
-        let _ = write!(
-            svg,
-            "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{colour}\" stroke-width=\"{}\"/>",
-            a.x,
-            a.y,
-            b.x,
-            b.y,
-            wall.thickness.in_metres() * 1.2
-        );
-    }
 }
 
-/// Roof outlines, measurements and objects, on top.
-fn annotations(svg: &mut String, level: &Level) {
-    for roof in &level.roofs {
-        polygon(
-            svg,
-            roof.outline.points(),
-            "none",
-            0.0,
-            "#6aa84f",
-            0.03,
-            true,
-        );
-    }
-    for measurement in &level.measurements {
-        let (a, b) = (measurement.start.truncate(), measurement.end.truncate());
-        let normal = (b - a).normalize_or_zero().perp() * measurement.offset.in_metres();
-        let (a, b) = (a + normal, b + normal);
-        let _ = write!(
-            svg,
-            "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#cc0099\" stroke-width=\"0.02\"/>",
-            a.x, a.y, b.x, b.y
-        );
-        text(
-            svg,
-            (a + b) / 2.0,
-            &format!("{:.2} m", measurement.length().in_metres()),
-            0.22,
-            "#cc0099",
-        );
-    }
-    for object in &level.objects {
-        let half = object.size.truncate() / 2.0;
-        let turn = DVec2::from_angle(object.rotation.in_radians());
-        let corners: Vec<DVec2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
-            .iter()
-            .map(|&(x, y)| {
-                object.position.truncate() + turn.rotate(DVec2::new(x * half.x, y * half.y))
-            })
-            .collect();
-        polygon(svg, &corners, "#b4a7d6", 0.4, "#674ea7", 0.02, false);
-        text(
-            svg,
-            object.position.truncate(),
-            &object.name,
-            0.2,
-            "#351c75",
-        );
-    }
-}
-
-/// A wall's rectangle around its axis, without joins: enough to frame the drawing.
-fn rectangle(wall: &Wall) -> [DVec2; 4] {
-    let side = wall.direction().perp() * (wall.thickness.in_metres() / 2.0);
-    [
-        wall.start - side,
-        wall.end - side,
-        wall.end + side,
-        wall.start + side,
-    ]
-}
-
-/// What the level's drawing must show; `None` when it holds nothing drawable.
-fn bounds(level: &Level) -> Option<(DVec2, DVec2)> {
-    let points = level
-        .walls
-        .iter()
-        .flat_map(rectangle)
-        .chain(
-            level
-                .rooms
-                .iter()
-                .flat_map(|room| room.outline.points().iter().copied()),
-        )
-        .chain(
-            level
-                .roofs
-                .iter()
-                .flat_map(|roof| roof.outline.points().iter().copied()),
-        )
-        .chain(
-            level
-                .objects
-                .iter()
-                .map(|object| object.position.truncate()),
-        )
-        .chain(
-            level
-                .measurements
-                .iter()
-                .flat_map(|m| [m.start.truncate(), m.end.truncate()]),
-        );
-    points.fold(None, |bounds, p| match bounds {
-        None => Some((p, p)),
-        Some((min, max)) => Some((min.min(p), max.max(p))),
-    })
-}
-
-fn polygon(
-    svg: &mut String,
-    points: &[DVec2],
-    fill: &str,
-    opacity: f64,
-    stroke: &str,
-    width: f64,
-    dashed: bool,
-) {
-    let list: Vec<String> = points.iter().map(|p| format!("{},{}", p.x, p.y)).collect();
-    let dash = if dashed {
-        " stroke-dasharray=\"0.15 0.1\""
+/// An underlay's picture, embedded, flipped upright.
+fn image_of(svg: &mut String, image: &Primitive, bytes: &[u8]) {
+    let Primitive::Image {
+        file,
+        centre,
+        size,
+        rotation,
+        opacity,
+    } = image
+    else {
+        return;
+    };
+    let mime = if file.to_ascii_lowercase().ends_with(".png") {
+        "image/png"
     } else {
-        ""
+        "image/jpeg"
     };
     let _ = write!(
         svg,
-        "<polygon points=\"{}\" fill=\"{fill}\" fill-opacity=\"{opacity}\" stroke=\"{stroke}\" stroke-width=\"{width}\"{dash}/>",
-        list.join(" ")
+        "<image href=\"data:{mime};base64,{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" opacity=\"{opacity}\" \
+         preserveAspectRatio=\"none\" transform=\"translate({} {}) rotate({}) scale(1,-1)\"/>",
+        base64(bytes),
+        -size.x / 2.0,
+        -size.y / 2.0,
+        size.x,
+        size.y,
+        centre.x,
+        centre.y,
+        rotation.in_degrees()
     );
 }
 
-/// Text at a plan point, flipped back upright.
-fn text(svg: &mut String, at: DVec2, label: &str, size: f64, colour: &str) {
+/// Lines of text, flipped upright, one `tspan` per line.
+fn text_of(
+    svg: &mut String,
+    at: DVec2,
+    text: &str,
+    size: f64,
+    degrees: f64,
+    anchor: Anchor,
+    colour: &str,
+) {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let below = size * f64::from(u32::try_from(lines.len().saturating_sub(1)).unwrap_or(u32::MAX));
+    // The first line's baseline, from the anchor, in the text's own frame (y down).
+    let first = match anchor {
+        Anchor::Centre => -below / 2.0 + size * 0.35,
+        Anchor::Bottom => -below - size * 0.2,
+    };
     let _ = write!(
         svg,
-        "<text x=\"{}\" y=\"{}\" font-size=\"{size}\" fill=\"{colour}\" text-anchor=\"middle\" transform=\"scale(1,-1)\">{}</text>",
+        "<text transform=\"translate({} {}) scale(1,-1) rotate({})\" font-size=\"{size}\" fill=\"{colour}\" text-anchor=\"middle\">",
         at.x,
-        -at.y,
-        escape(label)
+        at.y,
+        // Plus zero: no `-0` for a level text.
+        -degrees + 0.0
     );
+    for (i, line) in lines.iter().enumerate() {
+        let dy = if i == 0 { first } else { size };
+        let _ = write!(svg, "<tspan x=\"0\" dy=\"{dy}\">{}</tspan>", escape(line));
+    }
+    svg.push_str("</text>");
+}
+
+fn path_of(path: &mut String, points: &[DVec2], closed: bool) {
+    for (i, p) in points.iter().enumerate() {
+        let _ = write!(path, "{}{} {} ", if i == 0 { 'M' } else { 'L' }, p.x, p.y);
+    }
+    if closed {
+        path.push('Z');
+    }
 }
 
 fn escape(text: &str) -> String {

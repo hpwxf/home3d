@@ -59,3 +59,36 @@ fn the_user_project_joins_like_lh3d() {
     assert!(comparison.corners > 0);
     assert!(comparison.ratio() >= 0.95, "{:.3}", comparison.ratio());
 }
+
+/// The plan of every level of the user's project, drawn: how long it takes, how much it holds.
+#[test]
+fn the_user_project_draws() {
+    let Some(path) = common::user_project() else {
+        eprintln!("skipped: no project in projects/");
+        return;
+    };
+    let imported = import(&Lh3dFile::read(&std::fs::read(path).unwrap()).unwrap()).unwrap();
+    let started = std::time::Instant::now();
+    let drawings: Vec<_> = imported
+        .bundle
+        .project
+        .levels()
+        .map(h3d_core::plan::drawing)
+        .collect();
+    let elapsed = started.elapsed();
+    let triangles: usize = drawings
+        .iter()
+        .flat_map(|d| &d.items)
+        .map(|item| match &item.primitive {
+            h3d_core::plan::Primitive::Fill { triangles, .. } => triangles.indices.len() / 3,
+            _ => 0,
+        })
+        .sum();
+    let items: usize = drawings.iter().map(|d| d.items.len()).sum();
+    eprintln!(
+        "{} levels drawn in {:.1} ms: {items} items, {triangles} triangles",
+        drawings.len(),
+        elapsed.as_secs_f64() * 1000.0
+    );
+    assert!(drawings.iter().all(|d| d.bounds().is_some()));
+}

@@ -14,6 +14,8 @@ h3d-core = { path = "crates/h3d-core" }
 h3d-lh3d = { path = "crates/h3d-lh3d" }
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
+i_overlay = { version = "9.2.1", default-features = false }
+i_triangle = { version = "0.52.1", default-features = false }
 roxmltree = "0.21"
 thiserror = "2"
 toml = "1"
