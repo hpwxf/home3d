@@ -64,8 +64,44 @@ fn the_user_project_builds_closed_solids() {
                 .map(|opening| opening.id.short())
         })
         .collect();
+    // Every room its floor, but where its level's slab openings cover it whole; every roof with faces drawn.
+    let mut floorless = 0;
+    for (level, solids) in project.levels().zip(&all) {
+        let voids: Vec<Vec<glam::DVec2>> = level
+            .slab_openings
+            .iter()
+            .map(|opening| opening.outline.points().to_vec())
+            .collect();
+        for room in &level.rooms {
+            let left: f64 =
+                h3d_core::plan::shapes::difference(&[room.outline.points().to_vec()], &voids)
+                    .iter()
+                    .map(h3d_core::plan::Shape::area)
+                    .sum();
+            let floored = solids.of(room.id).next().is_some();
+            assert_eq!(
+                floored,
+                left > 1e-6,
+                "room {}: a floor where it is not a void",
+                room.id.short()
+            );
+            floorless += usize::from(!floored);
+        }
+        for roof in level
+            .roofs
+            .iter()
+            .filter(|roof| !roof.imported_faces.is_empty())
+        {
+            assert!(
+                solids.of(roof.id).next().is_some(),
+                "roof {} is drawn",
+                roof.id.short()
+            );
+        }
+    }
     let openings: usize = project.levels().map(|level| level.openings.len()).sum();
     eprintln!("{} of {openings} openings uncut: {uncut:?}", uncut.len());
+    eprintln!("{floorless} rooms wholly over slab openings");
     let triangles: usize = all.iter().map(h3d_core::solid::Solids::triangles).sum();
     eprintln!("{solids} solids, {triangles} triangles, built in {elapsed:?}");
     assert_eq!(missing, Vec::<String>::new(), "walls without a solid");

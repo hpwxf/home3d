@@ -23,6 +23,8 @@ fn colour(surface: Surface) -> [u8; 4] {
         Surface::WallFace(WallFace::Left | WallFace::Right) => [236, 232, 224, 255],
         Surface::WallEdge | Surface::Reveal => [196, 190, 180, 255],
         Surface::Slab => [170, 170, 168, 255],
+        Surface::Floor => [206, 190, 160, 255],
+        Surface::Roof => [164, 78, 58, 255],
     }
 }
 

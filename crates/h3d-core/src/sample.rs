@@ -11,6 +11,59 @@ use crate::model::{
 };
 use crate::units::{Angle, Length};
 
+/// Stand-in faces for `roof`, as if imported (journal/D-005), so that the sample has a roof in 3D: a gable roof over
+/// the rectangle from `low` to `high` (the walls' outer faces), its ridge along `x`, at the roof's base on the
+/// rectangle's edges, rising at the pitch of its first side and reaching that side's overhang past them. Thin: its
+/// two slopes and its two gable ends, where LH3D hands over each roof's whole solid.
+fn gable_roof(roof: &Roof, (low, high): (DVec2, DVec2)) -> Vec<Vec<DVec3>> {
+    let Some(RoofSide {
+        kind: RoofSideKind::Slope { pitch },
+        overhang,
+        ..
+    }) = roof.sides.first()
+    else {
+        return Vec::new();
+    };
+    let (base, rise, overhang) = (
+        roof.base.in_metres(),
+        pitch.in_radians().tan(),
+        overhang.in_metres(),
+    );
+    let middle = f64::midpoint(low.y, high.y);
+    let ridge = base + (middle - low.y) * rise;
+    let eave = base - overhang * rise;
+    let (x0, x1, y0, y1) = (
+        low.x - overhang,
+        high.x + overhang,
+        low.y - overhang,
+        high.y + overhang,
+    );
+    vec![
+        vec![
+            DVec3::new(x0, y0, eave),
+            DVec3::new(x1, y0, eave),
+            DVec3::new(x1, middle, ridge),
+            DVec3::new(x0, middle, ridge),
+        ],
+        vec![
+            DVec3::new(x1, y1, eave),
+            DVec3::new(x0, y1, eave),
+            DVec3::new(x0, middle, ridge),
+            DVec3::new(x1, middle, ridge),
+        ],
+        vec![
+            DVec3::new(low.x, high.y, base),
+            DVec3::new(low.x, low.y, base),
+            DVec3::new(low.x, middle, ridge),
+        ],
+        vec![
+            DVec3::new(high.x, low.y, base),
+            DVec3::new(high.x, high.y, base),
+            DVec3::new(high.x, middle, ridge),
+        ],
+    ]
+}
+
 /// Hands out identifiers in order, so the sample is the same on every call.
 struct Ids(u128);
 
@@ -136,14 +189,17 @@ fn first_floor(ids: &mut Ids) -> Level {
         kind: RoofSideKind::Gable,
         ..slope.clone()
     };
-    upper.roofs = vec![Roof {
+    let mut roof = Roof {
         id: ids.next(),
         name: "Main roof".to_owned(),
         outline: Polygon::rectangle(DVec2::ZERO, DVec2::new(9.0, 7.0)),
         base: Length::metres(2.3),
         sides: vec![slope.clone(), gable.clone(), slope, gable],
         imported_faces: Vec::new(),
-    }];
+    };
+    // Seated on the outer walls' outer faces, a quarter of their thickness outside the outline on their axes.
+    roof.imported_faces = gable_roof(&roof, (DVec2::splat(-0.125), DVec2::new(9.125, 7.125)));
+    upper.roofs = vec![roof];
 
     upper
 }

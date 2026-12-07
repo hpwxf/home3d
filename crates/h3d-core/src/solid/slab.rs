@@ -1,14 +1,14 @@
 //! Floor slabs in 3D (journal/D-008): a storey's floor outline less its slab openings, extruded down by its
-//! thickness from the storey's floor.
+//! thickness from the storey's floor; and rooms' floors over them, less the same openings.
 
 use glam::{DVec2, DVec3};
 
-use crate::model::{FloorSlab, SlabOpening};
+use crate::model::{FloorSlab, Level, SlabOpening};
 use crate::plan::Shape;
 use crate::plan::shapes::difference;
 use crate::units::Length;
 
-use super::mesh::{Frame, Mesh, reversed, triangles};
+use super::mesh::{Frame, Mesh, reversed, snapped, triangles};
 use super::{Part, Surface};
 
 /// The floor slab under a level whose floor stands at `elevation`, or `None` when nothing is left of it. A slab
@@ -64,4 +64,54 @@ pub(super) fn floor(
         surface: Surface::Slab,
         mesh,
     })
+}
+
+/// How far, metres, a room's floor lies over its slab's top: as a floor covering would, and enough for the depth
+/// buffer to tell them apart at the distances the orbit fits a house to (D-008, R3).
+const FLOOR_OVER_SLAB: f64 = 0.005;
+
+/// Under this area, square metres, what is left of a room's floor by its voids is a sliver of the booleans.
+const SLIVER: f64 = 1e-6;
+
+/// The floor of every room of `level`, whose floor stands at `elevation`: the room's polygon less the level's slab
+/// openings, which go through the slab under it, just over the slab and facing up.
+pub(super) fn floors(level: &Level, elevation: Length) -> Vec<Part> {
+    let z = elevation.in_metres() + FLOOR_OVER_SLAB;
+    let voids: Vec<Vec<DVec2>> = level
+        .slab_openings
+        .iter()
+        .map(|opening| opening.outline.points().to_vec())
+        .collect();
+    level
+        .rooms
+        .iter()
+        .filter_map(|room| {
+            let mut mesh = Mesh::default();
+            // The booleans also turn a room drawn clockwise, as LH3D draws some, counter-clockwise.
+            let exact: Vec<DVec2> = room
+                .outline
+                .points()
+                .iter()
+                .chain(voids.iter().flatten())
+                .copied()
+                .collect();
+            // A sliver the booleans leave where a room's edge runs along a void's is no floor.
+            for shape in snapped(
+                difference(&[room.outline.points().to_vec()], &voids),
+                &exact,
+            )
+            .into_iter()
+            .filter(|shape| shape.area() > SLIVER)
+            {
+                let triangles = triangles(&shape);
+                let placed: Vec<DVec3> = triangles.points.iter().map(|p| p.extend(z)).collect();
+                mesh.add_placed(&placed, &triangles.indices, DVec3::Z);
+            }
+            (!mesh.is_empty()).then_some(Part {
+                element: Some(room.id),
+                surface: Surface::Floor,
+                mesh,
+            })
+        })
+        .collect()
 }

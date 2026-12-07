@@ -66,5 +66,5 @@ translation always gives the same word. A new term goes here when an entry first
 | reveal | embrasure | the faces of a wall around an opening, across its thickness: jambs, sill and head (D-008) |
 | sill, head | appui, linteau | the bottom and the top of an opening |
 | solid | solide | an element in 3D, as meshes derived from the model; closed for walls and slabs (D-008) |
-| surface (of a solid) | surface | what a part of a solid is (a wall's face, a reveal, a slab, a roof…), for its colour (D-008) |
+| surface (of a solid) | surface | what a part of a solid is (a wall's face, a reveal, a slab, a room's floor, a roof…), for its colour (D-008) |
 | orbit camera, walk camera | caméra orbitale, caméra de visite | turning round the house from outside; walking at eye height through it (D-008) |

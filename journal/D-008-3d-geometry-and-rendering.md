@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-07 (last revision, [R2](#r2)) |
+| **Date** | 2026-12-07 (last revision, [R3](#r3)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/etape-3-3d-view.md` (the step) |
 
 ## 1. Context
@@ -92,7 +92,7 @@ What the 3D view must handle:
 * **3D geometry is derived in `h3d-core`**, in a `solid` module beside `plan`, from a level and its storey's
   elevation; nothing of it is stored (D-003). It is computed when a level changes and cached by the front end.
 * **The core hands over meshes**: per level, a list of parts, each with the `Id` of its element, a **surface** (what
-  it is: a wall's face, a reveal, a wall's top, a slab, a roof, a mesh's part) and its colour when its source gives
+  it is: a wall's face, a reveal, a wall's top, a slab, a room's floor, a roof, a mesh's part) and its colour when its source gives
   one (a mesh's glTF material; the model's materials once D-005 holds them, at 3f), and a mesh: positions in metres in the project's frame (absolute `x`, `y`, and `z` up from the project's zero,
   the level's elevation applied), a normal per vertex, triangles counter-clockwise seen from outside. Hard edges
   keep their own vertices (each face of a wall its own normals).
@@ -123,8 +123,12 @@ What the 3D view must handle:
   no solid, nor have its openings.
 * **Slabs** are a storey's floor outline less the slab openings of that storey's level (D-005's "the floor above or
   below" settled as the storey's own floor, checked against LH3D at 3b), extruded down by the slab's thickness from the
-  storey's elevation; **roofs** are their imported faces (D-005), each planar polygon triangulated in its own plane,
-  until our roof generator exists.
+  storey's elevation; **roofs** are their imported faces (D-005), each planar polygon triangulated in its own plane
+  and drawn on both sides, LH3D's faces not all turning the same way, until our roof generator exists; a **room's
+  floor** is its polygon less its level's slab openings, 5 mm over its storey's slab, facing up, as a floor covering
+  would lie, so the depth buffer tells them apart at the distances the orbit fits a house to; a ceiling is the
+  underside of the slab above, or of the roof, shown when the storey above is: the walk camera will need it (3g)
+  ([R3](#r3)).
 * **Meshes are read with the `gltf` crate**, without default features (only `utils`, for the accessors), in the core:
   objects' meshes from the bundle and from our library, door and window meshes once the importer converts them. A
   spike read the user's project's 11 meshes (22 261 triangles); the crate adds 219 KiB to the wasm (6413 → 6632 KiB,
@@ -230,3 +234,13 @@ lost from both faces (now kept), cuts collapsed by the snap opening a face with 
 and, once tested, slivers along a sloping top where a cut's edge lies on it (the face's booleans now run sheared
 level, a cut on the floor reaching below it). On the user's project, one opening of twelve lies on a wall whose
 sides share no stretch of the axis: it is not cut, until step 4 cleans such walls up.
+
+<a id="r3"></a>
+### R3 — 2026-12-07
+
+Lot 3d. The user's project's roof faces are planar (within 1e-13 m) but do not all turn the same way, and describe
+each roof's whole solid (slopes above and below, edges): they are drawn on both sides rather than oriented. Rooms get
+a floor of their own, for their colour (3f) and for picking, 5 mm over the slab, which a floor at the slab's very top
+would flicker with, and less the slab openings the slab has (its review found floors closing the voids again).
+Ceilings are the underside of the slab above or of the roof, which the default view hides with the storey above
+(D-008's choice of storeys): the walk camera (3g) will show the slab above the storey it walks in.

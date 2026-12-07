@@ -3,6 +3,7 @@
 //! top; a storey's floor slab is its outline less its slab openings, extruded down by its thickness.
 
 mod mesh;
+mod roof;
 mod slab;
 mod wall;
 
@@ -25,6 +26,10 @@ pub enum Surface {
     Reveal,
     /// A floor slab: its top, its bottom and its edges.
     Slab,
+    /// A room's floor, the surface walked on, over its storey's slab.
+    Floor,
+    /// A roof's faces, seen from both sides.
+    Roof,
 }
 
 /// A piece of a level's solids: one surface of one element.
@@ -41,7 +46,7 @@ pub struct Part {
 /// A level's solids, as the 3D view draws them and picking searches them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Solids {
-    /// The parts, walls first, then the floor slab.
+    /// The parts: walls, the floor slab, rooms' floors, roofs.
     pub parts: Vec<Part>,
 }
 
@@ -69,12 +74,14 @@ impl Solids {
     }
 }
 
-/// The solids of `level`, whose floor stands at `elevation`, with the floor slab under it if any: its outline less
-/// the level's slab openings.
+/// The solids of `level`, whose floor stands at `elevation`: its walls, the floor slab under it if any (its outline
+/// less the level's slab openings), its rooms' floors and its roofs.
 #[must_use]
 pub fn level(level: &Level, elevation: Length, floor: Option<&FloorSlab>) -> Solids {
     let mut parts = wall::walls(level, elevation);
     parts.extend(floor.and_then(|floor| slab::floor(floor, &level.slab_openings, elevation)));
+    parts.extend(slab::floors(level, elevation));
+    parts.extend(roof::roofs(level, elevation));
     Solids { parts }
 }
 
@@ -99,7 +106,9 @@ mod tests {
     use super::{Surface, project};
     use crate::geometry::Polygon;
     use crate::id::Id;
-    use crate::model::{Filling, FillingKind, FloorSlab, Leaf, Level, Opening, SlabOpening, Wall};
+    use crate::model::{
+        Filling, FillingKind, FloorSlab, Leaf, Level, Opening, Roof, SlabOpening, Wall,
+    };
     use crate::plan::footprints;
     use crate::sample;
     use crate::units::Length;
@@ -362,20 +371,22 @@ mod tests {
         let all = project(&house);
         for (storey, solids) in house.storeys.iter().zip(&all[1..]) {
             let elevation = storey.elevation.in_metres();
-            let walls_low = storey
+            let walls = storey
                 .level
                 .walls
                 .iter()
                 .flat_map(|wall| solids.of(wall.id))
-                .filter_map(|part| part.mesh.bounds())
-                .map(|(low, _)| low.z)
-                .fold(f64::INFINITY, f64::min);
+                .filter_map(|part| part.mesh.bounds());
+            let (walls_low, walls_high) = walls
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), (low, high)| {
+                    (l.min(low.z), h.max(high.z))
+                });
             assert!(
                 (walls_low - elevation).abs() < 1e-9,
                 "{}: walls from {walls_low}",
                 storey.name
             );
-            let (low, high) = solids.bounds().expect("a storey has solids");
+            let (low, _) = solids.bounds().expect("a storey has solids");
             let thickness = storey
                 .floor
                 .as_ref()
@@ -392,7 +403,7 @@ mod tests {
                 .map(|w| w.height_start.in_metres().max(w.height_end.in_metres()))
                 .fold(0.0, f64::max);
             assert!(
-                (high.z - (elevation + tallest)).abs() < 1e-9,
+                (walls_high - (elevation + tallest)).abs() < 1e-9,
                 "{}: walls to their top",
                 storey.name
             );
@@ -596,6 +607,184 @@ mod tests {
                 .of(south.id)
                 .any(|part| part.surface == Surface::Reveal)
         );
+    }
+
+    /// The sum of the triangles' areas.
+    fn area(mesh: &super::Mesh) -> f64 {
+        mesh.corners()
+            .map(|[a, b, c]| (b - a).cross(c - a).length() / 2.0)
+            .sum()
+    }
+
+    /// A planar polygon's area, by Newell's normal.
+    fn polygon_area(points: &[DVec3]) -> f64 {
+        let n = points.len();
+        (0..n)
+            .map(|i| points[i].cross(points[(i + 1) % n]))
+            .sum::<DVec3>()
+            .length()
+            / 2.0
+    }
+
+    fn roof(faces: Vec<Vec<DVec3>>) -> Roof {
+        Roof {
+            id: fresh(),
+            name: String::new(),
+            outline: Polygon::rectangle(DVec2::ZERO, DVec2::ONE),
+            base: Length::ZERO,
+            sides: Vec::new(),
+            imported_faces: faces,
+        }
+    }
+
+    #[test]
+    fn a_roof_face_is_triangulated_in_its_plane() {
+        // An L-shaped face (concave) on a plane rising at 30° towards +y, its points given clockwise from above.
+        let (sin, cos) = 30_f64.to_radians().sin_cos();
+        let on_slope = |x: f64, d: f64| DVec3::new(x, d * cos, 2.0 + d * sin);
+        let face = vec![
+            on_slope(0.0, 0.0),
+            on_slope(0.0, 3.0),
+            on_slope(1.0, 3.0),
+            on_slope(1.0, 1.0),
+            on_slope(4.0, 1.0),
+            on_slope(4.0, 0.0),
+        ];
+        let level = Level {
+            roofs: vec![roof(vec![face])],
+            ..Level::default()
+        };
+        let id = level.roofs[0].id;
+        let solids = super::level(&level, Length::metres(3.0), None);
+        let parts: Vec<_> = solids.of(id).collect();
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].surface, Surface::Roof);
+        let mesh = &parts[0].mesh;
+        // Both sides, each its whole area: 3 + 3 m² on the slope.
+        assert!((area(mesh) - 2.0 * 6.0).abs() < 1e-9, "{} m²", area(mesh));
+        assert!(mesh.normals_agree());
+        let normal = DVec3::new(0.0, -sin, cos);
+        for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
+            // In the face's plane, raised by the level's elevation.
+            assert!((*p - DVec3::new(0.0, 0.0, 5.0)).dot(normal).abs() < 1e-9);
+            assert!((n.dot(normal).abs() - 1.0).abs() < 1e-9);
+        }
+        assert!(mesh.normals.iter().any(|n| n.dot(normal) > 0.0));
+        assert!(mesh.normals.iter().any(|n| n.dot(normal) < 0.0));
+    }
+
+    #[test]
+    fn every_imported_face_is_drawn() {
+        let house = sample::house();
+        let all = project(&house);
+        let mut faces = 0;
+        for (level, solids) in house.levels().zip(&all) {
+            for roof in &level.roofs {
+                let expected: f64 = roof.imported_faces.iter().map(|f| polygon_area(f)).sum();
+                let drawn: f64 = solids.of(roof.id).map(|part| area(&part.mesh)).sum();
+                assert!(
+                    (drawn - 2.0 * expected).abs() < 1e-9,
+                    "{drawn} m², 2 × {expected} expected"
+                );
+                faces += roof.imported_faces.len();
+            }
+        }
+        assert!(faces > 0, "the sample's roof has its faces");
+        // A face of no area, or of fewer than three points, draws nothing and breaks nothing.
+        let level = Level {
+            roofs: vec![roof(vec![
+                vec![DVec3::ZERO, DVec3::X],
+                vec![DVec3::ZERO, DVec3::X, DVec3::X * 2.0],
+            ])],
+            ..Level::default()
+        };
+        assert_eq!(super::level(&level, Length::ZERO, None).parts, []);
+    }
+
+    #[test]
+    fn a_room_has_its_floor() {
+        let house = sample::house();
+        let all = project(&house);
+        let mut rooms = 0;
+        for (storey, solids) in house.storeys.iter().zip(&all[1..]) {
+            for room in &storey.level.rooms {
+                let floors: Vec<_> = solids
+                    .of(room.id)
+                    .filter(|part| part.surface == Surface::Floor)
+                    .collect();
+                assert_eq!(floors.len(), 1, "room {}", room.name);
+                let mesh = &floors[0].mesh;
+                assert!((area(mesh) - room.area()).abs() < 1e-9);
+                let z = storey.elevation.in_metres();
+                // Just over the slab's top, facing up.
+                assert!(mesh.positions.iter().all(|p| p.z > z && p.z < z + 0.01));
+                assert!(mesh.normals.iter().all(|n| *n == DVec3::Z));
+                assert!(mesh.normals_agree());
+                rooms += 1;
+            }
+        }
+        assert!(rooms >= 3);
+    }
+
+    #[test]
+    fn a_room_over_a_void_has_no_floor_there() {
+        // An L-shaped room drawn clockwise, as LH3D draws them, over a stair void: its floor is the room less the
+        // void, facing up.
+        let room = crate::model::Room {
+            id: fresh(),
+            name: String::new(),
+            outline: Polygon::new(vec![
+                DVec2::new(0.0, 0.0),
+                DVec2::new(0.0, 4.0),
+                DVec2::new(2.0, 4.0),
+                DVec2::new(2.0, 2.0),
+                DVec2::new(5.0, 2.0),
+                DVec2::new(5.0, 0.0),
+            ]),
+        };
+        let level = Level {
+            rooms: vec![room.clone()],
+            slab_openings: vec![SlabOpening {
+                id: fresh(),
+                outline: Polygon::rectangle(DVec2::new(3.0, 0.5), DVec2::new(1.0, 1.0)),
+            }],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::metres(2.7), None);
+        let floor = &solids.of(room.id).next().expect("a floor").mesh;
+        assert!(
+            (area(floor) - (14.0 - 1.0)).abs() < 1e-9,
+            "{} m²",
+            area(floor)
+        );
+        assert!(floor.normals.iter().all(|n| *n == DVec3::Z));
+        assert!(floor.normals_agree());
+        let in_void = |p: &DVec3| {
+            p.x > 3.0 + 1e-9 && p.x < 4.0 - 1e-9 && p.y > 0.5 + 1e-9 && p.y < 1.5 - 1e-9
+        };
+        assert!(!floor.positions.iter().any(in_void));
+    }
+
+    #[test]
+    fn a_roof_face_with_its_first_point_repeated_draws_once() {
+        // LH3D repeats closing points; imported faces are raw points.
+        let square = vec![
+            DVec3::ZERO,
+            DVec3::ZERO,
+            DVec3::X,
+            DVec3::new(1.0, 1.0, 0.0),
+            DVec3::Y,
+            DVec3::ZERO,
+        ];
+        let level = Level {
+            roofs: vec![roof(vec![square])],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::ZERO, None);
+        assert_eq!(solids.parts.len(), 1);
+        let mesh = &solids.parts[0].mesh;
+        assert!((area(mesh) - 2.0).abs() < 1e-12);
+        assert!(mesh.normals_agree());
     }
 
     proptest! {
