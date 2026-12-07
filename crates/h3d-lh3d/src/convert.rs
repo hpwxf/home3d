@@ -525,8 +525,19 @@ impl Importer<'_> {
             1.0
         };
         let position = (origin - wall.start).dot(wall.direction());
+        let points = contour(node.attribute("materialContour").unwrap_or_default());
+        // A mirrored opening: its contour starts at its far end, not at its origin (how LH3D marks a door hung on
+        // the other side).
+        let mirrored = points.first().is_some_and(|first| {
+            let (low, high) = points
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| {
+                    (l.min(p.x), h.max(p.x))
+                });
+            first.x > f64::midpoint(low, high)
+        });
         let outline = Polygon::new(
-            contour(node.attribute("materialContour").unwrap_or_default())
+            points
                 .into_iter()
                 .map(|p| DVec2::new(sense * p.x, p.y + place.location.z))
                 .collect(),
@@ -556,7 +567,7 @@ impl Importer<'_> {
                         leaf: symbol
                             .as_ref()
                             .filter(|_| kind == FillingKind::Door)
-                            .map_or_else(Leaf::default, |symbol| symbol.leaf(sense)),
+                            .map_or_else(Leaf::default, |symbol| symbol.leaf(sense, mirrored)),
                         leaves: symbol.as_ref().map_or(1, Symbol::leaves),
                         sliding: symbol.as_ref().is_some_and(Symbol::sliding),
                     }
@@ -861,16 +872,17 @@ impl Symbol {
         self.name.contains("sliding")
     }
 
-    /// A door's leaf: LH3D's door symbols hang at their right (the filling's `+x`) and open towards their own `+y`;
-    /// a rectangle lying below `y = 0` is the symbol turned over, opening the other way. `sense` is `1` when the
-    /// opening's `+x` runs along its wall, `-1` against it. A mirrored hinge, if LH3D stores one, is not read yet;
-    /// without a rectangle, the default.
-    fn leaf(&self, sense: f64) -> Leaf {
+    /// A door's leaf. LH3D hangs a door at the opening's own `-x` end, at its `+x` end when the opening is
+    /// `mirrored` (its contour starting at its far end), and opens it towards its symbol's `+y`; a rectangle lying
+    /// below `y = 0` is the symbol turned over, opening the other way. `sense` is `1` when the opening's `+x` runs
+    /// along its wall, `-1` against it. Without a rectangle, the default. (Measured on the user's project against
+    /// LH3D's plan: docs/lh3d-format.md.)
+    fn leaf(&self, sense: f64, mirrored: bool) -> Leaf {
         let Some(side) = self.side else {
             return Leaf::default();
         };
         Leaf {
-            hinges: if sense > 0.0 {
+            hinges: if (sense > 0.0) == mirrored {
                 HingeEnd::End
             } else {
                 HingeEnd::Start
@@ -891,15 +903,20 @@ mod tests {
     use super::Symbol;
 
     #[test]
-    fn a_door_symbol_hangs_by_its_side_and_its_opening_s_sense() {
+    fn a_door_symbol_hangs_by_its_side_its_opening_s_sense_and_mirror() {
         let up = Symbol::read("shared_door_1.svg", Some("-0.45,-0.075,0.9,0.975"));
         let down = Symbol::read("shared_door_1.svg", Some("-0.4,-0.875,0.8,0.875"));
         let leaf = |hinges, opens| Leaf { hinges, opens };
-        assert_eq!(up.leaf(1.0), leaf(HingeEnd::End, WallFace::Left));
-        assert_eq!(down.leaf(1.0), leaf(HingeEnd::End, WallFace::Right));
+        // Hinges at the opening's own `-x`, unless it is mirrored; its `+x` along the wall when `sense` is 1.
+        assert_eq!(up.leaf(1.0, false), leaf(HingeEnd::Start, WallFace::Left));
+        assert_eq!(up.leaf(1.0, true), leaf(HingeEnd::End, WallFace::Left));
+        assert_eq!(
+            down.leaf(1.0, false),
+            leaf(HingeEnd::Start, WallFace::Right)
+        );
         // An opening running against its wall: its `+x` is the wall's start, its `+y` the wall's right.
-        assert_eq!(up.leaf(-1.0), leaf(HingeEnd::Start, WallFace::Right));
-        assert_eq!(down.leaf(-1.0), leaf(HingeEnd::Start, WallFace::Left));
+        assert_eq!(up.leaf(-1.0, false), leaf(HingeEnd::End, WallFace::Right));
+        assert_eq!(down.leaf(-1.0, true), leaf(HingeEnd::Start, WallFace::Left));
     }
 
     #[test]
@@ -908,7 +925,7 @@ mod tests {
             let symbol = Symbol::read("Shared_Sliding_Door.svg", rect);
             assert_eq!(symbol.side, None, "{rect:?}");
             assert_eq!((symbol.leaves(), symbol.sliding()), (2, true));
-            assert_eq!(symbol.leaf(1.0), Leaf::default());
+            assert_eq!(symbol.leaf(1.0, false), Leaf::default());
         }
         // Signs glued to the previous number, as LH3D writes them.
         assert_eq!(

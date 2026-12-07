@@ -153,8 +153,9 @@ on the user's project; they now live in D-007, which measures them against LH3D.
 Lot 2d: a door is drawn with its swing, which needs its leaves, its hinge side and the side it opens to. LH3D draws
 a door or window with a 2D symbol of its library (`shared_door_1.svg`, `shared_door_2_eq.svg`,
 `shared_sliding_door.svg`, `shared_win_2.svg`…) placed in the filling's frame: its name gives the leaves and whether
-they slide, and the side its rectangle lies on gives the side a door opens to; its hinges are at the symbol's right.
-A mirrored hinge, if LH3D stores one, is not read yet; a window's symbol shows no swing, so windows take a default.
+they slide, and the side its rectangle lies on gives the side a door opens to; its hinges are at the opening's own
+`-x` end, at its `+x` end when the opening's contour starts at its far end (a mirrored opening). A window's symbol
+shows no swing, so windows take a default.
 The user corrects any opening in the app; the corrections are kept once a project can be saved (step 4). The new
 fields are optional in the bundle: an older bundle reads with one swinging leaf and the default, and the schema
 version stays 1.

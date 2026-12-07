@@ -74,6 +74,11 @@ pub trait Platform: Debug {
     /// Reads a file dropped on the app into `inbox`, now on the desktop, later in a browser, which reads files
     /// only asynchronously; `ctx` is asked to repaint when it arrives.
     fn receive_drop(&self, file: egui::DroppedFileHandle, inbox: &Inbox, ctx: &egui::Context);
+
+    /// Puts `text` on the system clipboard, as egui does where it can.
+    fn copy_text(&self, text: &str, ctx: &egui::Context) {
+        ctx.copy_text(text.to_owned());
+    }
 }
 
 /// A dropped file's name, from the path egui gives (the name alone in a browser).
@@ -175,6 +180,20 @@ impl Platform for Web {
         });
     }
 
+    /// egui's way, the asynchronous clipboard, exists only in a secure context (HTTPS, localhost); on the plain
+    /// HTTP that serves the iPad on the local network, the older `execCommand("copy")` on a hidden text area,
+    /// which browsers still allow right after a tap.
+    fn copy_text(&self, text: &str, ctx: &egui::Context) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        if window.is_secure_context() {
+            ctx.copy_text(text.to_owned());
+        } else if !copy_by_command(&window, text) {
+            web_sys::console::warn_1(&"home3d: the browser refused to copy (not HTTPS)".into());
+        }
+    }
+
     fn receive_drop(&self, file: egui::DroppedFileHandle, inbox: &Inbox, ctx: &egui::Context) {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         wasm_bindgen_futures::spawn_local(async move {
@@ -188,6 +207,40 @@ impl Platform for Web {
             ctx.request_repaint();
         });
     }
+}
+
+/// Copies `text` through a hidden text area and `execCommand("copy")`; whether the browser did.
+#[cfg(target_arch = "wasm32")]
+fn copy_by_command(window: &web_sys::Window, text: &str) -> bool {
+    use wasm_bindgen::JsCast as _;
+    let Some(document) = window.document() else {
+        return false;
+    };
+    let Some(area) = document
+        .create_element("textarea")
+        .ok()
+        .and_then(|element| element.dyn_into::<web_sys::HtmlTextAreaElement>().ok())
+    else {
+        return false;
+    };
+    area.set_value(text);
+    let _ = area.set_attribute("readonly", "");
+    let _ = area.set_attribute("style", "position:fixed;top:0;left:0;opacity:0");
+    let Some(body) = document.body() else {
+        return false;
+    };
+    if body.append_child(&area).is_err() {
+        return false;
+    }
+    area.select();
+    area.set_selection_range(0, u32::try_from(text.len()).unwrap_or(u32::MAX))
+        .ok();
+    let copied = document
+        .dyn_ref::<web_sys::HtmlDocument>()
+        .and_then(|html| html.exec_command("copy").ok())
+        .unwrap_or(false);
+    area.remove();
+    copied
 }
 
 /// The platform this build runs on.

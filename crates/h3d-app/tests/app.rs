@@ -180,6 +180,16 @@ fn a_door_flips_from_the_selection_panel() {
     harness.run();
     let before = hinge(&mut harness);
     harness.get_by_label(&format!("Id: {}", door.short()));
+    harness.get_by_label("Copy id").click();
+    harness.step();
+    assert!(
+        harness
+            .output()
+            .platform_output
+            .commands
+            .contains(&egui::OutputCommand::CopyText(door.short())),
+        "the identifier copied"
+    );
     harness.get_by_label("Hinges: start side");
     harness.get_by_label("Opens to: left face");
     harness.get_by_label("Flip hinges").click();

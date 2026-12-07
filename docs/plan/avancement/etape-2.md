@@ -31,6 +31,15 @@ Plan, alive while the step is open: [`etape-2-plan-view.md`](../etape-2-plan-vie
 
 ## Corrected
 
+* **Doors hung on the wrong jamb** (reported by the user after lot 2d, by identifier): two single doors of three
+  opened to the right side but on the wrong axis. LH3D's plan, zoomed on the three, hangs a door at the opening's
+  own `-x` end, at its `+x` end when the opening is mirrored, which its contour shows by starting at its far end;
+  lot 2d had read the symbol's right as the hinge for all. A unit test covers the four cases of sense and mirror,
+  the fixture's back door is mirrored. The identifier can be copied ("Copy id"): on the desktop once eframe's
+  `clipboard` feature is on (without it, egui kept copies to itself); in a browser through egui over HTTPS or on
+  localhost, and through `execCommand("copy")` on the plain HTTP that `cargo xtask serve` gives the iPad, where the
+  asynchronous clipboard does not exist (`Platform::copy_text`).
+
 * **Walls not selectable** (reported by the user on lot 2f, more often on the web than on the desktop):
   `Drawing::hit` stopped at the walls' merged outline, drawn on top and tied to no element, so a tap within the
   tolerance (8 points) of a wall's faces selected nothing; a wall thinner on screen than twice that could not be

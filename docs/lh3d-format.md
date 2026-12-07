@@ -69,9 +69,11 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   symbol of the plan, an item with `image2Dname` (an SVG of LH3D's library, copied into `Images/`:
   `shared_door_1.svg`, `shared_door_2_eq.svg`, `shared_door_2_g.svg`, `shared_sliding_door.svg`, `shared_win_2.svg`,
   `shared_win_3.svg`, `shared_win_rect.svg`) and `rect` (`x,y,width,height` in the filling's frame, `x` along the
-  opening). A door symbol hangs at its right and opens towards its `+y`; a rectangle lying below `y = 0` is the
-  symbol turned over, opening the other way. The window symbols draw a frame, the glazing and mullions, no swing.
-  Where LH3D keeps a mirrored hinge, if it does, is not known (`flags` differ between doors: 4576, 65792, 66016).
+  opening). A door opens towards its symbol's `+y`; a rectangle lying below `y = 0` is the symbol turned over,
+  opening the other way. Its hinges are at the opening's `-x` end, or at its `+x` end when the opening is mirrored:
+  its `materialContour` then starts at its far end (`F1M1 0 1 2.1 0 2.1 0 0 1 0` rather than `F1M0 0 1 0 1 2.1 0
+  2.1`); found by comparing three single doors with LH3D's plan, `flags` and the scales telling them apart in no way.
+  The window symbols draw a frame, the glazing and mullions, no swing.
 * **RoomSlab**: `materialContour` relative to `place`; `slabType` 0 is the floor (its area is the one LH3D displays),
   1 the ceiling.
 * **Roof**: `customContour` its base outline, `place` `z` its base height in the storey. One `RoofSide` per edge,

@@ -69,9 +69,9 @@ fn openings_sit_in_their_walls() {
 #[test]
 fn openings_hang_as_their_lh3d_symbol_shows() {
     use h3d_core::model::{HingeEnd, WallFace};
-    // LH3D draws a door with a symbol whose hinges are at its right, in the opening's own frame, and whose leaf
-    // opens towards the side its rectangle lies on (docs/lh3d-format.md). The fixture's front door opens into the
-    // house, its back door out of it; its window has two leaves.
+    // LH3D hangs a door at the opening's own `-x`, at its `+x` when the opening is mirrored (its contour starts at
+    // its far end), and opens it towards the side its symbol's rectangle lies on (docs/lh3d-format.md). The
+    // fixture's front door opens into the house, its back door, mirrored, out of it; its window has two leaves.
     let imported = fixture();
     let ground = &imported.bundle.project.storeys[0].level;
     let named = |name: &str| {
@@ -89,7 +89,7 @@ fn openings_hang_as_their_lh3d_symbol_shows() {
             front.leaves,
             front.sliding
         ),
-        (HingeEnd::End, WallFace::Left, 1, false)
+        (HingeEnd::Start, WallFace::Left, 1, false)
     );
     let back = &named("Back door").filling;
     assert_eq!(

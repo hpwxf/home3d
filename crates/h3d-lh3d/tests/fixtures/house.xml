@@ -109,7 +109,7 @@
 										</_0>
 									</openingFillings>
 								</_5>
-								<_9 class="Opening" GUID="{00000000-0000-4000-8000-000000000062}" materialContour="F1M0 0 0.8 0 0.8 2.0 0 2.0 0 0" thickness="0.2">
+								<_9 class="Opening" GUID="{00000000-0000-4000-8000-000000000062}" materialContour="F1M0.8 0 0.8 2.0 0 2.0 0 0 0.8 0" thickness="0.2">
 									<!-- Listed by no wall, as LH3D sometimes writes them: found in the north wall by geometry. -->
 									<place location="5,6,0" direction="0,0,1,1.9470718e-07" />
 									<openingFillings count="1">

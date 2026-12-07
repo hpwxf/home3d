@@ -247,7 +247,13 @@ impl App {
         };
         ui.separator();
         ui.heading(title);
-        ui.label(format!("Id: {}", id.short()));
+        ui.horizontal(|ui| {
+            ui.add(egui::Label::new(format!("Id: {}", id.short())).selectable(true));
+            // A browser lets a page write the clipboard only over HTTPS or on localhost.
+            if ui.button("Copy id").clicked() {
+                self.platform.copy_text(&id.short(), ui.ctx());
+            }
+        });
         for line in lines {
             ui.label(line);
         }
