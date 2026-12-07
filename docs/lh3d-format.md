@@ -107,8 +107,28 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
 * the points are in the object's frame, `z` up; the furniture's 3D item adds a `location`, `direction` and `scale`,
   and the object's `place` a scale.
 
+## Materials (`Materials/scripts/*.mat_json`)
+
+* Ogre-Next HLMS JSON: `samplers`, `macroblocks`, `blendblocks`, and `pbs`, the datablocks, each named by a GUID.
+  A datablock has its library name (`li3d_names`, quoted: `"Glass/Light_blue"`), a `diffuse` with its `value` (an
+  RGB multiplier) and often a `texture` (a path under `Materials/textures/`, its case not always the file's), a
+  `transparency` (`value`, and `mode`: `None`, `Transparent` or `Fade` for glass), `normal`, `roughness`,
+  `metalness`, and for walls a `li3d_tilesize` (the texture's size, metres).
+* An element names its materials in its `materials` child, `_0`, `_1`…: a datablock's GUID, or a library name not
+  in the file (`fx/9001_cream_matte_paint`). Read so far (lot 3f), some of it a guess to check against LH3D:
+  * a `Wall` has ten slots: `_0`, `_1`, `_2`, `_3`, `_4` taken as its left face, right face, start, end and top (the
+    top is brick on the walls LH3D shows with a red coping); `_3` not read, its ends taking `_2`; `_5` to `_9`, all
+    one paint on the user's project, not understood; which of `_0` and `_1` is which face is not settled, most walls
+    having the same material on both;
+  * a `RoomSlab`'s `_0` taken as its floor (`_1` differs on one floor of the user's project: not settled); a
+    `BuildingSlab`'s `_0`, `_1`, `_2` taken as its top, edge and underside;
+  * a `RoofSide`'s `_0` its covering (slate, asphalt, or render on gables), `_1` its inside, `_2` to `_4` wood and
+    tiles of its edges; its faces (`roofFaces`) have a `kind`: 2 and 3 only on sloped sides, 4 and 5 the large
+    vertical faces of gables, taken as their outside (`_0`) and inside (`_1`), the others as edges (`_2`);
+  * a piece of furniture's, a door's or a window's slot `_i` dresses its mesh's submesh `i`, whose own material
+    names a library material (`BaseWhite`, or a GUID not in the file).
+
 ## Not yet understood
 
-* Materials (`Materials/scripts/*.mat_json`, Ogre-Next HLMS): not read yet; meshes get a plain material.
 * `flags` bit fields, `wallType`, `slabType` beyond 0 and 1, roof side kinds beyond 0 and 1.
 * The frame of a roof face's `matrix4` and `polyContour`.

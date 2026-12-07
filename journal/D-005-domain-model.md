@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-07 (last revision, [R3](#r3)) |
+| **Date** | 2026-12-07 (last revision, [R4](#r4)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
 | **Changes** | lot 1a; the model's code at 1b |
@@ -77,6 +77,11 @@ GUIDs.
   (`Length`, `Angle`); points are `glam::DVec2` / `DVec3`.
 * **Identifiers**: `Id`, 128 bits, written as a UUID; the importer keeps LH3D's GUIDs, so re-importing finds the same
   elements.
+* **Materials** ([R4](#r4)): the project holds a table of materials, each an identifier (LH3D's datablock GUID, so
+  a re-import finds the same), a name and a colour (linear RGBA, its alpha the opacity, below 1 for glass). An
+  element names the materials of its surfaces: a wall its left and right faces, its top and its ends; a room its
+  floor; a floor slab its top, its edge and its underside; each imported roof face its own. A mesh's parts carry
+  their colours in their `.glb`. A material named and not in the table draws in the front end's palette.
 * **Elements of a level**:
   * `Wall`: start and end points of its axis, thickness centred on the axis, top height at start and end (linear; a
     middle control point off that line is reported by the importer);
@@ -170,3 +175,11 @@ its own place in the storey; the importer bakes it into the opening's frame inst
 opening when it is moved (step 4). A mesh shows LH3D's hanging: flipping a leaf in the app (R2) leaves it as it is,
 until our own door and window assets (step 5). A slab opening cuts its own storey's floor, as D-008 settled at 3b;
 the user's project shows some under rooms of the same storey, left to be corrected by hand (step 4).
+
+<a id="r4"></a>
+### R4 — 2026-12-07
+
+Lot 3f: the 3D view is coloured after LH3D's materials. LH3D keeps them as HLMS datablocks named by GUID, which its
+elements name per surface; the model keeps a table of them (name, colour, opacity) and the elements' references, so
+that a re-import or an edit keeps them, and textures can join them (3k). An imported roof face becomes a polygon and
+its material. The bundle's schema goes to 2: reading an older bundle is not a goal (the user's answer, 2026-12-07).

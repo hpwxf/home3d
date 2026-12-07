@@ -24,6 +24,62 @@ pub struct Project {
     pub site: Level,
     /// The building's storeys, ordered upwards.
     pub storeys: Vec<Storey>,
+    /// The materials the elements name (journal/D-005, R4).
+    #[serde(default)]
+    pub materials: Vec<Material>,
+}
+
+/// A material: what a surface is made of, as the 3D view colours it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Material {
+    /// Its identifier: LH3D's datablock GUID for an imported one, so that a re-import finds the same.
+    pub id: Id,
+    /// Its name, as LH3D's library gives it ("Matte paint/9001 cream").
+    pub name: String,
+    /// Its colour, its alpha the opacity: below 1, the surface is seen through (glass).
+    pub colour: Colour,
+}
+
+/// A colour in linear RGB, as light adds up, with its opacity; each channel from 0 to 1. A front end encodes it for
+/// its screen (sRGB) once, at the border.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Colour {
+    /// Red, linear.
+    pub r: f32,
+    /// Green, linear.
+    pub g: f32,
+    /// Blue, linear.
+    pub b: f32,
+    /// Opacity: 1 opaque, 0 invisible.
+    pub a: f32,
+}
+
+impl Colour {
+    /// The colour of linear channels `[r, g, b, a]`.
+    #[must_use]
+    pub const fn linear([r, g, b, a]: [f32; 4]) -> Self {
+        Self { r, g, b, a }
+    }
+
+    /// Its channels, `[r, g, b, a]`, linear.
+    #[must_use]
+    pub const fn to_array(self) -> [f32; 4] {
+        [self.r, self.g, self.b, self.a]
+    }
+
+    /// Whether it is seen through.
+    #[must_use]
+    pub fn is_see_through(self) -> bool {
+        self.a < 1.0
+    }
+}
+
+impl Project {
+    /// The material with this identifier, if the project holds it.
+    #[must_use]
+    pub fn material(&self, id: Id) -> Option<&Material> {
+        self.materials.iter().find(|material| material.id == id)
+    }
 }
 
 /// A storey of the building.
@@ -50,6 +106,20 @@ pub struct FloorSlab {
     pub outline: Polygon,
     /// Its thickness, downwards from the storey's elevation.
     pub thickness: Length,
+    /// The materials of its surfaces.
+    #[serde(default)]
+    pub materials: SlabMaterials,
+}
+
+/// The materials of a floor slab's surfaces, each a [`Material`]'s identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SlabMaterials {
+    /// Its top, under the rooms' floors.
+    pub top: Option<Id>,
+    /// Its edge, round its outline and its voids.
+    pub edge: Option<Id>,
+    /// Its underside: the ceiling of the storey below.
+    pub under: Option<Id>,
 }
 
 /// The elements of one level (the site or a storey).
@@ -88,6 +158,22 @@ pub struct Wall {
     pub height_start: Length,
     /// The top's height above the level's floor at the end.
     pub height_end: Length,
+    /// The materials of its surfaces.
+    #[serde(default)]
+    pub materials: WallMaterials,
+}
+
+/// The materials of a wall's surfaces, each a [`Material`]'s identifier; sides as [`WallFace`] names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct WallMaterials {
+    /// Its left face, and the reveals of its openings.
+    pub left: Option<Id>,
+    /// Its right face.
+    pub right: Option<Id>,
+    /// Its top.
+    pub top: Option<Id>,
+    /// Its ends, at the joins.
+    pub ends: Option<Id>,
 }
 
 impl Wall {
@@ -257,6 +343,9 @@ pub struct Room {
     pub name: String,
     /// The floor's outline in plan.
     pub outline: Polygon,
+    /// Its floor's material, a [`Material`]'s identifier.
+    #[serde(default)]
+    pub floor: Option<Id>,
 }
 
 impl Room {
@@ -290,8 +379,17 @@ pub struct Roof {
     /// One per edge of the outline, in the same order.
     pub sides: Vec<RoofSide>,
     /// The faces LH3D computed, kept until our roof generator exists (journal/D-005): an imported shape, read-only,
-    /// dropped the first time the roof is edited. Points in plan `x`, `y`, and height above the level's floor.
-    pub imported_faces: Vec<Vec<DVec3>>,
+    /// dropped the first time the roof is edited.
+    pub imported_faces: Vec<RoofFace>,
+}
+
+/// A face of a roof as LH3D computed it: a planar polygon and its material (journal/D-005, R4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoofFace {
+    /// Its points: plan `x`, `y`, and height above the level's floor.
+    pub points: Vec<DVec3>,
+    /// Its material, a [`Material`]'s identifier.
+    pub material: Option<Id>,
 }
 
 /// How a roof rises from one edge of its outline.
@@ -406,8 +504,9 @@ impl Project {
         std::iter::once(&self.site).chain(self.storeys.iter().map(|storey| &storey.level))
     }
 
-    /// What breaks the model's invariants: duplicate identifiers, an opening without its wall or outside it, a
-    /// polygon that is not simple, a non-positive size, an opacity outside `[0, 1]`.
+    /// What breaks the model's invariants: duplicate identifiers (materials' included), an opening without its wall
+    /// or outside it, a polygon that is not simple, a non-positive size, an opacity or a material's colour outside
+    /// `[0, 1]` (or not a number).
     #[must_use]
     pub fn validate(&self) -> Vec<Issue> {
         let mut issues = Vec::new();
@@ -420,6 +519,20 @@ impl Project {
                 });
             }
         };
+        for material in &self.materials {
+            once(material.id, &mut issues);
+            if !material
+                .colour
+                .to_array()
+                .iter()
+                .all(|c| (0.0..=1.0).contains(c))
+            {
+                issues.push(issue(
+                    material.id,
+                    "a material's colour and opacity must lie within [0, 1]",
+                ));
+            }
+        }
         for storey in &self.storeys {
             once(storey.id, &mut issues);
             if storey.height <= Length::ZERO {
@@ -563,6 +676,17 @@ mod tests {
             (flipped.hinges, flipped.opens),
             (super::HingeEnd::End, super::WallFace::Right)
         );
+    }
+
+    #[test]
+    fn a_material_twice_or_out_of_range_is_an_issue() {
+        let mut house = sample::house();
+        let mut twice = house.materials[0].clone();
+        twice.colour.r = f32::NAN;
+        house.materials.push(twice);
+        let issues = house.validate();
+        assert_eq!(issues.len(), 2, "{issues:?}");
+        assert!(issues.iter().all(|i| i.element == house.materials[0].id));
     }
 
     #[test]

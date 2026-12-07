@@ -250,7 +250,7 @@ mod tests {
             objects: vec![object(Some("meshes/o.glb"), DVec3::ZERO, 0.0, DVec3::ONE)],
             ..Level::default()
         };
-        solid::level(&level, Length::ZERO, None, &files).parts
+        solid::level(&level, Length::ZERO, None, &files, &[]).parts
     }
 
     #[test]
@@ -294,7 +294,7 @@ mod tests {
             ..Level::default()
         };
         assert_eq!(
-            solid::level(&level, Length::ZERO, None, &BTreeMap::new())
+            solid::level(&level, Length::ZERO, None, &BTreeMap::new(), &[])
                 .parts
                 .len(),
             1
@@ -325,11 +325,14 @@ mod tests {
             )],
             ..Level::default()
         };
-        let solids = solid::level(&level, Length::metres(3.0), None, &files);
+        let solids = solid::level(&level, Length::metres(3.0), None, &files, &[]);
         let parts: Vec<_> = solids.of(Id::from_u128(7)).collect();
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].surface, Surface::Mesh);
-        assert_eq!(parts[0].colour, Some([0.5, 0.25, 0.125, 1.0]));
+        assert_eq!(
+            parts[0].colour,
+            Some(crate::model::Colour::linear([0.5, 0.25, 0.125, 1.0]))
+        );
         let mesh = &parts[0].mesh;
         // glTF's cube, `y` up, is ours from `y` -1 to 0, `z` up; turned a quarter round, moved, on a storey at 3 m.
         let (low, high) = mesh.bounds().expect("a cube");
@@ -353,7 +356,7 @@ mod tests {
             ],
             ..Level::default()
         };
-        let solids = solid::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = solid::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         let boxes: Vec<_> = solids
             .parts
             .iter()
@@ -381,6 +384,7 @@ mod tests {
             thickness: Length::metres(0.2),
             height_start: Length::metres(2.5),
             height_end: Length::metres(2.5),
+            materials: crate::model::WallMaterials::default(),
         };
         let opening = Opening {
             id: Id::from_u128(2),
@@ -402,7 +406,7 @@ mod tests {
             openings: vec![opening],
             ..Level::default()
         };
-        let solids = solid::level(&level, Length::metres(2.0), None, &files);
+        let solids = solid::level(&level, Length::metres(2.0), None, &files, &[]);
         let parts: Vec<_> = solids.of(Id::from_u128(2)).collect();
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].surface, Surface::Mesh);

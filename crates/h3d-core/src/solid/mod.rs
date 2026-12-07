@@ -16,16 +16,18 @@ use glam::DVec3;
 pub use mesh::Mesh;
 
 use crate::id::Id;
-use crate::model::{FloorSlab, Level, Project, WallFace};
+use crate::model::{Colour, FloorSlab, Level, Material, Project, WallFace};
 use crate::units::Length;
 
-/// What a part of a solid is, for the front end's palette and, later, the model's materials.
+/// What a part of a solid is: for the front end's palette, where the model gives the part no colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
     /// A wall's face along its axis, on one side.
     WallFace(WallFace),
-    /// The rest of a wall's outside: its ends at the joins, its top and its bottom.
+    /// A wall's ends at the joins, and its bottom.
     WallEdge,
+    /// A wall's top.
+    WallTop,
     /// The faces of a wall around its openings, across its thickness: jambs, sills and heads.
     Reveal,
     /// A floor slab: its top, its bottom and its edges.
@@ -45,9 +47,9 @@ pub struct Part {
     pub element: Option<Id>,
     /// What it is.
     pub surface: Surface,
-    /// Its colour, linear RGBA, when its source gives one (a mesh's material); the front end's palette by surface
+    /// Its colour, when its source gives one (the model's material, a mesh's); the front end's palette by surface
     /// otherwise.
-    pub colour: Option<[f32; 4]>,
+    pub colour: Option<Colour>,
     /// Its triangles.
     pub mesh: Mesh,
 }
@@ -85,33 +87,54 @@ impl Solids {
 
 /// The solids of `level`, whose floor stands at `elevation`: its walls, the floor slab under it if any (its outline
 /// less the level's slab openings), its rooms' floors, its roofs, and its objects', doors' and windows' meshes read
-/// from `files` (the bundle's).
+/// from `files` (the bundle's); coloured after `materials` (the project's).
 #[must_use]
 pub fn level(
     level: &Level,
     elevation: Length,
     floor: Option<&FloorSlab>,
     files: &BTreeMap<String, Vec<u8>>,
+    materials: &[Material],
 ) -> Solids {
-    let mut parts = wall::walls(level, elevation);
-    parts.extend(floor.and_then(|floor| slab::floor(floor, &level.slab_openings, elevation)));
-    parts.extend(slab::floors(level, elevation));
-    parts.extend(roof::roofs(level, elevation));
+    let colours = Colours(materials);
+    let mut parts = wall::walls(level, elevation, colours);
+    if let Some(floor) = floor {
+        parts.extend(slab::floor(floor, &level.slab_openings, elevation, colours));
+    }
+    parts.extend(slab::floors(level, elevation, colours));
+    parts.extend(roof::roofs(level, elevation, colours));
     parts.extend(meshes::meshes(level, elevation, files));
     Solids { parts }
+}
+
+/// The colours of a project's materials, by identifier: what a part names and the project does not hold has none.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Colours<'a>(&'a [Material]);
+
+impl Colours<'_> {
+    /// The colour of the material `id` names, if any.
+    pub(crate) fn of(self, id: Option<crate::id::Id>) -> Option<Colour> {
+        let id = id?;
+        self.0
+            .iter()
+            .find(|material| material.id == id)
+            .map(|material| material.colour)
+    }
 }
 
 /// The solids of every level, in [`Project::levels`]' order: the site, then the storeys upwards, the meshes read from
 /// `files` (the bundle's).
 #[must_use]
 pub fn project(project: &Project, files: &BTreeMap<String, Vec<u8>>) -> Vec<Solids> {
-    std::iter::once(level(&project.site, Length::ZERO, None, files))
+    let materials = &project.materials;
+    std::iter::once(level(&project.site, Length::ZERO, None, files, materials))
         .chain(project.storeys.iter().map(|storey| {
             level(
                 &storey.level,
                 storey.elevation,
                 storey.floor.as_ref(),
                 files,
+                materials,
             )
         }))
         .collect()
@@ -227,6 +250,19 @@ mod tests {
         }
     }
 
+    /// A level's floor slab: all its parts as one mesh.
+    fn slab_of(solids: &super::Solids) -> super::Mesh {
+        let mut mesh = super::Mesh::default();
+        for part in solids
+            .parts
+            .iter()
+            .filter(|part| part.surface == Surface::Slab)
+        {
+            mesh.append(&part.mesh);
+        }
+        mesh
+    }
+
     /// A wall's whole solid: all its parts as one mesh.
     fn whole(solids: &super::Solids, wall: Id) -> super::Mesh {
         let mut mesh = super::Mesh::default();
@@ -252,6 +288,7 @@ mod tests {
             thickness: Length::metres(thickness),
             height_start: Length::metres(heights[0]),
             height_end: Length::metres(heights[1]),
+            materials: crate::model::WallMaterials::default(),
         }
     }
 
@@ -329,7 +366,7 @@ mod tests {
     #[test]
     fn a_wall_has_its_two_faces() {
         let level = ring(5.0, 4.0, 0.2, [2.5, 2.5]);
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         for wall in &level.walls {
             let surfaces: Vec<_> = solids.of(wall.id).map(|part| part.surface).collect();
             assert!(surfaces.contains(&Surface::WallFace(crate::model::WallFace::Left)));
@@ -355,13 +392,9 @@ mod tests {
                 .floor
                 .as_ref()
                 .expect("the sample's storeys have floors");
-            let slabs: Vec<_> = solids
-                .parts
-                .iter()
-                .filter(|part| part.surface == Surface::Slab)
-                .collect();
-            assert_eq!(slabs.len(), 1, "one slab for {}", storey.name);
-            let slab = &slabs[0].mesh;
+            // Its top, edge and underside, one solid together.
+            let slab = &slab_of(solids);
+            assert!(!slab.is_empty(), "a slab for {}", storey.name);
             assert_closed(slab, "slab");
             let voids: f64 = storey
                 .level
@@ -391,6 +424,7 @@ mod tests {
         let floor = FloorSlab {
             outline: Polygon::rectangle(DVec2::ZERO, DVec2::new(6.0, 4.0)),
             thickness: Length::metres(0.2),
+            materials: crate::model::SlabMaterials::default(),
         };
         let level = Level {
             slab_openings: vec![SlabOpening {
@@ -399,8 +433,14 @@ mod tests {
             }],
             ..Level::default()
         };
-        let solids = super::level(&level, Length::metres(3.0), Some(&floor), &BTreeMap::new());
-        let slab = &solids.parts[0].mesh;
+        let solids = super::level(
+            &level,
+            Length::metres(3.0),
+            Some(&floor),
+            &BTreeMap::new(),
+            &[],
+        );
+        let slab = &slab_of(&solids);
         assert_closed(slab, "slab");
         assert!((slab.volume() - (24.0 - 2.0) * 0.2).abs() < 1e-9);
         // A vertical ray through the void meets nothing.
@@ -462,11 +502,11 @@ mod tests {
             ..Level::default()
         };
         assert_eq!(
-            super::level(&level, Length::ZERO, None, &BTreeMap::new()).parts,
+            super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]).parts,
             []
         );
         assert_eq!(
-            super::level(&Level::default(), Length::ZERO, None, &BTreeMap::new()).parts,
+            super::level(&Level::default(), Length::ZERO, None, &BTreeMap::new(), &[]).parts,
             []
         );
     }
@@ -500,7 +540,7 @@ mod tests {
             openings: vec![door],
             ..Level::default()
         };
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         let mesh = whole(&solids, lone.id);
         assert_closed(&mesh, "wall with a door");
         assert!((mesh.volume() - (5.0 * 0.2 * 2.5 - 0.9 * 2.1 * 0.2)).abs() < 1e-9);
@@ -545,7 +585,7 @@ mod tests {
             level.openings.push(opening(&south, -0.5, 1.5, 0.9, 2.1));
             level
         };
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         assert_walls_hold_their_footprints_less_openings(&level, &solids);
         // The west wall loses the corner's share of the cut too.
         let west = whole(&solids, level.walls[3].id);
@@ -563,7 +603,7 @@ mod tests {
             walls: vec![lone.clone()],
             ..Level::default()
         };
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         let mesh = whole(&solids, lone.id);
         assert_closed(&mesh, "wall cut in two");
         assert!((mesh.volume() - 3.0 * 0.2 * 2.0).abs() < 1e-9);
@@ -583,7 +623,7 @@ mod tests {
             walls: vec![lone.clone()],
             ..Level::default()
         };
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         let mesh = whole(&solids, lone.id);
         assert_closed(&mesh, "wall open at its top");
         assert!((mesh.volume() - (4.0 * 0.2 * 2.5 - 1.0 * 1.5 * 0.2)).abs() < 1e-9);
@@ -623,7 +663,7 @@ mod tests {
             walls: vec![lone.clone()],
             ..Level::default()
         };
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         let mesh = whole(&solids, lone.id);
         assert_closed(&mesh, "wall with a panel");
         let cut = 3.0 * 1.6 - 2.0 * 1.0;
@@ -648,7 +688,7 @@ mod tests {
                 ..Level::default()
             };
             let mesh = whole(
-                &super::level(&level, Length::ZERO, None, &BTreeMap::new()),
+                &super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]),
                 lone.id,
             );
             assert_closed(&mesh, "wall with a sliver of a cut");
@@ -660,7 +700,7 @@ mod tests {
         level
             .openings
             .push(opening(&south, -1.0, 1.15 + 5e-7, 0.9, 2.1));
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         assert_walls_hold_their_footprints_less_openings(&level, &solids);
     }
 
@@ -688,7 +728,13 @@ mod tests {
             outline: Polygon::rectangle(DVec2::ZERO, DVec2::ONE),
             base: Length::ZERO,
             sides: Vec::new(),
-            imported_faces: faces,
+            imported_faces: faces
+                .into_iter()
+                .map(|points| crate::model::RoofFace {
+                    points,
+                    material: None,
+                })
+                .collect(),
         }
     }
 
@@ -710,7 +756,7 @@ mod tests {
             ..Level::default()
         };
         let id = level.roofs[0].id;
-        let solids = super::level(&level, Length::metres(3.0), None, &BTreeMap::new());
+        let solids = super::level(&level, Length::metres(3.0), None, &BTreeMap::new(), &[]);
         let parts: Vec<_> = solids.of(id).collect();
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].surface, Surface::Roof);
@@ -735,7 +781,11 @@ mod tests {
         let mut faces = 0;
         for (level, solids) in house.levels().zip(&all) {
             for roof in &level.roofs {
-                let expected: f64 = roof.imported_faces.iter().map(|f| polygon_area(f)).sum();
+                let expected: f64 = roof
+                    .imported_faces
+                    .iter()
+                    .map(|f| polygon_area(&f.points))
+                    .sum();
                 let drawn: f64 = solids.of(roof.id).map(|part| area(&part.mesh)).sum();
                 assert!(
                     (drawn - 2.0 * expected).abs() < 1e-9,
@@ -754,7 +804,7 @@ mod tests {
             ..Level::default()
         };
         assert_eq!(
-            super::level(&level, Length::ZERO, None, &BTreeMap::new()).parts,
+            super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]).parts,
             []
         );
     }
@@ -799,6 +849,7 @@ mod tests {
                 DVec2::new(5.0, 2.0),
                 DVec2::new(5.0, 0.0),
             ]),
+            floor: None,
         };
         let level = Level {
             rooms: vec![room.clone()],
@@ -808,7 +859,7 @@ mod tests {
             }],
             ..Level::default()
         };
-        let solids = super::level(&level, Length::metres(2.7), None, &BTreeMap::new());
+        let solids = super::level(&level, Length::metres(2.7), None, &BTreeMap::new(), &[]);
         let floor = &solids.of(room.id).next().expect("a floor").mesh;
         assert!(
             (area(floor) - (14.0 - 1.0)).abs() < 1e-9,
@@ -838,7 +889,7 @@ mod tests {
             roofs: vec![roof(vec![square])],
             ..Level::default()
         };
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         assert_eq!(solids.parts.len(), 1);
         let mesh = &solids.parts[0].mesh;
         assert!((area(mesh) - 2.0).abs() < 1e-12);
@@ -885,7 +936,7 @@ mod tests {
             ..Level::default()
         };
         let mesh = whole(
-            &super::level(&level, Length::ZERO, None, &BTreeMap::new()),
+            &super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]),
             lone.id,
         );
         assert_closed(&mesh, "wall with an arch");
@@ -916,7 +967,7 @@ mod tests {
         let south = level.walls[0].clone();
         level.walls.push(stem.clone());
         level.openings.push(opening(&south, 2.5, 1.0, 0.9, 2.1));
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         let mesh = whole(&solids, stem.id);
         assert_closed(&mesh, "stem");
         let footprint = footprints(&level.walls)
@@ -944,7 +995,7 @@ mod tests {
             openings: vec![door],
             ..Level::default()
         };
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         for wall in [&thin, &thick] {
             let mesh = whole(&solids, wall.id);
             assert_closed(&mesh, "wall");
@@ -972,7 +1023,7 @@ mod tests {
             opening(&walls[1], 3.2, 1.2, 0.8, 2.9),
             opening(&walls[3], 1.0, 0.8, 1.0, 2.2),
         ];
-        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
         let step = 0.0025;
         for footprint in footprints(&level.walls) {
             let wall = level.wall(footprint.wall).expect("a wall");
@@ -1051,6 +1102,155 @@ mod tests {
         inside
     }
 
+    /// A material of one colour, `seed` telling them apart.
+    fn material(seed: u128, colour: [f32; 4]) -> crate::model::Material {
+        crate::model::Material {
+            id: Id::from_u128(1000 + seed),
+            name: format!("material {seed}"),
+            colour: crate::model::Colour::linear(colour),
+        }
+    }
+
+    #[test]
+    fn a_wall_s_faces_are_coloured_after_its_materials() {
+        let materials = vec![
+            material(1, [1.0, 0.0, 0.0, 1.0]),
+            material(2, [0.0, 1.0, 0.0, 1.0]),
+            material(3, [0.0, 0.0, 1.0, 1.0]),
+            material(4, [0.5, 0.5, 0.5, 1.0]),
+        ];
+        let mut lone = wall([0.0, 0.0], [4.0, 0.0], 0.2, [2.5, 2.5]);
+        lone.materials = crate::model::WallMaterials {
+            left: Some(materials[0].id),
+            right: Some(materials[1].id),
+            top: Some(materials[2].id),
+            ends: Some(materials[3].id),
+        };
+        let level = Level {
+            openings: vec![opening(&lone, 1.0, 1.0, 0.9, 2.1)],
+            walls: vec![lone.clone()],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &materials);
+        let colour_of = |surface: Surface| {
+            solids
+                .of(lone.id)
+                .find(|part| part.surface == surface)
+                .map(|part| part.colour)
+                .expect("a part of that surface")
+        };
+        assert_eq!(
+            colour_of(Surface::WallFace(crate::model::WallFace::Left)),
+            Some(materials[0].colour)
+        );
+        assert_eq!(
+            colour_of(Surface::WallFace(crate::model::WallFace::Right)),
+            Some(materials[1].colour)
+        );
+        assert_eq!(colour_of(Surface::WallTop), Some(materials[2].colour));
+        assert_eq!(colour_of(Surface::WallEdge), Some(materials[3].colour));
+        assert_eq!(colour_of(Surface::Reveal), Some(materials[0].colour));
+        // A material the project does not hold: the palette.
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
+        assert!(solids.of(lone.id).all(|part| part.colour.is_none()));
+    }
+
+    #[test]
+    fn floors_slabs_and_roofs_take_their_materials() {
+        let house = sample::house();
+        let all = project(&house, &BTreeMap::new());
+        let colour = |id: Option<Id>| id.and_then(|id| house.material(id)).map(|m| m.colour);
+        let mut checked = 0;
+        for (storey, solids) in house.storeys.iter().zip(&all[1..]) {
+            for room in &storey.level.rooms {
+                let floor = solids.of(room.id).next().expect("a floor");
+                assert_eq!(floor.colour, colour(room.floor));
+                assert!(
+                    floor.colour.is_some(),
+                    "the sample's floors have their material"
+                );
+                checked += 1;
+            }
+            for roof in &storey.level.roofs {
+                for part in solids.of(roof.id) {
+                    assert!(part.colour.is_some());
+                    assert!(
+                        roof.imported_faces
+                            .iter()
+                            .any(|f| colour(f.material) == part.colour)
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 3);
+        // A slab's top, edge and underside.
+        let slab = FloorSlab {
+            outline: Polygon::rectangle(DVec2::ZERO, DVec2::new(4.0, 3.0)),
+            thickness: Length::metres(0.2),
+            materials: crate::model::SlabMaterials {
+                top: Some(Id::from_u128(1001)),
+                edge: Some(Id::from_u128(1002)),
+                under: Some(Id::from_u128(1003)),
+            },
+        };
+        let materials = vec![
+            material(1, [1.0, 0.0, 0.0, 1.0]),
+            material(2, [0.0, 1.0, 0.0, 1.0]),
+            material(3, [0.0, 0.0, 1.0, 1.0]),
+        ];
+        let solids = super::level(
+            &Level::default(),
+            Length::ZERO,
+            Some(&slab),
+            &BTreeMap::new(),
+            &materials,
+        );
+        let slab_parts: Vec<_> = solids
+            .parts
+            .iter()
+            .filter(|p| p.surface == Surface::Slab)
+            .collect();
+        assert_eq!(slab_parts.len(), 3);
+        // The top faces up, the edge sideways, the underside down: each in its material.
+        let facing: [fn(&DVec3) -> bool; 3] =
+            [|n| n.z > 0.99, |n| n.z.abs() < 1e-9, |n| n.z < -0.99];
+        for ((part, expected), faces) in slab_parts.iter().zip(&materials).zip(facing) {
+            assert_eq!(part.colour, Some(expected.colour));
+            assert!(
+                part.mesh.normals.iter().all(faces),
+                "{:?}",
+                part.mesh.normals[0]
+            );
+        }
+        // A roof of two materials: a part each.
+        let mut two = roof(vec![
+            vec![DVec3::ZERO, DVec3::X, DVec3::new(1.0, 1.0, 0.5)],
+            vec![
+                DVec3::Z,
+                DVec3::new(1.0, 0.0, 1.0),
+                DVec3::new(1.0, 1.0, 1.5),
+            ],
+        ]);
+        two.imported_faces[0].material = Some(materials[0].id);
+        two.imported_faces[1].material = Some(materials[1].id);
+        let roofed = Level {
+            roofs: vec![two],
+            ..Level::default()
+        };
+        let roofs = super::level(&roofed, Length::ZERO, None, &BTreeMap::new(), &materials);
+        let colours: Vec<_> = roofs.parts.iter().map(|part| part.colour).collect();
+        assert_eq!(
+            colours,
+            [Some(materials[0].colour), Some(materials[1].colour)]
+        );
+        let mut union = super::Mesh::default();
+        for part in &slab_parts {
+            union.append(&part.mesh);
+        }
+        assert!(union.is_closed(1e-9));
+    }
+
     proptest! {
         #[test]
         fn an_opening_takes_its_volume_out_of_its_wall(
@@ -1068,7 +1268,7 @@ mod tests {
                 walls: vec![lone.clone()],
                 ..Level::default()
             };
-            let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+            let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
             let mesh = whole(&solids, lone.id);
             assert_closed(&mesh, "wall");
             let top = |s: f64| height + rise * s / length;
@@ -1091,7 +1291,7 @@ mod tests {
                 let length = wall.length().in_metres();
                 level.openings.push(opening(wall, at * length, width, sill, sill + tall));
             }
-            let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+            let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
             assert_walls_hold_their_footprints_less_openings(&level, &solids);
         }
 
@@ -1109,7 +1309,7 @@ mod tests {
                 wall.start = turn.rotate(wall.start);
                 wall.end = turn.rotate(wall.end);
             }
-            let solids = super::level(&level, Length::metres(elevation), None, &BTreeMap::new());
+            let solids = super::level(&level, Length::metres(elevation), None, &BTreeMap::new(), &[]);
             assert_walls_hold_their_footprints(&level, &solids);
         }
 
@@ -1121,7 +1321,7 @@ mod tests {
             // A ring and a thinner or thicker wall across it, its ends on the ring's axes: a T at each.
             let mut level = ring(w, h, outer, [height, height]);
             level.walls.push(wall([w * at, 0.0], [w * at, h], inner, [height, height]));
-            let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+            let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
             assert_walls_hold_their_footprints(&level, &solids);
         }
 
@@ -1147,7 +1347,7 @@ mod tests {
             };
             let joined = footprints(&level.walls);
             prop_assert!(joined.iter().all(|f| f.start.centre.is_some()), "a node of three has its centre");
-            let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new());
+            let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
             assert_walls_hold_their_footprints(&level, &solids);
         }
     }

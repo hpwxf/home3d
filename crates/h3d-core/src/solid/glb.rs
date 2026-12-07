@@ -8,7 +8,7 @@ use super::mesh::Mesh;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Piece {
     pub(crate) mesh: Mesh,
-    pub(crate) colour: Option<[f32; 4]>,
+    pub(crate) colour: Option<crate::model::Colour>,
 }
 
 /// The pieces of a `.glb`, every node of its default scene (or its first) carried by its transform; `None` when the
@@ -82,9 +82,16 @@ pub(crate) fn read(bytes: &[u8]) -> Option<Vec<Piece>> {
             }
             // glTF's default material, for a primitive without one, is no colour of the file's.
             let material = primitive.material();
-            let colour = material
-                .index()
-                .map(|_| material.pbr_metallic_roughness().base_color_factor());
+            // glTF draws a material opaque, its alpha ignored, unless it says it blends.
+            let colour = material.index().map(|_| {
+                let mut colour = crate::model::Colour::linear(
+                    material.pbr_metallic_roughness().base_color_factor(),
+                );
+                if material.alpha_mode() != gltf::material::AlphaMode::Blend {
+                    colour.a = 1.0;
+                }
+                colour
+            });
             pieces.push(Piece {
                 mesh: Mesh {
                     positions,

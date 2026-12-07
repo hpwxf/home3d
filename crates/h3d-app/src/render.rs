@@ -99,7 +99,7 @@ fn line_fs(in: LineOut) -> @location(0) vec4<f32> {
 struct SceneOut {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
-    @location(1) colour: vec3<f32>,
+    @location(1) colour: vec4<f32>,
 };
 
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -119,7 +119,7 @@ fn scene_vs(
     var out: SceneOut;
     out.position = uniforms.view_projection * vec4<f32>(position, 1.0);
     out.normal = normal;
-    out.colour = to_linear(colour.rgb);
+    out.colour = vec4<f32>(to_linear(colour.rgb), colour.a);
     return out;
 }
 
@@ -131,7 +131,7 @@ fn scene_fs(in: SceneOut) -> @location(0) vec4<f32> {
     let diffuse = max(dot(n, sun), 0.0);
     let ambient = mix(vec3<f32>(0.30, 0.28, 0.26), vec3<f32>(0.55, 0.58, 0.62), n.z * 0.5 + 0.5);
     let light = ambient + vec3<f32>(0.62, 0.60, 0.56) * diffuse;
-    return vec4<f32>(to_srgb(clamp(in.colour * light, vec3<f32>(0.0), vec3<f32>(1.0))), 1.0);
+    return vec4<f32>(to_srgb(clamp(in.colour.rgb * light, vec3<f32>(0.0), vec3<f32>(1.0))), in.colour.a);
 }
 ";
 
@@ -182,8 +182,10 @@ struct Targets {
 /// A level's buffers on the GPU.
 struct LevelBuffers {
     vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    count: u32,
+    /// The opaque triangles, and how many indices.
+    indices: Option<(wgpu::Buffer, u32)>,
+    /// The see-through ones, and how many indices.
+    see_through: Option<(wgpu::Buffer, u32)>,
 }
 
 /// The GPU side, kept in egui's callback resources between frames.
@@ -191,6 +193,8 @@ struct Gpu {
     samples: u32,
     line_pipeline: wgpu::RenderPipeline,
     scene_pipeline: wgpu::RenderPipeline,
+    /// The see-through parts', drawn after every opaque one.
+    glass_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
     composite_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -229,6 +233,9 @@ struct Drawing<'a> {
     attributes: &'a [wgpu::VertexAttribute],
     topology: wgpu::PrimitiveTopology,
     samples: u32,
+    /// See-through: blended over what is drawn, both sides shown, the depth tested but not written, so that glass
+    /// hides nothing behind it.
+    see_through: bool,
 }
 
 /// A pipeline drawing into our own targets, with depth.
@@ -256,12 +263,16 @@ fn drawing_pipeline(
             topology: drawing.topology,
             front_face: wgpu::FrontFace::Ccw,
             // Solids are closed and face out (journal/D-008): their insides are never seen. Lines have no face.
-            cull_mode: Some(wgpu::Face::Back),
+            cull_mode: if drawing.see_through {
+                None
+            } else {
+                Some(wgpu::Face::Back)
+            },
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
+            depth_write_enabled: Some(!drawing.see_through),
             depth_compare: Some(wgpu::CompareFunction::Less),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
@@ -276,7 +287,11 @@ fn drawing_pipeline(
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: COLOUR_FORMAT,
-                blend: Some(wgpu::BlendState::REPLACE),
+                blend: Some(if drawing.see_through {
+                    wgpu::BlendState::ALPHA_BLENDING
+                } else {
+                    wgpu::BlendState::REPLACE
+                }),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -289,6 +304,7 @@ fn drawing_pipeline(
 struct ScenePipelines {
     line: wgpu::RenderPipeline,
     scene: wgpu::RenderPipeline,
+    glass: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
 }
@@ -340,23 +356,28 @@ fn scene_pipelines(device: &wgpu::Device, samples: u32) -> ScenePipelines {
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
             topology: wgpu::PrimitiveTopology::LineList,
             samples,
+            see_through: false,
         },
     );
-    let scene_pipeline = drawing_pipeline(
-        device,
-        &pipeline_layout,
-        &Drawing {
-            shader: &shader,
-            entry: "scene",
-            stride: std::mem::size_of::<Vertex>(),
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4],
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            samples,
-        },
-    );
+    let scene = |see_through| {
+        drawing_pipeline(
+            device,
+            &pipeline_layout,
+            &Drawing {
+                shader: &shader,
+                entry: "scene",
+                stride: std::mem::size_of::<Vertex>(),
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4],
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                samples,
+                see_through,
+            },
+        )
+    };
     ScenePipelines {
         line: line_pipeline,
-        scene: scene_pipeline,
+        scene: scene(false),
+        glass: scene(true),
         uniforms,
         bind_group,
     }
@@ -468,6 +489,7 @@ pub(crate) fn install(render_state: &egui_wgpu::RenderState) {
             samples,
             line_pipeline: pipelines.line,
             scene_pipeline: pipelines.scene,
+            glass_pipeline: pipelines.glass,
             composite_pipeline: composite.pipeline,
             composite_layout: composite.layout,
             sampler: composite.sampler,
@@ -547,19 +569,27 @@ impl Gpu {
             .levels
             .iter()
             .map(|level| {
-                let count = u32::try_from(level.indices.len()).ok()?;
-                (count > 0).then(|| LevelBuffers {
+                let indices = |indices: &[u32], label| {
+                    let count = u32::try_from(indices.len())
+                        .ok()
+                        .filter(|&count| count > 0)?;
+                    Some((
+                        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some(label),
+                            contents: bytemuck::cast_slice(indices),
+                            usage: wgpu::BufferUsages::INDEX,
+                        }),
+                        count,
+                    ))
+                };
+                (!level.vertices.is_empty()).then(|| LevelBuffers {
                     vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("level vertices"),
                         contents: bytemuck::cast_slice(&level.vertices),
                         usage: wgpu::BufferUsages::VERTEX,
                     }),
-                    indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("level indices"),
-                        contents: bytemuck::cast_slice(&level.indices),
-                        usage: wgpu::BufferUsages::INDEX,
-                    }),
-                    count,
+                    indices: indices(&level.indices, "level indices"),
+                    see_through: indices(&level.see_through, "level see-through indices"),
                 })
             })
             .collect();
@@ -608,14 +638,27 @@ impl Gpu {
         pass.set_pipeline(&self.line_pipeline);
         pass.set_vertex_buffer(0, self.grid.slice(..));
         pass.draw(0..self.grid_vertices, 0..1);
-        pass.set_pipeline(&self.scene_pipeline);
-        for level in shown
-            .iter()
-            .filter_map(|&index| self.levels.get(index).and_then(Option::as_ref))
+        let levels = || {
+            shown
+                .iter()
+                .filter_map(|&index| self.levels.get(index).and_then(Option::as_ref))
+        };
+        // Every opaque triangle first, then the glass over them, which writes no depth.
+        for (pipeline, see_through) in [(&self.scene_pipeline, false), (&self.glass_pipeline, true)]
         {
-            pass.set_vertex_buffer(0, level.vertices.slice(..));
-            pass.set_index_buffer(level.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..level.count, 0, 0..1);
+            pass.set_pipeline(pipeline);
+            for level in levels() {
+                let indices = if see_through {
+                    &level.see_through
+                } else {
+                    &level.indices
+                };
+                if let Some((buffer, count)) = indices {
+                    pass.set_vertex_buffer(0, level.vertices.slice(..));
+                    pass.set_index_buffer(buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..*count, 0, 0..1);
+                }
+            }
         }
     }
 }

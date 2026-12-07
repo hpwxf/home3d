@@ -6,23 +6,40 @@
 
 use std::fmt::Write as _;
 
+use h3d_core::model::Colour;
+
 use crate::ogre::Mesh;
 
-/// The mesh as `.glb` bytes. Parts without a triangle are left out.
+/// The mesh as `.glb` bytes, every part a plain grey. Parts without a triangle are left out.
 #[must_use]
 pub fn write(mesh: &Mesh) -> Vec<u8> {
+    write_coloured(mesh, &[])
+}
+
+/// The mesh as `.glb` bytes, each part in its colour from `colours` (by the part's index), a plain grey without
+/// one; a colour seen through is blended (journal/D-005, R4). Parts without a triangle are left out.
+#[must_use]
+pub fn write_coloured(mesh: &Mesh, colours: &[Option<Colour>]) -> Vec<u8> {
     let mut glb = Builder::default();
     let mut primitives = Vec::new();
     let mut materials = Vec::new();
-    for (index, part) in mesh
+    for (index, (part, colour)) in mesh
         .parts
         .iter()
-        .filter(|part| part.indices.len() >= 3)
+        .enumerate()
+        .map(|(i, part)| (part, colours.get(i).copied().flatten()))
+        .filter(|(part, _)| part.indices.len() >= 3)
         .enumerate()
     {
         primitives.push(glb.primitive(part, index));
+        let [r, g, b, a] = colour.map_or([0.8, 0.8, 0.8, 1.0], Colour::to_array);
+        let blend = if a < 1.0 {
+            ",\"alphaMode\":\"BLEND\""
+        } else {
+            ""
+        };
         materials.push(format!(
-            "{{\"name\":{},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[0.8,0.8,0.8,1],\"metallicFactor\":0,\"roughnessFactor\":0.8}}}}",
+            "{{\"name\":{},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{r},{g},{b},{a}],\"metallicFactor\":0,\"roughnessFactor\":0.8}}{blend}}}",
             json_string(&part.material)
         ));
     }

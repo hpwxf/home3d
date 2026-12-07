@@ -15,7 +15,7 @@ use crate::plan::{Footprint, Shape, cut, flush, footprints};
 use crate::units::Length;
 
 use super::mesh::{Frame, Mesh, reversed, snapped, triangles};
-use super::{Part, Surface};
+use super::{Colours, Part, Surface};
 
 /// An edge shorter than this, metres, rises as no face.
 const DEGENERATE: f64 = 1e-9;
@@ -47,7 +47,7 @@ struct Cut {
 
 /// The parts of every wall of `level`, whose floor stands at `elevation`: per wall, its two faces, its edges and
 /// its reveals.
-pub(super) fn walls(level: &Level, elevation: Length) -> Vec<Part> {
+pub(super) fn walls(level: &Level, elevation: Length, colours: Colours<'_>) -> Vec<Part> {
     let cuts: Vec<Cut> = level
         .openings
         .iter()
@@ -86,6 +86,7 @@ pub(super) fn walls(level: &Level, elevation: Length) -> Vec<Part> {
             &footprint,
             (&cuts, &own),
             elevation.in_metres(),
+            colours,
         ));
     }
     parts
@@ -127,6 +128,7 @@ struct Faces {
     right: Mesh,
     left: Mesh,
     edges: Mesh,
+    top: Mesh,
     reveals: Mesh,
 }
 
@@ -136,6 +138,7 @@ impl Faces {
             Surface::WallFace(WallFace::Right) => &mut self.right,
             Surface::WallFace(WallFace::Left) => &mut self.left,
             Surface::Reveal => &mut self.reveals,
+            Surface::WallTop => &mut self.top,
             _ => &mut self.edges,
         }
     }
@@ -154,6 +157,7 @@ fn solid(
     footprint: &Footprint,
     (cuts, own): (&[Cut], &[&Opening]),
     floor: f64,
+    colours: Colours<'_>,
 ) -> Vec<Part> {
     let top = Top::of(wall);
     let outline = tagged(footprint);
@@ -241,18 +245,34 @@ fn solid(
         spandrels(&mut faces, wall, opening, (lowest, floor));
     }
 
+    parts(wall, faces, colours)
+}
+
+/// A wall's parts, each surface in its material.
+fn parts(wall: &Wall, faces: Faces, colours: Colours<'_>) -> Vec<Part> {
+    let materials = wall.materials;
     [
-        (Surface::WallFace(WallFace::Right), faces.right),
-        (Surface::WallFace(WallFace::Left), faces.left),
-        (Surface::WallEdge, faces.edges),
-        (Surface::Reveal, faces.reveals),
+        (
+            Surface::WallFace(WallFace::Right),
+            faces.right,
+            materials.right,
+        ),
+        (
+            Surface::WallFace(WallFace::Left),
+            faces.left,
+            materials.left,
+        ),
+        (Surface::WallEdge, faces.edges, materials.ends),
+        (Surface::WallTop, faces.top, materials.top),
+        // An opening's reveals in the wall's left face's material, LH3D's openings naming none of their own read.
+        (Surface::Reveal, faces.reveals, materials.left),
     ]
     .into_iter()
-    .filter(|(_, mesh)| !mesh.is_empty())
-    .map(|(surface, mesh)| Part {
+    .filter(|(_, mesh, _)| !mesh.is_empty())
+    .map(|(surface, mesh, material)| Part {
         element: Some(wall.id),
         surface,
-        colour: None,
+        colour: colours.of(material),
         mesh,
     })
     .collect()
@@ -441,7 +461,7 @@ fn prism(
         .map(|&p| p.extend(floor + height(p)))
         .collect();
     let (over, normal) = match lid {
-        Lid::Top => (Surface::WallEdge, top.normal()),
+        Lid::Top => (Surface::WallTop, top.normal()),
         Lid::Level(_) => (Surface::Reveal, DVec3::Z),
     };
     faces

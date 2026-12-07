@@ -9,31 +9,41 @@ use crate::plan::Shape;
 use crate::units::Length;
 
 use super::mesh::{Mesh, reversed, triangles};
-use super::{Part, Surface};
+use super::{Colours, Part, Surface};
 
 /// A face whose area is under this, square metres, draws nothing.
 const NO_AREA: f64 = 1e-12;
 
-/// The parts of every roof of `level`, whose floor stands at `elevation`.
-pub(super) fn roofs(level: &Level, elevation: Length) -> Vec<Part> {
+/// The parts of every roof of `level`, whose floor stands at `elevation`: one per material its faces name.
+pub(super) fn roofs(level: &Level, elevation: Length, colours: Colours<'_>) -> Vec<Part> {
     let lift = DVec3::Z * elevation.in_metres();
-    level
-        .roofs
-        .iter()
-        .filter_map(|roof| {
-            let mut mesh = Mesh::default();
-            for face in &roof.imported_faces {
-                let points: Vec<DVec3> = face.iter().map(|&p| p + lift).collect();
-                both_sides(&mut mesh, &points);
-            }
-            (!mesh.is_empty()).then_some(Part {
-                element: Some(roof.id),
-                surface: Surface::Roof,
-                colour: None,
-                mesh,
-            })
-        })
-        .collect()
+    let mut parts = Vec::new();
+    for roof in &level.roofs {
+        let mut by_material: Vec<(Option<crate::id::Id>, Mesh)> = Vec::new();
+        for face in &roof.imported_faces {
+            let points: Vec<DVec3> = face.points.iter().map(|&p| p + lift).collect();
+            let index = by_material
+                .iter()
+                .position(|(material, _)| *material == face.material)
+                .unwrap_or_else(|| {
+                    by_material.push((face.material, Mesh::default()));
+                    by_material.len() - 1
+                });
+            both_sides(&mut by_material[index].1, &points);
+        }
+        parts.extend(
+            by_material
+                .into_iter()
+                .filter(|(_, mesh)| !mesh.is_empty())
+                .map(|(material, mesh)| Part {
+                    element: Some(roof.id),
+                    surface: Surface::Roof,
+                    colour: colours.of(material),
+                    mesh,
+                }),
+        );
+    }
+    parts
 }
 
 /// A planar polygon in space, triangulated in its plane, once facing each way. The triangles keep the polygon's own

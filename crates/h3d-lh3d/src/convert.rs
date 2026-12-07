@@ -88,12 +88,20 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
     let project_node = child(document.root_element(), "Project").ok_or(Error::NoProject)?;
     let site_node =
         child(project_node, "Site").ok_or_else(|| Error::Unexpected("no Site".to_owned()))?;
+    let (materials, notes) = crate::materials::read(file);
     let mut importer = Importer {
         file,
         report: Report::default(),
         files: BTreeMap::new(),
         corners: Vec::new(),
+        materials,
     };
+    for note in notes {
+        importer.report.note(note);
+    }
+    for _ in &importer.materials {
+        importer.report.converted("Material");
+    }
     let site_frame = Frame::IDENTITY.then(&Place::of(site_node)?);
     let mut project = Project {
         north: north(project_node),
@@ -124,6 +132,7 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
             other => importer.skip(other),
         }
     }
+    project.materials.clone_from(&importer.materials);
     for issue in project.validate() {
         importer
             .report
@@ -146,6 +155,8 @@ struct Importer<'f> {
     files: BTreeMap<String, Vec<u8>>,
     /// LH3D's wall corners, for diagnosis.
     corners: Vec<WallCorners>,
+    /// The file's materials, which the elements name (journal/D-005, R4).
+    materials: Vec<h3d_core::model::Material>,
 }
 
 /// North, from `projectSetup`'s `worldOrientationAngle`, as LH3D stores it (`docs/lh3d-format.md`).
@@ -192,6 +203,11 @@ impl Importer<'_> {
                     floor = Some(FloorSlab {
                         outline,
                         thickness: Length::metres(number(item, "slabThickness")?),
+                        materials: h3d_core::model::SlabMaterials {
+                            top: self.slot(item, 0),
+                            edge: self.slot(item, 1),
+                            under: self.slot(item, 2),
+                        },
                     });
                     self.report.converted("BuildingSlab");
                 }
@@ -399,7 +415,9 @@ impl Importer<'_> {
         )?;
         let asset = mesh.map(|mesh| {
             let path = format!("meshes/{id}.glb");
-            self.files.insert(path.clone(), crate::glb::write(&mesh));
+            let colours = self.part_colours(node, &mesh);
+            self.files
+                .insert(path.clone(), crate::glb::write_coloured(&mesh, &colours));
             AssetRef::Bundle(path)
         });
         self.report.converted(if asset.is_some() {
@@ -453,6 +471,13 @@ impl Importer<'_> {
             thickness: Length::metres(number(node, "thickness")?),
             height_start: Length::metres(place.location.z + start.z),
             height_end: Length::metres(place.location.z + end.z),
+            // LH3D's slots in its wall panel's order: left, right, start, end, top (`docs/lh3d-format.md`).
+            materials: h3d_core::model::WallMaterials {
+                left: self.slot(node, 0),
+                right: self.slot(node, 1),
+                ends: self.slot(node, 2),
+                top: self.slot(node, 4),
+            },
         };
         let corners = |name: &str| -> Option<EndCorners> {
             let connect = child(node, name)?;
@@ -570,6 +595,7 @@ impl Importer<'_> {
             id: guid(node)?,
             name: node.attribute("customName").unwrap_or_default().to_owned(),
             outline: outline(node, "materialContour", frame)?,
+            floor: self.slot(node, 0),
         })
     }
 
@@ -590,7 +616,8 @@ impl Importer<'_> {
         for item in child_objects(node) {
             match class(item) {
                 "RoofSide" => {
-                    let (side, side_faces) = Self::roof_side(item, local, place.location.z)?;
+                    let slots = [0, 1, 2].map(|i| self.slot(item, i));
+                    let (side, side_faces) = Self::roof_side(item, local, place.location.z, slots)?;
                     let index = item
                         .attribute("roofIndex")
                         .and_then(|text| text.parse().ok())
@@ -622,11 +649,15 @@ impl Importer<'_> {
         })
     }
 
+    /// A roof side and its faces, each in the material its kind takes of the side's `slots`: the outside for its top
+    /// or a gable's face (kinds 2 and 4), the inside for their backs (kinds 3 and 5), the edges' for the rest
+    /// (`docs/lh3d-format.md`).
     fn roof_side(
         node: Node<'_, '_>,
         roof: Frame,
         base: f64,
-    ) -> Result<(RoofSide, Vec<Vec<DVec3>>), Error> {
+        slots: [Option<Id>; 3],
+    ) -> Result<(RoofSide, Vec<h3d_core::model::RoofFace>), Error> {
         let attributes = child(node, "roofAttributes")
             .and_then(|list| list.attribute("_0"))
             .map_or_else(Vec::new, numbers);
@@ -663,6 +694,11 @@ impl Importer<'_> {
             if m.len() != 16 {
                 continue;
             }
+            let material = match face.attribute("kind") {
+                Some("2" | "4") => slots[0],
+                Some("3" | "5") => slots[1],
+                _ => slots[2],
+            };
             let transform = |x: f64, y: f64| {
                 let p = DVec3::new(
                     m[0] * x + m[1] * y + m[3],
@@ -685,7 +721,7 @@ impl Importer<'_> {
                     .map(|&[x, y]| transform(x, y))
                     .collect();
                 if points.len() >= 3 {
-                    faces.push(points);
+                    faces.push(h3d_core::model::RoofFace { points, material });
                 }
             }
         }
@@ -721,6 +757,42 @@ fn host_by_geometry<'w>(
 }
 
 impl Importer<'_> {
+    /// The material an element names in its slot `index`, when it is one of the file's (a GUID); `None` for a
+    /// library's name (`fx/…`) or a slot it lacks.
+    fn slot(&self, node: Node<'_, '_>, index: usize) -> Option<Id> {
+        let materials = node
+            .children()
+            .find(|child| child.has_tag_name("materials"))?;
+        let id: Id = materials
+            .attribute(format!("_{index}").as_str())?
+            .parse()
+            .ok()?;
+        self.materials
+            .iter()
+            .any(|material| material.id == id)
+            .then_some(id)
+    }
+
+    /// The colours of an element's mesh's parts: the material its slot of the same index names, or the material
+    /// the part names itself, when the file holds it.
+    fn part_colours(
+        &self,
+        node: Node<'_, '_>,
+        mesh: &crate::ogre::Mesh,
+    ) -> Vec<Option<h3d_core::model::Colour>> {
+        mesh.parts
+            .iter()
+            .enumerate()
+            .map(|(index, part)| {
+                let named = part.material.parse::<Id>().ok();
+                self.slot(node, index)
+                    .or(named)
+                    .and_then(|id| self.materials.iter().find(|m| m.id == id))
+                    .map(|material| material.colour)
+            })
+            .collect()
+    }
+
     /// The mesh of an element's 3D representation (a piece of furniture, a door, a window), read from Ogre's format
     /// with LH3D's item transform and the element's `scale` applied, in the element's frame; and the size of its
     /// box, from the mesh or, without one, from the box LH3D records. A mesh missing or unreadable is reported, for
@@ -831,7 +903,9 @@ impl Importer<'_> {
             }
         }
         let path = format!("meshes/{opening}.glb");
-        self.files.insert(path.clone(), crate::glb::write(&mesh));
+        let colours = self.part_colours(item, &mesh);
+        self.files
+            .insert(path.clone(), crate::glb::write_coloured(&mesh, &colours));
         Ok(Some(AssetRef::Bundle(path)))
     }
 }
@@ -1114,8 +1188,13 @@ mod tests {
             .find(|o| o.filling.name == "Window")
             .expect("the window");
         let wall = level.wall(window.wall).expect("its wall");
-        let solids =
-            h3d_core::solid::level(level, h3d_core::Length::ZERO, None, &imported.bundle.files);
+        let solids = h3d_core::solid::level(
+            level,
+            h3d_core::Length::ZERO,
+            None,
+            &imported.bundle.files,
+            &imported.bundle.project.materials,
+        );
         let mesh = &solids
             .of(window.id)
             .next()
@@ -1162,8 +1241,13 @@ mod tests {
             .iter()
             .find(|o| o.filling.name == "Window")
             .expect("the window");
-        let solids =
-            h3d_core::solid::level(level, h3d_core::Length::ZERO, None, &imported.bundle.files);
+        let solids = h3d_core::solid::level(
+            level,
+            h3d_core::Length::ZERO,
+            None,
+            &imported.bundle.files,
+            &imported.bundle.project.materials,
+        );
         let mesh = &solids
             .of(window.id)
             .next()
@@ -1176,6 +1260,236 @@ mod tests {
             assert!(n.dot(face) > 0.999, "{n} against {face}");
         }
         assert!(mesh.normals_agree());
+    }
+
+    /// A material script of three datablocks: a red render with a texture (named in other case than the file's), a
+    /// white paint whose texture is missing, a blue glass seen through.
+    const MATERIALS: &str = r#"{"pbs": {
+        "{00000000-0000-4000-8000-00000000a001}": {"li3d_names": "\"Test/Red render\"",
+            "transparency": {"value": 1, "mode": "None"},
+            "diffuse": {"value": [0.8, 0.1, 0.1], "texture": "Test/Plain.PNG"}},
+        "{00000000-0000-4000-8000-00000000a002}": {"li3d_names": "\"Test/White paint\"",
+            "transparency": {"value": 1, "mode": "None"},
+            "diffuse": {"value": [0.9, 0.9, 0.9], "texture": "test/missing.png"}},
+        "{00000000-0000-4000-8000-00000000a003}": {"li3d_names": "\"Test/Blue glass\"",
+            "transparency": {"value": 0.3, "mode": "Transparent"}, "diffuse": {"value": [0.4, 0.6, 0.9]}}
+    }}"#;
+
+    /// The fixture, its first wall and its front door naming the materials of [`MATERIALS`].
+    fn fixture_with_materials() -> crate::Lh3dFile {
+        use std::io::Write as _;
+
+        let wall = r#"GUID="{00000000-0000-4000-8000-000000000050}" wallType="0" thickness="0.2" control0="0,0,2.5" control1="4,0,2.5" control2="8,0,2.5">"#;
+        let xml = include_str!("../tests/fixtures/house.xml")
+            .replacen(
+                wall,
+                &format!(
+                    r#"{wall}<materials count="5" _0="{{00000000-0000-4000-8000-00000000a001}}" _1="{{00000000-0000-4000-8000-00000000a002}}" _2="fx/9001_cream_matte_paint" _4="{{00000000-0000-4000-8000-00000000a001}}" />"#
+                ),
+                1,
+            )
+            .replacen(
+                r#"<place location="2.45,0,0" direction="0,0,0,1" />
+											<representations count="1">"#,
+                r#"<place location="2.45,0,0" direction="0,0,0,1" />
+											<materials count="2" _0="{00000000-0000-4000-8000-00000000a002}" _1="{00000000-0000-4000-8000-00000000a003}" />
+											<representations count="2">
+												<_1 viewType="3" scale="1"><items count="1"><_0 itemType="2" mesh3Dname="door.mesh" location="0,0,0" direction="0,0,0,1" meshAabb="-0.45,-0.05,0,0.45,0.05,2.1" /></items></_1>"#,
+                1,
+            );
+        let slots = r#"<materials count="3" _0="{00000000-0000-4000-8000-00000000a001}" _1="{00000000-0000-4000-8000-00000000a002}" _2="{00000000-0000-4000-8000-00000000a003}" />"#;
+        let xml = xml
+            .replacen(
+                r#"<place location="0,0,-0.2" direction="0,0,0,1" />"#,
+                &format!(r#"<place location="0,0,-0.2" direction="0,0,0,1" />{slots}"#),
+                1,
+            )
+            .replacen(
+                r#"<place location="0.1,0.1,0" direction="0,0,0,1" />"#,
+                r#"<place location="0.1,0.1,0" direction="0,0,0,1" /><materials count="1" _0="{00000000-0000-4000-8000-00000000a002}" />"#,
+                1,
+            )
+            .replacen(
+                r#"<roofAttributes count="1" _0="0,1.428148,2,0.2,0.4" />
+											<roofFaces count="1">"#,
+                &format!(
+                    r#"<roofAttributes count="1" _0="0,1.428148,2,0.2,0.4" />{slots}
+											<roofFaces count="3">
+												<_1 segment="0" kind="5" matrix4="1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1"><polyContour count="1" _0="0,0,1,0,0,1" /></_1>
+												<_2 segment="0" kind="7" matrix4="1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1"><polyContour count="1" _0="0,0,2,0,0,2" /></_2>"#
+                ),
+                1,
+            );
+        assert!(xml.contains("a001") && xml.contains("door.mesh") && xml.contains("kind=\"7\""));
+        let part = |material: &str, x0: f32, x1: f32| crate::ogre::Part {
+            material: material.to_owned(),
+            positions: vec![
+                [x0, 0.0, 0.0],
+                [x1, 0.0, 0.0],
+                [x1, 0.0, 2.1],
+                [x0, 0.0, 2.1],
+            ],
+            normals: Some(vec![[0.0, -1.0, 0.0]; 4]),
+            indices: vec![0, 1, 2, 0, 2, 3],
+        };
+        // A frame and a pane, each naming a library material the slots override.
+        let mesh = crate::ogre::Mesh {
+            parts: vec![
+                part("BaseWhite", -0.45, -0.35),
+                part("BaseWhite", -0.35, 0.45),
+            ],
+        };
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        // A texture of one colour, sRGB (128, 64, 32).
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(4, 4, image::Rgb([128, 64, 32]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .expect("a PNG in memory");
+        for (name, bytes) in [
+            ("project.xml", xml.into_bytes()),
+            ("Materials/textures/test/plain.png", png.into_inner()),
+            (
+                "Materials/scripts/Test.mat_json",
+                MATERIALS.as_bytes().to_vec(),
+            ),
+            ("Meshes/door.mesh", crate::ogre::write_for_tests(&mesh)),
+        ] {
+            zip.start_file(name, options).expect("a zip in memory");
+            zip.write_all(&bytes).expect("a zip in memory");
+        }
+        let bytes = zip.finish().expect("a zip in memory").into_inner();
+        crate::Lh3dFile::read(&bytes).expect("the fixture reads")
+    }
+
+    #[test]
+    fn a_wall_takes_its_faces_materials() {
+        let imported = crate::import(&fixture_with_materials()).expect("the fixture imports");
+        let project = &imported.bundle.project;
+        assert_eq!(project.materials.len(), 3);
+        let id = |n: u128| h3d_core::Id::from_u128(0x0000_0000_0000_4000_8000_0000_0000_a000 + n);
+        let wall = project
+            .levels()
+            .flat_map(|level| &level.walls)
+            .find(|wall| {
+                wall.id == h3d_core::Id::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0050)
+            })
+            .expect("the first wall");
+        assert_eq!(wall.materials.left, Some(id(1)));
+        assert_eq!(wall.materials.right, Some(id(2)));
+        assert_eq!(
+            wall.materials.ends, None,
+            "a library's material, not the file's"
+        );
+        assert_eq!(wall.materials.top, Some(id(1)));
+        assert_eq!(
+            project.material(id(3)).map(|m| m.name.as_str()),
+            Some("Test/Blue glass")
+        );
+        assert_eq!(imported.report.converted.get("Material"), Some(&3));
+        // Its colour the diffuse times its texture's, found whatever the case, averaged in linear values.
+        let linear = |c: f32| ((c / 255.0 + 0.055) / 1.055).powf(2.4);
+        let red = project
+            .material(id(1))
+            .expect("the red render")
+            .colour
+            .to_array();
+        let expected = [
+            0.8 * linear(128.0),
+            0.1 * linear(64.0),
+            0.1 * linear(32.0),
+            1.0,
+        ];
+        for (got, expected) in red.iter().zip(expected) {
+            assert!((got - expected).abs() < 1e-5, "{red:?}");
+        }
+        // A texture missing: the diffuse alone, and said.
+        let white = project.material(id(2)).expect("the white paint");
+        assert_eq!(white.colour.to_array(), [0.9, 0.9, 0.9, 1.0]);
+        assert!(
+            imported
+                .report
+                .notes
+                .iter()
+                .any(|n| n.contains("test/missing.png"))
+        );
+    }
+
+    #[test]
+    fn slabs_rooms_and_roof_faces_take_their_materials() {
+        let imported = crate::import(&fixture_with_materials()).expect("the fixture imports");
+        let project = &imported.bundle.project;
+        let id = |n: u128| {
+            Some(h3d_core::Id::from_u128(
+                0x0000_0000_0000_4000_8000_0000_0000_a000 + n,
+            ))
+        };
+        let slab = project.storeys[0]
+            .floor
+            .as_ref()
+            .expect("the ground floor's slab")
+            .materials;
+        assert_eq!((slab.top, slab.edge, slab.under), (id(1), id(2), id(3)));
+        let room = project.storeys[0]
+            .level
+            .rooms
+            .iter()
+            .find(|room| room.name == "Living room")
+            .expect("the living room");
+        assert_eq!(room.floor, id(2));
+        // Its faces by kind, in the file's order: a back (5) inside, an edge (7) the edges', a top (2) outside.
+        let the_roof = project
+            .levels()
+            .flat_map(|level| &level.roofs)
+            .next()
+            .expect("the roof");
+        let materials: Vec<_> = the_roof
+            .imported_faces
+            .iter()
+            .map(|face| face.material)
+            .collect();
+        assert_eq!(materials, [id(2), id(3), id(1)]);
+    }
+
+    #[test]
+    fn a_mesh_s_parts_take_their_materials() {
+        let imported = crate::import(&fixture_with_materials()).expect("the fixture imports");
+        let project = &imported.bundle.project;
+        let level = project
+            .levels()
+            .find(|level| {
+                level
+                    .openings
+                    .iter()
+                    .any(|o| o.filling.name == "Front door")
+            })
+            .expect("the door's level");
+        let door = level
+            .openings
+            .iter()
+            .find(|o| o.filling.name == "Front door")
+            .expect("the front door");
+        let solids = h3d_core::solid::level(
+            level,
+            h3d_core::Length::ZERO,
+            None,
+            &imported.bundle.files,
+            &project.materials,
+        );
+        let colours: Vec<_> = solids.of(door.id).map(|part| part.colour).collect();
+        let material = |n: u128| {
+            project
+                .material(h3d_core::Id::from_u128(
+                    0x0000_0000_0000_4000_8000_0000_0000_a000 + n,
+                ))
+                .map(|m| m.colour)
+        };
+        assert_eq!(
+            colours,
+            [material(2), material(3)],
+            "the frame in white paint, the pane in glass"
+        );
+        assert!(colours[1].is_some_and(h3d_core::model::Colour::is_see_through));
     }
 
     #[test]
@@ -1200,8 +1514,13 @@ mod tests {
             .levels()
             .find(|level| level.openings.iter().any(|o| o.id == door.id))
             .expect("its level");
-        let solids =
-            h3d_core::solid::level(level, h3d_core::Length::ZERO, None, &imported.bundle.files);
+        let solids = h3d_core::solid::level(
+            level,
+            h3d_core::Length::ZERO,
+            None,
+            &imported.bundle.files,
+            &imported.bundle.project.materials,
+        );
         let part = solids
             .of(door.id)
             .next()

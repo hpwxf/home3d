@@ -8,6 +8,7 @@ mod convert;
 pub mod debug_svg;
 pub mod glb;
 pub mod joins;
+mod materials;
 pub mod ogre;
 pub mod xml;
 

@@ -14,8 +14,9 @@ use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::model::{AssetRef, Project};
 
-/// The model's schema version; a reader refuses a newer one rather than misread it.
-pub const SCHEMA_VERSION: u32 = 1;
+/// The model's schema version; a reader refuses a newer one rather than misread it, and an older one too, reading
+/// older bundles not being a goal (journal/D-005, R4). 2: materials, roof faces with theirs.
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// The bundle's file extension.
 pub const EXTENSION: &str = "h3d";
@@ -60,6 +61,11 @@ pub enum BundleError {
     /// Written by a newer home3d.
     #[error("written by a newer home3d (schema {0}, this one reads up to {SCHEMA_VERSION})")]
     NewerVersion(u32),
+    /// Written by an older home3d, whose bundles this one does not read (journal/D-005, R4).
+    #[error(
+        "written by an older home3d (schema {0}, this one reads {SCHEMA_VERSION}): import its LH3D project again"
+    )]
+    OlderVersion(u32),
     /// A file sits outside `images/` and `meshes/`, or its path is not plain.
     #[error("unexpected file in the bundle: {0}")]
     BadPath(String),
@@ -128,12 +134,14 @@ impl Bundle {
         if header.get("format").and_then(serde_json::Value::as_str) != Some(FORMAT) {
             return Err(BundleError::NotAProject);
         }
-        if let Some(version) = header.get("version").and_then(serde_json::Value::as_u64)
-            && version > u64::from(SCHEMA_VERSION)
-        {
-            return Err(BundleError::NewerVersion(
-                u32::try_from(version).unwrap_or(u32::MAX),
-            ));
+        if let Some(version) = header.get("version").and_then(serde_json::Value::as_u64) {
+            let version = u32::try_from(version).unwrap_or(u32::MAX);
+            if version > SCHEMA_VERSION {
+                return Err(BundleError::NewerVersion(version));
+            }
+            if version < SCHEMA_VERSION {
+                return Err(BundleError::OlderVersion(version));
+            }
         }
         let Document { project, .. } =
             serde_json::from_value(header).map_err(BundleError::Model)?;
@@ -263,6 +271,19 @@ mod tests {
         let mut bundle = sample_bundle();
         bundle.files.insert("notes.txt".to_owned(), Vec::new());
         assert!(matches!(bundle.write(), Err(BundleError::BadPath(_))));
+    }
+
+    #[test]
+    fn an_older_schema_is_refused_and_says_so() {
+        let bytes = sample_bundle().write().unwrap();
+        let text = String::from_utf8_lossy(&unzip_model(&bytes)).replace(
+            &format!("\"version\": {SCHEMA_VERSION}"),
+            &format!("\"version\": {}", SCHEMA_VERSION - 1),
+        );
+        let older = rezip_model(&bytes, text.as_bytes());
+        let error = Bundle::read(&older).unwrap_err();
+        assert!(matches!(error, BundleError::OlderVersion(1)));
+        assert!(error.to_string().contains("import its LH3D project again"));
     }
 
     #[test]

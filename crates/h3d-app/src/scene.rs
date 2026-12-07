@@ -5,7 +5,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use h3d_core::Bundle;
-use h3d_core::model::WallFace;
+use h3d_core::model::{Colour, WallFace};
 use h3d_core::solid::{self, Solids, Surface};
 
 /// One vertex as the scene's shader reads it: the core's `f64` metres as `f32`, converted once here.
@@ -22,7 +22,7 @@ pub(crate) struct Vertex {
 fn colour(surface: Surface) -> [u8; 4] {
     match surface {
         Surface::WallFace(WallFace::Left | WallFace::Right) => [236, 232, 224, 255],
-        Surface::WallEdge | Surface::Reveal => [196, 190, 180, 255],
+        Surface::WallEdge | Surface::WallTop | Surface::Reveal => [196, 190, 180, 255],
         Surface::Slab => [170, 170, 168, 255],
         Surface::Floor => [206, 190, 160, 255],
         Surface::Roof => [164, 78, 58, 255],
@@ -31,7 +31,8 @@ fn colour(surface: Surface) -> [u8; 4] {
 }
 
 /// A colour from the core, linear RGBA, as the vertex holds it: sRGB-encoded, 8 bits per channel.
-fn srgb(linear: [f32; 4]) -> [u8; 4] {
+fn srgb(colour: Colour) -> [u8; 4] {
+    let linear = colour.to_array();
     let encode = |c: f32| {
         let c = c.clamp(0.0, 1.0);
         let v = if c <= 0.003_130_8 {
@@ -62,8 +63,10 @@ fn srgb(linear: [f32; 4]) -> [u8; 4] {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct LevelMesh {
     pub(crate) vertices: Vec<Vertex>,
-    /// Three per triangle, counter-clockwise seen from outside.
+    /// The opaque triangles, three indices each, counter-clockwise seen from outside.
     pub(crate) indices: Vec<u32>,
+    /// The see-through triangles (glass), drawn after every opaque one, blended (journal/D-008).
+    pub(crate) see_through: Vec<u32>,
 }
 
 impl LevelMesh {
@@ -73,6 +76,7 @@ impl LevelMesh {
             let first = u32::try_from(mesh.vertices.len())
                 .expect("a level holds fewer than 4 billion vertices");
             let colour = part.colour.map_or_else(|| colour(part.surface), srgb);
+            let see_through = part.colour.is_some_and(Colour::is_see_through);
             mesh.vertices
                 .extend(part.mesh.positions.iter().zip(&part.mesh.normals).map(
                     |(position, normal)| Vertex {
@@ -81,15 +85,19 @@ impl LevelMesh {
                         colour,
                     },
                 ));
-            mesh.indices
-                .extend(part.mesh.indices.iter().map(|index| first + index));
+            let indices = if see_through {
+                &mut mesh.see_through
+            } else {
+                &mut mesh.indices
+            };
+            indices.extend(part.mesh.indices.iter().map(|index| first + index));
         }
         mesh
     }
 
-    /// The number of triangles.
+    /// The number of triangles, opaque and see-through.
     pub(crate) fn triangles(&self) -> usize {
-        self.indices.len() / 3
+        (self.indices.len() + self.see_through.len()) / 3
     }
 }
 
@@ -142,6 +150,8 @@ pub(crate) fn shown_levels(chosen: usize, levels: usize, all: bool) -> Vec<usize
 
 #[cfg(test)]
 mod tests {
+    use h3d_core::model::Colour;
+
     use super::{Scene, shown_levels};
 
     #[test]
@@ -156,8 +166,14 @@ mod tests {
     #[test]
     fn a_part_s_own_colour_is_sent_srgb_encoded() {
         use super::srgb;
-        assert_eq!(srgb([0.0, 1.0, 0.8, 1.0]), [0, 255, 231, 255]);
-        assert_eq!(srgb([0.002, -1.0, 2.0, 0.5]), [7, 0, 255, 128]);
+        assert_eq!(
+            srgb(Colour::linear([0.0, 1.0, 0.8, 1.0])),
+            [0, 255, 231, 255]
+        );
+        assert_eq!(
+            srgb(Colour::linear([0.002, -1.0, 2.0, 0.5])),
+            [7, 0, 255, 128]
+        );
         // A coloured part takes its colour over the palette's.
         let bundle = h3d_core::sample::bundle();
         assert!(
@@ -178,7 +194,7 @@ mod tests {
                 .iter()
                 .any(|v| v.colour == super::colour(car.surface))
         );
-        car.colour = Some([0.0, 1.0, 0.8, 1.0]);
+        car.colour = Some(Colour::linear([0.0, 1.0, 0.8, 1.0]));
         let packed = super::LevelMesh::of(&solids[0]);
         assert!(
             packed
@@ -186,6 +202,30 @@ mod tests {
                 .iter()
                 .any(|v| v.colour == [0, 255, 231, 255])
         );
+    }
+
+    #[test]
+    fn see_through_parts_are_drawn_apart() {
+        let bundle = h3d_core::sample::bundle();
+        let mut solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+        let opaque = super::LevelMesh::of(&solids[1]);
+        assert!(
+            opaque.see_through.is_empty(),
+            "nothing of the sample is glass"
+        );
+        // A wall's face made glass: its triangles go apart, to the blended pass.
+        let part = &mut solids[1].parts[0];
+        let triangles = part.mesh.triangles();
+        part.colour = Some(Colour::linear([0.5, 0.8, 0.9, 0.3]));
+        let packed = super::LevelMesh::of(&solids[1]);
+        assert_eq!(packed.see_through.len() / 3, triangles);
+        assert_eq!(
+            packed.indices.len() / 3 + triangles,
+            opaque.indices.len() / 3
+        );
+        assert_eq!(packed.triangles(), opaque.triangles());
+        let glass = packed.vertices[packed.see_through[0] as usize];
+        assert_eq!(glass.colour[3], 77);
     }
 
     #[test]

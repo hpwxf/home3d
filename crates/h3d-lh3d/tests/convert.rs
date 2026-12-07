@@ -119,6 +119,7 @@ fn rooms_and_roofs() {
     assert_eq!(roof.imported_faces.len(), 1);
     assert!(
         roof.imported_faces[0]
+            .points
             .iter()
             .all(|p| (p.z - 2.5).abs() < 1e-9)
     );

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-07 (last revision, [R5](#r5)) |
+| **Date** | 2026-12-08 (last revision, [R6](#r6)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/etape-3-3d-view.md` (the step) |
 
 ## 1. Context
@@ -144,9 +144,12 @@ What the 3D view must handle:
   uniform buffers, no storage buffers.
 * **Lit with a colour per vertex**: a vertex holds a position and a normal (`f32`, converted once from the core's
   `f64`) and a colour (RGBA, 8 bits per channel, sRGB-encoded); a level's parts are packed into one vertex buffer and
-  one index buffer, drawn in one call; lighting is a fixed sun (Lambert) plus a sky and ground ambient, in linear colour. The palette by surface,
-  where the model gives no colour, is the front end's, as the plan's colours by layer (D-007). Textures wait for a
-  need (step 3's materials are colours).
+  two index buffers, its opaque triangles and its see-through ones, drawn in a call each; lighting is a fixed sun
+  (Lambert) plus a sky and ground ambient, in linear colour. A part's colour is its material's (the model's, D-005
+  R4, or a mesh's own, see-through only when its `.glb` says it blends); see-through parts (glass) are drawn after
+  every opaque one, blended, both their sides shown, the depth tested but not written ([R6](#r6)). The palette by
+  surface, where the model gives no colour, is the front end's, as the plan's colours by layer (D-007). Textures
+  come at 3k, as the user asked ([R6](#r6)), sampled in the fragment shader with mipmaps made as 3h makes them.
 * **The selection shows** as a second draw of the selected element's parts, tinted, over the level's; the level's
   buffers are not rewritten.
 * **Picking is a ray in the core** (`solid` module): from the camera through the tapped point, against the shown
@@ -206,7 +209,6 @@ What the 3D view must handle:
   objects apart from the level's buffer, culled when out of view.
 * Walls whose faces show slivers or gaps at joins on the user's project (3b, 3c): build a level's walls from the
   merged outline, cut wall by wall.
-* Textures wanted at 3f: a texture per material, sampled in the fragment shader, with mipmaps made as 3h makes them.
 * Sections (step 6) needing solids the bands cannot give: a mesh boolean in the core.
 * Cracks along the bands' T-junctions on the iPad (3i): weld each face's band sides into one face.
 
@@ -272,3 +274,14 @@ Lot 3e. Meshes are placed as the model says: an object by its position, rotation
 its opening's frame (D-005, R3), so that both will follow an edit; a part takes its glTF material's base colour. An
 object without a mesh it can read is drawn as its box, as the plan draws it. The windows that slide are not told
 from their meshes: LH3D's give no sign of it read so far, and the user marks them by hand (D-005, R2).
+
+<a id="r6"></a>
+### R6 — 2026-12-08
+
+Lot 3f. Parts take their colours from the model's materials (D-005, R4), a wall's top its own surface; glass,
+seen through, goes into a second list of triangles per level, drawn after the opaque ones with alpha blending, no
+depth written and no face culled, so that it hides nothing and shows from both sides. Glass is not sorted by
+distance: panes rarely overlap in a house, and the blending of two panes in the wrong order shows little; a closed
+glass mesh blends its front and its back (an opacity of 0.3 shows as about 0.5); the blending works on sRGB-encoded
+values, a small error beside blending in linear ones. The user asked for textures too (2026-12-07): they come at
+3k, which the "what would change our mind" of textures wanted at 3f now is.

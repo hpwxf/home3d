@@ -1621,6 +1621,7 @@ dependencies = [
  "flate2",
  "glam",
  "h3d-core",
+ "image",
  "insta",
  "roxmltree",
  "serde",
