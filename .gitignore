@@ -1,7 +1,6 @@
-# Build outputs, wherever a workspace lives (the root one, spikes/).
+# Build outputs, wherever a workspace lives.
 target/
 /dist
-/spikes/dist/
 **/*.rs.bk
 
 # The user's real projects (personal data, LH3D library content); see AGENTS.md.

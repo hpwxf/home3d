@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Identifier** | D-002 |
-| **Date** | 2026-12-07 (last revision, [R1](#r1)) |
+| **Date** | 2026-12-07 (last revision, [R2](#r2)) |
 | **Author** | Pascal Havé |
-| **Status** | proposed |
-| **Changes** | — |
-| **Relations** | D-003 (the model the stack renders and the bundle it stores) |
+| **Status** | adopted |
+| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it |
+| **Relations** | D-003 (the model the stack renders and the bundle it stores); `make_sound` journal/D-007 (egui chosen there too); `pdf-shrinker` journal/D-018 (the same core in the browser, on GitHub Pages) |
 
 ## 1. Context
 
@@ -26,7 +26,7 @@ The target tablet is an **iPad, through Safari**; the tool must work offline and
   a native desktop binary. One code path reaches iPad, Android, macOS, Windows, Linux. Limits: browser storage and
   file access on iPadOS (no File System Access API in Safari), wasm size.
 * **Native only**: desktop binaries, and a native iPad app. Full file access and performance, but iOS builds of a Rust
-  GUI are immature and need the App Store or a developer account.
+  GUI are immature (winit does not adopt `UIScene`; `make_sound` needed a UIKit shell, its D-010).
 * **Wrapped web**: the web build inside Tauri (desktop and, since Tauri 2, mobile). Native file access, one more
   toolchain.
 
@@ -39,40 +39,60 @@ The target tablet is an **iPad, through Safari**; the tool must work offline and
 
 **UI and rendering framework:**
 
-* **Bevy** (+ `bevy_egui` for panels): ECS, `wgpu`, picking, gizmos, cameras, glTF loading, wasm support. Heavy
-  (wasm of several MB, long compile times); its editor-style UI is still young.
+* **Bevy** (+ `bevy_egui` for panels): ECS, PBR renderer with shadows, glTF loading, picking, gizmos, cameras, wasm
+  support. Heavy, and its advanced features need WebGPU.
 * **`egui`/`eframe` + an own `wgpu` renderer**: immediate-mode UI that runs natively and on the web, touch support,
-  small; the 3D renderer (and picking) is ours to write, `three-d` or plain `wgpu`.
+  small; the 3D renderer (and picking) is ours to write.
 * **Rust core in wasm + TypeScript UI + three.js**: the richest web UI and 3D ecosystem, but the UI and the renderer
-  are not Rust, and the native desktop build disappears.
+  are not Rust, and the native desktop build disappears. Not part of the spike ([R1](#r1)).
 
 **Graphics API:** `wgpu`, WebGPU where available, WebGL2 as the fallback.
 
 ## 3. Decision
 
-Proposed, to settle at step 0:
-
 * **The core is UI-agnostic Rust**: the model, geometry, drawings and file formats live in crates that know nothing
-  of the UI or the renderer, tested on the host. Whatever the framework, it is only a front end.
-* **Web first**, through WebAssembly and `wgpu`, with a native desktop build of the same front end. Safari on iPad is
-  the reference browser: a feature that fails there is not done ([R1](#r1)).
+  of the UI or the renderer, tested on the host. The front end consumes them.
+* **Web first**, through WebAssembly, with a native desktop build of the same front end. Safari on iPad is the
+  reference browser: a feature that fails there is not done ([R1](#r1)).
 * **Storage on the tablet**: the browser's private file system, with import and export of the bundle (D-003); no
   server, no wrapped build for now ([R1](#r1)).
-* **The framework (Bevy or `egui` + own renderer)** is settled by a spike (lot 0c): the same minimal scene (a few
-  extruded walls, orbit camera, a plan view with pan and zoom, a side panel) built with both, measured on wasm size,
-  start-up time, frame time and touch handling on the iPad. The TypeScript option is not part of the spike
-  ([R1](#r1)).
+* **`egui`/`eframe` with an own `wgpu` renderer** ([R2](#r2)): the 3D view is a paint callback drawing our pipeline
+  inside egui's render pass, the plan is drawn with egui's painter. `egui-wgpu` picks WebGPU when the page has it and
+  falls back to WebGL2 by itself; the renderer keeps to what WebGL2 allows.
+* **Hosting over HTTPS** ([R2](#r2)): Safari exposes WebGPU only to secure contexts. The published app is a static
+  site served over HTTPS (GitHub Pages, as `pdf-shrinker`'s D-018); plain HTTP on the local network stays a
+  development convenience, in WebGL2.
+* **Photorealistic images come from Blender**, not from the app's renderer ([R2](#r2)): the scene exported as glTF
+  and rendered by Cycles, through the same headless Blender the asset pipeline drives (lot 0e).
 
 ## 4. Why
 
-To be written when adopted.
+* **Web first rather than native only.** One build reaches the iPad without the App Store and without a UIKit shell;
+  the desktop keeps a native binary from the same crates.
+* **Browser storage with import and export rather than a wrapped build or a server.** The user works alone, with a
+  few dozen photos per project (D-003); a server or a second toolchain would cost more than the manual export.
+* **egui + own renderer rather than Bevy** ([R2](#r2)). The spike measured the same scene in both
+  (`docs/plan/avancement/etape-0.md`). On the reference target, Safari on the iPad, egui shows its first frame in
+  629 ms against 3.6 s for Bevy, and holds 60 fps against about 33; the iPhone and Chrome give the same picture. The
+  wasm is 2.0 MiB compressed against 8.6 MiB, and a release web build takes 30 s against 5 min. Bevy's strengths
+  (PBR, shadows, atmosphere, compute-based passes) are mostly off in WebGL2, so the tablet would pay their weight
+  without their benefit. Its ECS would also need a constant sync from the editor's document model (D-003), which
+  owns undo and saving.
+* **egui rather than a TypeScript UI.** The native desktop build and a single language are kept; `make_sound` chose
+  egui for the same tool family (its D-007) and its practices carry over (offscreen tests with `egui_kittest`).
+* **Blender for photorealism rather than a realistic real-time renderer.** It needs no code in the app and nothing on
+  the tablet; Blender is already part of the toolchain.
 
 ## 5. What would change our mind
 
-* Safari on iPad lacking what the spike needs (WebGPU or WebGL2 limits, memory): consider the wrapped or native
-  delivery.
+* A need for a realistic real-time walkthrough on the tablet, once WebGPU is common: a Bevy front end can be added
+  over the same core, as a separate viewer, without touching the model.
+* The own renderer growing past what one person maintains (materials, shadows, picking, gizmos): reconsider Bevy, or
+  a rendering crate on `wgpu`.
+* Safari on iPad lacking what the app needs (WebGL2 limits, memory): consider the wrapped or native delivery.
 * The browser's private file system proving unreliable on iPadOS (storage evicted, import and export too awkward for
   daily use): a wrapped build (Tauri).
+* Touch handling in egui proving inadequate for drawing walls with a finger: a native gesture layer, or another UI.
 
 ## Revisions
 
@@ -86,3 +106,10 @@ Proposed at the opening of the repository; the framework is left to a spike.
 
 The user's framing answers: iPad and Safari as the target, offline, browser storage with import and export of the
 bundle, no server; the spike compares Bevy and `egui` + own renderer only.
+
+<a id="r2"></a>
+### R2 — 2026-12-07, lot 0c
+
+Adopted after the spike: egui with an own `wgpu` renderer. Measured on a desktop, an iPhone and an iPad, in Safari
+and Chrome (`docs/plan/avancement/etape-0.md`). Added: hosting over HTTPS for WebGPU, photorealism through Blender.
+The spike's code was removed; it stays readable with `git show cbc7cb92:spikes/<path>`.

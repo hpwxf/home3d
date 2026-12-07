@@ -7,14 +7,15 @@
 | 0a — repository and rules | the opening change | `jj` colocated with git, `AGENTS.md`, `PLAN.md`, `docs/plan/`, journal with D-001 adopted and D-002, D-003 proposed, glossary, observed LH3D format, `.gitignore` keeping `projects/` out |
 | — framing answers | its own change | the user's answers recorded: D-002 revised (R1), D-003 adopted, roadmap, README, MIT OR Apache-2.0 |
 | 0b — workspace and CI | its own change | Cargo workspace (toolchain 1.100.0, edition 2024, pedantic lints), placeholder `h3d-core`, `cargo xtask ci`, GitHub Actions; the wasm check added to the definition of done |
+| 0c — stack spike | `cbc7cb92` (spike), its own change (adoption) | the same scene in egui + own `wgpu` renderer and in Bevy + `bevy_egui`, measured on desktop, iPhone and iPad (below); D-002 adopted (R2): egui. `spikes/` removed; read it with `git show cbc7cb92:spikes/<path>` (the egui renderer and touch handling are the starting point of 0d) |
 
 ## Measured
 
 * `cargo xtask ci` on the empty workspace (warm cache): every step under a second.
 
-### Lot 0c — stack spike (in progress, 2026-12-07)
+### Lot 0c — stack spike (2026-12-07)
 
-The same scene (`spikes/`, see its `README.md`) in egui 0.38 + own `wgpu` 30 renderer, and in Bevy 0.20.1 +
+The same scene (`git show cbc7cb92:spikes/README.md`) in egui 0.38 + own `wgpu` 30 renderer, and in Bevy 0.20.1 +
 `bevy_egui` 0.43. Desktop: MacBook Pro M1 Max, Chrome, page served from `localhost`; release wasm built `opt-level
 = "s"`, fat LTO, `panic = "abort"`, name section removed, no `wasm-opt`.
 
@@ -43,4 +44,21 @@ Observations:
 * `jj` snapshotted `spikes/target` before it was ignored (17 626 files, 570 MB in `.git`); fixed by ignoring every
   `target/`, untracking, dropping the operation log and collecting garbage. Rule added to `AGENTS.md`.
 
-Pending: the iPad trial by the user (checklist in `spikes/README.md`).
+On an iPhone (2026-12-07, by the user, page over plain HTTP on the local network, so WebGL2 for both):
+
+| | egui + own renderer | Bevy + `bevy_egui` |
+|---|---|---|
+| Safari: first frame | 148 ms | 1425 ms |
+| Safari: frame time, continuous redraw | 16.7 ms (60 fps, display-bound) | 37 ms (≈ 27 fps) |
+| Chrome: first frame | 760 ms | 1838 ms |
+| Chrome: frame time, continuous redraw | 16.7 ms (60 fps, display-bound) | 32 ms (≈ 31 fps) |
+
+On an iPad (2026-12-07, by the user, same conditions):
+
+| | egui + own renderer | Bevy + `bevy_egui` |
+|---|---|---|
+| Safari: first frame | 629 ms | 3599 ms |
+| Safari: frame time, continuous redraw | 16.7 ms (60 fps, display-bound) | 30 ms (≈ 33 fps) |
+| Chrome: first frame | 908 ms | 2154 ms |
+| Chrome: frame time, continuous redraw | 16.7 ms (60 fps, display-bound) | 30 ms (≈ 33 fps) |
+

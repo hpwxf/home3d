@@ -42,13 +42,12 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ### Step 0 — foundation
 
-* **0c** — stack spike (D-002): both spikes built and measured on the desktop (`spikes/`,
-  [etape-0](docs/plan/avancement/etape-0.md)). Left: the iPad trial (checklist in `spikes/README.md`), then adopt
-  D-002 and remove `spikes/`.
-* **0d** — the empty app: the chosen front end served locally (`cargo xtask serve`), opened on desktop and tablet;
-  the web build added to the definition of done.
+* **0d** — the app skeleton in egui (D-002): native and web from one crate, `cargo xtask web` (build) and
+  `cargo xtask serve` (local network), opened on desktop and iPad; the web build added to the definition of done;
+  a first `egui_kittest` test (as `make_sound`); publishing over HTTPS (GitHub Pages) once the GitHub repository
+  exists.
 * **0e** — Blender pipeline: `cargo xtask assets` drives Blender headless on a sample `.blend` + Python script and
   exports `.glb`.
 
 Acceptance: definition of done green locally and in CI; the empty app runs in a desktop browser, natively, and on the
-tablet; D-002 adopted.
+tablet.
