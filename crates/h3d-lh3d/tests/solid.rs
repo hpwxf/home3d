@@ -47,23 +47,7 @@ fn the_user_project_builds_closed_solids() {
             }
         }
     }
-    // Openings left uncut: on a wall whose two sides share no stretch of the axis (an irregular footprint, step 2),
-    // a reserve for step 4's cleanup of imported walls (journal/D-008).
-    let uncut: Vec<String> = project
-        .levels()
-        .zip(&all)
-        .flat_map(|(level, solids)| {
-            level
-                .openings
-                .iter()
-                .filter(|opening| {
-                    !solids
-                        .of(opening.wall)
-                        .any(|part| part.surface == h3d_core::solid::Surface::Reveal)
-                })
-                .map(|opening| opening.id.short())
-        })
-        .collect();
+    let uncut = uncut_openings(project, &all);
     // Every room its floor, but where its level's slab openings cover it whole; every roof with faces drawn.
     let mut floorless = 0;
     for (level, solids) in project.levels().zip(&all) {
@@ -100,10 +84,64 @@ fn the_user_project_builds_closed_solids() {
         }
     }
     let openings: usize = project.levels().map(|level| level.openings.len()).sum();
-    eprintln!("{} of {openings} openings uncut: {uncut:?}", uncut.len());
+    assert_eq!(uncut, Vec::<String>::new(), "openings uncut, of {openings}");
     eprintln!("{floorless} rooms wholly over slab openings");
     let triangles: usize = all.iter().map(h3d_core::solid::Solids::triangles).sum();
     eprintln!("{solids} solids, {triangles} triangles, built in {elapsed:?}");
     assert_eq!(missing, Vec::<String>::new(), "walls without a solid");
     assert_eq!(open, Vec::<String>::new(), "open or inside out");
+}
+
+/// The openings a segment across meets a wall through, at their middle and mid-height (journal/D-008, R4).
+fn uncut_openings(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) -> Vec<String> {
+    let elevations =
+        std::iter::once(0.0).chain(project.storeys.iter().map(|s| s.elevation.in_metres()));
+    let mut uncut = Vec::new();
+    for ((level, solids), elevation) in project.levels().zip(all).zip(elevations) {
+        for opening in &level.openings {
+            let (Some(wall), Some(extent)) = (level.wall(opening.wall), opening.extent()) else {
+                continue;
+            };
+            let top = wall
+                .height_start
+                .in_metres()
+                .min(wall.height_end.in_metres());
+            let along = extent.start.in_metres() + extent.width.in_metres() / 2.0;
+            let height = elevation
+                + f64::midpoint(
+                    extent.sill.in_metres().max(0.0),
+                    extent.head.in_metres().min(top),
+                );
+            let middle = (wall.start + wall.direction() * along).extend(height);
+            let across =
+                wall.direction().perp().extend(0.0) * (wall.thickness.in_metres() / 2.0 + 0.3);
+            let mut walls = level.walls.iter().flat_map(|w| solids.of(w.id));
+            if walls.any(|part| crosses(&part.mesh, middle - across, middle + across)) {
+                uncut.push(opening.id.short());
+            }
+        }
+    }
+    uncut
+}
+
+/// Whether the segment from `a` to `b` meets a triangle of `mesh` (Möller and Trumbore).
+fn crosses(mesh: &h3d_core::solid::Mesh, from: glam::DVec3, to: glam::DVec3) -> bool {
+    let direction = to - from;
+    mesh.corners().any(|[first, second, third]| {
+        let (edge1, edge2) = (second - first, third - first);
+        let normal = direction.cross(edge2);
+        let det = edge1.dot(normal);
+        if det.abs() < 1e-15 {
+            return false;
+        }
+        let offset = from - first;
+        let along1 = offset.dot(normal) / det;
+        let turn = offset.cross(edge1);
+        let along2 = direction.dot(turn) / det;
+        let at = edge2.dot(turn) / det;
+        (0.0..=1.0).contains(&along1)
+            && along2 >= 0.0
+            && along1 + along2 <= 1.0
+            && (0.0..=1.0).contains(&at)
+    })
 }

@@ -121,8 +121,13 @@ mod tests {
         assert!(mesh.volume() > 0.0, "{what}: faces in");
     }
 
-    /// Each wall of `level` closed, holding its footprint times its height less its openings' cuts, the walls being
-    /// straight (their faces parallel to their axes) and flat-topped.
+    /// An opening's sill and head.
+    type Heights = (f64, f64);
+
+    /// Each wall of `level` closed, holding its footprint times its height less what the openings' cuts take of
+    /// it, any wall's openings (journal/D-008, R4): its own a centimetre past its faces, a neighbour's between that
+    /// neighbour's faces. The walls flat-topped, openings of different heights not overlapping in plan, outlines
+    /// rectangles.
     fn assert_walls_hold_their_footprints_less_openings(level: &Level, solids: &super::Solids) {
         for footprint in footprints(&level.walls) {
             let wall = level
@@ -130,27 +135,46 @@ mod tests {
                 .expect("a footprint of a wall of the level");
             let mesh = whole(solids, wall.id);
             assert_closed(&mesh, &format!("wall {}", wall.id));
-            let along = |p: DVec2| (p - wall.start).dot(wall.direction());
-            let low = along(footprint.start.left).max(along(footprint.start.right));
-            let high = along(footprint.end.left).min(along(footprint.end.right));
+            let outline = footprint.outline().points().to_vec();
             let height = wall.height_start.in_metres();
-            let cut: f64 = level
-                .openings
+            // Openings grouped by their heights: within a group their cuts merge.
+            let mut groups: Vec<(Heights, Vec<Vec<DVec2>>)> = Vec::new();
+            for opening in &level.openings {
+                let (Some(e), Some(owner)) = (opening.extent(), level.wall(opening.wall)) else {
+                    continue;
+                };
+                let heights = (e.sill.in_metres(), e.head.in_metres());
+                // Its own wall a centimetre past both faces; a neighbour only between the owner's faces.
+                let reach = owner.thickness.in_metres() / 2.0
+                    + if owner.id == wall.id { 0.01 } else { 0.0 };
+                let (along, across) = (owner.direction(), owner.direction().perp() * reach);
+                let start = owner.start + along * e.start.in_metres();
+                let end = start + along * e.width.in_metres();
+                let rectangle = vec![start - across, end - across, end + across, start + across];
+                match groups.iter_mut().find(|(h, _)| *h == heights) {
+                    Some((_, rectangles)) => rectangles.push(rectangle),
+                    None => groups.push((heights, vec![rectangle])),
+                }
+            }
+            let cut: f64 = groups
                 .iter()
-                .filter(|o| o.wall == wall.id)
-                .filter_map(|o| {
-                    let e = o.extent()?;
-                    let start = e.start.in_metres();
-                    Some(
-                        overlap(start, start + e.width.in_metres(), low, high)
-                            * overlap(e.sill.in_metres(), e.head.in_metres(), 0.0, height),
+                .map(|((sill, head), rectangles)| {
+                    let mut union = crate::plan::shapes::union(rectangles);
+                    let contours: Vec<Vec<DVec2>> = union.drain(..).map(|s| s.outline).collect();
+                    let area: f64 = crate::plan::shapes::intersection(
+                        std::slice::from_ref(&outline),
+                        &contours,
                     )
+                    .iter()
+                    .map(crate::plan::Shape::area)
+                    .sum();
+                    area * overlap(*sill, *head, 0.0, height)
                 })
                 .sum();
-            let expected =
-                expected_volume(wall, &footprint.outline()) - cut * wall.thickness.in_metres();
+            let expected = expected_volume(wall, &footprint.outline()) - cut;
+            // The expectation's own booleans move points by nanometres.
             assert!(
-                (mesh.volume() - expected).abs() < 1e-9 * expected.max(1.0),
+                (mesh.volume() - expected).abs() < 1e-7 * expected.max(1.0),
                 "wall {}: {} m³, {expected} m³ expected",
                 wall.id,
                 mesh.volume()
@@ -466,18 +490,31 @@ mod tests {
             (bottom - (5.0 - 0.9) * 0.2).abs() < 1e-9,
             "bottom {bottom} m²"
         );
-        // Its reveals: two jambs and a head, facing into the opening.
-        let reveals: Vec<_> = solids
+        // Its jambs face into the opening, along the wall.
+        let reveals = solids
             .of(lone.id)
-            .filter(|p| p.surface == Surface::Reveal)
-            .collect();
-        assert_eq!(reveals.len(), 1);
-        assert_eq!(reveals[0].mesh.triangles(), 3 * 2);
+            .find(|p| p.surface == Surface::Reveal)
+            .expect("reveals");
+        assert!(
+            reveals
+                .mesh
+                .normals
+                .iter()
+                .any(|n| n.distance(DVec3::X) < 1e-12)
+        );
+        assert!(
+            reveals
+                .mesh
+                .normals
+                .iter()
+                .any(|n| n.distance(DVec3::NEG_X) < 1e-12)
+        );
     }
 
     #[test]
-    fn an_opening_past_the_wall_end_is_clipped() {
-        // A window from before the ring's south-west corner: it stops at the inner corner, where both faces run.
+    fn an_opening_past_the_wall_end_cuts_the_corner() {
+        // A window from before the ring's south-west corner: it cuts the corner, the west wall's end included, as
+        // the plan's merged outline is cut.
         let level = {
             let mut level = ring(6.0, 4.0, 0.3, [2.5, 2.5]);
             let south = level.walls[0].clone();
@@ -486,15 +523,10 @@ mod tests {
         };
         let solids = super::level(&level, Length::ZERO, None);
         assert_walls_hold_their_footprints_less_openings(&level, &solids);
-        let south = whole(&solids, level.walls[0].id);
-        // The cut runs from the inner corner (0.15 along the axis) to 1.0.
-        let footprint = footprints(&level.walls)[0].outline();
-        let expected = expected_volume(&level.walls[0], &footprint) - 0.85 * 1.2 * 0.3;
-        assert!(
-            (south.volume() - expected).abs() < 1e-9,
-            "{} m³, {expected} expected",
-            south.volume()
-        );
+        // The west wall loses the corner's share of the cut too.
+        let west = whole(&solids, level.walls[3].id);
+        let west_footprint = footprints(&level.walls)[3].outline();
+        assert!(west.volume() < expected_volume(&level.walls[3], &west_footprint) - 1e-3);
     }
 
     #[test]
@@ -595,18 +627,14 @@ mod tests {
             assert_closed(&mesh, "wall with a sliver of a cut");
             assert!((mesh.volume() - 4.0 * 0.2 * 2.5).abs() < 1e-6);
         }
-        // At a mitred corner: no pair of reveals back to back.
+        // At a mitred corner, a cut overrunning the inner corner by less than the snap: closed all the same.
         let mut level = ring(6.0, 4.0, 0.3, [2.5, 2.5]);
         let south = level.walls[0].clone();
         level
             .openings
             .push(opening(&south, -1.0, 1.15 + 5e-7, 0.9, 2.1));
         let solids = super::level(&level, Length::ZERO, None);
-        assert!(
-            !solids
-                .of(south.id)
-                .any(|part| part.surface == Surface::Reveal)
-        );
+        assert_walls_hold_their_footprints_less_openings(&level, &solids);
     }
 
     /// The sum of the triangles' areas.
@@ -785,6 +813,209 @@ mod tests {
         let mesh = &solids.parts[0].mesh;
         assert!((area(mesh) - 2.0).abs() < 1e-12);
         assert!(mesh.normals_agree());
+    }
+
+    /// Whether the segment from `a` to `b` meets a triangle of `mesh` (Möller and Trumbore).
+    fn crosses(mesh: &super::Mesh, from: DVec3, to: DVec3) -> bool {
+        let direction = to - from;
+        mesh.corners().any(|[first, second, third]| {
+            let (edge1, edge2) = (second - first, third - first);
+            let normal = direction.cross(edge2);
+            let det = edge1.dot(normal);
+            if det.abs() < 1e-15 {
+                return false;
+            }
+            let offset = from - first;
+            let along1 = offset.dot(normal) / det;
+            let turn = offset.cross(edge1);
+            let along2 = direction.dot(turn) / det;
+            let at = edge2.dot(turn) / det;
+            (0.0..=1.0).contains(&along1)
+                && along2 >= 0.0
+                && along1 + along2 <= 1.0
+                && (0.0..=1.0).contains(&at)
+        })
+    }
+
+    #[test]
+    fn an_arched_opening_keeps_its_spandrels() {
+        // A window with a pointed head: the bands cut its box, the spandrels beside the point stay.
+        let lone = wall([0.0, 0.0], [4.0, 0.0], 0.3, [2.8, 2.8]);
+        let mut arched = opening(&lone, 1.0, 1.0, 0.5, 2.5);
+        arched.outline = Polygon::new(vec![
+            DVec2::new(0.0, 0.5),
+            DVec2::new(1.0, 0.5),
+            DVec2::new(1.0, 2.0),
+            DVec2::new(0.5, 2.5),
+            DVec2::new(0.0, 2.0),
+        ]);
+        let level = Level {
+            openings: vec![arched],
+            walls: vec![lone.clone()],
+            ..Level::default()
+        };
+        let mesh = whole(&super::level(&level, Length::ZERO, None), lone.id);
+        assert_closed(&mesh, "wall with an arch");
+        let cut = 1.0 * 1.5 + 0.5 * 1.0 * 0.5;
+        assert!(
+            (mesh.volume() - (4.0 * 2.8 - cut) * 0.3).abs() < 1e-9,
+            "{} m³",
+            mesh.volume()
+        );
+        // Beside the point the wall is whole; under it, open.
+        assert!(crosses(
+            &mesh,
+            DVec3::new(1.1, -1.0, 2.4),
+            DVec3::new(1.1, 1.0, 2.4)
+        ));
+        assert!(!crosses(
+            &mesh,
+            DVec3::new(1.5, -1.0, 2.3),
+            DVec3::new(1.5, 1.0, 2.3)
+        ));
+    }
+
+    #[test]
+    fn a_wall_standing_against_an_opening_keeps_its_end() {
+        // A wall across the room meets the south wall's face where a window is: its end stays whole.
+        let mut level = ring(6.0, 4.0, 0.3, [2.5, 2.5]);
+        let stem = wall([3.0, 0.15], [3.0, 3.85], 0.1, [2.5, 2.5]);
+        let south = level.walls[0].clone();
+        level.walls.push(stem.clone());
+        level.openings.push(opening(&south, 2.5, 1.0, 0.9, 2.1));
+        let solids = super::level(&level, Length::ZERO, None);
+        let mesh = whole(&solids, stem.id);
+        assert_closed(&mesh, "stem");
+        let footprint = footprints(&level.walls)
+            .into_iter()
+            .find(|f| f.wall == stem.id)
+            .expect("the stem has a footprint");
+        let expected = expected_volume(&stem, &footprint.outline());
+        assert!(
+            (mesh.volume() - expected).abs() < 1e-9,
+            "{} m³, {expected} expected",
+            mesh.volume()
+        );
+    }
+
+    #[test]
+    fn a_long_mitre_in_front_of_an_opening_is_cut_too() {
+        // A thick wall continuing a thinner one nearly in line: their long mitre gives the thinner wall's
+        // footprint much of the thick one's right side. A door near their joint goes through both.
+        let thin = wall([-4.0, 0.0], [0.0, 0.0], 0.4, [2.5, 2.5]);
+        let turn = DVec2::from_angle(0.02);
+        let thick = wall([0.0, 0.0], (turn * 4.0).to_array(), 0.5, [2.5, 2.5]);
+        let door = opening(&thick, 0.9, 1.0, 0.0, 2.1);
+        let level = Level {
+            walls: vec![thin.clone(), thick.clone()],
+            openings: vec![door],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::ZERO, None);
+        for wall in [&thin, &thick] {
+            let mesh = whole(&solids, wall.id);
+            assert_closed(&mesh, "wall");
+            // Across the door, at mid-height and at its middle: nothing of either wall.
+            let middle = (turn * 1.4).extend(1.0);
+            let across = turn.perp().extend(0.0);
+            assert!(
+                !crosses(&mesh, middle - across, middle + across),
+                "wall {}",
+                wall.id
+            );
+        }
+    }
+
+    #[test]
+    fn sloping_rings_with_openings_of_every_height_hold_their_volume() {
+        // Independent of the booleans: each wall's volume against a sum over a grid of columns, each the wall's
+        // height there less the cuts above it.
+        let mut level = ring(5.0, 4.0, 0.25, [2.4, 2.4]);
+        level.walls[1].height_end = Length::metres(3.2);
+        level.walls[2].height_start = Length::metres(3.2);
+        let walls = level.walls.clone();
+        level.openings = vec![
+            opening(&walls[0], -0.4, 1.2, 0.0, 2.1),
+            opening(&walls[1], 3.2, 1.2, 0.8, 2.9),
+            opening(&walls[3], 1.0, 0.8, 1.0, 2.2),
+        ];
+        let solids = super::level(&level, Length::ZERO, None);
+        let step = 0.0025;
+        for footprint in footprints(&level.walls) {
+            let wall = level.wall(footprint.wall).expect("a wall");
+            let mesh = whole(&solids, wall.id);
+            assert_closed(&mesh, "wall");
+            let outline = footprint.outline();
+            let (low, high) = outline.bounds().expect("a footprint");
+            let length = wall.length().in_metres();
+            let top = |p: DVec2| {
+                let t = (p - wall.start).dot(wall.direction()) / length;
+                wall.height_start.in_metres()
+                    + (wall.height_end - wall.height_start).in_metres() * t
+            };
+            let mut volume = 0.0;
+            let mut north = low.y + step / 2.0;
+            while north < high.y {
+                let mut east = low.x + step / 2.0;
+                while east < high.x {
+                    let point = DVec2::new(east, north);
+                    if inside(outline.points(), point) {
+                        volume += column(&level, wall, point, top(point)) * step * step;
+                    }
+                    east += step;
+                }
+                north += step;
+            }
+            assert!(
+                (mesh.volume() - volume).abs() < 0.01 * volume,
+                "wall {}: {} m³, about {volume} m³ expected",
+                wall.id,
+                mesh.volume()
+            );
+        }
+    }
+
+    /// The height of `wall`'s material over `point`, its top being `top` there, less the cuts of the level's openings
+    /// above it: its own a centimetre past its faces, a neighbour's between that neighbour's faces.
+    fn column(level: &Level, wall: &Wall, point: DVec2, top: f64) -> f64 {
+        let mut cuts: Vec<(f64, f64)> = level
+            .openings
+            .iter()
+            .filter_map(|opening| {
+                let owner = level.wall(opening.wall)?;
+                let extent = opening.extent()?;
+                let along = (point - owner.start).dot(owner.direction()) - extent.start.in_metres();
+                let off = (point - owner.start).perp_dot(owner.direction()).abs();
+                let reach = owner.thickness.in_metres() / 2.0
+                    + if owner.id == wall.id { 0.01 } else { 0.0 };
+                (along >= 0.0 && along <= extent.width.in_metres() && off <= reach)
+                    .then(|| (extent.sill.in_metres(), extent.head.in_metres().min(top)))
+            })
+            .filter(|(sill, head)| head > sill)
+            .collect();
+        cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut removed, mut reached) = (0.0, f64::NEG_INFINITY);
+        for (sill, head) in cuts {
+            let from = sill.max(reached);
+            if head > from {
+                removed += head - from;
+            }
+            reached = reached.max(head);
+        }
+        top - removed
+    }
+
+    /// Whether `p` lies inside the polygon (even-odd).
+    fn inside(points: &[DVec2], p: DVec2) -> bool {
+        let n = points.len();
+        let mut inside = false;
+        for i in 0..n {
+            let (a, b) = (points[i], points[(i + n - 1) % n]);
+            if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+                inside = !inside;
+            }
+        }
+        inside
     }
 
     proptest! {

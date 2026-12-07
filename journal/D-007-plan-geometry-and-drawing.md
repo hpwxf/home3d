@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-07 (last revision, [R5](#r5)) |
+| **Date** | 2026-12-07 (last revision, [R6](#r6)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -121,8 +121,9 @@ What the drawing must handle:
   * each wall gets its **footprint**, a polygon; LH3D's corners (`wallConnect`) are read by the importer for
     diagnosis only (`h3d_lh3d::joins`, reported by `home3d import`), never kept in the model.
 * **Booleans with `i_overlay`, triangles with `i_triangle`** (both MIT or Apache-2.0, pure Rust, wasm32 clean; a
-  spike merged four walls, cut a door and triangulated the result, with errors below 10 nm). Openings are cut from
-  the footprints; a level's footprints are merged into shapes with holes; each shape is triangulated in the core.
+    spike merged four walls, cut a door and triangulated the result, with errors below 10 nm). Openings are cut from
+  the footprints: each wall's by its own openings, a little beyond its faces, and by its neighbours', between their
+  walls' faces ([R6](#r6)); a level's footprints are merged into shapes with holes; each shape is triangulated in the core.
 * **Door and window symbols are drawn by the core**, on the openings' layer, tied to their opening, in the
   convention the front end chooses (`plan::Symbols`) ([R5](#r5)):
   * **French** (the default): each leaf drawn open at right angles from its hinges, on the side it opens to, and
@@ -243,3 +244,10 @@ Lot 2d. Door and window symbols follow French architectural drawing by default, 
 an option, for comparing with LH3D by eye. Identifiers got a layer, so that the user can name the element a remark
 is about. The convention is a parameter of the drawing, not a layer: both draw the
 same openings, and the print of step 6 will take the same choice.
+
+<a id="r6"></a>
+### R6 — 2026-12-07
+
+Lot 3c (D-008, R4). A wall's fill was cut by its own openings only, while the merged outline was cut by every
+opening: they differed where an opening reaches into a neighbour (a long mitre in front of it, a joined corner). A
+wall's fill is now cut by its neighbours' openings too, between their walls' faces, as its solid is in 3D.

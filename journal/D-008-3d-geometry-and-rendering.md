@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-07 (last revision, [R3](#r3)) |
+| **Date** | 2026-12-07 (last revision, [R4](#r4)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/etape-3-3d-view.md` (the step) |
 
 ## 1. Context
@@ -45,10 +45,12 @@ What the 3D view must handle:
 
 * a general 3D boolean (constructive solid geometry: a BSP library such as `csgrs`, or a B-rep kernel such as
   `truck`), each wall a prism less the openings' prisms;
-* **face by face**: a wall's footprint (D-007) extruded between the floor and its top; each face along the wall
+* face by face: a wall's footprint (D-007) extruded between the floor and its top; each face along the wall
   laid flat in the wall's plane, less the openings' outlines (2D booleans, `i_overlay`), triangulated (`i_triangle`);
   each opening's outline extruded across the wall as its reveals; the footprint itself as the top (tilted onto the
-  sloping top) and the bottom;
+  sloping top) and the bottom; each wall cut by its own openings only;
+* **in horizontal bands** ([R4](#r4)): each wall's footprint less the plan's cuts of every opening crossing it,
+  band by band between the heights where that changes, each band a prism;
 * a level's walls merged first (the plan's merged outline) and extruded as one solid.
 
 **How meshes are read** (`.glb` from the importer and from Blender):
@@ -96,31 +98,29 @@ What the 3D view must handle:
   one (a mesh's glTF material; the model's materials once D-005 holds them, at 3f), and a mesh: positions in metres in the project's frame (absolute `x`, `y`, and `z` up from the project's zero,
   the level's elevation applied), a normal per vertex, triangles counter-clockwise seen from outside. Hard edges
   keep their own vertices (each face of a wall its own normals).
-* **Walls are built face by face**:
-  * the joined footprint (D-007) gives the faces around the wall: each footprint edge, extruded from the floor to
-    the top, a vertical face; the top follows the wall's slope from `height_start` to `height_end` along its axis;
-  * each opening's outline is first clipped to the stretch of the axis that both faces along it cover (between the
-    later of the two start corners and the earlier of the two end corners, measured along the axis): an opening
-    overrunning its wall stops there, the same on both faces;
-  * each of the two faces along the axis is laid flat in its own vertical plane, less the clipped outlines, a point
-    of an outline placed on the face where the face is at the same distance along the axis (a face narrowed to a
-    thinner wall is not parallel to the axis), and triangulated;
-  * each clipped outline is extruded across the wall, from one face to the other, as the opening's reveals (jambs,
-    sill, head), so faces and reveals meet edge to edge; where it lies on the floor, on the top or on a square end
-    of the wall, the bottom, the top or that end is cut across the wall instead, and a door's threshold is open
-    ([R2](#r2));
-    * overlapping openings are merged first, an island of wall they enclose kept; a cut's coordinates are put back
-    on those they come from (an end of the stretch, the floor, the top, a sill, a head), the booleans moving them by
-    nanometres and LH3D writing some sills a few hundredths of a micrometre off the floor; a cut thinner than that
-    snap cuts nothing; a face's booleans run sheared so that its top is level, a cut on the floor reaching below it,
-    so that no cut edge lies along a face's edge ([R2](#r2));
-  * a wall whose two sides share no stretch of the axis (an irregular footprint, step 2) cuts none of its openings:
-    a reserve for the cleanup of imported walls (step 4) ([R2](#r2));
-  * the footprint, triangulated, is the bottom and, tilted onto the top's slope, the top.
+* **Walls are built in horizontal bands, cut by every opening that crosses them** ([R4](#r4)):
+  * each wall's joined footprint (D-007) is extruded from the floor to its top, which follows the wall's slope from
+    `height_start` to `height_end` along its axis;
+    * every opening of the level cuts every wall its cut crosses, its own or a neighbour's, between its sill and
+    head: its own wall by the plan's rectangle, a little beyond both faces (D-007), a neighbour only between the
+    own wall's faces, so that a long mitre in front of the opening goes and a wall standing against a face keeps its
+    end; walls far from a cut are skipped by its box before any boolean;
+  * an opening whose outline is no rectangle (an arch) is cut as its box, and the spandrels the box takes beyond
+    its outline are put back, as prisms across the wall between its faces;
+  * the wall is split at the heights where its plan changes (the floor, the sills and heads of the cuts crossing it,
+    its top); in each band its plan is the footprint less the cuts spanning the band, and, under a sloping top, less
+    what lies above the top; each piece is a closed prism, its sides taking the surface of the footprint's edge
+    they lie on (a face, an end) or a reveal's where they lie on a cut, its lid the top or a level face;
+  * heights closer than a micrometre are one (LH3D writes some sills a few hundredths of a micrometre off the
+    floor); the booleans' points are put back on the footprint's, the cuts' and where their edges cross, computed
+    exactly, so bands computed apart meet;
+    * bands meet face to face: the faces between them lie inside the wall, but where an opening is above or below
+    (a head, a sill); from outside they hide behind the wall's faces, which meet the bands' sides in T-junctions
+    (to watch on the iPad, 3i).
 
   Each wall is a closed mesh on its own, so its volume can be measured and tested; walls touching at a join meet
   face to face, without seams in the view. A wall without a footprint (shorter than the joins' tolerance, D-007) has
-  no solid, nor have its openings.
+  no solid.
 * **Slabs** are a storey's floor outline less the slab openings of that storey's level (D-005's "the floor above or
   below" settled as the storey's own floor, checked against LH3D at 3b), extruded down by the slab's thickness from the
   storey's elevation; **roofs** are their imported faces (D-005), each planar polygon triangulated in its own plane
@@ -162,10 +162,14 @@ What the 3D view must handle:
 * **In the core rather than in the app.** Sections and elevations (step 6) cut the same solids, and renders through
   Blender (D-002) export them; tests measure volumes and closure without a GPU. In the app, they would be tied to
   `wgpu` and out of reach of tests.
-* **Face by face rather than a general 3D boolean.** A wall is a prism and an opening a prism across it: laying the
-  faces flat reduces the cut to the 2D booleans the plan already trusts (D-007), exact and robust on touching edges.
-  A BSP library splits polygons in floating point and leaves slivers and T-junctions; a B-rep kernel is a large
-  dependency for prisms.
+* **Horizontal bands rather than a general 3D boolean or faces laid flat** ([R4](#r4)). A wall is a prism and an
+  opening a box across it: between two heights where nothing changes, the wall is the footprint less the plan's
+  cuts, the 2D booleans the plan already trusts (D-007). A BSP library splits polygons in floating point and leaves
+  slivers; a B-rep kernel is a large dependency for prisms. Faces laid flat cut a wall by its own
+  openings only: on the user's project, two walls nearly in line meet in a long mitre (D-007), which puts the
+  neighbour's material in front of a French window's own wall, so that window could not be cut; bands cut every
+  wall a cut crosses, as the plan's merged outline is cut. Their price is faces between bands, inside the wall, and
+  T-junctions where a band's side meets a wider one's.
 * **Each wall on its own rather than a level's walls merged.** A wall's solid stays tied to its element for picking
   and for its material; merged walls would lose which face belongs to which wall. The joins already make the
   footprints tile, so nothing shows between walls.
@@ -200,8 +204,8 @@ What the 3D view must handle:
 * Walls whose faces show slivers or gaps at joins on the user's project (3b, 3c): build a level's walls from the
   merged outline, cut wall by wall.
 * Textures wanted at 3f: a texture per material, sampled in the fragment shader, with mipmaps made as 3h makes them.
-* Sections (step 6) needing solids the face-by-face build cannot give (a cut through a wall's joins): a mesh boolean
-  in the core.
+* Sections (step 6) needing solids the bands cannot give: a mesh boolean in the core.
+* Cracks along the bands' T-junctions on the iPad (3i): weld each face's band sides into one face.
 
 ## Revisions
 
@@ -244,3 +248,16 @@ a floor of their own, for their colour (3f) and for picking, 5 mm over the slab,
 would flicker with, and less the slab openings the slab has (its review found floors closing the voids again).
 Ceilings are the underside of the slab above or of the roof, which the default view hides with the storey above
 (D-008's choice of storeys): the walk camera (3g) will show the slab above the storey it walks in.
+
+<a id="r4"></a>
+### R4 — 2026-12-07
+
+Lot 3c, reworked before it closed. The user found a French window uncut, the one opening of twelve the face-by-face
+build left: its wall continues a thinner one nearly in line, their long mitre (D-007) giving the neighbour most of
+the wall's right side, so the two faces shared no stretch of the axis. Cutting a wall by its own openings cannot
+reach the neighbour's material in front of it. Walls are now built in horizontal bands, each the footprint less the
+plan's cut of every opening crossing it, as the plan's merged outline is cut; the stretch, the faces laid flat and
+the reserve for step 4 go. A half-plane under a sloping top is added only where the line crosses the footprint:
+one far off had stretched the booleans' grid to a third of a millimetre. Its review found an arch cut as its box
+(its spandrels now put back), a neighbour notched a centimetre deep by the cut's margin (a neighbour is now cut
+between the opening's own wall's faces), and a cost that grew with walls times openings (a box test first).

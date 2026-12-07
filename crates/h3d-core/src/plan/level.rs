@@ -168,7 +168,8 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
     }
 }
 
-/// Each wall's footprint less its openings, then the outline of all of them merged, without seams between walls.
+/// Each wall's footprint less its openings and the neighbours' reaching into it, then the outline of all of them
+/// merged, without seams between walls.
 /// Openings are drawn as their cut's outline until their symbols exist.
 fn walls(drawing: &mut Drawing, level: &Level) {
     let footprints = footprints(&level.walls);
@@ -185,7 +186,15 @@ fn walls(drawing: &mut Drawing, level: &Level) {
             .filter(|opening| opening.wall == wall.id)
             .filter_map(|opening| cut(wall, opening))
             .collect();
-        for shape in difference(std::slice::from_ref(&region), &own) {
+        // A neighbour's opening cuts this wall too, between that neighbour's faces (a long mitre in front of it), as
+        // the merged outline and the 3D view are cut (journal/D-008, R4).
+        let theirs = level
+            .openings
+            .iter()
+            .filter(|opening| opening.wall != wall.id)
+            .filter_map(|opening| flush(level.wall(opening.wall)?, opening));
+        let cuts_here: Vec<Vec<DVec2>> = own.iter().cloned().chain(theirs).collect();
+        for shape in difference(std::slice::from_ref(&region), &cuts_here) {
             drawing.push(Layer::Walls, Some(wall.id), Primitive::fill(shape));
         }
         regions.push(region);
@@ -202,8 +211,23 @@ fn walls(drawing: &mut Drawing, level: &Level) {
     }
 }
 
+/// The rectangle an opening cuts between its wall's faces, in plan: what it takes of a neighbour reaching into it.
+pub(crate) fn flush(wall: &Wall, opening: &Opening) -> Option<Vec<DVec2>> {
+    let extent = opening.extent()?;
+    let (along, across) = (wall.direction(), wall.direction().perp());
+    let half = wall.thickness.in_metres() / 2.0;
+    let start = wall.start + along * extent.start.in_metres();
+    let end = start + along * extent.width.in_metres();
+    Some(vec![
+        start - across * half,
+        end - across * half,
+        end + across * half,
+        start + across * half,
+    ])
+}
+
 /// The rectangle an opening cuts through its wall, in plan, a little beyond both faces.
-pub(super) fn cut(wall: &Wall, opening: &Opening) -> Option<Vec<DVec2>> {
+pub(crate) fn cut(wall: &Wall, opening: &Opening) -> Option<Vec<DVec2>> {
     let extent = opening.extent()?;
     let (along, across) = (wall.direction(), wall.direction().perp());
     let half = wall.thickness.in_metres() / 2.0 + CUT_MARGIN;
