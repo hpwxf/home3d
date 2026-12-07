@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, HashMap};
 use glam::{DVec2, DVec3};
 use h3d_core::bundle::Bundle;
 use h3d_core::model::{
-    Binding, Filling, FillingKind, FloorSlab, Level, Measurement, Opening, Project, Roof, RoofSide,
-    RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
+    AssetRef, Binding, Filling, FillingKind, FloorSlab, Level, Measurement, Object, Opening,
+    Project, Roof, RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
 };
 use h3d_core::{Angle, Id, Length, Polygon};
 use roxmltree::Node;
@@ -112,6 +112,10 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
                 }
             }
             "Compass" => importer.report.converted("Compass (north)"),
+            "Furniture" => {
+                let object = importer.object(node, site_frame)?;
+                project.site.objects.push(object);
+            }
             other => importer.skip(other),
         }
     }
@@ -231,6 +235,7 @@ impl Importer<'_> {
                 }
                 "Roof" => level.roofs.push(self.roof(item, frame)?),
                 "Measurement" => level.measurements.push(self.measurement(item, frame)?),
+                "Furniture" => level.objects.push(self.object(item, frame)?),
                 "Image" => {
                     if let Some(underlay) = self.underlay(item, frame)? {
                         level.underlays.push(underlay);
@@ -371,6 +376,68 @@ impl Importer<'_> {
                 .and_then(|t| t.parse().ok())
                 .unwrap_or(1.0),
         }))
+    }
+
+    /// A placed object. Its mesh, read from Ogre's format with LH3D's item transform and the object's scale applied,
+    /// becomes `meshes/<id>.glb` in the bundle; its size is the mesh's extent. Without a readable mesh, the object
+    /// keeps the bounding box LH3D records, and the report says why.
+    fn object(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Object, Error> {
+        let id = guid(node)?;
+        let place = Place::of(node)?;
+        let item = node
+            .descendants()
+            .find(|item| item.attribute("mesh3Dname").is_some());
+        let mut size = DVec3::ZERO;
+        let mut asset = None;
+        if let Some(item) = item {
+            let item_place = ItemTransform::of(item)?;
+            let bounds: Vec<f64> = numbers(item.attribute("meshAabb").unwrap_or_default());
+            if let [x0, y0, z0, x1, y1, z1] = bounds[..] {
+                size =
+                    (DVec3::new(x1 - x0, y1 - y0, z1 - z0) * item_place.scale * place.scale).abs();
+            }
+            let name = item.attribute("mesh3Dname").unwrap_or_default();
+            match self
+                .file
+                .file(&format!("Meshes/{name}"))
+                .map(crate::ogre::read)
+            {
+                Some(Ok(mut mesh)) => {
+                    let (min, max) = item_place.bake(&mut mesh, place.scale);
+                    if min.x <= max.x {
+                        size = max - min;
+                    }
+                    let path = format!("meshes/{id}.glb");
+                    self.files.insert(path.clone(), crate::glb::write(&mesh));
+                    asset = Some(AssetRef::Bundle(path));
+                }
+                Some(Err(error)) => {
+                    self.report.note(format!(
+                        "object {id}: mesh {name}: {error}; its bounding box stands in"
+                    ));
+                }
+                None => {
+                    self.report.note(format!(
+                        "object {id}: Meshes/{name} is missing; its bounding box stands in"
+                    ));
+                }
+            }
+        }
+        self.report.converted(if asset.is_some() {
+            "Furniture (with its mesh)"
+        } else {
+            "Furniture (bounding box)"
+        });
+        Ok(Object {
+            id,
+            name: node.attribute("customName").unwrap_or_default().to_owned(),
+            asset,
+            position: frame
+                .apply(place.location.truncate())
+                .extend(place.location.z),
+            rotation: Angle::radians(frame.rotation) + place.rotation,
+            size,
+        })
     }
 
     fn wall(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Wall, Error> {
@@ -612,6 +679,58 @@ fn host_by_geometry<'w>(
             && offset.perp_dot(direction).abs() <= wall.thickness.in_metres() / 2.0 + SLACK
             && (-SLACK..=wall.length().in_metres() + SLACK).contains(&offset.dot(direction))
     }))
+}
+
+/// How LH3D places a mesh inside its object: the 3D representation item's location, rotation about `z` and scale.
+struct ItemTransform {
+    location: DVec3,
+    rotation: f64,
+    scale: DVec3,
+}
+
+impl ItemTransform {
+    fn of(item: Node<'_, '_>) -> Result<Self, Error> {
+        let location = item.attribute("location").map_or(Ok(DVec3::ZERO), point3)?;
+        let scale = item.attribute("scale").map_or(Ok(DVec3::ONE), point3)?;
+        let rotation = match numbers(item.attribute("direction").unwrap_or("0,0,0,1"))[..] {
+            [_, _, qz, qw] => 2.0 * qz.atan2(qw),
+            _ => 0.0,
+        };
+        Ok(Self {
+            location,
+            rotation,
+            scale,
+        })
+    }
+
+    /// Carries the mesh's points into the object's frame (scaled, turned, moved, then scaled by the object), and
+    /// returns their bounds.
+    fn bake(&self, mesh: &mut crate::ogre::Mesh, object_scale: DVec3) -> (DVec3, DVec3) {
+        let turn = DVec2::from_angle(self.rotation);
+        let (mut min, mut max) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+        for part in &mut mesh.parts {
+            for p in &mut part.positions {
+                let scaled =
+                    DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])) * self.scale;
+                let plan = turn.rotate(scaled.truncate());
+                let placed = (plan.extend(scaled.z) + self.location) * object_scale;
+                min = min.min(placed);
+                max = max.max(placed);
+                #[allow(clippy::cast_possible_truncation)] // back to the mesh's own precision
+                {
+                    *p = [placed.x as f32, placed.y as f32, placed.z as f32];
+                }
+            }
+            for n in part.normals.iter_mut().flatten() {
+                let plan = turn.rotate(DVec2::new(f64::from(n[0]), f64::from(n[1])));
+                #[allow(clippy::cast_possible_truncation)] // back to the mesh's own precision
+                {
+                    *n = [plan.x as f32, plan.y as f32, n[2]];
+                }
+            }
+        }
+        (min, max)
+    }
 }
 
 /// A contour attribute carried into the plan through the object's place and its level's frame.

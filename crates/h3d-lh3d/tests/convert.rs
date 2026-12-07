@@ -94,8 +94,14 @@ fn what_is_left_out_is_counted() {
         1
     );
     assert_eq!(report.converted["Wall"], 5);
-    assert_eq!(report.notes.len(), 1, "{:#?}", report.notes);
-    assert!(report.notes[0].contains("by geometry"));
+    assert_eq!(report.notes.len(), 2, "{:#?}", report.notes);
+    assert!(report.notes.iter().any(|note| note.contains("by geometry")));
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|note| note.contains("bounding box stands in"))
+    );
 }
 
 #[test]
@@ -124,6 +130,18 @@ fn measurements_underlays_and_north() {
 }
 
 #[test]
+fn the_car_keeps_its_place_and_size() {
+    let imported = fixture();
+    let car = &imported.bundle.project.site.objects[0];
+    assert_eq!(car.name, "Car");
+    assert_eq!(car.position, glam::DVec3::new(11.0, 2.0, 0.0));
+    assert!((car.rotation.in_degrees() - 90.0).abs() < 1e-4);
+    // The fixture's mesh is not a real Ogre mesh: the bounding box LH3D records stands in.
+    assert!(car.asset.is_none());
+    assert!((car.size - glam::DVec3::new(4.7, 1.85, 1.45)).length() < 1e-9);
+}
+
+#[test]
 fn an_import_saves_as_a_bundle() {
     let bundle = fixture().bundle;
     let bytes = bundle.write().unwrap();
@@ -138,6 +156,8 @@ struct Expectations {
     room_areas: Vec<f64>,
     /// The dimension lines' lengths as LH3D labels them, metres, to two decimals.
     measurements: Vec<f64>,
+    /// How many objects (furniture, the car) the project places.
+    objects: usize,
 }
 
 #[test]
@@ -180,6 +200,13 @@ fn the_user_project_matches_what_lh3d_displays() {
     assert!(
         imported.bundle.write().is_ok(),
         "the import saves as a bundle"
+    );
+    let objects: Vec<_> = project.levels().flat_map(|level| &level.objects).collect();
+    assert_eq!(objects.len(), expected.objects);
+    assert!(
+        objects.iter().all(|object| object.asset.is_some()),
+        "every object's mesh converts: {:#?}",
+        imported.report.notes
     );
     let invalid: Vec<_> = project.validate();
     assert!(invalid.is_empty(), "{invalid:#?}");

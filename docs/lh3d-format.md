@@ -78,8 +78,23 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
 * **North**: `projectSetup`'s `worldOrientationAngle` (radians), imported as is: its sign and reference against the
   `Compass` drawing are not checked yet.
 
+## Meshes (`Meshes/*.mesh`)
+
+Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `crates/h3d-lh3d/src/ogre.rs`):
+
+* a `u16` header id `0x1000` and the version string ended by a newline; then chunks, each a `u16` id and a `u32`
+  length that counts the 6-byte chunk header; little-endian;
+* `0x3000` mesh (a `bool` skeletal flag, then chunks) → `0x4000` submesh: material name and newline, `bool` shared
+  vertices, `u32` index count, `bool` 32-bit indices, the indices, then `0x5000` geometry (`u32` vertex count,
+  `0x5100` declaration of `0x5110` elements `source, type, semantic, offset, index` as `u16`, `0x5200` buffer
+  `bind, vertex size` holding `0x5210` raw data) and `0x4010` operation; `0x9000` bounds, `0xA000` submesh names;
+* in every mesh of the user's project: one geometry per submesh (not shared), 16-bit indices, triangle lists, a
+  48-byte vertex: position and normal (`float3`), texture coordinates (`float2`), tangent (`float4`);
+* the points are in the object's frame, `z` up; the furniture's 3D item adds a `location`, `direction` and `scale`,
+  and the object's `place` a scale.
+
 ## Not yet understood
 
-* The binary layout of `MeshSerializer_v1.8` (Ogre-Next's own serializer; the Ogre source is the reference).
+* Materials (`Materials/scripts/*.mat_json`, Ogre-Next HLMS): not read yet; meshes get a plain material.
 * `flags` bit fields, `wallType`, `slabType` beyond 0 and 1, roof side kinds beyond 0 and 1.
 * The frame of a roof face's `matrix4` and `polyContour`.

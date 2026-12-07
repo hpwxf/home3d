@@ -11,11 +11,13 @@ publish = false
 [dependencies]
 h3d-core.workspace = true
 glam.workspace = true
+flate2.workspace = true
 roxmltree.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
 zip.workspace = true
+serde_json.workspace = true
 serde.workspace = true
 toml.workspace = true
 

@@ -21,6 +21,8 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a project read back holds the very same numbers it was saved with.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # Pure-Rust deflate only (no C, no default codecs): the bundle and the .lhzd reader build for wasm32.
+# Gzip for LH3D's meshes, on the same pure-Rust zlib as zip.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Must equal the installed wasm-bindgen CLI exactly; `cargo xtask web` checks
 # it against Cargo.lock and says how to install the matching one.

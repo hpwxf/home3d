@@ -1331,10 +1331,12 @@ dependencies = [
 name = "h3d-lh3d"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "glam",
  "h3d-core",
  "roxmltree",
  "serde",
+ "serde_json",
  "toml",
  "zip",
 ]

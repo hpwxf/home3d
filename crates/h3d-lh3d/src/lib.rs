@@ -5,6 +5,8 @@
 
 mod archive;
 mod convert;
+pub mod glb;
+pub mod ogre;
 pub mod xml;
 
 pub use archive::{Error, Inventory, Lh3dFile};
