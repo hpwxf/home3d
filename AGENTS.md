@@ -141,7 +141,10 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 
 * **Libraries** (`h3d-core`, `h3d-lh3d`) expose `thiserror` enums, never `anyhow`: a caller can match on them.
   A cause is the error's `source()` (`#[from]`, `#[source]`), not repeated in its `#[error("…")]` message.
-* **Binaries and `xtask`** use `anyhow` and add context at each step (`.with_context(|| format!("cannot read {}",
-  path.display()))`); they print an error with `{:#}`, which gives the whole chain on one line.
+* **Binaries** (`home3d`, the app's native entry point) **and `xtask`** use `anyhow` and add context at each step
+  (`.with_context(|| format!("cannot read {}", path.display()))`); they print an error with `{:#}`, which gives
+  the whole chain on one line. The app's web entry point is the exception: its failure is a JavaScript value,
+  handed to the browser's console. A report that keeps text, not errors, writes the chain the same way
+  (`with_causes` in `h3d-lh3d`).
 * No `unwrap` in library code outside tests. `expect("…")` only where a failure would be a bug, its message
   stating the invariant (`expect("the zip was written by this function")`).

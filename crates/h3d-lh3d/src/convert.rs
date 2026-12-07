@@ -413,7 +413,8 @@ impl Importer<'_> {
                 }
                 Some(Err(error)) => {
                     self.report.note(format!(
-                        "object {id}: mesh {name}: {error}; its bounding box stands in"
+                        "object {id}: mesh {name}: {}; its bounding box stands in",
+                        crate::with_causes(&error)
                     ));
                 }
                 None => {

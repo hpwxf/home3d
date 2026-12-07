@@ -1,7 +1,21 @@
 //! Entry points of the home3d application: a native window, or a canvas in a web page.
 
 #[cfg(not(target_arch = "wasm32"))]
-fn main() -> eframe::Result {
+fn main() -> std::process::ExitCode {
+    match run_native() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        // `{:#}` prints the chain of causes on one line (`AGENTS.md`, Errors).
+        Err(error) => {
+            eprintln!("home3d: {error:#}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// Opens the window and runs the app until it closes.
+#[cfg(not(target_arch = "wasm32"))]
+fn run_native() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     h3d_app::mark_start();
     let options = eframe::NativeOptions {
         depth_buffer: h3d_app::DEPTH_BITS,
@@ -17,6 +31,7 @@ fn main() -> eframe::Result {
             )))
         }),
     )
+    .context("cannot run the native window")
 }
 
 /// Started by the page (`crates/h3d-app/web/index.html`): draws into its `<canvas id="canvas">`.

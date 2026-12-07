@@ -43,13 +43,19 @@ pub struct Part {
     pub indices: Vec<u32>,
 }
 
-/// Why a mesh cannot be read.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("not a readable Ogre mesh: {0}")]
-pub struct MeshError(pub String);
+/// Why a mesh cannot be read. The cause, when there is one, is the error's `source()`.
+#[derive(Debug, thiserror::Error)]
+pub enum MeshError {
+    /// The gzip stream around the mesh is broken.
+    #[error("not a readable Ogre mesh: bad gzip")]
+    Gzip(#[source] std::io::Error),
+    /// The mesh itself is not as Ogre's 1.8 serializer writes it.
+    #[error("not a readable Ogre mesh: {0}")]
+    Format(String),
+}
 
 fn error(what: impl Into<String>) -> MeshError {
-    MeshError(what.into())
+    MeshError::Format(what.into())
 }
 
 /// Reads a mesh, gzip-compressed or not.
@@ -62,7 +68,7 @@ pub fn read(bytes: &[u8]) -> Result<Mesh, MeshError> {
         let mut out = Vec::new();
         flate2::read::GzDecoder::new(bytes)
             .read_to_end(&mut out)
-            .map_err(|e| error(format!("gzip: {e}")))?;
+            .map_err(MeshError::Gzip)?;
         raw = out;
         raw.as_slice()
     } else {
@@ -352,6 +358,11 @@ mod tests {
     #[test]
     fn what_is_not_a_mesh_says_so() {
         assert!(read(b"not an Ogre mesh").is_err());
+        let broken_gzip = [0x1f, 0x8b, 0x08, 0x00, 0xff];
+        let error = read(&broken_gzip).unwrap_err();
+        assert!(matches!(error, super::MeshError::Gzip(_)));
+        assert!(std::error::Error::source(&error).is_some());
+        assert!(crate::with_causes(&error).starts_with("not a readable Ogre mesh: bad gzip: "));
         let mut truncated = write_for_tests(&triangle());
         truncated.truncate(truncated.len() - 10);
         assert!(read(&truncated).is_err());
