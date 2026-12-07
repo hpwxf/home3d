@@ -49,9 +49,10 @@ guide also said nothing on errors and tests, so each crate made its own choice, 
   an inner `#![allow(lint, reason = "…")]` only where an expectation cannot hold (a module shared by several test
   files, helpers of integration tests).
 * **Architecture checks**: `cargo xtask arch`, a step of the definition of done (D-001), checks that `h3d-core`
-  and `h3d-lh3d` depend on no UI crate, that `cfg(target_arch)` stays in the files D-002 allows, and that no term
-  of an ignored list (`projects/private-terms.txt`) appears in a tracked file or a commit message. The last check
-  skips when the list is absent, as on CI.
+  and `h3d-lh3d` depend on no UI crate (every feature, every target; egui's own type crates included), that a
+  `cfg` on the target stays in the files D-002 allows, and that no term of an ignored list
+  (`projects/private-terms.txt`) appears in a file that would be committed or in an unpushed commit message. The
+  last check skips when the list is absent, as on CI, and fails when the list is unreadable.
 * **Errors**: libraries expose `thiserror` enums and keep the cause chain (`#[from]`, `#[source]`); binaries and
   `xtask` use `anyhow` with context. No `unwrap` in library code outside tests; `expect` only for an invariant,
   its message stating it.
@@ -100,4 +101,6 @@ Initial decision, after a review of `AGENTS.md`: rules moved from prose to lints
 
 After a review of the series: two rules still in prose become lints (`clippy::allow_attributes`,
 `clippy::unwrap_used`, the latter allowed in tests); `unsafe_code` is denied rather than forbidden, since the
-escape the comment described did not exist.
+escape the comment described did not exist. `cargo xtask arch` covers every feature and egui's type crates,
+any `cfg` on the target outside comments, and only unpushed commit messages; it fails on an unreadable term list
+or a term under 4 characters.

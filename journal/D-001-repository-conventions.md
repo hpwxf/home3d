@@ -63,8 +63,9 @@ conversation stays in French.
 using git alone sees nothing of `jj`. One change per lot.
 
 **Personal data:** `projects/` is ignored. Tests needing the real project skip when it is absent. `cargo xtask arch`
-fails on any term of the user's ignored list `projects/private-terms.txt` found in a tracked file or a commit
-message ([R1](#r1)).
+fails on any term of the user's ignored list `projects/private-terms.txt` found in a file that would be committed
+or in a commit message not yet pushed ([R1](#r1)); pushed history is not scanned, since a term found there could
+not be removed without rewriting it.
 
 **Assets:** every asset modelled in Blender keeps its `.blend` source and the script that exports it, tracked next to
 the export.

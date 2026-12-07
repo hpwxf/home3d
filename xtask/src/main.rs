@@ -1,7 +1,7 @@
 //! Development automation for `home3d`, run as `cargo xtask <command>`.
 //!
-//! Kept to the standard library: it runs before anything else builds, and every step is a plain command that a
-//! contributor can copy.
+//! Kept to the standard library and a few small crates (`unicode-normalization`): it runs before anything else
+//! builds, and every step is a plain command that a contributor can copy.
 
 mod arch;
 mod assets;

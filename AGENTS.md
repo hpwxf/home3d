@@ -95,15 +95,16 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 | `assets/` | tracked `.glb` exports and `MANIFEST`; `assets/src/<name>/` the source of each (`build.py`, a `.blend` if modelled by hand), `assets/src/_lib/` the Python they share (D-004) |
 | `crates/h3d-lh3d` | the Live Home 3D importer (D-005), on bytes: `archive.rs` (the `.lhzd`), `xml.rs` (places, numbers, contours), the conversion, `ogre.rs` and `glb.rs` (meshes), `debug_svg.rs`; `tests/fixtures/house.xml`, an invented project; tests on the user's project skip when `projects/` is absent |
 | `crates/h3d-cli` | the `home3d` command line (clap, native only): `import`, `info`; `tests/cli.rs` runs the binary |
-| `xtask` | development automation, standard library only: `ci`, `web`, `serve`, `assets` |
+| `xtask` | development automation, standard library and a few small crates: `ci`, `arch` (`arch.rs`, the architecture rules), `web`, `serve`, `assets` |
 
 ## Rules that are easy to break
 
 * **Personal data stays out of the repository, which will be public** (private for now). `projects/` holds the user's real house
   (address, plans, photos) and is ignored by git. Nothing from it reaches a commit: no address, no dimensions or
   photos of the house in fixtures, docs or commit messages. Tests that need it skip when it is absent; committed
-  test fixtures are synthetic. `cargo xtask arch` fails on any term of `projects/private-terms.txt` (one per line,
-  `#` comments; the user keeps it, ignored) found in a tracked file or a commit message.
+  test fixtures are synthetic. `cargo xtask arch` fails on any term of `projects/private-terms.txt` (UTF-8, one
+  term of at least 4 characters per line, `#` comments; the user keeps it, ignored) found in a file that would be
+  committed or in a commit message not yet pushed; case and Unicode form do not matter.
 * **LH3D content is not ours to redistribute.** Meshes and textures inside a `.lhzd` come from LH3D's library: the
   importer may read them into the user's own project, but they never enter the repository as assets.
 * **Every asset made with Blender keeps its source** (journal/D-004). Its source is `assets/src/<name>/`
