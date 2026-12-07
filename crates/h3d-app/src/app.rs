@@ -1,28 +1,80 @@
 //! The application's frame: a top bar, a side panel, and the 3D and plan views side by side (stacked when the
 //! window is taller than wide, as an iPad held upright).
 
+use std::collections::BTreeSet;
+
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind};
 use glam::Vec2;
+use h3d_core::Id;
+use h3d_core::plan::{Drawing, Layer, Symbols};
 
 use crate::camera::{Orbit, PlanView};
-use crate::platform::Platform;
+use crate::painting::{Painting, Textures};
+use crate::platform::{Inbox, Platform};
+use crate::project::Opened;
 use crate::render::{self, SceneCallback};
 use crate::stats::{self, FrameStats};
 
 /// Where the views look first: the origin, until a project gives them a house.
 const HOME: Vec2 = Vec2::ZERO;
 
+/// How close a click must come to an element to select it, points.
+const TAP_TOLERANCE: f32 = 8.0;
+
+/// How close a finger must come: a fingertip covers about a third of an inch, 24 points (lot 2g).
+const TOUCH_TOLERANCE: f32 = 12.0;
+
+/// The tolerance of a tap, by what tapped.
+fn tap_tolerance(touch: bool) -> f32 {
+    if touch {
+        TOUCH_TOLERANCE
+    } else {
+        TAP_TOLERANCE
+    }
+}
+
+/// How strongly the site shows under a storey.
+const SITE_UNDER: f32 = 0.35;
+
+/// The drawings of the level shown and of the site under it, kept until either changes.
+#[derive(Debug)]
+struct Plans {
+    /// The project's generation, the level and the symbols' convention they were drawn for.
+    key: (u64, usize, Symbols),
+    level: Drawing,
+    /// The site, when a storey is shown.
+    site: Option<Drawing>,
+}
+
 /// The home3d application, one value for the native and the web build (journal/D-002).
 #[derive(Debug)]
 pub struct App {
     platform: Box<dyn Platform>,
+    /// Files picked or dropped, waiting to be opened.
+    inbox: Inbox,
+    /// The project open, if any.
+    opened: Option<Opened>,
+    /// Why the last file could not be opened.
+    error: Option<String>,
+    /// Counts the projects opened and their changes, so that cached drawings know theirs.
+    generation: u64,
+    /// How doors and windows are drawn (journal/D-007, R5).
+    symbols: Symbols,
+    plans: Option<Plans>,
+    textures: Textures,
+    /// The layers shown.
+    layers: BTreeSet<Layer>,
+    /// Whether the site shows, faded, under a storey.
+    site_under: bool,
+    /// The element tapped last.
+    selected: Option<Id>,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
     backend: Option<String>,
     orbit: Orbit,
     plan: Option<PlanView>,
-    /// The width the plan was last fitted to, while it still follows its area (the canvas settling, a rotated
-    /// tablet); `None` once the user moved it.
-    plan_fit_width: Option<f32>,
+    /// The size the plan was last fitted to, while it still follows its area (the canvas settling, a rotated
+    /// tablet, another level); `None` once the user moved it.
+    plan_fit: Option<egui::Vec2>,
     stats: FrameStats,
     first_frame_ms: Option<f64>,
     last_frame_ms: Option<f64>,
@@ -45,10 +97,24 @@ impl App {
         });
         Self {
             platform,
+            inbox: Inbox::default(),
+            opened: None,
+            error: None,
+            generation: 0,
+            symbols: Symbols::default(),
+            plans: None,
+            textures: Textures::default(),
+            // Identifiers shown on demand: they crowd the plan.
+            layers: Layer::ALL
+                .into_iter()
+                .filter(|&layer| layer != Layer::Identifiers)
+                .collect(),
+            site_under: true,
+            selected: None,
             backend,
             orbit: Orbit::looking_at(HOME),
             plan: None,
-            plan_fit_width: Some(0.0),
+            plan_fit: Some(egui::Vec2::ZERO),
             stats: FrameStats::default(),
             first_frame_ms: None,
             last_frame_ms: None,
@@ -57,6 +123,7 @@ impl App {
     }
 
     fn time_frame(&mut self) {
+        self.textures.new_frame();
         let now = stats::since_start_ms();
         if self.first_frame_ms.is_none() {
             self.first_frame_ms = Some(now);
@@ -84,15 +151,215 @@ impl App {
         });
     }
 
-    fn side_panel(&mut self, ui: &mut egui::Ui) {
+    /// Opens what was picked or dropped since the last frame; the last file wins.
+    fn receive_files(&mut self, ctx: &egui::Context) {
+        for file in ctx.input(|input| input.raw.dropped_files.clone()) {
+            self.platform.receive_drop(file, &self.inbox, ctx);
+        }
+        // Several files at once (a drop): the last project read opens, and every refusal is shown.
+        let mut refusals = Vec::new();
+        let mut last = None;
+        for delivered in self.inbox.take() {
+            match delivered.and_then(|file| Opened::read(&file.name, &file.bytes)) {
+                Ok(opened) => last = Some(opened),
+                Err(error) => refusals.push(error),
+            }
+        }
+        if let Some(opened) = last {
+            self.open(opened);
+        }
+        if !refusals.is_empty() {
+            self.error = Some(refusals.join("\n"));
+        }
+    }
+
+    fn open(&mut self, opened: Opened) {
+        self.opened = Some(opened);
+        self.error = None;
+        self.generation += 1;
+        self.plans = None;
+        self.textures.clear();
+        self.selected = None;
+        self.refit();
+    }
+
+    /// Fits the plan to what it shows at the next frame, and until the user moves it.
+    fn refit(&mut self) {
+        self.plan = None;
+        self.plan_fit = Some(egui::Vec2::ZERO);
+    }
+
+    /// The drawings of the level shown, drawn again when the project or the level changed.
+    fn plans(&mut self) -> Option<&Plans> {
+        let opened = self.opened.as_ref()?;
+        let key = (self.generation, opened.level, self.symbols);
+        if self.plans.as_ref().is_none_or(|plans| plans.key != key) {
+            self.plans = Some(Plans {
+                key,
+                level: h3d_core::plan::drawing(opened.shown(), self.symbols),
+                site: (opened.level > 0)
+                    .then(|| h3d_core::plan::drawing(&opened.bundle.project.site, self.symbols)),
+            });
+        }
+        self.plans.as_ref()
+    }
+
+    fn project_panel(&mut self, ui: &mut egui::Ui) {
         ui.heading("Project");
-        ui.label("No project yet.");
+        ui.horizontal(|ui| {
+            if ui.button("Open…").clicked() {
+                self.platform.pick_file(&self.inbox, ui.ctx());
+            }
+            if ui.button("Sample house").clicked() {
+                self.open(Opened::sample());
+            }
+        });
+        if let Some(error) = &self.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        let Some(opened) = &mut self.opened else {
+            ui.label("No project yet: open a .h3d or a Live Home 3D .lhzd, or drop one here.");
+            return;
+        };
+        ui.strong(opened.bundle.project.name.clone());
+        let before = opened.level;
+        for (index, name) in opened.level_names().into_iter().enumerate() {
+            ui.selectable_value(&mut opened.level, index, name);
+        }
+        if opened.level != before {
+            self.selected = None;
+            self.refit();
+        }
+        let Some(opened) = &self.opened else { return };
+        if let Some(report) = &opened.report {
+            egui::CollapsingHeader::new("Import report").show(ui, |ui| {
+                for line in report {
+                    ui.label(line);
+                }
+            });
+        }
+    }
+
+    fn side_panel(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            self.project_panel(ui);
+            self.selection_panel(ui);
+            ui.separator();
+            self.layers_panel(ui);
+            ui.separator();
+            self.view_panel(ui);
+        });
+    }
+
+    fn selection_panel(&mut self, ui: &mut egui::Ui) {
+        let (Some(opened), Some(id)) = (&mut self.opened, self.selected) else {
+            return;
+        };
+        let Some((title, lines)) = opened.describe(id) else {
+            return;
+        };
         ui.separator();
+        ui.heading(title);
+        ui.horizontal(|ui| {
+            ui.add(egui::Label::new(format!("Id: {}", id.short())).selectable(true));
+            // A browser lets a page write the clipboard only over HTTPS or on localhost.
+            if ui.button("Copy id").clicked() {
+                self.platform.copy_text(&id.short(), ui.ctx());
+            }
+        });
+        for line in lines {
+            ui.label(line);
+        }
+        // A door's or window's leaves, read from LH3D's symbol where it shows them (journal/D-005, R2): corrected by
+        // hand.
+        if let Some(filling) = opened.filling_mut(id) {
+            let before = (filling.leaf, filling.leaves, filling.sliding);
+            ui.horizontal(|ui| {
+                // Two leaves hang from both jambs, and sliding ones have no hinges: nothing to flip.
+                if filling.leaves != 2 && !filling.sliding && ui.button("Flip hinges").clicked() {
+                    filling.leaf.flip_hinges();
+                }
+                if !filling.sliding && ui.button("Flip side").clicked() {
+                    filling.leaf.flip_side();
+                }
+            });
+            ui.horizontal(|ui| {
+                for count in 1..=h3d_core::model::MAX_LEAVES {
+                    let label = if count == 1 {
+                        "1 leaf".to_owned()
+                    } else {
+                        format!("{count} leaves")
+                    };
+                    ui.radio_value(&mut filling.leaves, count, label);
+                }
+                ui.checkbox(&mut filling.sliding, "Sliding");
+            });
+            if (filling.leaf, filling.leaves, filling.sliding) != before {
+                // The project changed: drawn again, and described again at once.
+                self.generation += 1;
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    /// Selects the element `id` of the level shown, as a tap on it does; `None` clears the selection.
+    pub fn select(&mut self, id: Option<Id>) {
+        self.selected = id;
+    }
+
+    /// The drawing of the level shown, as it is painted; `None` without a project.
+    pub fn plan(&mut self) -> Option<&Drawing> {
+        self.plans().map(|plans| &plans.level)
+    }
+
+    fn layers_panel(&mut self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new("Layers")
+            .default_open(true)
+            .show(ui, |ui| {
+                for layer in Layer::ALL {
+                    let mut shown = self.layers.contains(&layer);
+                    if ui.checkbox(&mut shown, layer.name()).changed() {
+                        if shown {
+                            self.layers.insert(layer);
+                        } else {
+                            self.layers.remove(&layer);
+                            self.forget_hidden_selection();
+                        }
+                    }
+                }
+                ui.checkbox(&mut self.site_under, "Site under storeys");
+                ui.label("Doors and windows:");
+                for symbols in Symbols::ALL {
+                    ui.radio_value(&mut self.symbols, symbols, symbols.name());
+                }
+            });
+    }
+
+    /// Forgets the selection when nothing of it is drawn any more: its layer was hidden.
+    fn forget_hidden_selection(&mut self) {
+        let (Some(id), Some(plans)) = (self.selected, &self.plans) else {
+            return;
+        };
+        let drawn = plans
+            .level
+            .items
+            .iter()
+            // An identifier is no way to see or tap its element.
+            .any(|item| {
+                item.element == Some(id)
+                    && item.layer != Layer::Identifiers
+                    && self.layers.contains(&item.layer)
+            });
+        if !drawn {
+            self.selected = None;
+        }
+    }
+
+    fn view_panel(&mut self, ui: &mut egui::Ui) {
         ui.heading("View");
         if ui.button("Reset views").clicked() {
             self.orbit = Orbit::looking_at(HOME);
-            self.plan = None;
-            self.plan_fit_width = Some(0.0);
+            self.refit();
         }
         ui.separator();
         egui::CollapsingHeader::new("Diagnostics").show(ui, |ui| {
@@ -112,6 +379,22 @@ impl App {
             {
                 self.stats = FrameStats::default();
                 self.last_frame_ms = None;
+            }
+            // The underlays as the GPU holds them (lot 2g): their size, the GPU's limit, how long each took.
+            let limit = ui.input(|input| input.max_texture_side);
+            ui.label(format!(
+                "Underlays: {} read, GPU limit {limit} px",
+                self.textures.report.len()
+            ));
+            for decoded in &self.textures.report {
+                let Some(([w, h], [uw, uh])) = decoded.sizes else {
+                    ui.label(format!("  {}: cannot be decoded", decoded.file));
+                    continue;
+                };
+                ui.label(format!(
+                    "  {w}×{h} px, on the GPU {uw}×{uh}, {:.0} ms",
+                    decoded.milliseconds
+                ));
             }
             let capabilities = self.platform.capabilities();
             let yes_no = |value: bool| if value { "yes" } else { "no" };
@@ -180,88 +463,71 @@ impl App {
         if rect.width() < 50.0 {
             return;
         }
-        if let Some(width) = self.plan_fit_width
-            && (width - rect.width()).abs() > 1.0
+        let bounds = self.plans().and_then(|plans| plans.level.bounds());
+        let size = rect.size();
+        if let Some(fitted) = self.plan_fit
+            && (fitted - size).length() > 1.0
         {
-            self.plan = Some(PlanView::new(HOME, rect.width()));
-            self.plan_fit_width = Some(rect.width());
+            self.plan = Some(match bounds {
+                Some((low, high)) => {
+                    PlanView::fitting(low.as_vec2(), high.as_vec2(), to_glam(size))
+                }
+                None => PlanView::new(HOME, rect.width()),
+            });
+            self.plan_fit = Some(size);
         }
-        let plan = self
+        let mut plan = self
             .plan
-            .get_or_insert_with(|| PlanView::new(HOME, rect.width()));
+            .take()
+            .unwrap_or_else(|| PlanView::new(HOME, rect.width()));
         let before = plan.clone();
         let response = ui.interact(rect, ui.scope_id().with("plan"), Sense::click_and_drag());
-        let offset = |pos: Pos2| to_glam(pos - rect.center());
-        if response.hovered() || response.dragged() {
-            let (multi_touch, zoom, scroll, pointer) = ui.input(|input| {
-                (
-                    input.multi_touch(),
-                    input.zoom_delta(),
-                    input.smooth_scroll_delta(),
-                    input.pointer.hover_pos(),
-                )
-            });
-            if let Some(touch) = multi_touch {
-                plan.pan(to_glam(touch.translation_delta));
-                plan.zoom_at(offset(touch.center_pos), touch.zoom_delta);
-            } else {
-                if response.dragged() {
-                    plan.pan(to_glam(response.drag_delta()));
-                }
-                plan.zoom_at(
-                    pointer.map_or(Vec2::ZERO, offset),
-                    zoom * (scroll.y * 0.002).exp(),
-                );
-            }
+        navigate(ui, &response, rect, &mut plan);
+        if plan != before {
+            self.plan_fit = None;
         }
-        if *plan != before {
-            self.plan_fit_width = None;
+        if response.clicked()
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            let point = plan.to_model(to_glam(pos - rect.center())).as_dvec2();
+            let touch = ui.input(|input| {
+                input.any_touches()
+                    || input
+                        .events
+                        .iter()
+                        .any(|event| matches!(event, egui::Event::Touch { .. }))
+            });
+            let tolerance = f64::from(tap_tolerance(touch) / plan.scale);
+            let layers = &self.layers;
+            self.selected = self.plans.as_ref().and_then(|plans| {
+                plans
+                    .level
+                    .hit(point, tolerance, |layer| layers.contains(&layer))
+            });
         }
 
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_rgb(250, 250, 246));
-        let to_pos = |point: Vec2| {
-            let offset = plan.to_screen(point);
-            rect.center() + egui::vec2(offset.x, offset.y)
-        };
-        let low = plan.to_model(to_glam(rect.left_bottom() - rect.center()));
-        let high = plan.to_model(to_glam(rect.right_top() - rect.center()));
-        let thin = Stroke::new(1.0, Color32::from_gray(228));
-        let thick = Stroke::new(1.0, Color32::from_gray(200));
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a few hundred metres at most"
-        )]
-        let (x_range, y_range) = (
-            (low.x.floor() as i32)..=(high.x.ceil() as i32),
-            (low.y.floor() as i32)..=(high.y.ceil() as i32),
-        );
-        for x in x_range {
-            let stroke = if x % 5 == 0 { thick } else { thin };
-            #[expect(clippy::cast_precision_loss, reason = "small integers")]
-            let x = x as f32;
-            painter.line_segment(
-                [to_pos(Vec2::new(x, low.y)), to_pos(Vec2::new(x, high.y))],
-                stroke,
-            );
+        grid(&painter, rect, &plan);
+        if let (Some(opened), Some(plans)) = (&self.opened, &self.plans) {
+            let files = &opened.bundle.files;
+            let mut painting = Painting {
+                painter: &painter,
+                rect,
+                view: &plan,
+                layers: &self.layers,
+                selected: self.selected,
+                opacity: SITE_UNDER,
+            };
+            if self.site_under
+                && let Some(site) = &plans.site
+            {
+                painting.paint(site, files, &mut self.textures);
+            }
+            painting.opacity = 1.0;
+            painting.paint(&plans.level, files, &mut self.textures);
+            north_arrow(&painter, rect, opened.bundle.project.north.in_radians());
         }
-        for y in y_range {
-            let stroke = if y % 5 == 0 { thick } else { thin };
-            #[expect(clippy::cast_precision_loss, reason = "small integers")]
-            let y = y as f32;
-            painter.line_segment(
-                [to_pos(Vec2::new(low.x, y)), to_pos(Vec2::new(high.x, y))],
-                stroke,
-            );
-        }
-        painter.line_segment(
-            [to_pos(Vec2::ZERO), to_pos(Vec2::X)],
-            Stroke::new(2.0, Color32::from_rgb(217, 64, 51)),
-        );
-        painter.line_segment(
-            [to_pos(Vec2::ZERO), to_pos(Vec2::Y)],
-            Stroke::new(2.0, Color32::from_rgb(64, 166, 64)),
-        );
         painter.rect_stroke(
             rect,
             0.0,
@@ -269,7 +535,105 @@ impl App {
             StrokeKind::Inside,
         );
         view_title(&painter, rect, "Plan");
+        self.plan = Some(plan);
     }
+}
+
+/// Pans and zooms the plan with a drag, a pinch, a wheel.
+fn navigate(ui: &egui::Ui, response: &egui::Response, rect: Rect, plan: &mut PlanView) {
+    if !(response.hovered() || response.dragged()) {
+        return;
+    }
+    let offset = |pos: Pos2| to_glam(pos - rect.center());
+    let (multi_touch, zoom, scroll, pointer) = ui.input(|input| {
+        (
+            input.multi_touch(),
+            input.zoom_delta(),
+            input.smooth_scroll_delta(),
+            input.pointer.hover_pos(),
+        )
+    });
+    if let Some(touch) = multi_touch {
+        plan.pan(to_glam(touch.translation_delta));
+        plan.zoom_at(offset(touch.center_pos), touch.zoom_delta);
+    } else {
+        if response.dragged() {
+            plan.pan(to_glam(response.drag_delta()));
+        }
+        plan.zoom_at(
+            pointer.map_or(Vec2::ZERO, offset),
+            zoom * (scroll.y * 0.002).exp(),
+        );
+    }
+}
+
+/// A metre grid, every fifth line darker, and the axes from the origin.
+fn grid(painter: &egui::Painter, rect: Rect, plan: &PlanView) {
+    let to_pos = |point: Vec2| {
+        let offset = plan.to_screen(point);
+        rect.center() + egui::vec2(offset.x, offset.y)
+    };
+    let low = plan.to_model(to_glam(rect.left_bottom() - rect.center()));
+    let high = plan.to_model(to_glam(rect.right_top() - rect.center()));
+    // Too dense to read when zoomed far out.
+    if plan.scale < 6.0 {
+        return;
+    }
+    let thin = Stroke::new(1.0, Color32::from_gray(236));
+    let thick = Stroke::new(1.0, Color32::from_gray(215));
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a few hundred metres at most"
+    )]
+    let (x_range, y_range) = (
+        (low.x.floor() as i32)..=(high.x.ceil() as i32),
+        (low.y.floor() as i32)..=(high.y.ceil() as i32),
+    );
+    for x in x_range {
+        let stroke = if x % 5 == 0 { thick } else { thin };
+        #[expect(clippy::cast_precision_loss, reason = "small integers")]
+        let x = x as f32;
+        painter.line_segment(
+            [to_pos(Vec2::new(x, low.y)), to_pos(Vec2::new(x, high.y))],
+            stroke,
+        );
+    }
+    for y in y_range {
+        let stroke = if y % 5 == 0 { thick } else { thin };
+        #[expect(clippy::cast_precision_loss, reason = "small integers")]
+        let y = y as f32;
+        painter.line_segment(
+            [to_pos(Vec2::new(low.x, y)), to_pos(Vec2::new(high.x, y))],
+            stroke,
+        );
+    }
+    painter.line_segment(
+        [to_pos(Vec2::ZERO), to_pos(Vec2::X)],
+        Stroke::new(2.0, Color32::from_rgb(217, 64, 51)),
+    );
+    painter.line_segment(
+        [to_pos(Vec2::ZERO), to_pos(Vec2::Y)],
+        Stroke::new(2.0, Color32::from_rgb(64, 166, 64)),
+    );
+}
+
+/// An arrow to the project's north in the plan's top right corner, `north` the angle of north from the plan's `y`,
+/// counter-clockwise.
+fn north_arrow(painter: &egui::Painter, rect: Rect, north: f64) {
+    #[expect(clippy::cast_possible_truncation, reason = "an angle")]
+    let towards = Vec2::from_angle(north as f32).rotate(Vec2::Y);
+    let centre = rect.right_top() + egui::vec2(-34.0, 40.0);
+    let tip = centre + egui::vec2(towards.x, -towards.y) * 18.0;
+    let tail = centre - egui::vec2(towards.x, -towards.y) * 14.0;
+    let stroke = Stroke::new(2.0, Color32::from_gray(60));
+    painter.arrow(tail, tip - tail, stroke);
+    painter.text(
+        tip + egui::vec2(towards.x, -towards.y) * 9.0,
+        egui::Align2::CENTER_CENTER,
+        "N",
+        egui::FontId::proportional(13.0),
+        Color32::from_gray(60),
+    );
 }
 
 fn view_title(painter: &egui::Painter, rect: Rect, title: &str) {
@@ -286,9 +650,31 @@ fn to_glam(vector: egui::Vec2) -> Vec2 {
     Vec2::new(vector.x, vector.y)
 }
 
+/// While files are dragged over the app, a veil saying what dropping them does.
+fn drop_veil(ctx: &egui::Context) {
+    if ctx.input(|input| input.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::unique("drop veil"),
+    ));
+    let screen = ctx.content_rect();
+    painter.rect_filled(screen, 0.0, Color32::from_black_alpha(160));
+    painter.text(
+        screen.center(),
+        egui::Align2::CENTER_CENTER,
+        "Drop a project to open it",
+        egui::FontId::proportional(24.0),
+        Color32::WHITE,
+    );
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.time_frame();
+        self.receive_files(&ui.ctx().clone());
+        drop_veil(ui.ctx());
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::left("side")
             .exact_size(240.0)

@@ -6,8 +6,8 @@ use glam::{DVec2, DVec3};
 use crate::geometry::Polygon;
 use crate::id::Id;
 use crate::model::{
-    Binding, Filling, FillingKind, FloorSlab, Level, Measurement, Object, Opening, Project, Roof,
-    RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
+    Binding, Filling, FillingKind, FloorSlab, Leaf, Level, Measurement, Object, Opening, Project,
+    Roof, RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
 };
 use crate::units::{Angle, Length};
 
@@ -61,6 +61,9 @@ fn opening(
                 FillingKind::None => String::new(),
             },
             asset: None,
+            leaf: Leaf::default(),
+            leaves: 1,
+            sliding: false,
         },
     }
 }
@@ -209,4 +212,24 @@ pub fn house() -> Project {
         site,
         storeys,
     }
+}
+
+/// The sample's site plan: a 16 × 16 grey grid, a valid PNG small enough to keep in the source.
+pub const SITE_PLAN_PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10, 0x08, 0x00, 0x00, 0x00, 0x00, 0x3a, 0x98, 0xa0,
+    0xbd, 0x00, 0x00, 0x00, 0x17, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xf8, 0x8f, 0x06, 0x18,
+    0xfe, 0xbf, 0x86, 0x00, 0x18, 0x4d, 0x2f, 0x81, 0xc1, 0xe1, 0x0e, 0x00, 0xe7, 0xd1, 0xef, 0xb1,
+    0x33, 0x43, 0x1d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+/// The sample house as a bundle, its site plan included, ready to write or to show.
+#[must_use]
+pub fn bundle() -> crate::Bundle {
+    let project = house();
+    let mut files = std::collections::BTreeMap::new();
+    for underlay in project.levels().flat_map(|level| &level.underlays) {
+        files.insert(underlay.image.clone(), SITE_PLAN_PNG.to_vec());
+    }
+    crate::Bundle { project, files }
 }

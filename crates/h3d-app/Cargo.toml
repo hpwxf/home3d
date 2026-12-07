@@ -10,9 +10,12 @@ publish = false
 
 [dependencies]
 h3d-core.workspace = true
+h3d-lh3d.workspace = true
+rfd.workspace = true
 eframe.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
+image.workspace = true
 
 # winit needs a display server backend on Linux; CI builds and tests there.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -30,6 +33,8 @@ web-sys.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true
+toml.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

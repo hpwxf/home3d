@@ -1,0 +1,449 @@
+//! A level's plan as a drawing (journal/D-007): primitives in plan coordinates (metres, `y` up), each on a layer and
+//! tied to its element. Front ends choose colours and widths from the layer; they draw items in order.
+
+use glam::DVec2;
+
+use crate::id::Id;
+use crate::units::Angle;
+
+use super::shapes::{Shape, Triangles};
+
+/// A plan: what to draw, in order, bottom first.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Drawing {
+    /// The items.
+    pub items: Vec<Item>,
+}
+
+/// One primitive of a drawing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    /// The family it is shown or hidden with.
+    pub layer: Layer,
+    /// The element it draws, for selection; `None` for what belongs to no single element (the walls' merged outline).
+    pub element: Option<Id>,
+    /// What to draw.
+    pub primitive: Primitive,
+}
+
+/// A family of items, shown or hidden together, styled alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Layer {
+    /// Scanned plans under everything.
+    Underlays,
+    /// Rooms: their floors, names and areas.
+    Rooms,
+    /// Holes in the floor.
+    SlabOpenings,
+    /// Walls, cut by their openings.
+    Walls,
+    /// Doors and windows.
+    Openings,
+    /// Furniture and reference objects.
+    Objects,
+    /// Roof outlines.
+    Roofs,
+    /// Dimension lines.
+    Dimensions,
+    /// Each element's short identifier, for pointing at it (`Id::short`).
+    Identifiers,
+}
+
+impl Layer {
+    /// Every layer, bottom first.
+    pub const ALL: [Layer; 9] = [
+        Layer::Underlays,
+        Layer::Rooms,
+        Layer::SlabOpenings,
+        Layer::Walls,
+        Layer::Openings,
+        Layer::Objects,
+        Layer::Roofs,
+        Layer::Dimensions,
+        Layer::Identifiers,
+    ];
+
+    /// The layer's name, as the layers panel shows it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Layer::Underlays => "Underlays",
+            Layer::Rooms => "Rooms",
+            Layer::SlabOpenings => "Slab openings",
+            Layer::Walls => "Walls",
+            Layer::Openings => "Doors and windows",
+            Layer::Objects => "Objects",
+            Layer::Roofs => "Roofs",
+            Layer::Dimensions => "Dimensions",
+            Layer::Identifiers => "Identifiers",
+        }
+    }
+}
+
+/// A length on the drawing: in the plan's metres, scaled with it, or in output points, constant while zooming and
+/// at any print scale (hairlines, labels).
+///
+/// An output point is 1/72 inch on the medium that shows the drawing: on paper at print, the UI's point on screen.
+/// The core knows no pixel (journal/D-002, D-007).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Size {
+    /// Metres of the plan.
+    Metres(f64),
+    /// Output points.
+    Points(f64),
+}
+
+/// How a text sits on its anchor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Anchor {
+    /// The text's centre is on the anchor (room labels).
+    Centre,
+    /// The middle of the text's bottom edge is on the anchor (a dimension's value above its line).
+    Bottom,
+    /// The middle of the text's top edge this many output points below the anchor (an identifier under a label
+    /// centred on the same point).
+    Under(u16),
+}
+
+/// What an item draws.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Primitive {
+    /// A filled region, and its triangles for front ends that only fill triangles.
+    Fill {
+        /// The region.
+        shape: Shape,
+        /// Its triangles.
+        triangles: Triangles,
+    },
+    /// A polyline.
+    Line {
+        /// Its points.
+        points: Vec<DVec2>,
+        /// Whether the last point joins the first.
+        closed: bool,
+        /// Its width.
+        width: Size,
+        /// Whether it is dashed.
+        dashed: bool,
+    },
+    /// An arc of a circle, counter-clockwise from `start` by `sweep`.
+    Arc {
+        /// Its centre.
+        centre: DVec2,
+        /// Its radius, metres.
+        radius: f64,
+        /// Where it starts.
+        start: Angle,
+        /// How far it turns, counter-clockwise when positive.
+        sweep: Angle,
+        /// Its width.
+        width: Size,
+    },
+    /// Text, one or more lines.
+    Text {
+        /// Where it sits.
+        at: DVec2,
+        /// The text; lines are separated by `\n`.
+        text: String,
+        /// The height of a line.
+        height: Size,
+        /// Its rotation counter-clockwise; the text stays upright (within a quarter turn of horizontal).
+        rotation: Angle,
+        /// How it sits on `at`.
+        anchor: Anchor,
+    },
+    /// A picture from the bundle, under its rectangle.
+    Image {
+        /// Its path in the bundle.
+        file: String,
+        /// The rectangle's centre.
+        centre: DVec2,
+        /// The rectangle's size, before rotation.
+        size: DVec2,
+        /// The rotation about the centre, counter-clockwise.
+        rotation: Angle,
+        /// Its opacity, from 0 to 1.
+        opacity: f64,
+    },
+}
+
+impl Drawing {
+    /// The element drawn at `point`, for selection (journal/D-007): the topmost item tied to an element, on a
+    /// layer `shown` accepts, whose fill holds the point or whose fill, line or arc passes within `tolerance` metres
+    /// of it, so that a wall thinner than a finger is found next to it. Text and pictures are not hit.
+    #[must_use]
+    pub fn hit(&self, point: DVec2, tolerance: f64, shown: impl Fn(Layer) -> bool) -> Option<Id> {
+        self.items
+            .iter()
+            .rev()
+            // The walls' merged outline, tied to no element, lies over every wall: it must not hide them.
+            .filter(|item| item.element.is_some() && shown(item.layer))
+            .find(|item| match &item.primitive {
+                Primitive::Fill { shape, .. } => {
+                    contains(shape, point)
+                        || shape.contours().any(|contour| {
+                            let n = contour.len();
+                            (0..n).any(|i| {
+                                segment_distance(point, contour[i], contour[(i + 1) % n])
+                                    <= tolerance
+                            })
+                        })
+                }
+                Primitive::Line {
+                    points,
+                    closed,
+                    width,
+                    ..
+                } => {
+                    let reach = tolerance + metres(*width) / 2.0;
+                    let n = points.len();
+                    let segments = if *closed { n } else { n.saturating_sub(1) };
+                    (0..segments)
+                        .any(|i| segment_distance(point, points[i], points[(i + 1) % n]) <= reach)
+                }
+                Primitive::Arc {
+                    centre,
+                    radius,
+                    start,
+                    sweep,
+                    width,
+                } => {
+                    let reach = tolerance + metres(*width) / 2.0;
+                    let turn = (point - *centre).to_angle() - start.in_radians();
+                    let sweep = sweep.in_radians();
+                    let within = if sweep >= 0.0 {
+                        turn.rem_euclid(std::f64::consts::TAU) <= sweep
+                    } else {
+                        (-turn).rem_euclid(std::f64::consts::TAU) <= -sweep
+                    };
+                    within && (point.distance(*centre) - radius).abs() <= reach
+                }
+                Primitive::Text { .. } | Primitive::Image { .. } => false,
+            })
+            .and_then(|item| item.element)
+    }
+
+    /// The items on `layer`.
+    pub fn on(&self, layer: Layer) -> impl Iterator<Item = &Item> {
+        self.items.iter().filter(move |item| item.layer == layer)
+    }
+
+    /// The smallest box holding every item's geometry, text anchors included, but not the underlays, whose sheets
+    /// reach far beyond the building; `None` when nothing else is drawn.
+    #[must_use]
+    pub fn bounds(&self) -> Option<(DVec2, DVec2)> {
+        self.items
+            .iter()
+            .filter(|item| item.layer != Layer::Underlays)
+            .flat_map(|item| item.primitive.points())
+            .fold(None, |bounds, p| match bounds {
+                None => Some((p, p)),
+                Some((lo, hi)) => Some((lo.min(p), hi.max(p))),
+            })
+    }
+
+    pub(super) fn push(&mut self, layer: Layer, element: Option<Id>, primitive: Primitive) {
+        self.items.push(Item {
+            layer,
+            element,
+            primitive,
+        });
+    }
+}
+
+impl Primitive {
+    /// A filled shape with its triangles.
+    #[must_use]
+    pub fn fill(shape: Shape) -> Self {
+        let triangles = shape.triangles();
+        Primitive::Fill { shape, triangles }
+    }
+
+    /// A solid line, `width` wide.
+    #[must_use]
+    pub fn line(points: Vec<DVec2>, closed: bool, width: Size) -> Self {
+        Primitive::Line {
+            points,
+            closed,
+            width,
+            dashed: false,
+        }
+    }
+
+    /// The points that bound it.
+    fn points(&self) -> Vec<DVec2> {
+        match self {
+            Primitive::Fill { shape, .. } => shape.outline.clone(),
+            Primitive::Line { points, .. } => points.clone(),
+            Primitive::Arc {
+                centre,
+                radius,
+                start,
+                sweep,
+                ..
+            } => {
+                // Its ends, and the points due east, north, west and south of the centre that it passes.
+                let (from, turn) = (start.in_radians(), sweep.in_radians());
+                let mut points = vec![
+                    *centre + DVec2::from_angle(from) * *radius,
+                    *centre + DVec2::from_angle(from + turn) * *radius,
+                ];
+                for quarter in 0..4 {
+                    let angle = f64::from(quarter) * std::f64::consts::FRAC_PI_2;
+                    let past = if turn >= 0.0 {
+                        (angle - from).rem_euclid(std::f64::consts::TAU)
+                    } else {
+                        (from - angle).rem_euclid(std::f64::consts::TAU)
+                    };
+                    if past <= turn.abs() {
+                        points.push(*centre + DVec2::from_angle(angle) * *radius);
+                    }
+                }
+                points
+            }
+            Primitive::Text { at, .. } => vec![*at],
+            Primitive::Image {
+                centre,
+                size,
+                rotation,
+                ..
+            } => {
+                let turn = DVec2::from_angle(rotation.in_radians());
+                [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
+                    .into_iter()
+                    .map(|(x, y)| *centre + turn.rotate(DVec2::new(x, y) * *size))
+                    .collect()
+            }
+        }
+    }
+}
+
+/// A size in metres; screen points count as nothing, the tolerance standing in for them.
+fn metres(size: Size) -> f64 {
+    match size {
+        Size::Metres(metres) => metres,
+        Size::Points(_) => 0.0,
+    }
+}
+
+/// Whether `point` is inside `shape`, holes excluded (even-odd over every contour).
+fn contains(shape: &Shape, point: DVec2) -> bool {
+    let mut inside = false;
+    for contour in shape.contours() {
+        let n = contour.len();
+        for i in 0..n {
+            let (a, b) = (contour[i], contour[(i + 1) % n]);
+            if (a.y > point.y) != (b.y > point.y)
+                && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x
+            {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+fn segment_distance(point: DVec2, a: DVec2, b: DVec2) -> f64 {
+    let along = b - a;
+    let length = along.length_squared();
+    let t = if length > 0.0 {
+        ((point - a).dot(along) / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    point.distance(a + along * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::DVec2;
+
+    use super::{Layer, Primitive};
+
+    #[test]
+    fn a_tap_finds_the_topmost_element() {
+        let project = crate::sample::house();
+        let ground = &project.storeys[0].level;
+        let drawing = crate::plan::drawing(ground, crate::plan::Symbols::French);
+        let all = |_| true;
+        // Inside the south wall, near its middle, away from the door.
+        let wall = ground.walls[0].id;
+        assert_eq!(drawing.hit(DVec2::new(3.0, 0.0), 0.05, all), Some(wall));
+        // In the living room, away from its walls.
+        let room = ground.rooms[0].id;
+        assert_eq!(drawing.hit(DVec2::new(2.5, 3.5), 0.05, all), Some(room));
+        // Rooms hidden: nothing there.
+        assert_eq!(
+            drawing.hit(DVec2::new(2.5, 3.5), 0.05, |layer| layer != Layer::Rooms),
+            None
+        );
+        // Near the dimension line below the house.
+        let dimension = ground.measurements[0].id;
+        assert_eq!(
+            drawing.hit(DVec2::new(4.0, -0.82), 0.05, all),
+            Some(dimension)
+        );
+        // The inner wall, 10 cm thick, tapped with a tolerance wider than it (zoomed out): the merged outline drawn
+        // over it, tied to no wall, does not hide it.
+        let inner = ground.walls[4].id;
+        assert_eq!(drawing.hit(DVec2::new(5.7, 3.0), 0.2, all), Some(inner));
+        // 5 cm off its face, in the kitchen, within the tolerance: the wall, drawn over the room.
+        assert_eq!(drawing.hit(DVec2::new(5.8, 3.0), 0.2, all), Some(inner));
+        // Just outside the south wall's outer face.
+        let south = &ground.walls[0];
+        let outside = DVec2::new(
+            3.0,
+            south.start.y - south.thickness.in_metres() / 2.0 - 0.03,
+        );
+        assert_eq!(drawing.hit(outside, 0.05, all), Some(south.id));
+        // Far outside.
+        assert_eq!(drawing.hit(DVec2::new(40.0, 40.0), 0.05, all), None);
+    }
+
+    #[test]
+    fn a_line_drawn_over_a_fill_is_found_first() {
+        let project = crate::sample::house();
+        let ground = &project.storeys[0].level;
+        let drawing = crate::plan::drawing(ground, crate::plan::Symbols::French);
+        let in_a_room = |point: DVec2| {
+            drawing.on(Layer::Rooms).any(
+                |item| matches!(&item.primitive, Primitive::Fill { shape, .. } if super::contains(shape, point)),
+            )
+        };
+        // An opening's outline, drawn over the walls and the rooms: the middle of its edge inside a room.
+        let (door, edge) = drawing
+            .on(Layer::Openings)
+            .find_map(|item| match &item.primitive {
+                Primitive::Line { points, .. } => (0..points.len())
+                    .map(|i| (points[i] + points[(i + 1) % points.len()]) / 2.0)
+                    .find(|&middle| in_a_room(middle))
+                    .map(|middle| (item.element, middle)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(drawing.hit(edge, 0.01, |_| true), door);
+    }
+
+    #[test]
+    fn an_arc_is_bounded_by_what_it_draws() {
+        use crate::units::Angle;
+        let quarter = super::Drawing {
+            items: vec![super::Item {
+                layer: Layer::Openings,
+                element: None,
+                primitive: Primitive::Arc {
+                    centre: DVec2::ZERO,
+                    radius: 1.0,
+                    start: Angle::degrees(90.0),
+                    sweep: Angle::degrees(-90.0),
+                    width: super::Size::Points(1.0),
+                },
+            }],
+        };
+        let (low, high) = quarter.bounds().unwrap();
+        assert!(
+            low.distance(DVec2::ZERO) < 1e-9 && high.distance(DVec2::ONE) < 1e-9,
+            "{low} {high}"
+        );
+    }
+}

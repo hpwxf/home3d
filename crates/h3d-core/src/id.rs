@@ -22,6 +22,13 @@ impl Id {
     pub const fn as_u128(self) -> u128 {
         self.0
     }
+
+    /// The last 8 hexadecimal digits of its UUID, as the user reads them on the plan: enough to tell a project's
+    /// elements apart, and to find an imported one in its LH3D file, whose GUID ends with them.
+    #[must_use]
+    pub fn short(self) -> String {
+        format!("{:08x}", self.0 & 0xffff_ffff)
+    }
 }
 
 /// Why a string is not an identifier.
@@ -118,5 +125,12 @@ mod tests {
             serde_json::to_string(&id).unwrap(),
             "\"00000000-0000-0000-0000-000000000001\""
         );
+    }
+
+    #[test]
+    fn a_short_identifier_ends_the_guid() {
+        let id: super::Id = "{548a074b-0000-4000-8000-1234cafe9e2d}".parse().unwrap();
+        assert_eq!(id.short(), "cafe9e2d");
+        assert_eq!(super::Id::from_u128(5).short(), "00000005");
     }
 }

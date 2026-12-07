@@ -72,6 +72,7 @@ fn import_writes_beside_the_input_and_refuses_to_overwrite() {
     );
     let report = String::from_utf8_lossy(&first.stdout);
     assert!(report.contains("converted:") && report.contains("skipped:"));
+    assert!(report.contains("joins: 4 of 4 corners"), "{report}");
     let bundle = h3d_core::Bundle::read(&std::fs::read(dir.join("house.h3d")).unwrap()).unwrap();
     assert_eq!(bundle.project.name, "house");
     assert!(dir.join("svg/storey-0 Ground floor.svg").is_file());

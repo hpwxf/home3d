@@ -6,13 +6,15 @@ use std::collections::{BTreeMap, HashMap};
 use glam::{DVec2, DVec3};
 use h3d_core::bundle::Bundle;
 use h3d_core::model::{
-    AssetRef, Binding, Filling, FillingKind, FloorSlab, Level, Measurement, Object, Opening,
-    Project, Roof, RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
+    AssetRef, Binding, Filling, FillingKind, FloorSlab, HingeEnd, Leaf, Level, Measurement, Object,
+    Opening, Project, Roof, RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
+    WallFace,
 };
 use h3d_core::{Angle, Id, Length, Polygon};
 use roxmltree::Node;
 
 use crate::archive::{Error, Lh3dFile};
+use crate::joins::{EndCorners, WallCorners};
 use crate::xml::{Place, child, child_objects, class, contour, guid, number, numbers, point3};
 
 /// What an import produced: the bundle, and an account of what was read, left out and noticed.
@@ -22,6 +24,8 @@ pub struct Import {
     pub bundle: Bundle,
     /// What happened.
     pub report: Report,
+    /// The corners LH3D computed where walls meet, to measure our joins against (diagnosis only, journal/D-007).
+    pub corners: Vec<WallCorners>,
 }
 
 /// An account of an import.
@@ -88,6 +92,7 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
         file,
         report: Report::default(),
         files: BTreeMap::new(),
+        corners: Vec::new(),
     };
     let site_frame = Frame::IDENTITY.then(&Place::of(site_node)?);
     let mut project = Project {
@@ -130,6 +135,7 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
             files: importer.files,
         },
         report: importer.report,
+        corners: importer.corners,
     })
 }
 
@@ -138,6 +144,8 @@ struct Importer<'f> {
     report: Report,
     /// The files copied into the bundle, by their bundle path.
     files: BTreeMap<String, Vec<u8>>,
+    /// LH3D's wall corners, for diagnosis.
+    corners: Vec<WallCorners>,
 }
 
 /// North, from `projectSetup`'s `worldOrientationAngle`, as LH3D stores it (`docs/lh3d-format.md`).
@@ -468,14 +476,40 @@ impl Importer<'_> {
             ));
         }
         self.report.converted("Wall");
-        Ok(Wall {
+        let wall = Wall {
             id,
             start: local.apply(DVec2::new(start.x, 0.0)),
             end: local.apply(DVec2::new(end.x, 0.0)),
             thickness: Length::metres(number(node, "thickness")?),
             height_start: Length::metres(place.location.z + start.z),
             height_end: Length::metres(place.location.z + end.z),
-        })
+        };
+        let corners = |name: &str| -> Option<EndCorners> {
+            let connect = child(node, name)?;
+            let point = |attribute: &str| -> Option<DVec2> {
+                match numbers(connect.attribute(attribute)?)[..] {
+                    [along, across] => Some(local.apply(DVec2::new(along, across))),
+                    _ => None,
+                }
+            };
+            let (a, b) = (point("leftPoint")?, point("rightPoint")?);
+            // LH3D names the sides looking out of the end; ours are seen along the wall: sort by side.
+            let side = |p: DVec2| (p - wall.start).perp_dot(wall.direction());
+            Some(if side(a) < side(b) {
+                EndCorners { left: a, right: b }
+            } else {
+                EndCorners { left: b, right: a }
+            })
+        };
+        let (at_start, at_end) = (corners("wallConnect0"), corners("wallConnect1"));
+        if at_start.is_some() || at_end.is_some() {
+            self.corners.push(WallCorners {
+                wall: id,
+                start: at_start,
+                end: at_end,
+            });
+        }
+        Ok(wall)
     }
 
     /// An opening, its outline carried into its wall's frame: along the wall from the wall's start, up from the
@@ -491,8 +525,19 @@ impl Importer<'_> {
             1.0
         };
         let position = (origin - wall.start).dot(wall.direction());
+        let points = contour(node.attribute("materialContour").unwrap_or_default());
+        // A mirrored opening: its contour starts at its far end, not at its origin (how LH3D marks a door hung on
+        // the other side).
+        let mirrored = points.first().is_some_and(|first| {
+            let (low, high) = points
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| {
+                    (l.min(p.x), h.max(p.x))
+                });
+            first.x > f64::midpoint(low, high)
+        });
         let outline = Polygon::new(
-            contour(node.attribute("materialContour").unwrap_or_default())
+            points
                 .into_iter()
                 .map(|p| DVec2::new(sense * p.x, p.y + place.location.z))
                 .collect(),
@@ -504,15 +549,28 @@ impl Importer<'_> {
                     kind: FillingKind::None,
                     name: String::new(),
                     asset: None,
+                    leaf: Leaf::default(),
+                    leaves: 1,
+                    sliding: false,
                 },
-                |item| Filling {
-                    kind: if class(item) == "Door" {
+                |item| {
+                    let kind = if class(item) == "Door" {
                         FillingKind::Door
                     } else {
                         FillingKind::Window
-                    },
-                    name: item.attribute("customName").unwrap_or_default().to_owned(),
-                    asset: None,
+                    };
+                    let symbol = Symbol::of(item);
+                    Filling {
+                        kind,
+                        name: item.attribute("customName").unwrap_or_default().to_owned(),
+                        asset: None,
+                        leaf: symbol
+                            .as_ref()
+                            .filter(|_| kind == FillingKind::Door)
+                            .map_or_else(Leaf::default, |symbol| symbol.leaf(sense, mirrored)),
+                        leaves: symbol.as_ref().map_or(1, Symbol::leaves),
+                        sliding: symbol.as_ref().is_some_and(Symbol::sliding),
+                    }
                 },
             );
         self.report.converted(match filling.kind {
@@ -752,4 +810,127 @@ fn outline(node: Node<'_, '_>, attribute: &str, frame: Frame) -> Result<Polygon,
             .map(|p| local.apply(p))
             .collect(),
     ))
+}
+
+/// The 2D symbol LH3D draws a door or window with (`representations`, the item of `viewType` 4): its picture's name
+/// and the side of the filling's `x` axis its rectangle lies on (docs/lh3d-format.md).
+#[derive(Debug, Clone, PartialEq)]
+struct Symbol {
+    name: String,
+    /// `1` when the rectangle lies on the filling's `+y` side, `-1` below; `None` without a readable rectangle.
+    side: Option<f64>,
+}
+
+impl Symbol {
+    fn of(item: Node<'_, '_>) -> Option<Self> {
+        let picture = item
+            .children()
+            .filter(|child| child.has_tag_name("representations"))
+            .flat_map(|list| list.children())
+            .filter(|view| view.attribute("viewType") == Some("4"))
+            .flat_map(|view| view.descendants())
+            .find(|node| node.attribute("image2Dname").is_some())?;
+        Some(Self::read(
+            picture.attribute("image2Dname")?,
+            picture.attribute("rect"),
+        ))
+    }
+
+    /// From the picture's name and its `rect` (`x,y,width,height`), which must hold four numbers.
+    fn read(name: &str, rect: Option<&str>) -> Self {
+        // Numbers only: a stray token, dropped, would shift the others.
+        let numeric = |rect: &&str| {
+            rect.chars()
+                .all(|c| c.is_ascii_digit() || ".eE+-, ".contains(c))
+        };
+        let side = rect
+            .filter(numeric)
+            .map(crate::xml::numbers)
+            .and_then(|rect| match rect[..] {
+                [_, y, _, height] => Some(if y + height / 2.0 < 0.0 { -1.0 } else { 1.0 }),
+                _ => None,
+            });
+        Self {
+            name: name.to_ascii_lowercase(),
+            side,
+        }
+    }
+
+    /// Two leaves for LH3D's double doors, two-leaf windows and sliding doors (two panels), three for its
+    /// three-leaf windows, one otherwise.
+    fn leaves(&self) -> u8 {
+        if self.name.contains("door_2") || self.name.contains("win_2") || self.sliding() {
+            2
+        } else if self.name.contains("win_3") {
+            3
+        } else {
+            1
+        }
+    }
+
+    fn sliding(&self) -> bool {
+        self.name.contains("sliding")
+    }
+
+    /// A door's leaf. LH3D hangs a door at the opening's own `-x` end, at its `+x` end when the opening is
+    /// `mirrored` (its contour starting at its far end), and opens it towards its symbol's `+y`; a rectangle lying
+    /// below `y = 0` is the symbol turned over, opening the other way. `sense` is `1` when the opening's `+x` runs
+    /// along its wall, `-1` against it. Without a rectangle, the default. (Measured on the user's project against
+    /// LH3D's plan: docs/lh3d-format.md.)
+    fn leaf(&self, sense: f64, mirrored: bool) -> Leaf {
+        let Some(side) = self.side else {
+            return Leaf::default();
+        };
+        Leaf {
+            hinges: if (sense > 0.0) == mirrored {
+                HingeEnd::End
+            } else {
+                HingeEnd::Start
+            },
+            opens: if side * sense > 0.0 {
+                WallFace::Left
+            } else {
+                WallFace::Right
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use h3d_core::model::{HingeEnd, Leaf, WallFace};
+
+    use super::Symbol;
+
+    #[test]
+    fn a_door_symbol_hangs_by_its_side_its_opening_s_sense_and_mirror() {
+        let up = Symbol::read("shared_door_1.svg", Some("-0.45,-0.075,0.9,0.975"));
+        let down = Symbol::read("shared_door_1.svg", Some("-0.4,-0.875,0.8,0.875"));
+        let leaf = |hinges, opens| Leaf { hinges, opens };
+        // Hinges at the opening's own `-x`, unless it is mirrored; its `+x` along the wall when `sense` is 1.
+        assert_eq!(up.leaf(1.0, false), leaf(HingeEnd::Start, WallFace::Left));
+        assert_eq!(up.leaf(1.0, true), leaf(HingeEnd::End, WallFace::Left));
+        assert_eq!(
+            down.leaf(1.0, false),
+            leaf(HingeEnd::Start, WallFace::Right)
+        );
+        // An opening running against its wall: its `+x` is the wall's start, its `+y` the wall's right.
+        assert_eq!(up.leaf(-1.0, false), leaf(HingeEnd::End, WallFace::Right));
+        assert_eq!(down.leaf(-1.0, true), leaf(HingeEnd::Start, WallFace::Left));
+    }
+
+    #[test]
+    fn a_symbol_without_a_readable_rectangle_keeps_its_leaves() {
+        for rect in [None, Some("x,1,2,3,4"), Some("1,2,3")] {
+            let symbol = Symbol::read("Shared_Sliding_Door.svg", rect);
+            assert_eq!(symbol.side, None, "{rect:?}");
+            assert_eq!((symbol.leaves(), symbol.sliding()), (2, true));
+            assert_eq!(symbol.leaf(1.0, false), Leaf::default());
+        }
+        // Signs glued to the previous number, as LH3D writes them.
+        assert_eq!(
+            Symbol::read("shared_door_1.svg", Some("-0.4-0.875,0.8,0.875")).side,
+            Some(-1.0)
+        );
+    }
 }

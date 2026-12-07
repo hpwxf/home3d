@@ -52,4 +52,14 @@ translation always gives the same word. A new term goes here when an entry first
 | pitch | pente | a roof side's angle with the horizontal |
 | gable | pignon | a roof side that stays vertical |
 | imported shape | forme importée | geometry kept from LH3D until our own code generates it; read-only (D-005) |
+| footprint | emprise (d'un mur) | a wall's polygon in plan, after its joins (D-007) |
+| join, node | raccord, nœud | where walls meet: L, T, X or Y; corners derived from geometry (D-007) |
+| glazing | vitrage | the glass of a window, drawn in plan as a double line (French drawing) |
+| hinge side, swing | côté des paumelles, sens d'ouverture | which jamb a door turns on, and to which side it opens |
+| mullion | meneau | the bar between two leaves of a window |
+| sliding (leaf) | coulissant | a leaf that slides along the wall rather than swing |
+| jamb | tableau, jambage | the side of an opening, where a leaf hangs or closes |
+| leaf | vantail | the moving part of a door or window |
+| pole of inaccessibility | pôle d'inaccessibilité | the point inside a polygon farthest from its outline, where a room's label goes |
+| layer (of a drawing) | couche | a family of primitives shown or hidden together: walls, rooms, dimensions… (not an underlay, « calque ») |
 | reference object | objet de référence | an object placed to size a space (the car in the garage) |

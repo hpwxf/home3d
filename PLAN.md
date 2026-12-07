@@ -31,7 +31,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 |---|---|---|
 | **0** — foundation (2026-12-07) | ✅ rules and journal, workspace and CI, egui chosen by spike (D-002), app skeleton native and web, Blender asset pipeline (D-004) | [etape-0](docs/plan/avancement/etape-0.md) |
 | **1** — model and import (2026-12-07) | ✅ domain model (D-005) and `.h3d` bundle, LH3D importer and `home3d import`: structure, measurements, underlays, objects with their meshes | [etape-1](docs/plan/avancement/etape-1.md) |
-| **2** — plan view | the imported house drawn per storey, pan, zoom, touch, underlays | — |
+| **2** — plan view (2026-12-07) | ✅ plan geometry derived in the core (D-007): wall joins as LH3D makes them, door and window symbols, labels, dimensions, underlays; the app opens a `.h3d` or `.lhzd`, draws and selects, 60 fps on the iPad | [etape-2](docs/plan/avancement/etape-2.md) |
 | **3** — 3D view | walls with openings, slabs, roofs, furniture meshes; orbit and walk cameras | — |
 | **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | — |
 | **5** — asset library | Blender sources and export scripts, a first catalogue | — |
@@ -49,4 +49,4 @@ None.
 
 ## Pending lots
 
-Step 2 is done on the `step-2` branch and lands through its pull request, with its progress file.
+Step 3 is not opened yet: its plan (`docs/plan/etape-3-*.md`) comes first, from `docs/plan/roadmap.md`.
