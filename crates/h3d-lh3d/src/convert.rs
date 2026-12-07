@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, HashMap};
 use glam::{DVec2, DVec3};
 use h3d_core::bundle::Bundle;
 use h3d_core::model::{
-    Filling, FillingKind, FloorSlab, Level, Opening, Project, Roof, RoofSide, RoofSideKind, Room,
-    SlabOpening, Storey, Wall,
+    Binding, Filling, FillingKind, FloorSlab, Level, Measurement, Opening, Project, Roof, RoofSide,
+    RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
 };
 use h3d_core::{Angle, Id, Length, Polygon};
 use roxmltree::Node;
@@ -84,9 +84,16 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
     let project_node = child(document.root_element(), "Project").ok_or(Error::NoProject)?;
     let site_node =
         child(project_node, "Site").ok_or_else(|| Error::Unexpected("no Site".to_owned()))?;
-    let mut importer = Importer::default();
+    let mut importer = Importer {
+        file,
+        report: Report::default(),
+        files: BTreeMap::new(),
+    };
     let site_frame = Frame::IDENTITY.then(&Place::of(site_node)?);
-    let mut project = Project::default();
+    let mut project = Project {
+        north: north(project_node),
+        ..Project::default()
+    };
 
     for node in child_objects(site_node) {
         match class(node) {
@@ -99,6 +106,12 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
                 let wall = importer.wall(node, site_frame)?;
                 project.site.walls.push(wall);
             }
+            "Image" => {
+                if let Some(underlay) = importer.underlay(node, site_frame)? {
+                    project.site.underlays.push(underlay);
+                }
+            }
+            "Compass" => importer.report.converted("Compass (north)"),
             other => importer.skip(other),
         }
     }
@@ -110,18 +123,28 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
     Ok(Import {
         bundle: Bundle {
             project,
-            files: BTreeMap::new(),
+            files: importer.files,
         },
         report: importer.report,
     })
 }
 
-#[derive(Default)]
-struct Importer {
+struct Importer<'f> {
+    file: &'f Lh3dFile,
     report: Report,
+    /// The files copied into the bundle, by their bundle path.
+    files: BTreeMap<String, Vec<u8>>,
 }
 
-impl Importer {
+/// North, from `projectSetup`'s `worldOrientationAngle`, as LH3D stores it (`docs/lh3d-format.md`).
+fn north(project: Node<'_, '_>) -> Angle {
+    child(project, "projectSetup")
+        .and_then(|setup| setup.attribute("worldOrientationAngle"))
+        .and_then(|text| text.trim().parse().ok())
+        .map_or(Angle::ZERO, Angle::radians)
+}
+
+impl Importer<'_> {
     /// Records an object left out, with its reason.
     fn skip(&mut self, class: &str) {
         let why = match class {
@@ -207,6 +230,12 @@ impl Importer {
                     self.report.converted("SlabOpening");
                 }
                 "Roof" => level.roofs.push(self.roof(item, frame)?),
+                "Measurement" => level.measurements.push(self.measurement(item, frame)?),
+                "Image" => {
+                    if let Some(underlay) = self.underlay(item, frame)? {
+                        level.underlays.push(underlay);
+                    }
+                }
                 other => self.skip(other),
             }
         }
@@ -251,6 +280,97 @@ impl Importer {
             }
         }
         Ok(level)
+    }
+
+    /// A dimension line: its ends in the level's frame, each bound to an element or free.
+    fn measurement(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Measurement, Error> {
+        let id = guid(node)?;
+        let limits: Vec<Node<'_, '_>> = child(node, "measurementLimits")
+            .into_iter()
+            .flat_map(|list| list.children())
+            .filter(|limit| limit.attribute("spatialPoint").is_some())
+            .collect();
+        let [first, second] = limits.as_slice() else {
+            return Err(Error::Unexpected(format!(
+                "measurement {id} with {} ends",
+                limits.len()
+            )));
+        };
+        let end = |limit: &Node<'_, '_>| -> Result<(DVec3, Option<Binding>), Error> {
+            let point = point3(limit.attribute("spatialPoint").unwrap_or_default())?;
+            let binding = if limit.attribute("isBoundToElement") == Some("1") {
+                limit
+                    .attribute("boundElementGUID")
+                    .and_then(|text| text.parse().ok())
+                    .map(|element| Binding {
+                        element,
+                        point: limit
+                            .attribute("measurementPointIndex")
+                            .and_then(|text| text.parse().ok())
+                            .unwrap_or(0),
+                    })
+            } else {
+                None
+            };
+            Ok((frame.apply(point.truncate()).extend(point.z), binding))
+        };
+        let ((start, start_binding), (end_point, end_binding)) = (end(first)?, end(second)?);
+        self.report.converted("Measurement");
+        Ok(Measurement {
+            id,
+            start,
+            end: end_point,
+            offset: Length::metres(
+                node.attribute("distanceToLine")
+                    .and_then(|t| t.parse().ok())
+                    .unwrap_or(0.0),
+            ),
+            bindings: [start_binding, end_binding],
+        })
+    }
+
+    /// An underlay: the image copied into the bundle, its rectangle (`rect`, metres around its place) and opacity.
+    /// `None`, reported, when its image is not in the archive.
+    fn underlay(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Option<Underlay>, Error> {
+        let id = guid(node)?;
+        let place = Place::of(node)?;
+        let local = frame.then(&place);
+        let item = node.descendants().find(|item| {
+            item.attribute("image2Dname").is_some() && item.attribute("rect").is_some()
+        });
+        let Some(item) = item else {
+            self.report.skipped("Image without a picture");
+            return Ok(None);
+        };
+        let name = item.attribute("image2Dname").unwrap_or_default();
+        let Some(bytes) = self.file.file(&format!("Images/{name}")) else {
+            self.report
+                .skipped("Image whose picture is not in the archive");
+            self.report
+                .note(format!("underlay {id}: Images/{name} is missing; left out"));
+            return Ok(None);
+        };
+        let [x, y, width, height] = numbers(item.attribute("rect").unwrap_or_default())[..] else {
+            return Err(Error::Unexpected(format!(
+                "underlay {id} with rect `{}`",
+                item.attribute("rect").unwrap_or_default()
+            )));
+        };
+        let image = format!("images/{}", name.replace(['/', '\\'], "_"));
+        self.files.insert(image.clone(), bytes.to_vec());
+        self.report.converted("Image (underlay)");
+        Ok(Some(Underlay {
+            id,
+            name: node.attribute("customName").unwrap_or_default().to_owned(),
+            image,
+            centre: local.apply(DVec2::new(x + width / 2.0, y + height / 2.0)),
+            size: DVec2::new(width, height),
+            rotation: Angle::radians(local.rotation),
+            opacity: node
+                .attribute("image2DOpacity")
+                .and_then(|t| t.parse().ok())
+                .unwrap_or(1.0),
+        }))
     }
 
     fn wall(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Wall, Error> {

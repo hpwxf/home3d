@@ -252,6 +252,19 @@ mod tests {
     }
 
     #[test]
+    fn numbers_read_back_exactly() {
+        let mut bundle = sample_bundle();
+        // 0.1 + 7.8 is not 7.9 in binary: the very bits must come back.
+        let odd = 0.1 + 7.8;
+        bundle.project.storeys[0].level.walls[0].end.x = odd;
+        let read = Bundle::read(&bundle.write().unwrap()).unwrap();
+        assert_eq!(
+            read.project.storeys[0].level.walls[0].end.x.to_bits(),
+            odd.to_bits()
+        );
+    }
+
+    #[test]
     fn the_same_project_gives_the_same_bytes() {
         assert_eq!(
             sample_bundle().write().unwrap(),

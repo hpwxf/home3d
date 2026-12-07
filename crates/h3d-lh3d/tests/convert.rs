@@ -98,12 +98,46 @@ fn what_is_left_out_is_counted() {
     assert!(report.notes[0].contains("by geometry"));
 }
 
+#[test]
+fn measurements_underlays_and_north() {
+    let imported = fixture();
+    let project = &imported.bundle.project;
+    assert!((project.north.in_radians() - 0.5).abs() < 1e-12);
+
+    let site = &project.site.underlays[0];
+    assert_eq!(site.centre, glam::DVec2::new(5.0, 2.0));
+    assert_eq!(site.size, glam::DVec2::new(30.0, 20.0));
+    let level = &project.storeys[0].level;
+    let plan = &level.underlays[0];
+    assert_eq!(plan.centre, glam::DVec2::new(4.0, 3.0));
+    assert!((plan.opacity - 0.5).abs() < 1e-12);
+    assert!(imported.bundle.files.contains_key(&plan.image));
+
+    let measurement = &level.measurements[0];
+    assert!((measurement.length().in_metres() - 8.0).abs() < 1e-9);
+    assert!((measurement.offset.in_metres() + 0.5).abs() < 1e-12);
+    assert_eq!(
+        measurement.bindings[0].map(|b| b.element),
+        Some(level.walls[0].id)
+    );
+    assert_eq!(measurement.bindings[1], None);
+}
+
+#[test]
+fn an_import_saves_as_a_bundle() {
+    let bundle = fixture().bundle;
+    let bytes = bundle.write().unwrap();
+    assert_eq!(h3d_core::Bundle::read(&bytes).unwrap(), bundle);
+}
+
 /// The values LH3D displays for the user's house, kept out of the repository.
 #[derive(Debug, serde::Deserialize)]
 struct Expectations {
     storeys: usize,
     /// Room areas as LH3D labels them, square metres, to one decimal.
     room_areas: Vec<f64>,
+    /// The dimension lines' lengths as LH3D labels them, metres, to two decimals.
+    measurements: Vec<f64>,
 }
 
 #[test]
@@ -133,6 +167,20 @@ fn the_user_project_matches_what_lh3d_displays() {
             "no room of {area} m² among {areas:?}"
         );
     }
+    let lengths: Vec<f64> = project
+        .levels()
+        .flat_map(|level| level.measurements.iter().map(|m| m.length().in_metres()))
+        .collect();
+    for length in &expected.measurements {
+        assert!(
+            lengths.iter().any(|l| (l - length).abs() < 0.005 + 1e-9),
+            "no measurement of {length} m among {lengths:?}"
+        );
+    }
+    assert!(
+        imported.bundle.write().is_ok(),
+        "the import saves as a bundle"
+    );
     let invalid: Vec<_> = project.validate();
     assert!(invalid.is_empty(), "{invalid:#?}");
 }

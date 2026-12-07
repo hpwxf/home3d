@@ -75,7 +75,8 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   `rect="x,y,width,height"` in metres around `place`; `image2DOpacity` its opacity.
 * **Furniture**: the item of its 3D representation names its mesh (`mesh3Dname`, in `Meshes/`) and its bounding box
   (`meshAabb`, `aabb`); `place` may scale it.
-* **North**: `projectSetup`'s `worldOrientationAngle` (radians); the `Compass` is its drawing.
+* **North**: `projectSetup`'s `worldOrientationAngle` (radians), imported as is: its sign and reference against the
+  `Compass` drawing are not checked yet.
 
 ## Not yet understood
 
