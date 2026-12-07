@@ -17,6 +17,8 @@ progress and [`journal/`](journal/README.md) for the decisions.
 ```sh
 cargo run -p h3d-app        # native window
 cargo xtask serve           # browser build, served on the local network (open the printed address on a tablet)
+cargo run -p h3d-cli -- import house.lhzd --svg svg   # a Live Home 3D project into house.h3d, with drawings to check
+cargo run -p h3d-cli -- --help
 ```
 
 The browser build needs the `wasm-bindgen` CLI at the version `Cargo.lock` pins; `cargo xtask web` says which.

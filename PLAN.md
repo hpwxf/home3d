@@ -27,7 +27,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | Step | In one line | Status |
 |---|---|---|
 | **0** — foundation (2026-12-07) | ✅ rules and journal, workspace and CI, egui chosen by spike (D-002), app skeleton native and web, Blender asset pipeline (D-004) | [etape-0](docs/plan/avancement/etape-0.md) |
-| **1** — model and import (2026-12-07) | ✅ domain model (D-005) and `.h3d` bundle, LH3D importer and `lh3d2home3d`: structure, measurements, underlays, objects with their meshes | [etape-1](docs/plan/avancement/etape-1.md) |
+| **1** — model and import (2026-12-07) | ✅ domain model (D-005) and `.h3d` bundle, LH3D importer and `home3d import`: structure, measurements, underlays, objects with their meshes | [etape-1](docs/plan/avancement/etape-1.md) |
 | **2** — plan view | the imported house drawn per storey, pan, zoom, touch, underlays | — |
 | **3** — 3D view | walls with openings, slabs, roofs, furniture meshes; orbit and walk cameras | — |
 | **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | — |

@@ -71,7 +71,8 @@ cargo run -p h3d-app                # the app, native
 cargo xtask web                     # the app for the browser, into dist/web/
 cargo xtask serve                   # builds, then serves dist/web/ on port 8642 to the local network (an iPad)
 cargo xtask assets [door …]         # exports assets with Blender, headless, and rewrites assets/MANIFEST
-cargo run -p h3d-lh3d --bin lh3d2home3d -- <in.lhzd> <out.h3d> --svg <dir>   # LH3D → bundle, report, debug SVGs
+cargo run -p h3d-cli -- import <in.lhzd> [-o <out.h3d>] [--svg <dir>] [--force]   # LH3D → bundle, report, SVGs
+cargo run -p h3d-cli -- info <project.h3d>   # what a bundle holds
 ```
 
 `cargo xtask` is an alias in `.cargo/config.toml`. The toolchain (1.100.0, with the `wasm32-unknown-unknown`
@@ -88,7 +89,8 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 | `crates/h3d-core` | the UI-agnostic core (D-002); a placeholder until step 1 designs the model |
 | `crates/h3d-app` | the application, native and web from one crate: `app.rs` (the frame and the views), `render.rs` (our `wgpu` pipeline in an egui paint callback), `camera.rs`, `platform.rs` (the `Platform` trait), `web/index.html` (the page), `tests/` (UI tests with `egui_kittest`, headless) |
 | `assets/` | tracked `.glb` exports and `MANIFEST`; `assets/src/<name>/` the source of each (`build.py`, a `.blend` if modelled by hand), `assets/src/_lib/` the Python they share (D-004) |
-| `crates/h3d-lh3d` | the Live Home 3D importer (D-005), on bytes: `archive.rs` (the `.lhzd`), `xml.rs` (places, numbers, contours), the conversion; `tests/fixtures/house.xml`, an invented project; tests on the user's project skip when `projects/` is absent |
+| `crates/h3d-lh3d` | the Live Home 3D importer (D-005), on bytes: `archive.rs` (the `.lhzd`), `xml.rs` (places, numbers, contours), the conversion, `ogre.rs` and `glb.rs` (meshes), `debug_svg.rs`; `tests/fixtures/house.xml`, an invented project; tests on the user's project skip when `projects/` is absent |
+| `crates/h3d-cli` | the `home3d` command line (clap, native only): `import`, `info`; `tests/cli.rs` runs the binary |
 | `xtask` | development automation, standard library only: `ci`, `web`, `serve`, `assets` |
 
 ## Rules that are easy to break

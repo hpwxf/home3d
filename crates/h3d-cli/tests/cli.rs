@@ -1,0 +1,117 @@
+//! The `home3d` command line, run as a user would, on the importer's invented fixture.
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const FIXTURE_XML: &str = include_str!("../../h3d-lh3d/tests/fixtures/house.xml");
+
+/// A fresh directory holding the fixture as `house.lhzd`.
+fn workspace(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("home3d-cli-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("project.xml", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(FIXTURE_XML.as_bytes()).unwrap();
+    std::fs::write(dir.join("house.lhzd"), zip.finish().unwrap().into_inner()).unwrap();
+    dir
+}
+
+fn home3d(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_home3d"))
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+fn files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn help_prints_and_writes_nothing() {
+    let dir = workspace("help");
+    for args in [
+        &["--help"][..],
+        &["import", "--help"],
+        &["import", "house.lhzd", "--help"],
+    ] {
+        let out = home3d(&dir, args);
+        assert!(out.status.success(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("Usage:"),
+            "{args:?}"
+        );
+    }
+    assert_eq!(files(&dir), ["house.lhzd"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn import_writes_beside_the_input_and_refuses_to_overwrite() {
+    let dir = workspace("import");
+    let first = home3d(&dir, &["import", "house.lhzd", "--svg", "svg"]);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let report = String::from_utf8_lossy(&first.stdout);
+    assert!(report.contains("converted:") && report.contains("skipped:"));
+    let bundle = h3d_core::Bundle::read(&std::fs::read(dir.join("house.h3d")).unwrap()).unwrap();
+    assert_eq!(bundle.project.name, "house");
+    assert!(dir.join("svg/storey-0 Ground floor.svg").is_file());
+
+    let again = home3d(&dir, &["import", "house.lhzd"]);
+    assert!(!again.status.success());
+    assert!(String::from_utf8_lossy(&again.stderr).contains("--force"));
+    assert!(
+        home3d(&dir, &["import", "house.lhzd", "--force"])
+            .status
+            .success()
+    );
+    assert!(
+        home3d(&dir, &["import", "house.lhzd", "-o", "other.h3d"])
+            .status
+            .success()
+    );
+    assert!(dir.join("other.h3d").is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn info_describes_a_bundle() {
+    let dir = workspace("info");
+    assert!(home3d(&dir, &["import", "house.lhzd"]).status.success());
+    let out = home3d(&dir, &["info", "house.h3d"]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("Ground floor") && text.contains("4 walls"),
+        "{text}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn mistakes_are_errors() {
+    let dir = workspace("errors");
+    assert!(!home3d(&dir, &[]).status.success());
+    assert!(
+        !home3d(&dir, &["import", "house.lhzd", "--unknown"])
+            .status
+            .success()
+    );
+    assert!(!home3d(&dir, &["import", "missing.lhzd"]).status.success());
+    assert_eq!(files(&dir), ["house.lhzd"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
