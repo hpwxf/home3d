@@ -9,6 +9,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
+use anyhow::{Context as _, Result, anyhow};
 use unicode_normalization::UnicodeNormalization as _;
 
 /// The crates that must know no UI and no browser API (journal/D-002): the model and the importer build for any
@@ -57,7 +58,7 @@ const PRIVATE_TERMS: &str = "projects/private-terms.txt";
 const MIN_TERM_CHARS: usize = 4;
 
 /// Runs the three checks, reporting every breach before failing.
-pub(crate) fn run(root: &Path) -> Result<(), String> {
+pub(crate) fn run(root: &Path) -> Result<()> {
     let mut breaches = Vec::new();
 
     eprintln!("==> arch: UI-free crates ({})", UI_FREE_CRATES.join(", "));
@@ -94,8 +95,8 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
     for file in files.iter().filter(|file| {
         file.starts_with("crates/") && Path::new(file).extension().is_some_and(|ext| ext == "rs")
     }) {
-        let text = fs::read_to_string(root.join(file))
-            .map_err(|error| format!("cannot read {file}: {error}"))?;
+        let text =
+            fs::read_to_string(root.join(file)).with_context(|| format!("cannot read {file}"))?;
         if let Some(key) = misplaced_target_cfg(file, &text) {
             breaches.push(format!(
                 "{file} tests {key}: ask h3d_app::platform::Platform instead (journal/D-002)"
@@ -107,15 +108,17 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
         Err(error) if error.kind() == ErrorKind::NotFound => {
             eprintln!("==> arch: personal data: skipped, no {PRIVATE_TERMS}");
         }
-        Err(error) => return Err(format!("cannot read {PRIVATE_TERMS}: {error}")),
+        Err(error) => {
+            return Err(error).with_context(|| format!("cannot read {PRIVATE_TERMS}"));
+        }
         Ok(bytes) => {
             let list = String::from_utf8(bytes)
-                .map_err(|_| format!("{PRIVATE_TERMS} is not UTF-8: save it as UTF-8"))?;
+                .with_context(|| format!("{PRIVATE_TERMS} is not UTF-8: save it as UTF-8"))?;
             let terms = parse_terms(&list)?;
             eprintln!("==> arch: personal data: {} terms", terms.len());
             for file in &files {
-                let bytes = fs::read(root.join(file))
-                    .map_err(|error| format!("cannot read {file}: {error}"))?;
+                let bytes =
+                    fs::read(root.join(file)).with_context(|| format!("cannot read {file}"))?;
                 for term in private_terms_in(&terms, &String::from_utf8_lossy(&bytes)) {
                     breaches.push(format!("{file} contains the private term {term:?}"));
                 }
@@ -136,7 +139,7 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
         for breach in &breaches {
             eprintln!("    {breach}");
         }
-        Err(format!(
+        Err(anyhow!(
             "{} breach(es) of the architecture rules",
             breaches.len()
         ))
@@ -145,7 +148,7 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
 
 /// The files git or `jj` would commit: tracked, or new and not ignored (a `jj` change not yet exported to git's
 /// index is still checked). NUL-separated, so that a path with accents is not quoted and lost.
-fn tracked_files(root: &Path) -> Result<Vec<String>, String> {
+fn tracked_files(root: &Path) -> Result<Vec<String>> {
     let list = output(
         root,
         "git",
@@ -167,7 +170,7 @@ fn tracked_files(root: &Path) -> Result<Vec<String>, String> {
 /// The messages not yet pushed: git's commits that no remote branch holds, and, with `jj`, the working-copy
 /// change, whose description git does not see until the next `jj new`. Pushed history is left alone: a term found
 /// there could not be removed without rewriting it.
-fn unpushed_messages(root: &Path) -> Result<Vec<(String, String)>, String> {
+fn unpushed_messages(root: &Path) -> Result<Vec<(String, String)>> {
     let log = output(
         root,
         "git",
@@ -188,18 +191,17 @@ fn unpushed_messages(root: &Path) -> Result<Vec<(String, String)>, String> {
 }
 
 /// Runs `program` from the workspace root and returns what it printed.
-fn output(root: &Path, program: &str, args: &[&str]) -> Result<String, String> {
+fn output(root: &Path, program: &str, args: &[&str]) -> Result<String> {
     let display = format!("{program} {}", args.join(" "));
     let output = Command::new(program)
         .args(args)
         .current_dir(root)
         .output()
-        .map_err(|error| format!("cannot run `{display}`: {error}"))?;
+        .with_context(|| format!("cannot run `{display}`"))?;
     if output.status.success() {
-        String::from_utf8(output.stdout)
-            .map_err(|error| format!("`{display}` printed non-UTF-8: {error}"))
+        String::from_utf8(output.stdout).with_context(|| format!("`{display}` printed non-UTF-8"))
     } else {
-        Err(format!(
+        Err(anyhow!(
             "`{display}` failed ({}): {}",
             output.status,
             String::from_utf8_lossy(&output.stderr).trim()
@@ -233,7 +235,7 @@ fn commit_messages(log: &str) -> impl Iterator<Item = (&str, &str)> {
 
 /// The terms of the list: one per line, blank lines and `#` comments skipped, compared in NFC and without case.
 /// A term shorter than [`MIN_TERM_CHARS`] is refused rather than matched everywhere.
-fn parse_terms(list: &str) -> Result<Vec<String>, String> {
+fn parse_terms(list: &str) -> Result<Vec<String>> {
     let terms: Vec<String> = list
         .lines()
         .map(str::trim)
@@ -244,7 +246,7 @@ fn parse_terms(list: &str) -> Result<Vec<String>, String> {
         .iter()
         .find(|term| term.chars().count() < MIN_TERM_CHARS)
     {
-        Some(short) => Err(format!(
+        Some(short) => Err(anyhow!(
             "{PRIVATE_TERMS}: {short:?} is shorter than {MIN_TERM_CHARS} characters; write it with its context"
         )),
         None => Ok(terms),

@@ -2,6 +2,7 @@
 //! iPad can open the app. Development only: plain HTTP, so browsers give the page WebGL2, not WebGPU
 //! (journal/D-002).
 
+use anyhow::{Context as _, Result};
 use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::net::{IpAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Component, Path, PathBuf};
@@ -11,9 +12,9 @@ use std::{fs, thread};
 pub(crate) const DEFAULT_PORT: u16 = 8642;
 
 /// Serves `dir` on every interface until interrupted.
-pub(crate) fn run(dir: &Path, port: u16) -> Result<(), String> {
+pub(crate) fn run(dir: &Path, port: u16) -> Result<()> {
     let listener = TcpListener::bind(("0.0.0.0", port))
-        .map_err(|error| format!("cannot listen on port {port}: {error}"))?;
+        .with_context(|| format!("cannot listen on port {port}"))?;
     eprintln!("==> serving {} (Ctrl-C to stop)", dir.display());
     eprintln!("    http://localhost:{port}/");
     if let Some(address) = lan_address() {

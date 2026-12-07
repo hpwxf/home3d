@@ -1,7 +1,6 @@
 //! The `.lhzd` container: a zip holding `project.xml`, images, meshes, materials and textures.
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::io::{Cursor, Read as _};
 
 use zip::ZipArchive;
@@ -13,54 +12,27 @@ pub struct Lh3dFile {
     files: BTreeMap<String, Vec<u8>>,
 }
 
-/// Why a `.lhzd` cannot be read.
-#[derive(Debug)]
+/// Why a `.lhzd` cannot be read. The cause, when there is one, is the error's `source()`.
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// Not a zip.
-    Zip(zip::result::ZipError),
+    #[error("not a Live Home 3D project (not a zip)")]
+    Zip(#[from] zip::result::ZipError),
     /// An entry cannot be read.
-    Io(std::io::Error),
+    #[error("cannot read an entry of the project")]
+    Io(#[from] std::io::Error),
     /// The zip has no `project.xml`.
+    #[error("not a Live Home 3D project: no project.xml")]
     NoProject,
     /// `project.xml` is not UTF-8.
+    #[error("project.xml is not UTF-8")]
     NotUtf8,
     /// `project.xml` is not well-formed XML.
-    Xml(roxmltree::Error),
+    #[error("project.xml is not well-formed")]
+    Xml(#[from] roxmltree::Error),
     /// An object is not as the importer expects it.
+    #[error("unexpected in project.xml: {0}")]
     Unexpected(String),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Zip(error) => write!(f, "not a Live Home 3D project (not a zip): {error}"),
-            Self::Io(error) => write!(f, "cannot read an entry of the project: {error}"),
-            Self::NoProject => write!(f, "not a Live Home 3D project: no project.xml"),
-            Self::NotUtf8 => write!(f, "project.xml is not UTF-8"),
-            Self::Xml(error) => write!(f, "project.xml is not well-formed: {error}"),
-            Self::Unexpected(what) => write!(f, "unexpected in project.xml: {what}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
-
-impl From<zip::result::ZipError> for Error {
-    fn from(error: zip::result::ZipError) -> Self {
-        Self::Zip(error)
-    }
-}
-
-impl From<std::io::Error> for Error {
-    fn from(error: std::io::Error) -> Self {
-        Self::Io(error)
-    }
-}
-
-impl From<roxmltree::Error> for Error {
-    fn from(error: roxmltree::Error) -> Self {
-        Self::Xml(error)
-    }
 }
 
 /// What a project holds, before any conversion: the writer, and how many objects of each class.

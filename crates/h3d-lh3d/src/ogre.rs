@@ -4,7 +4,6 @@
 //! (a mesh holds submeshes, a submesh its geometry, a geometry its vertex declaration and buffers). Only what a
 //! static mesh needs is read: triangles, positions and normals. Little-endian throughout.
 
-use std::fmt;
 use std::io::Read as _;
 
 const HEADER: u16 = 0x1000;
@@ -45,16 +44,9 @@ pub struct Part {
 }
 
 /// Why a mesh cannot be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("not a readable Ogre mesh: {0}")]
 pub struct MeshError(pub String);
-
-impl fmt::Display for MeshError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "not a readable Ogre mesh: {}", self.0)
-    }
-}
-
-impl std::error::Error for MeshError {}
 
 fn error(what: impl Into<String>) -> MeshError {
     MeshError(what.into())

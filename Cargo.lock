@@ -221,6 +221,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "anyhow"
+version = "1.0.105"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
+
+[[package]]
 name = "arboard"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1417,6 +1423,7 @@ dependencies = [
 name = "h3d-cli"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "clap",
  "h3d-core",
  "h3d-lh3d",
@@ -1430,6 +1437,7 @@ dependencies = [
  "glam",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "zip",
 ]
 
@@ -1443,6 +1451,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "toml",
  "zip",
 ]
@@ -4035,6 +4044,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "unicode-normalization",
 ]
 

@@ -1,13 +1,14 @@
 //! Development automation for `home3d`, run as `cargo xtask <command>`.
 //!
-//! Kept to the standard library and a few small crates (`unicode-normalization`): it runs before anything else
-//! builds, and every step is a plain command that a contributor can copy.
+//! Kept to the standard library and a few small crates (`anyhow`, `unicode-normalization`; journal/D-006): it runs
+//! before anything else builds, and every step is a plain command that a contributor can copy.
 
 mod arch;
 mod assets;
 mod serve;
 mod web;
 
+use anyhow::{Context as _, Result, anyhow};
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -68,25 +69,26 @@ fn main() -> ExitCode {
         ["serve"] => web::build(&root).and_then(|dir| serve::run(&dir, serve::DEFAULT_PORT)),
         ["serve", "--port", port] => port
             .parse()
-            .map_err(|_| format!("not a port: {port}"))
+            .with_context(|| format!("not a port: {port}"))
             .and_then(|port| web::build(&root).and_then(|dir| serve::run(&dir, port))),
         ["assets", names @ ..] => {
             let names: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
             assets::build(&root, &names)
         }
-        _ => Err(USAGE.to_owned()),
+        _ => Err(anyhow!(USAGE)),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("xtask: {message}");
+        // `{:#}` prints the chain of causes on one line.
+        Err(error) => {
+            eprintln!("xtask: {error:#}");
             ExitCode::FAILURE
         }
     }
 }
 
 /// Runs every step of the definition of done, stopping at the first failure.
-fn ci(root: &Path) -> Result<(), String> {
+fn ci(root: &Path) -> Result<()> {
     for step in CI_STEPS {
         cargo(root, step)?;
     }
@@ -94,7 +96,7 @@ fn ci(root: &Path) -> Result<(), String> {
 }
 
 /// Runs `cargo` with `args` from the workspace root, echoing the command first.
-fn cargo(root: &Path, args: &[&str]) -> Result<(), String> {
+fn cargo(root: &Path, args: &[&str]) -> Result<()> {
     let program = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     run(
         Command::new(program).args(args).current_dir(root),
@@ -103,15 +105,15 @@ fn cargo(root: &Path, args: &[&str]) -> Result<(), String> {
 }
 
 /// Runs a prepared command, echoing `display` first and turning a failure into a message.
-fn run(command: &mut Command, display: &str) -> Result<(), String> {
+fn run(command: &mut Command, display: &str) -> Result<()> {
     eprintln!("==> {display}");
     let status = command
         .status()
-        .map_err(|error| format!("cannot run `{display}`: {error}"))?;
+        .with_context(|| format!("cannot run `{display}`"))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("`{display}` failed ({status})"))
+        Err(anyhow!("`{display}` failed ({status})"))
     }
 }
 

@@ -1,5 +1,6 @@
 //! `cargo xtask web`: the app built for the browser into `dist/web/` (journal/D-002).
 
+use anyhow::{Context as _, Result, anyhow};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,11 +14,10 @@ const PROFILE: &str = "web";
 const OUT_NAME: &str = "home3d";
 
 /// Builds the app, binds it with the wasm-bindgen CLI and writes the page; returns the output directory.
-pub(crate) fn build(root: &Path) -> Result<PathBuf, String> {
-    let locked = fs::read_to_string(root.join("Cargo.lock"))
-        .map_err(|error| format!("cannot read Cargo.lock: {error}"))?;
+pub(crate) fn build(root: &Path) -> Result<PathBuf> {
+    let locked = fs::read_to_string(root.join("Cargo.lock")).context("cannot read Cargo.lock")?;
     let wanted = locked_version(&locked, "wasm-bindgen")
-        .ok_or("Cargo.lock has no wasm-bindgen")?
+        .context("Cargo.lock has no wasm-bindgen")?
         .to_owned();
     check_cli(&wanted)?;
 
@@ -36,11 +36,9 @@ pub(crate) fn build(root: &Path) -> Result<PathBuf, String> {
 
     let out = root.join("dist").join("web");
     if out.exists() {
-        fs::remove_dir_all(&out)
-            .map_err(|error| format!("cannot clear {}: {error}", out.display()))?;
+        fs::remove_dir_all(&out).with_context(|| format!("cannot clear {}", out.display()))?;
     }
-    fs::create_dir_all(&out)
-        .map_err(|error| format!("cannot create {}: {error}", out.display()))?;
+    fs::create_dir_all(&out).with_context(|| format!("cannot create {}", out.display()))?;
     let wasm = root
         .join("target")
         .join(TARGET)
@@ -68,29 +66,29 @@ pub(crate) fn build(root: &Path) -> Result<PathBuf, String> {
         .join("web")
         .join("index.html");
     fs::copy(&page, out.join("index.html"))
-        .map_err(|error| format!("cannot copy {}: {error}", page.display()))?;
+        .with_context(|| format!("cannot copy {}", page.display()))?;
 
     let size = fs::metadata(out.join(format!("{OUT_NAME}_bg.wasm")))
-        .map_err(|error| format!("no wasm in {}: {error}", out.display()))?
+        .with_context(|| format!("no wasm in {}", out.display()))?
         .len();
     eprintln!("==> {}: wasm {} KiB", out.display(), size / 1024);
     Ok(out)
 }
 
 /// Checks that the installed wasm-bindgen CLI is the version the crate is locked to: the two must match exactly.
-fn check_cli(wanted: &str) -> Result<(), String> {
+fn check_cli(wanted: &str) -> Result<()> {
     let install =
         format!("install it with: cargo install wasm-bindgen-cli --version {wanted} --locked");
     let output = Command::new("wasm-bindgen")
         .arg("--version")
         .output()
-        .map_err(|_| format!("no wasm-bindgen CLI found; {install}"))?;
+        .with_context(|| format!("no wasm-bindgen CLI found; {install}"))?;
     let found = String::from_utf8_lossy(&output.stdout);
     let found = found.split_whitespace().nth(1).unwrap_or("unknown");
     if found == wanted {
         Ok(())
     } else {
-        Err(format!(
+        Err(anyhow!(
             "the wasm-bindgen CLI is {found}, the crate is locked to {wanted}; {install}"
         ))
     }

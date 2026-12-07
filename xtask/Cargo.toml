@@ -9,6 +9,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+anyhow.workspace = true
 unicode-normalization.workspace = true
 
 [lints]

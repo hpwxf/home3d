@@ -1,6 +1,7 @@
 //! `cargo xtask assets [<name>…]`: Blender run headless on each asset's source, the `.glb` exports and the
 //! manifest of source hashes rewritten (journal/D-004). The manifest's test needs no Blender, so CI runs it.
 
+use anyhow::{Context as _, Result, anyhow, bail};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -17,7 +18,7 @@ const MANIFEST_HEADER: &str = "# Written by `cargo xtask assets` (journal/D-004)
                                # <asset> <hash of its sources and of _lib> <Blender that exported it>\n";
 
 /// Exports the named assets, or all of them, and records them in the manifest.
-pub(crate) fn build(root: &Path, names: &[String]) -> Result<(), String> {
+pub(crate) fn build(root: &Path, names: &[String]) -> Result<()> {
     let all = asset_names(root)?;
     let selected: Vec<String> = if names.is_empty() {
         all.clone()
@@ -25,10 +26,10 @@ pub(crate) fn build(root: &Path, names: &[String]) -> Result<(), String> {
         names.to_vec()
     };
     if let Some(unknown) = selected.iter().find(|name| !all.contains(name)) {
-        return Err(format!(
+        bail!(
             "no asset `{unknown}` in {SOURCES}/ (there are: {})",
             all.join(", ")
-        ));
+        );
     }
 
     let blender = find_blender()?;
@@ -50,7 +51,7 @@ pub(crate) fn build(root: &Path, names: &[String]) -> Result<(), String> {
             .arg("--output")
             .arg(&output);
         run(&mut command, &format!("blender: {name}"))?;
-        let hash = source_hash(root, name).map_err(|error| format!("{name}: {error}"))?;
+        let hash = source_hash(root, name).with_context(|| name.clone())?;
         manifest.insert(
             name.clone(),
             Entry {
@@ -71,10 +72,9 @@ struct Entry {
 }
 
 /// The assets that have a source directory, sorted.
-fn asset_names(root: &Path) -> Result<Vec<String>, String> {
+fn asset_names(root: &Path) -> Result<Vec<String>> {
     let dir = root.join(SOURCES);
-    let entries =
-        fs::read_dir(&dir).map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+    let entries = fs::read_dir(&dir).with_context(|| format!("cannot read {}", dir.display()))?;
     let mut names: Vec<String> = entries
         .flatten()
         .filter(|entry| entry.path().is_dir())
@@ -86,7 +86,7 @@ fn asset_names(root: &Path) -> Result<Vec<String>, String> {
 }
 
 /// The hash of an asset's sources and of the shared code: relative paths and contents, in a stable order.
-fn source_hash(root: &Path, name: &str) -> Result<u64, String> {
+fn source_hash(root: &Path, name: &str) -> Result<u64> {
     let mut files = Vec::new();
     for dir in [SHARED, name] {
         collect_files(&root.join(SOURCES).join(dir), &mut files)?;
@@ -98,18 +98,15 @@ fn source_hash(root: &Path, name: &str) -> Result<u64, String> {
         let relative = file.strip_prefix(&base).unwrap_or(&file);
         hash.write(relative.to_string_lossy().replace('\\', "/").as_bytes());
         hash.write(&[0]);
-        hash.write(
-            &fs::read(&file).map_err(|error| format!("cannot read {}: {error}", file.display()))?,
-        );
+        hash.write(&fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?);
         hash.write(&[0]);
     }
     Ok(hash.finish())
 }
 
 /// Every source file under `dir`, skipping what tools leave behind (hidden files, bytecode, Blender backups).
-fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
-    let entries =
-        fs::read_dir(dir).map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+    let entries = fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))?;
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -149,16 +146,16 @@ impl Fnv1a {
     }
 }
 
-fn read_manifest(root: &Path) -> Result<BTreeMap<String, Entry>, String> {
+fn read_manifest(root: &Path) -> Result<BTreeMap<String, Entry>> {
     let path = root.join(MANIFEST);
     match fs::read_to_string(&path) {
         Ok(text) => parse_manifest(&text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-        Err(error) => Err(format!("cannot read {}: {error}", path.display())),
+        Err(error) => Err(error).with_context(|| format!("cannot read {}", path.display())),
     }
 }
 
-fn parse_manifest(text: &str) -> Result<BTreeMap<String, Entry>, String> {
+fn parse_manifest(text: &str) -> Result<BTreeMap<String, Entry>> {
     let mut entries = BTreeMap::new();
     for line in text.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
@@ -166,12 +163,12 @@ fn parse_manifest(text: &str) -> Result<BTreeMap<String, Entry>, String> {
         }
         let fields: Vec<&str> = line.split_whitespace().collect();
         let [name, hash, blender] = fields.as_slice() else {
-            return Err(format!("bad manifest line: {line}"));
+            bail!("bad manifest line: {line}");
         };
         let hash = hash
             .strip_prefix("fnv1a64:")
             .and_then(|hex| u64::from_str_radix(hex, 16).ok())
-            .ok_or_else(|| format!("bad hash in manifest line: {line}"))?;
+            .with_context(|| format!("bad hash in manifest line: {line}"))?;
         let blender = blender
             .strip_prefix("blender-")
             .unwrap_or(blender)
@@ -181,7 +178,7 @@ fn parse_manifest(text: &str) -> Result<BTreeMap<String, Entry>, String> {
     Ok(entries)
 }
 
-fn write_manifest(root: &Path, entries: &BTreeMap<String, Entry>) -> Result<(), String> {
+fn write_manifest(root: &Path, entries: &BTreeMap<String, Entry>) -> Result<()> {
     let mut text = MANIFEST_HEADER.to_owned();
     for (name, entry) in entries {
         // Writing to a String cannot fail.
@@ -192,11 +189,11 @@ fn write_manifest(root: &Path, entries: &BTreeMap<String, Entry>) -> Result<(), 
         );
     }
     let path = root.join(MANIFEST);
-    fs::write(&path, text).map_err(|error| format!("cannot write {}: {error}", path.display()))
+    fs::write(&path, text).with_context(|| format!("cannot write {}", path.display()))
 }
 
 /// Blender, from `BLENDER`, the `PATH`, or the macOS application bundle.
-fn find_blender() -> Result<PathBuf, String> {
+fn find_blender() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("BLENDER") {
         return Ok(PathBuf::from(path));
     }
@@ -207,27 +204,29 @@ fn find_blender() -> Result<PathBuf, String> {
     if bundle.is_file() {
         return Ok(bundle.to_owned());
     }
-    Err("Blender not found: set BLENDER to its executable, or put `blender` on the PATH".to_owned())
+    Err(anyhow!(
+        "Blender not found: set BLENDER to its executable, or put `blender` on the PATH"
+    ))
 }
 
 /// The version Blender reports, `5.3.0` from `Blender 5.3.0`.
-fn blender_version(blender: &Path) -> Result<String, String> {
+fn blender_version(blender: &Path) -> Result<String> {
     let output = Command::new(blender)
         .arg("--version")
         .output()
-        .map_err(|error| format!("cannot run {}: {error}", blender.display()))?;
+        .with_context(|| format!("cannot run {}", blender.display()))?;
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .find_map(|line| line.strip_prefix("Blender "))
         .and_then(|rest| rest.split_whitespace().next())
         .map(str::to_owned)
-        .ok_or_else(|| "Blender did not report its version".to_owned())
+        .context("Blender did not report its version")
 }
 
 /// What is out of step between sources, exports and the manifest; empty when all agree. Run by the test below,
 /// that is by `cargo test` and CI, which have no Blender.
 #[cfg(test)]
-fn check(root: &Path) -> Result<Vec<String>, String> {
+fn check(root: &Path) -> Result<Vec<String>> {
     let names = asset_names(root)?;
     let manifest = read_manifest(root)?;
     let mut problems = Vec::new();
@@ -251,8 +250,7 @@ fn check(root: &Path) -> Result<Vec<String>, String> {
             "{name}: in the manifest but has no source in {SOURCES}/"
         ));
     }
-    let exports = fs::read_dir(root.join("assets"))
-        .map_err(|error| format!("cannot read assets/: {error}"))?;
+    let exports = fs::read_dir(root.join("assets")).context("cannot read assets/")?;
     for entry in exports.flatten() {
         let file = entry.file_name().to_string_lossy().into_owned();
         if let Some(name) = file.strip_suffix(".glb")

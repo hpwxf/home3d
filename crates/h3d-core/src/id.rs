@@ -25,16 +25,9 @@ impl Id {
 }
 
 /// Why a string is not an identifier.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("not a UUID: `{0}`")]
 pub struct ParseIdError(String);
-
-impl fmt::Display for ParseIdError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "not a UUID: `{}`", self.0)
-    }
-}
-
-impl std::error::Error for ParseIdError {}
 
 impl FromStr for Id {
     type Err = ParseIdError;

@@ -13,6 +13,7 @@ name = "home3d"
 path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
 h3d-core.workspace = true
 h3d-lh3d.workspace = true
 clap.workspace = true

@@ -95,7 +95,7 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 | `assets/` | tracked `.glb` exports and `MANIFEST`; `assets/src/<name>/` the source of each (`build.py`, a `.blend` if modelled by hand), `assets/src/_lib/` the Python they share (D-004) |
 | `crates/h3d-lh3d` | the Live Home 3D importer (D-005), on bytes: `archive.rs` (the `.lhzd`), `xml.rs` (places, numbers, contours), the conversion, `ogre.rs` and `glb.rs` (meshes), `debug_svg.rs`; `tests/fixtures/house.xml`, an invented project; tests on the user's project skip when `projects/` is absent |
 | `crates/h3d-cli` | the `home3d` command line (clap, native only): `import`, `info`; `tests/cli.rs` runs the binary |
-| `xtask` | development automation, standard library and a few small crates: `ci`, `arch` (`arch.rs`, the architecture rules), `web`, `serve`, `assets` |
+| `xtask` | development automation, standard library and a few small crates (`anyhow`, `unicode-normalization`): `ci`, `arch` (`arch.rs`, the architecture rules), `web`, `serve`, `assets` |
 
 ## Rules that are easy to break
 
@@ -136,3 +136,12 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
   (a module shared by several test files; `unwrap` in integration-test helpers). Prefer restructuring to silencing.
 * Doc comments explain **why**, not what; every `pub` item has one (`missing_docs`).
 * Prefer real types to aliases of primitives (a length, an angle, an identifier gets a newtype).
+
+## Errors
+
+* **Libraries** (`h3d-core`, `h3d-lh3d`) expose `thiserror` enums, never `anyhow`: a caller can match on them.
+  A cause is the error's `source()` (`#[from]`, `#[source]`), not repeated in its `#[error("…")]` message.
+* **Binaries and `xtask`** use `anyhow` and add context at each step (`.with_context(|| format!("cannot read {}",
+  path.display()))`); they print an error with `{:#}`, which gives the whole chain on one line.
+* No `unwrap` in library code outside tests. `expect("…")` only where a failure would be a bug, its message
+  stating the invariant (`expect("the zip was written by this function")`).

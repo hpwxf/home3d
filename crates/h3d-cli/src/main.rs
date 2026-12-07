@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use anyhow::{Context as _, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use h3d_core::Bundle;
 use h3d_lh3d::{Import, Lh3dFile, debug_svg};
@@ -51,40 +52,33 @@ fn main() -> ExitCode {
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("home3d: {message}");
+        // `{:#}` prints the chain of causes on one line: "context: error: cause".
+        Err(error) => {
+            eprintln!("home3d: {error:#}");
             ExitCode::FAILURE
         }
     }
 }
 
-fn import(args: &ImportArgs) -> Result<(), String> {
+fn import(args: &ImportArgs) -> Result<()> {
     let input = &args.input;
     let output = args
         .output
         .clone()
         .unwrap_or_else(|| input.with_extension(h3d_core::bundle::EXTENSION));
     if output.exists() && !args.force {
-        return Err(format!(
-            "{} exists; pass --force to replace it",
-            output.display()
-        ));
+        bail!("{} exists; pass --force to replace it", output.display());
     }
-    let bytes = std::fs::read(input)
-        .map_err(|error| format!("cannot read {}: {error}", input.display()))?;
-    let file = Lh3dFile::read(&bytes).map_err(|error| format!("{}: {error}", input.display()))?;
-    let mut imported =
-        h3d_lh3d::import(&file).map_err(|error| format!("{}: {error}", input.display()))?;
+    let bytes = std::fs::read(input).with_context(|| format!("cannot read {}", input.display()))?;
+    let file = Lh3dFile::read(&bytes).with_context(|| input.display().to_string())?;
+    let mut imported = h3d_lh3d::import(&file).with_context(|| input.display().to_string())?;
     imported.bundle.project.name = input
         .file_stem()
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
 
-    let bundle = imported
-        .bundle
-        .write()
-        .map_err(|error| format!("cannot build the bundle: {error}"))?;
+    let bundle = imported.bundle.write().context("cannot build the bundle")?;
     std::fs::write(&output, &bundle)
-        .map_err(|error| format!("cannot write {}: {error}", output.display()))?;
+        .with_context(|| format!("cannot write {}", output.display()))?;
     println!(
         "{} → {} ({} KiB)",
         input.display(),
@@ -117,9 +111,8 @@ fn print_report(imported: &Import) {
 }
 
 /// One SVG per level: `site.svg`, then `storey-<n> <name>.svg`.
-fn draw(bundle: &Bundle, dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir)
-        .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+fn draw(bundle: &Bundle, dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     let project = &bundle.project;
     let mut levels = vec![("site".to_owned(), &project.site)];
     for (index, storey) in project.storeys.iter().enumerate() {
@@ -133,16 +126,15 @@ fn draw(bundle: &Bundle, dir: &Path) -> Result<(), String> {
     for (name, level) in levels {
         let path = dir.join(format!("{}.svg", name.replace(['/', '\\'], "_")));
         std::fs::write(&path, debug_svg::level(bundle, level, &name))
-            .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+            .with_context(|| format!("cannot write {}", path.display()))?;
         println!("drawn: {}", path.display());
     }
     Ok(())
 }
 
-fn info(path: &Path) -> Result<(), String> {
-    let bytes =
-        std::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    let bundle = Bundle::read(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+fn info(path: &Path) -> Result<()> {
+    let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let bundle = Bundle::read(&bytes).with_context(|| path.display().to_string())?;
     let project = &bundle.project;
     println!("{} ({} KiB)", project.name, bytes.len() / 1024);
     let describe = |name: &str, level: &h3d_core::model::Level| {

@@ -13,6 +13,7 @@ h3d-core.workspace = true
 glam.workspace = true
 flate2.workspace = true
 roxmltree.workspace = true
+thiserror.workspace = true
 zip.workspace = true
 
 [dev-dependencies]

@@ -6,7 +6,6 @@
 //! pretty-printed, so a bundle diffs and tests well.
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::io::{Cursor, Read as _, Write as _};
 
 use serde::{Deserialize, Serialize};
@@ -43,57 +42,30 @@ struct Document {
     project: Project,
 }
 
-/// Why a bundle cannot be written or read.
-#[derive(Debug)]
+/// Why a bundle cannot be written or read. The cause, when there is one, is the error's `source()`.
+#[derive(Debug, thiserror::Error)]
 pub enum BundleError {
     /// The zip container itself.
-    Zip(zip::result::ZipError),
+    #[error("not a readable zip")]
+    Zip(#[from] zip::result::ZipError),
     /// Reading or writing an entry.
-    Io(std::io::Error),
+    #[error("cannot read or write an entry")]
+    Io(#[from] std::io::Error),
     /// `model.json` is not a home3d model.
-    Model(serde_json::Error),
+    #[error("{MODEL} is not a home3d model")]
+    Model(#[source] serde_json::Error),
     /// The file is some other zip.
+    #[error("this zip is not a home3d project")]
     NotAProject,
     /// Written by a newer home3d.
+    #[error("written by a newer home3d (schema {0}, this one reads up to {SCHEMA_VERSION})")]
     NewerVersion(u32),
     /// A file sits outside `images/` and `meshes/`, or its path is not plain.
+    #[error("unexpected file in the bundle: {0}")]
     BadPath(String),
     /// The model refers to a file the bundle does not hold.
+    #[error("the model refers to {0}, which the bundle does not hold")]
     MissingFile(String),
-}
-
-impl fmt::Display for BundleError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Zip(error) => write!(f, "not a readable zip: {error}"),
-            Self::Io(error) => write!(f, "cannot read or write an entry: {error}"),
-            Self::Model(error) => write!(f, "{MODEL} is not a home3d model: {error}"),
-            Self::NotAProject => write!(f, "this zip is not a home3d project"),
-            Self::NewerVersion(version) => write!(
-                f,
-                "written by a newer home3d (schema {version}, this one reads up to {SCHEMA_VERSION})"
-            ),
-            Self::BadPath(path) => write!(f, "unexpected file in the bundle: {path}"),
-            Self::MissingFile(path) => write!(
-                f,
-                "the model refers to {path}, which the bundle does not hold"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for BundleError {}
-
-impl From<zip::result::ZipError> for BundleError {
-    fn from(error: zip::result::ZipError) -> Self {
-        Self::Zip(error)
-    }
-}
-
-impl From<std::io::Error> for BundleError {
-    fn from(error: std::io::Error) -> Self {
-        Self::Io(error)
-    }
 }
 
 impl Bundle {
