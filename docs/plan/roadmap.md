@@ -7,7 +7,7 @@ The steps after step 0, in more detail than `PLAN.md`, and the open questions. A
 
 | Step | Expected content | Depends on |
 |---|---|---|
-| 1 — model and import | crates for the domain model (storeys, walls, openings, slabs, rooms, roofs, furniture, stable UUIDs) and the native bundle; `.lhzd` importer and `lh3d2home3d` converter; validated on the user's project (element counts, a text dump compared with LH3D) | D-003 |
+| 1 — model and import | opened: [etape-1-model-and-import.md](etape-1-model-and-import.md) | D-003 |
 | 2 — plan view | per-storey plan from the model: wall outlines with joins, openings with swing symbols, room labels and areas; underlay images (LH3D's `Images/`) | 1, D-002 |
 | 3 — 3D view | wall meshing with openings cut, slabs, roof sides; Ogre-Next mesh reader → glTF for imported doors, windows and furniture; materials approximated from HLMS JSON | 1, D-002 |
 | 4 — editing | tools for walls, rooms, openings, furniture; snapping; undo/redo as model commands; save/open; tablet storage (OPFS or a wrapped build) | 2, 3 |
