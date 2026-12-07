@@ -18,7 +18,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# Each step is one entry of the definition of done (AGENTS.md), the same
+# Each step is one command of the definition of done (AGENTS.md), the same
 # command `cargo xtask ci` runs locally. The toolchain, its components and the
 # wasm32 target come from rust-toolchain.toml.
 jobs:

@@ -1,7 +1,9 @@
 # Plan: `home3d`, a 3D house modelling tool in Rust
 
-> Executed step by step, one session per lot, reviewed between steps. **Rule for the executor**: never move to the
-> next step until every acceptance criterion of the current one holds and is reported with the commands' output.
+> Executed step by step, one change per lot; each lot starts from its acceptance tests and is reviewed by a fresh
+> context before it closes, and the user reviews between steps (`AGENTS.md`). **Rule for the executor**: never move
+> to the next step until every acceptance criterion of the current one holds: its test passes, or its check is
+> recorded in the step's progress file.
 
 ## Document map
 

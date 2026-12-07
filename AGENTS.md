@@ -72,7 +72,8 @@ cargo xtask arch
   them one per step; a change to one changes all three.
 * **A lot is reviewed by a fresh context before it closes** (journal/D-001, R3). Once the commands pass, someone
   with no part in the lot reviews its diff against its row of the step plan and `AGENTS.md`, following
-  `docs/plan/review.md`: a new session of any agent (in Claude Code, `/code-review`), or a person. Each finding is
+  `docs/plan/review.md`: a new session of any agent given that brief (in Claude Code, a subagent; not
+  `/code-review`, which follows its own recipe and may run in the author's session), or a person. Each finding is
   fixed in the lot's change or recorded as a reserve in the progress file; the lot's row there says who reviewed it
   and what came of it.
 * **CI minutes are counted while the repository is private**: run `cargo xtask ci` locally before any push, push
@@ -105,7 +106,7 @@ These rules hold the same with git or `jj`; only the commands differ.
 ## Commands
 
 ```sh
-cargo xtask ci                      # the definition of done, stops at the first failure
+cargo xtask ci                      # the commands of the definition of done, stops at the first failure
 cargo xtask arch                    # the architecture rules alone (journal/D-006)
 cargo test -p h3d-core some_name    # one crate, one test
 cargo run -p h3d-app                # the app, native

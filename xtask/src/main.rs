@@ -13,7 +13,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-/// The definition of done (AGENTS.md): each entry is one `cargo` invocation, replayed identically by CI.
+/// The commands of the definition of done (AGENTS.md), which also asks for acceptance tests and a review: each
+/// entry is one `cargo` invocation, replayed identically by CI.
 const CI_STEPS: &[&[&str]] = &[
     &["fmt", "--all", "--", "--check"],
     &[
@@ -48,7 +49,7 @@ const CI_STEPS: &[&[&str]] = &[
 
 const USAGE: &str = "usage: cargo xtask <command>
 
-  ci                  the definition of done (AGENTS.md), stops at the first failure
+  ci                  the commands of the definition of done (AGENTS.md), stops at the first failure
   arch                checks the architecture rules: UI-free core, cfg(target_arch) confined, no personal data
   web                 builds the app for the browser into dist/web/
   serve [--port N]    builds, then serves dist/web/ to the local network (default port 8642)
@@ -87,7 +88,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs every step of the definition of done, stopping at the first failure.
+/// Runs every command of the definition of done, stopping at the first failure.
 fn ci(root: &Path) -> Result<()> {
     for step in CI_STEPS {
         cargo(root, step)?;
