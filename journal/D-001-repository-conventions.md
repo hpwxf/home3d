@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-001 |
-| **Date** | 2026-12-07 ([R2](#r2)) |
+| **Date** | 2026-12-07 ([R3](#r3)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work |
+| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work; R3: the change adding acceptance tests and reviews |
 | **Relations** | follows `../Alambic` journal/D-001, with the deviations listed in field 4; D-006 (the checks the definition of done gained) |
 
 ## 1. Context
@@ -19,6 +19,9 @@ conversation stays in French.
 
 Several agents now work at once, each on its own branch in its own working tree; two of them took the same ADR number within a
 minute, and both rewrote the same file ([R2](#r2)).
+
+A lot's "Done when" was prose that the agent who wrote the code checked and reported; nothing replayed it, and no
+one else read the lot before it closed ([R3](#r3)).
 
 ## 2. Options considered
 
@@ -47,6 +50,16 @@ minute, and both rewrote the same file ([R2](#r2)).
 * one line at a time;
 * parallel lines in separate working trees, coordinated only by conversation or by one tool's memory;
 * parallel lines recorded on `master` (`PLAN.md`, "In flight"), `master` first, ADR numbers settled on landing.
+
+**How a lot proves it is done** ([R3](#r3)):
+
+* its author checks the criteria and reports them;
+* each criterion a test can express becomes a test written before the code; the others name their check.
+
+**Who reads a lot before it closes** ([R3](#r3)):
+
+* its author, then the user at the end of the step;
+* someone with no part in it (a fresh agent session or a person), on every lot, with a written brief.
 
 **The user's real project file:**
 
@@ -85,9 +98,14 @@ not be removed without rewriting it.
 **Assets:** every asset modelled in Blender keeps its `.blend` source and the script that exports it, tracked next to
 the export.
 
-**Definition of done:** `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features --no-deps -- -D
-warnings`, `cargo test --all-features`, `cargo xtask arch` ([R1](#r1)), and the commands each step adds, pass
-locally; CI replays exactly these.
+**Acceptance and review** ([R3](#r3)): each lot's "Done when" names, per criterion, its test or its check; the tests
+are written first and seen failing. Before a lot closes, someone with no part in it reviews its diff following
+`docs/plan/review.md`; findings are fixed or recorded as reserves in the progress file.
+
+**Definition of done:** a lot is done when its acceptance tests pass, it has been reviewed ([R3](#r3)), and
+`cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features --no-deps -- -D warnings`,
+`cargo test --all-features`, `cargo xtask arch` ([R1](#r1)) and the commands each step adds pass locally; CI
+replays exactly these commands.
 
 ## 4. Why
 
@@ -106,6 +124,11 @@ locally; CI replays exactly these.
 * **`master` first, numbers on landing, rather than reserving numbers in advance.** A reservation needs a commit
   on `master` for each entry a line may write; renumbering on rebase costs one `sed` to the line that lands
   second, which already pays the merge.
+* **Tests written first rather than criteria reported** ([R3](#r3)). A report holds for the session that wrote it;
+  a test holds for every later change. Seeing it fail first shows that it tests the lot, not that the code runs.
+* **A fresh reviewer on every lot rather than the author and the user at the end of the step** ([R3](#r3)). The
+  author reads what it meant to write; a defect found at the step's end has been built on for several lots. A
+  written brief makes the review the same whoever does it, agent or person.
 * **A checked term list rather than vigilance alone** ([R1](#r1)). Ignoring `projects/` keeps the file out, not
   what a session copies from it into a fixture, a doc or a commit message.
 
@@ -119,6 +142,9 @@ locally; CI replays exactly these.
 * The user wanting the real project in a private repository as a fixture: revisit the `projects/` rule.
 * Renumbering or merges between lines costing more than the work they protect: one line at a time, or lines
   confined to disjoint crates.
+* Reviews that find nothing over several lots, or findings the author always rejects: narrow the brief, or review
+  per step rather than per lot.
+* Acceptance tests rewritten in most lots that follow theirs: they test the implementation, not the criterion.
 
 ## Revisions
 
@@ -142,3 +168,10 @@ Parallel work, the same with git or `jj`. A second working tree (`step-2`) took 
 by no shared record. Lines are now recorded on `master` (`PLAN.md`, "In flight"), `master` has priority, ADR
 numbers are settled on landing, and decisions shared between agents live in the repository. `projects` is ignored
 also as a link, for a secondary working tree.
+
+<a id="r3"></a>
+### R3 — 2026-12-07
+
+Acceptance tests and reviews. Each lot's "Done when" names its test or its check per criterion, the tests written
+first and seen failing; before a lot closes, someone with no part in it reviews its diff with the brief of
+`docs/plan/review.md`. Both join the definition of done.

@@ -20,6 +20,7 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
 |---|---|
 | Project state, the lots pending | **`PLAN.md`, first** |
 | Steps to come, open questions | `docs/plan/roadmap.md` |
+| Reviewing a lot before it closes | `docs/plan/review.md` |
 | The decisions in force | the index in `journal/README.md` |
 | Why a choice was made | `journal/` (ADRs in English; format in `journal/README.md`). Fields 1–5 are the text in force; read `## Revisions` only for history (`sed '/^## Revisions/q'`) |
 | Terms (English ↔ French, building vocabulary) | `docs/GLOSSARY.md` |
@@ -51,7 +52,13 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
   The main branch (the `jj` bookmark) is **`master`**, never `main`; CI triggers on it.
   `jj` snapshots every file that is not ignored, at every command: a new directory that will hold build outputs
   (a `target/`, a `dist/`) is added to `.gitignore` *before* the first build in it.
-* **Definition of done**: a lot is done only when these pass locally (the exact commands CI will replay):
+* **A lot starts from its acceptance tests** (journal/D-001, R3). In the step plan, each lot's "Done when" says
+  how each criterion is checked: by a test, named, or, for what no test can show (on the iPad, by eye against
+  LH3D, a frame time), by which check, recorded where. The tests come first in the lot's change: written, run once
+  to see them fail for the reason the lot addresses, then made to pass by the code. A test on the user's project
+  skips when `projects/` is absent; its expected values live in `projects/expectations.toml`.
+* **Definition of done**: a lot is done only when its acceptance tests pass, it has been reviewed (next rule), and
+  these pass locally (the exact commands CI will replay):
 
 ```sh
 cargo fmt --all -- --check
@@ -63,6 +70,11 @@ cargo xtask arch
 
   `cargo xtask ci` runs exactly these (`xtask/src/main.rs`, `CI_STEPS`), and `.github/workflows/ci.yml` replays
   them one per step; a change to one changes all three.
+* **A lot is reviewed by a fresh context before it closes** (journal/D-001, R3). Once the commands pass, someone
+  with no part in the lot reviews its diff against its row of the step plan and `AGENTS.md`, following
+  `docs/plan/review.md`: a new session of any agent (in Claude Code, `/code-review`), or a person. Each finding is
+  fixed in the lot's change or recorded as a reserve in the progress file; the lot's row there says who reviewed it
+  and what came of it.
 * **CI minutes are counted while the repository is private**: run `cargo xtask ci` locally before any push, push
   only when the user asks, several changes at once rather than one by one. Documentation-only changes
   (`**.md`, `docs/`, `journal/`) do not run CI.
@@ -192,6 +204,9 @@ let frame_ms = (now - last) as f32;
 * **`proptest`** for invariants of geometry and numbers (an area survives a translation, a length reads back
   exactly): generators at the model's scale, tolerances relative. A failure writes `proptest-regressions/`, committed
   with the fix.
+* **What the app draws is tested as data** where it can be: the drawing the core derives (primitives, with
+  `insta`), the widgets through accessibility (`egui_kittest`). Image snapshots (`egui_kittest`'s `snapshot` and
+  `wgpu` features) only from a lot that adopts them and shows they hold on CI, which has no GPU.
 * **`insta`** for text outputs too long to assert by hand (SVG, reports, `home3d info`): snapshots in
   `tests/snapshots/`, committed and reviewed as diffs (`cargo insta review`, or `INSTA_UPDATE=always cargo test`
   then read the diff). Strip from a snapshot what home3d does not decide (a compressed size, embedded bytes,
