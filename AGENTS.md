@@ -84,19 +84,22 @@ cargo xtask arch
 
 ## Parallel work
 
-Several agents, or people, may work at once, each on its own branch in its own working tree (journal/D-001, R2).
-These rules hold the same with git or `jj`; only the commands differ.
+Several agents, or people, may work at once, each on its own branch (journal/D-001, R2, R5). Where a branch is worked
+does not matter to these rules: another working tree on this machine, another clone on another machine, a session
+in the cloud. They hold the same with git or `jj`; only the commands differ.
 
-* **A parallel line** is a branch (a bookmark, in `jj`) checked out in its own working tree, branched from
-  `master`: `git worktree add ../home3d-<name> -b <name> master`, or `jj workspace add ../home3d-<name>` then
-  `jj bookmark create <name>`. `projects` there is a link to the main tree's (`ln -s ../home3d/projects`), ignored
-  like it.
+* **A parallel line** is a branch (a bookmark, in `jj`) from `master`. On this machine it gets its own working tree:
+  `git worktree add ../home3d-<name> -b <name> master`, or `jj workspace add ../home3d-<name>` then
+  `jj bookmark create <name>`; `projects` there is a link to the main one's (`ln -s ../home3d/projects`), ignored
+  like it. On another machine it is a clone, with its own copy of `projects/`, never committed.
 * **Opening, pausing or closing a line is recorded on `master`**, in `PLAN.md`, section "In flight": the branch,
-  its working tree, the work, the areas it rewrites (crates, files), its state. The main working tree records it
-  (the user, or the session working there), in the same step as creating or removing the line's working tree; a
-  line cannot commit on `master`, checked out elsewhere, and asks there for its row to change. A session on a line
-  reads that table first, from `master` (`git show master:PLAN.md`, or `jj file show -r master PLAN.md`): its own
-  `PLAN.md` is the line's.
+  the work, the areas it rewrites (crates, files), its state. Whoever works on `master` records it (the user, or
+  the session working there); a line never writes on `master`, and asks there for its row to change. A session on a
+  line reads that table first, from `master` (`git show master:PLAN.md`, or `jj file show -r master PLAN.md`): its
+  own `PLAN.md` is the line's.
+* **On another machine, `master` is what was last pushed.** A line there fetches and reads `origin/master`
+  (`git show origin/master:PLAN.md`, or `jj file show -r master@origin PLAN.md`) and rebases onto it; a row or a
+  rule that must reach it is pushed first, when the user asks.
 * **`master` has priority.** A line rebases onto `master` before landing, never the reverse; it resolves the
   conflicts, adopts the rules `master` gained meanwhile, and replays `cargo xtask ci` on its rebased tip.
 * **ADR numbers are settled on landing.** A line takes the next free number on `master`; if `master` took it

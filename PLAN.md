@@ -45,9 +45,9 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 Parallel lines (`AGENTS.md`, "Parallel work"): one row per open line, removed when it lands or is abandoned.
 
-| Branch | Working tree | Work | Areas it rewrites | State |
-|---|---|---|---|---|
-| `step-2` | `../home3d-step-2` | step 2, plan view: its plan, lots 2a–2f | `h3d-core` (`plan/`), `h3d-lh3d` (`debug_svg.rs`, joins), `h3d-app` | paused until the code conventions (D-006) settle on `master`; then rebases onto `master`, renumbers its plan-geometry entry (its D-006) to the next free number, and adopts D-006's lints, checks and tests |
+| Branch | Work | Areas it rewrites | State |
+|---|---|---|---|
+| `step-2` | step 2, plan view: its plan, lots 2a–2f | `h3d-core` (`plan/`), `h3d-lh3d` (`debug_svg.rs`, joins), `h3d-app` | paused until the code conventions (D-006) settle on `master`; then rebases onto `master`, renumbers its plan-geometry entry (its D-006) to the next free number, and adopts D-006's lints, checks and tests |
 
 ## Pending lots
 

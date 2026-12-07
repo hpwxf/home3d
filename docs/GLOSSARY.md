@@ -11,7 +11,7 @@ translation always gives the same word. A new term goes here when an entry first
 | lot | lot | a unit of work within a step (`0a`, `1c`) |
 | revision | révision | a dated change to a journal entry, `Rn` |
 | progress file | fichier d'avancement | `docs/plan/avancement/etape-N.md` |
-| parallel line | ligne parallèle | a branch worked on in its own working tree (git worktree, `jj` workspace), landing on `master` by rebase |
+| parallel line | ligne parallèle | a branch from `master`, worked wherever (another working tree, another machine), landing on `master` by rebase |
 | working tree | arbre de travail | a checkout of the repository on disk; several may share one repository |
 | acceptance test | test d'acceptation | a test that checks one "Done when" criterion of a lot, written before the code |
 | reserve | réserve | a review finding neither fixed nor dismissed: recorded, with its reason, until a later lot treats it |

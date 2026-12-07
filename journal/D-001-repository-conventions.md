@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-001 |
-| **Date** | 2026-12-07 ([R4](#r4)) |
+| **Date** | 2026-12-07 ([R5](#r5)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work; R3: the change adding acceptance tests and reviews; R4: the last review fix of that series |
+| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work; R3: the change adding acceptance tests and reviews; R4: the last review fix of that series; R5: the change freeing lines from where they are worked |
 | **Relations** | follows `../Alambic` journal/D-001, with the deviations listed in field 4; D-006 (the checks the definition of done gained) |
 
 ## 1. Context
@@ -20,8 +20,9 @@ conversation stays in French.
 Ignoring `projects/` keeps the user's file out of the repository, not what a session copies from it into a
 fixture, a doc or a commit message; the rule relied on each session's vigilance ([R1](#r1)).
 
-Several agents now work at once, each on its own branch in its own working tree; two of them took the same ADR
-number within a minute, and both rewrote the same file ([R2](#r2)).
+Several agents now work at once, each on its own branch; two of them took the same ADR number within a minute,
+and both rewrote the same file ([R2](#r2)). A branch may be worked in another working tree or on another machine,
+where only what was pushed of `master` is seen ([R5](#r5)).
 
 A lot's "Done when" was prose that the agent who wrote the code checked and reported; nothing replayed it, and no
 one else read the lot before it closed ([R3](#r3)).
@@ -92,12 +93,13 @@ one else read the lot before it closed ([R3](#r3)).
 **Version control:** `jj` colocated with git. The repository is an ordinary git repository on GitHub; a contributor
 using git alone sees nothing of `jj`. One change per lot.
 
-**Parallel work** ([R2](#r2)): a parallel line is a branch in its own working tree (a git worktree or a `jj`
-workspace: the rules do not depend on the tool). Opening, pausing or closing
-one is recorded on `master` in `PLAN.md`, section "In flight", with the areas it rewrites, by the main working tree
-([R4](#r4)). `master` has priority: a
-line rebases onto it before landing and adopts its rules. An ADR number is final on landing; a line whose number
-`master` took renumbers its entry. Decisions shared between agents go in the repository.
+**Parallel work** ([R2](#r2)): a parallel line is a branch from `master`, worked wherever: another working tree on
+this machine, another machine ([R5](#r5)); the rules depend neither on the place nor on the tool. Opening, pausing
+or closing one is recorded on `master` in `PLAN.md`, section "In flight", with the areas it rewrites, by whoever
+works on `master` ([R4](#r4), [R5](#r5)). On another machine, `master` is what was last pushed: a line reads and
+rebases onto `origin/master` ([R5](#r5)). `master` has priority: a line rebases onto it before landing and adopts
+its rules. An ADR number is final on landing; a line whose number `master` took renumbers its entry. Decisions
+shared between agents go in the repository.
 
 **Personal data:** `projects/` is ignored. Tests needing the real project skip when it is absent. `cargo xtask arch`
 fails on any term of the user's ignored list `projects/private-terms.txt` found in a file that would be committed
@@ -129,8 +131,8 @@ replays exactly these commands.
   unaffected.
 * **`projects/` ignored rather than committed.** The file is the user's real house (address, plans) and embeds
   content of LH3D's library that is not ours to redistribute.
-* **Lines recorded on `master` rather than coordinated in conversation** ([R2](#r2)). A session in another
-  working tree, or another tool, sees neither the conversation nor Claude's memory; it sees `master`.
+* **Lines recorded on `master` rather than coordinated in conversation** ([R2](#r2)). A session elsewhere, or
+  another tool, sees neither the conversation nor Claude's memory; it sees `master`.
 * **`master` first, numbers on landing, rather than reserving numbers in advance.** A reservation needs a commit
   on `master` for each entry a line may write; renumbering on rebase costs one `sed` to the line that lands
   second, which already pays the merge.
@@ -192,3 +194,10 @@ first and seen failing; before a lot closes, someone with no part in it reviews 
 After the review of the series R1 to R3 belong to: the main working tree records the lines in flight, since a line
 cannot commit on `master`; work outside a step records its review in its last change's message, and open reserves
 go in the roadmap rather than a file of their own; R1 gets its context and options.
+
+<a id="r5"></a>
+### R5 — 2026-12-07
+
+A line is a branch, wherever it is worked: another working tree, another machine, the cloud. The "In flight" table
+drops its working-tree column; whoever works on `master` records the rows; a line on another machine reads and
+rebases onto `origin/master`, so a row or a rule it must see is pushed first.
