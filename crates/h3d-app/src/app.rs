@@ -201,7 +201,7 @@ impl App {
             .as_ref()
             .is_none_or(|scene| scene.generation != self.generation)
         {
-            self.scene = Some(Arc::new(Scene::of(&opened.bundle.project, self.generation)));
+            self.scene = Some(Arc::new(Scene::of(&opened.bundle, self.generation)));
         }
         self.scene.as_ref()
     }

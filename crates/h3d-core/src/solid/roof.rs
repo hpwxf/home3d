@@ -29,6 +29,7 @@ pub(super) fn roofs(level: &Level, elevation: Length) -> Vec<Part> {
             (!mesh.is_empty()).then_some(Part {
                 element: Some(roof.id),
                 surface: Surface::Roof,
+                colour: None,
                 mesh,
             })
         })

@@ -252,6 +252,7 @@ fn solid(
     .map(|(surface, mesh)| Part {
         element: Some(wall.id),
         surface,
+        colour: None,
         mesh,
     })
     .collect()

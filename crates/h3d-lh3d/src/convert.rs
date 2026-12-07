@@ -392,46 +392,16 @@ impl Importer<'_> {
     fn object(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Object, Error> {
         let id = guid(node)?;
         let place = Place::of(node)?;
-        let item = node
-            .descendants()
-            .find(|item| item.attribute("mesh3Dname").is_some());
-        let mut size = DVec3::ZERO;
-        let mut asset = None;
-        if let Some(item) = item {
-            let item_place = ItemTransform::of(item)?;
-            let bounds: Vec<f64> = numbers(item.attribute("meshAabb").unwrap_or_default());
-            if let [x0, y0, z0, x1, y1, z1] = bounds[..] {
-                size =
-                    (DVec3::new(x1 - x0, y1 - y0, z1 - z0) * item_place.scale * place.scale).abs();
-            }
-            let name = item.attribute("mesh3Dname").unwrap_or_default();
-            match self
-                .file
-                .file(&format!("Meshes/{name}"))
-                .map(crate::ogre::read)
-            {
-                Some(Ok(mut mesh)) => {
-                    let (min, max) = item_place.bake(&mut mesh, place.scale);
-                    if min.x <= max.x {
-                        size = max - min;
-                    }
-                    let path = format!("meshes/{id}.glb");
-                    self.files.insert(path.clone(), crate::glb::write(&mesh));
-                    asset = Some(AssetRef::Bundle(path));
-                }
-                Some(Err(error)) => {
-                    self.report.note(format!(
-                        "object {id}: mesh {name}: {}; its bounding box stands in",
-                        crate::with_causes(&error)
-                    ));
-                }
-                None => {
-                    self.report.note(format!(
-                        "object {id}: Meshes/{name} is missing; its bounding box stands in"
-                    ));
-                }
-            }
-        }
+        let (mesh, size) = self.element_mesh(
+            node,
+            (&format!("object {id}"), "its bounding box stands in"),
+            place.scale,
+        )?;
+        let asset = mesh.map(|mesh| {
+            let path = format!("meshes/{id}.glb");
+            self.files.insert(path.clone(), crate::glb::write(&mesh));
+            AssetRef::Bundle(path)
+        });
         self.report.converted(if asset.is_some() {
             "Furniture (with its mesh)"
         } else {
@@ -542,44 +512,51 @@ impl Importer<'_> {
                 .map(|p| DVec2::new(sense * p.x, p.y + place.location.z))
                 .collect(),
         );
-        let filling = child_objects(node)
-            .find(|item| matches!(class(*item), "Door" | "Window"))
-            .map_or(
+        let id = guid(node)?;
+        let filling_node =
+            child_objects(node).find(|item| matches!(class(*item), "Door" | "Window"));
+        let mut filling = filling_node.map_or(
+            Filling {
+                kind: FillingKind::None,
+                name: String::new(),
+                asset: None,
+                leaf: Leaf::default(),
+                leaves: 1,
+                sliding: false,
+            },
+            |item| {
+                let kind = if class(item) == "Door" {
+                    FillingKind::Door
+                } else {
+                    FillingKind::Window
+                };
+                let symbol = Symbol::of(item);
                 Filling {
-                    kind: FillingKind::None,
-                    name: String::new(),
+                    kind,
+                    name: item.attribute("customName").unwrap_or_default().to_owned(),
                     asset: None,
-                    leaf: Leaf::default(),
-                    leaves: 1,
-                    sliding: false,
-                },
-                |item| {
-                    let kind = if class(item) == "Door" {
-                        FillingKind::Door
-                    } else {
-                        FillingKind::Window
-                    };
-                    let symbol = Symbol::of(item);
-                    Filling {
-                        kind,
-                        name: item.attribute("customName").unwrap_or_default().to_owned(),
-                        asset: None,
-                        leaf: symbol
-                            .as_ref()
-                            .filter(|_| kind == FillingKind::Door)
-                            .map_or_else(Leaf::default, |symbol| symbol.leaf(sense, mirrored)),
-                        leaves: symbol.as_ref().map_or(1, Symbol::leaves),
-                        sliding: symbol.as_ref().is_some_and(Symbol::sliding),
-                    }
-                },
-            );
-        self.report.converted(match filling.kind {
-            FillingKind::Door => "Opening (door)",
-            FillingKind::Window => "Opening (window)",
-            FillingKind::None => "Opening (empty)",
-        });
+                    leaf: symbol
+                        .as_ref()
+                        .filter(|_| kind == FillingKind::Door)
+                        .map_or_else(Leaf::default, |symbol| symbol.leaf(sense, mirrored)),
+                    leaves: symbol.as_ref().map_or(1, Symbol::leaves),
+                    sliding: symbol.as_ref().is_some_and(Symbol::sliding),
+                }
+            },
+        );
+        if let Some(item) = filling_node {
+            filling.asset = self.filling_mesh(item, frame, (wall, position), id)?;
+        }
+        self.report
+            .converted(match (filling.kind, filling.asset.is_some()) {
+                (FillingKind::Door, true) => "Opening (door, with its mesh)",
+                (FillingKind::Window, true) => "Opening (window, with its mesh)",
+                (FillingKind::Door, false) => "Opening (door)",
+                (FillingKind::Window, false) => "Opening (window)",
+                (FillingKind::None, _) => "Opening (empty)",
+            });
         Ok(Opening {
-            id: guid(node)?,
+            id,
             wall: wall.id,
             position: Length::metres(position),
             outline,
@@ -743,6 +720,122 @@ fn host_by_geometry<'w>(
     }))
 }
 
+impl Importer<'_> {
+    /// The mesh of an element's 3D representation (a piece of furniture, a door, a window), read from Ogre's format
+    /// with LH3D's item transform and the element's `scale` applied, in the element's frame; and the size of its
+    /// box, from the mesh or, without one, from the box LH3D records. A mesh missing or unreadable is reported, for
+    /// `what`.
+    fn element_mesh(
+        &mut self,
+        node: Node<'_, '_>,
+        (what, instead): (&str, &str),
+        scale: DVec3,
+    ) -> Result<(Option<crate::ogre::Mesh>, DVec3), Error> {
+        let Some(item) = node
+            .descendants()
+            .find(|item| item.attribute("mesh3Dname").is_some())
+        else {
+            return Ok((None, DVec3::ZERO));
+        };
+        let item_place = ItemTransform::of(item)?;
+        let mut size = DVec3::ZERO;
+        let bounds: Vec<f64> = numbers(item.attribute("meshAabb").unwrap_or_default());
+        if let [x0, y0, z0, x1, y1, z1] = bounds[..] {
+            size = (DVec3::new(x1 - x0, y1 - y0, z1 - z0) * item_place.scale * scale).abs();
+        }
+        let name = item.attribute("mesh3Dname").unwrap_or_default();
+        match self
+            .file
+            .file(&format!("Meshes/{name}"))
+            .map(crate::ogre::read)
+        {
+            Some(Ok(mut mesh)) => {
+                let (min, max) = item_place.bake(&mut mesh, scale);
+                if min.x <= max.x {
+                    size = max - min;
+                }
+                Ok((Some(mesh), size))
+            }
+            Some(Err(error)) => {
+                self.report.note(format!(
+                    "{what}: mesh {name}: {}; {instead}",
+                    crate::with_causes(&error)
+                ));
+                Ok((None, size))
+            }
+            None => {
+                self.report
+                    .note(format!("{what}: Meshes/{name} is missing; {instead}"));
+                Ok((None, size))
+            }
+        }
+    }
+
+    /// The mesh of an opening's filling, carried from where LH3D places the filling in the storey (`frame`) into the
+    /// opening's frame (journal/D-005, R3): `x` along `wall` from `position`, `y` towards its left face, `z` up from
+    /// the level's floor. Written as `meshes/<opening>.glb`; `None` without a readable mesh.
+    fn filling_mesh(
+        &mut self,
+        item: Node<'_, '_>,
+        frame: Frame,
+        (wall, position): (&Wall, f64),
+        opening: Id,
+    ) -> Result<Option<AssetRef>, Error> {
+        let place = Place::of(item)?;
+        let (Some(mut mesh), _) = self.element_mesh(
+            item,
+            (
+                &format!("opening {opening}"),
+                "drawn without its mesh in 3D",
+            ),
+            place.scale,
+        )?
+        else {
+            return Ok(None);
+        };
+        let placed = frame.then(&place);
+        let (along, across) = (wall.direction(), wall.direction().perp());
+        let origin = wall.start + along * position;
+        let into = |p: DVec2| {
+            let world = placed.apply(p) - origin;
+            DVec2::new(world.dot(along), world.dot(across))
+        };
+        let turn = |n: DVec2| {
+            let world = DVec2::from_angle(placed.rotation).rotate(n);
+            DVec2::new(world.dot(along), world.dot(across))
+        };
+        for part in &mut mesh.parts {
+            for p in &mut part.positions {
+                let plan = into(DVec2::new(f64::from(p[0]), f64::from(p[1])));
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "back to the mesh's own precision"
+                )]
+                {
+                    *p = [
+                        plan.x as f32,
+                        plan.y as f32,
+                        (f64::from(p[2]) + place.location.z) as f32,
+                    ];
+                }
+            }
+            for n in part.normals.iter_mut().flatten() {
+                let plan = turn(DVec2::new(f64::from(n[0]), f64::from(n[1])));
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "back to the mesh's own precision"
+                )]
+                {
+                    *n = [plan.x as f32, plan.y as f32, n[2]];
+                }
+            }
+        }
+        let path = format!("meshes/{opening}.glb");
+        self.files.insert(path.clone(), crate::glb::write(&mesh));
+        Ok(Some(AssetRef::Bundle(path)))
+    }
+}
+
 /// How LH3D places a mesh inside its object: the 3D representation item's location, rotation about `z` and scale.
 struct ItemTransform {
     location: DVec3,
@@ -786,14 +879,32 @@ impl ItemTransform {
                     *p = [placed.x as f32, placed.y as f32, placed.z as f32];
                 }
             }
+            // A normal goes by the inverse of the scales, so that it stays square to its face under a scale that
+            // is not uniform (LH3D stretches doors and windows to their openings), and is made unit again.
+            let inverse = |scale: DVec3| scale.signum() / scale.abs().max(DVec3::splat(1e-9));
             for n in part.normals.iter_mut().flatten() {
-                let plan = turn.rotate(DVec2::new(f64::from(n[0]), f64::from(n[1])));
+                let scaled = DVec3::new(f64::from(n[0]), f64::from(n[1]), f64::from(n[2]))
+                    * inverse(self.scale);
+                let turned =
+                    turn.rotate(scaled.truncate()).extend(scaled.z) * inverse(object_scale);
+                let unit = turned.normalize_or_zero();
                 #[expect(
                     clippy::cast_possible_truncation,
                     reason = "back to the mesh's own precision"
                 )]
                 {
-                    *n = [plan.x as f32, plan.y as f32, n[2]];
+                    *n = [unit.x as f32, unit.y as f32, unit.z as f32];
+                }
+            }
+            // A scale that mirrors turns the triangles inside out: turn them back.
+            let mirrors = (self.scale * object_scale)
+                .to_array()
+                .iter()
+                .product::<f64>()
+                < 0.0;
+            if mirrors {
+                for triangle in part.indices.as_chunks_mut::<3>().0 {
+                    triangle.swap(1, 2);
                 }
             }
         }
@@ -901,6 +1012,221 @@ mod tests {
     use h3d_core::model::{HingeEnd, Leaf, WallFace};
 
     use super::Symbol;
+
+    /// The fixture's project with its front door given a 3D mesh: a slab of a door, 0.9 by 0.1 by 2.1 m, centred on
+    /// the filling's place, as LH3D's door meshes are.
+    fn fixture_with_a_door_mesh() -> crate::Lh3dFile {
+        use std::io::Write as _;
+
+        let xml = include_str!("../tests/fixtures/house.xml").replacen(
+            r#"<place location="2.45,0,0" direction="0,0,0,1" />
+											<representations count="1">"#,
+            r#"<place location="2.45,0,0" direction="0,0,0,1" />
+											<representations count="2">
+												<_1 viewType="3" scale="1"><items count="1"><_0 itemType="2" mesh3Dname="door.mesh" location="0,0,0" direction="0,0,0,1" meshAabb="-0.45,-0.05,0,0.45,0.05,2.1" /></items></_1>"#,
+            1,
+        );
+        assert!(
+            xml.contains("door.mesh"),
+            "the fixture's front door has its mesh"
+        );
+        let (x0, x1, y0, y1, z1) = (-0.45_f32, 0.45, -0.05, 0.05, 2.1);
+        let mesh = crate::ogre::Mesh {
+            parts: vec![crate::ogre::Part {
+                material: "{d0000000-0000-0000-0000-000000000000}".to_owned(),
+                positions: vec![[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, z1], [x0, y1, z1]],
+                normals: Some(vec![[0.0, -1.0, 0.0]; 4]),
+                indices: vec![0, 1, 2, 0, 2, 3],
+            }],
+        };
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("project.xml", options)
+            .expect("a zip in memory");
+        zip.write_all(xml.as_bytes()).expect("a zip in memory");
+        zip.start_file("Meshes/door.mesh", options)
+            .expect("a zip in memory");
+        zip.write_all(&crate::ogre::write_for_tests(&mesh))
+            .expect("a zip in memory");
+        let bytes = zip.finish().expect("a zip in memory").into_inner();
+        crate::Lh3dFile::read(&bytes).expect("the fixture reads")
+    }
+
+    /// The fixture's project with its window given a 3D mesh: a pane 1.2 m wide and 1.2 m tall on one side of the
+    /// filling's place only, `y` from 0 to 0.1, its normal along `+y`, the filling stretched along its `z` by
+    /// `stretch`.
+    fn fixture_with_a_window_mesh(stretch: f64) -> crate::Lh3dFile {
+        use std::io::Write as _;
+
+        let xml = include_str!("../tests/fixtures/house.xml").replacen(
+            r#"<place location="8,2.6,0.9" direction="0,0,0.70710677,0.70710677" />
+											<representations count="1">"#,
+            &format!(
+                r#"<place location="8,2.6,0.9" direction="0,0,0.70710677,0.70710677" scale="1,1,{stretch}" />
+											<representations count="2">
+												<_1 viewType="3" scale="1"><items count="1"><_0 itemType="2" mesh3Dname="window.mesh" location="0,0,0" direction="0,0,0,1" meshAabb="-0.6,0,0,0.6,0.1,1.2" /></items></_1>"#
+            ),
+            1,
+        );
+        assert!(
+            xml.contains("window.mesh"),
+            "the fixture's window has its mesh"
+        );
+        let mesh = crate::ogre::Mesh {
+            parts: vec![crate::ogre::Part {
+                material: "{d0000000-0000-0000-0000-000000000001}".to_owned(),
+                // A sloping pane: its normal half along `y`, half along `z`.
+                positions: vec![
+                    [-0.6, 0.0, 0.0],
+                    [0.6, 0.0, 0.0],
+                    [0.6, 0.1, 1.2],
+                    [-0.6, 0.1, 1.2],
+                ],
+                normals: Some(vec![[0.0, 0.996_546, -0.083_045]; 4]),
+                indices: vec![0, 2, 1, 0, 3, 2],
+            }],
+        };
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("project.xml", options)
+            .expect("a zip in memory");
+        zip.write_all(xml.as_bytes()).expect("a zip in memory");
+        zip.start_file("Meshes/window.mesh", options)
+            .expect("a zip in memory");
+        zip.write_all(&crate::ogre::write_for_tests(&mesh))
+            .expect("a zip in memory");
+        let bytes = zip.finish().expect("a zip in memory").into_inner();
+        crate::Lh3dFile::read(&bytes).expect("the fixture reads")
+    }
+
+    #[test]
+    fn a_window_s_mesh_follows_its_turned_wall_and_its_sill() {
+        let imported =
+            crate::import(&fixture_with_a_window_mesh(1.0)).expect("the fixture imports");
+        let project = &imported.bundle.project;
+        let level = project
+            .levels()
+            .find(|level| level.openings.iter().any(|o| o.filling.name == "Window"))
+            .expect("the window's level");
+        let window = level
+            .openings
+            .iter()
+            .find(|o| o.filling.name == "Window")
+            .expect("the window");
+        let wall = level.wall(window.wall).expect("its wall");
+        let solids =
+            h3d_core::solid::level(level, h3d_core::Length::ZERO, None, &imported.bundle.files);
+        let mesh = &solids
+            .of(window.id)
+            .next()
+            .expect("the window drawn with its mesh")
+            .mesh;
+        let along = |p: glam::DVec3| {
+            (p.truncate() - wall.start).dot(wall.direction()) - window.position.in_metres()
+        };
+        let across = |p: glam::DVec3| (p.truncate() - wall.start).dot(wall.direction().perp());
+        for &p in &mesh.positions {
+            // Within the opening along its wall, on the wall's left (the filling's `+y`), from its sill up.
+            assert!(
+                (-1e-5..=1.2 + 1e-5).contains(&along(p)),
+                "along {}",
+                along(p)
+            );
+            assert!(
+                (-1e-5..=0.1 + 1e-5).contains(&across(p)),
+                "across {}",
+                across(p)
+            );
+            assert!((0.9 - 1e-5..=2.1 + 1e-5).contains(&p.z), "up {}", p.z);
+        }
+        // Its normals turned with it, onto the wall's left.
+        let left = wall.direction().perp().extend(0.0);
+        assert!(
+            mesh.normals.iter().all(|n| n.dot(left) > 0.9),
+            "{:?}",
+            mesh.normals[0]
+        );
+    }
+
+    #[test]
+    fn a_stretched_filling_keeps_its_normals_square_to_its_faces() {
+        let imported =
+            crate::import(&fixture_with_a_window_mesh(3.0)).expect("the fixture imports");
+        let project = &imported.bundle.project;
+        let level = project
+            .levels()
+            .find(|level| level.openings.iter().any(|o| o.filling.name == "Window"))
+            .expect("the window's level");
+        let window = level
+            .openings
+            .iter()
+            .find(|o| o.filling.name == "Window")
+            .expect("the window");
+        let solids =
+            h3d_core::solid::level(level, h3d_core::Length::ZERO, None, &imported.bundle.files);
+        let mesh = &solids
+            .of(window.id)
+            .next()
+            .expect("the window drawn with its mesh")
+            .mesh;
+        // The stretched pane's own normal, from its corners, against the one the mesh carries.
+        let [a, b, c] = mesh.corners().next().expect("a triangle");
+        let face = (b - a).cross(c - a).normalize();
+        for n in &mesh.normals {
+            assert!(n.dot(face) > 0.999, "{n} against {face}");
+        }
+        assert!(mesh.normals_agree());
+    }
+
+    #[test]
+    fn a_door_gets_its_mesh_in_its_opening_s_frame() {
+        let imported = crate::import(&fixture_with_a_door_mesh()).expect("the fixture imports");
+        let project = &imported.bundle.project;
+        let door = project
+            .levels()
+            .flat_map(|level| &level.openings)
+            .find(|opening| opening.filling.name == "Front door")
+            .expect("the front door");
+        let Some(h3d_core::model::AssetRef::Bundle(path)) = &door.filling.asset else {
+            panic!("the front door has no mesh");
+        };
+        assert!(
+            imported.bundle.files.contains_key(path),
+            "its mesh in the bundle"
+        );
+        // Its mesh, read back as the 3D view reads it, lies in the opening: 0 to 0.9 along the wall, across its
+        // middle, up from the floor.
+        let level = project
+            .levels()
+            .find(|level| level.openings.iter().any(|o| o.id == door.id))
+            .expect("its level");
+        let solids =
+            h3d_core::solid::level(level, h3d_core::Length::ZERO, None, &imported.bundle.files);
+        let part = solids
+            .of(door.id)
+            .next()
+            .expect("the door drawn with its mesh");
+        let (low, high) = part.mesh.bounds().expect("triangles");
+        let wall = level.wall(door.wall).expect("its wall");
+        let along = |p: glam::DVec3| (p.truncate() - wall.start).dot(wall.direction());
+        let position = door.position.in_metres();
+        assert!(
+            (along(low).min(along(high)) - position).abs() < 1e-5,
+            "from its start"
+        );
+        assert!(
+            (along(low).max(along(high)) - position - 0.9).abs() < 1e-5,
+            "to its end"
+        );
+        assert!(low.z.abs() < 1e-5 && (high.z - 2.1).abs() < 1e-5);
+        assert_eq!(
+            imported
+                .report
+                .converted
+                .get("Opening (door, with its mesh)"),
+            Some(&1)
+        );
+    }
 
     #[test]
     fn a_door_symbol_hangs_by_its_side_its_opening_s_sense_and_mirror() {

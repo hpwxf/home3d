@@ -1,9 +1,10 @@
 //! What the 3D view hands the GPU (journal/D-008): each level's solids, derived by the core, packed into one
-//! vertex and one index buffer per level, a colour per vertex from the palette by surface.
+//! vertex and one index buffer per level, a colour per vertex: a part's own (a mesh's material), or the palette's
+//! by surface.
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
-use h3d_core::Project;
+use h3d_core::Bundle;
 use h3d_core::model::WallFace;
 use h3d_core::solid::{self, Solids, Surface};
 
@@ -25,7 +26,36 @@ fn colour(surface: Surface) -> [u8; 4] {
         Surface::Slab => [170, 170, 168, 255],
         Surface::Floor => [206, 190, 160, 255],
         Surface::Roof => [164, 78, 58, 255],
+        Surface::Mesh => [182, 182, 186, 255],
     }
+}
+
+/// A colour from the core, linear RGBA, as the vertex holds it: sRGB-encoded, 8 bits per channel.
+fn srgb(linear: [f32; 4]) -> [u8; 4] {
+    let encode = |c: f32| {
+        let c = c.clamp(0.0, 1.0);
+        let v = if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        };
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a channel within [0, 255] once clamped and scaled"
+        )]
+        let byte = (v * 255.0).round() as u8;
+        byte
+    };
+    let [r, g, b, a] = linear;
+    let alpha = (a.clamp(0.0, 1.0) * 255.0).round();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "alpha within [0, 255] once clamped and scaled"
+    )]
+    let alpha = alpha as u8;
+    [encode(r), encode(g), encode(b), alpha]
 }
 
 /// A level's triangles, packed for one draw.
@@ -42,7 +72,7 @@ impl LevelMesh {
         for part in &solids.parts {
             let first = u32::try_from(mesh.vertices.len())
                 .expect("a level holds fewer than 4 billion vertices");
-            let colour = colour(part.surface);
+            let colour = part.colour.map_or_else(|| colour(part.surface), srgb);
             mesh.vertices
                 .extend(part.mesh.positions.iter().zip(&part.mesh.normals).map(
                     |(position, normal)| Vertex {
@@ -74,9 +104,9 @@ pub(crate) struct Scene {
 }
 
 impl Scene {
-    /// The solids of every level of `project`, derived by the core.
-    pub(crate) fn of(project: &Project, generation: u64) -> Self {
-        let all = solid::project(project);
+    /// The solids of every level of `bundle`'s project, derived by the core, meshes read from its files.
+    pub(crate) fn of(bundle: &Bundle, generation: u64) -> Self {
+        let all = solid::project(&bundle.project, &bundle.files);
         let bounds = all
             .iter()
             .filter_map(Solids::bounds)
@@ -124,10 +154,45 @@ mod tests {
     }
 
     #[test]
+    fn a_part_s_own_colour_is_sent_srgb_encoded() {
+        use super::srgb;
+        assert_eq!(srgb([0.0, 1.0, 0.8, 1.0]), [0, 255, 231, 255]);
+        assert_eq!(srgb([0.002, -1.0, 2.0, 0.5]), [7, 0, 255, 128]);
+        // A coloured part takes its colour over the palette's.
+        let bundle = h3d_core::sample::bundle();
+        assert!(
+            !bundle.project.site.objects.is_empty(),
+            "the sample's site holds the car"
+        );
+        let scene = Scene::of(&bundle, 1);
+        let site = &scene.levels[0];
+        let mut solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+        let car = solids[0]
+            .parts
+            .iter_mut()
+            .find(|part| part.surface == h3d_core::solid::Surface::Mesh)
+            .expect("the car's box");
+        assert_eq!(car.colour, None);
+        assert!(
+            site.vertices
+                .iter()
+                .any(|v| v.colour == super::colour(car.surface))
+        );
+        car.colour = Some([0.0, 1.0, 0.8, 1.0]);
+        let packed = super::LevelMesh::of(&solids[0]);
+        assert!(
+            packed
+                .vertices
+                .iter()
+                .any(|v| v.colour == [0, 255, 231, 255])
+        );
+    }
+
+    #[test]
     fn every_triangle_of_the_core_is_packed() {
-        let project = h3d_core::sample::house();
-        let scene = Scene::of(&project, 1);
-        let solids = h3d_core::solid::project(&project);
+        let bundle = h3d_core::sample::bundle();
+        let scene = Scene::of(&bundle, 1);
+        let solids = h3d_core::solid::project(&bundle.project, &bundle.files);
         assert_eq!(scene.levels.len(), solids.len());
         for (packed, level) in scene.levels.iter().zip(&solids) {
             assert_eq!(packed.triangles(), level.triangles());

@@ -156,8 +156,8 @@ fn the_3d_view_draws_the_sample_house() {
     assert_eq!(harness.state_mut().triangles_in_3d(), None);
     harness.get_by_label("Sample house").click();
     harness.run();
-    let project = h3d_core::sample::house();
-    let solids = h3d_core::solid::project(&project);
+    let bundle = h3d_core::sample::bundle();
+    let solids = h3d_core::solid::project(&bundle.project, &bundle.files);
     let triangles = |levels: std::ops::Range<usize>| -> usize {
         solids[levels]
             .iter()
@@ -538,4 +538,18 @@ fn the_user_project_opens_and_every_level_draws() {
             "level {index} draws something"
         );
     }
+    // In 3D, from the site, every level with its meshes: as many triangles as the core derives (journal/D-008).
+    harness.get_by_label(&names[0]).click();
+    harness.run();
+    let solids = h3d_core::solid::project(&opened.bundle.project, &opened.bundle.files);
+    let triangles: usize = solids.iter().map(h3d_core::solid::Solids::triangles).sum();
+    let meshes = opened
+        .bundle
+        .project
+        .levels()
+        .flat_map(|level| &level.objects)
+        .filter(|object| object.asset.is_some())
+        .count();
+    assert!(meshes > 0, "the project's objects have meshes");
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles));
 }

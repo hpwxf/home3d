@@ -65,7 +65,9 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   inside the building, 1 for most site walls and some low walls, 2 seen once: meaning not established.
 * **Opening**: `place` on the wall's axis; `materialContour` its outline in the wall's plane (`x` along, `y` up, e.g.
   `0 0 0.88 0 0.88 2 0 2`); `thickness` the wall's. Its filling (`Door`, `Window`) has its own `place` and mesh.
-  The filling's `representations` list its views: `viewType="3"` the 3D mesh (`mesh3Dname`), `viewType="4"` the 2D
+    The filling's own `place` is in the storey's frame, as a piece of furniture's, not in its opening's: the
+  opening's rotation, centred on the opening's middle, its `z` the sill; it may scale the mesh unevenly (stretched to
+  the opening). The filling's `representations` list its views: `viewType="3"` the 3D mesh (`mesh3Dname`), `viewType="4"` the 2D
   symbol of the plan, an item with `image2Dname` (an SVG of LH3D's library, copied into `Images/`:
   `shared_door_1.svg`, `shared_door_2_eq.svg`, `shared_door_2_g.svg`, `shared_sliding_door.svg`, `shared_win_2.svg`,
   `shared_win_3.svg`, `shared_win_rect.svg`) and `rect` (`x,y,width,height` in the filling's frame, `x` along the

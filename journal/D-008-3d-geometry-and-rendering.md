@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-07 (last revision, [R4](#r4)) |
+| **Date** | 2026-12-07 (last revision, [R5](#r5)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/etape-3-3d-view.md` (the step) |
 
 ## 1. Context
@@ -130,7 +130,10 @@ What the 3D view must handle:
   underside of the slab above, or of the roof, shown when the storey above is: the walk camera will need it (3g)
   ([R3](#r3)).
 * **Meshes are read with the `gltf` crate**, without default features (only `utils`, for the accessors), in the core:
-  objects' meshes from the bundle and from our library, door and window meshes once the importer converts them. A
+    objects' meshes from the bundle and from our library, door and window meshes, which the importer converts into
+  their opening's frame (D-005, R3). An object is placed by its position, its rotation about `z` and the level's
+  elevation; a door or window by its opening's frame; an object whose mesh is missing or unreadable is drawn as its
+  box; our library's meshes are read from step 5 ([R5](#r5)). A
   spike read the user's project's 11 meshes (22 261 triangles); the crate adds 219 KiB to the wasm (6413 → 6632 KiB,
   +3.4 %), 65 KiB with `gzip -9` (2484 → 2549 KiB, +2.6 %). glTF's `y` up is turned back to `z` up at
   reading, as `h3d_lh3d::glb` turned it on writing.
@@ -261,3 +264,11 @@ the reserve for step 4 go. A half-plane under a sloping top is added only where 
 one far off had stretched the booleans' grid to a third of a millimetre. Its review found an arch cut as its box
 (its spandrels now put back), a neighbour notched a centimetre deep by the cut's margin (a neighbour is now cut
 between the opening's own wall's faces), and a cost that grew with walls times openings (a box test first).
+
+<a id="r5"></a>
+### R5 — 2026-12-07
+
+Lot 3e. Meshes are placed as the model says: an object by its position, rotation and level, a door or window in
+its opening's frame (D-005, R3), so that both will follow an edit; a part takes its glTF material's base colour. An
+object without a mesh it can read is drawn as its box, as the plan draws it. The windows that slide are not told
+from their meshes: LH3D's give no sign of it read so far, and the user marks them by hand (D-005, R2).

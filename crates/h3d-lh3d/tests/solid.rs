@@ -8,6 +8,7 @@
 
 mod common;
 
+use h3d_core::model::FillingKind;
 use h3d_lh3d::{Lh3dFile, import};
 
 #[test]
@@ -19,7 +20,7 @@ fn the_user_project_builds_closed_solids() {
     let imported = import(&Lh3dFile::read(&std::fs::read(path).unwrap()).unwrap()).unwrap();
     let project = &imported.bundle.project;
     let started = std::time::Instant::now();
-    let all = h3d_core::solid::project(project);
+    let all = h3d_core::solid::project(project, &imported.bundle.files);
     let elapsed = started.elapsed();
     let (mut solids, mut open, mut missing) = (0, Vec::new(), Vec::new());
     for (level, level_solids) in project.levels().zip(&all) {
@@ -83,6 +84,8 @@ fn the_user_project_builds_closed_solids() {
             );
         }
     }
+    let meshes = meshes_drawn(project, &all);
+    eprintln!("{meshes} meshes drawn");
     let openings: usize = project.levels().map(|level| level.openings.len()).sum();
     assert_eq!(uncut, Vec::<String>::new(), "openings uncut, of {openings}");
     eprintln!("{floorless} rooms wholly over slab openings");
@@ -91,6 +94,67 @@ fn the_user_project_builds_closed_solids() {
     assert_eq!(missing, Vec::<String>::new(), "walls without a solid");
     assert_eq!(open, Vec::<String>::new(), "open or inside out");
 }
+
+/// How many objects, doors and windows with a mesh are drawn with it, not a box (journal/D-008); panics on one that
+/// is not.
+fn meshes_drawn(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) -> usize {
+    let mut meshes = 0;
+    for (level, solids) in project.levels().zip(all) {
+        let with_mesh = level
+            .objects
+            .iter()
+            .filter(|object| object.asset.is_some())
+            .map(|object| object.id)
+            .chain(
+                level
+                    .openings
+                    .iter()
+                    .filter(|opening| opening.filling.asset.is_some())
+                    .map(|opening| opening.id),
+            );
+        for element in with_mesh {
+            // A box stands in without a colour; a mesh's parts have their materials'.
+            assert!(
+                solids.of(element).any(|part| part.colour.is_some()),
+                "element {} drawn with its mesh, not a box",
+                element.short()
+            );
+            meshes += 1;
+        }
+        // Every door and window has its mesh, within its opening along its wall, give or take a frame.
+        for opening in level
+            .openings
+            .iter()
+            .filter(|o| o.filling.kind != FillingKind::None)
+        {
+            assert!(
+                opening.filling.asset.is_some(),
+                "opening {} has its mesh",
+                opening.id.short()
+            );
+            let (Some(wall), Some(extent)) = (level.wall(opening.wall), opening.extent()) else {
+                continue;
+            };
+            let along = |p: glam::DVec3| (p.truncate() - wall.start).dot(wall.direction());
+            let (from, to) = (
+                extent.start.in_metres(),
+                (extent.start + extent.width).in_metres(),
+            );
+            let positions = solids.of(opening.id).flat_map(|part| &part.mesh.positions);
+            for &p in positions {
+                assert!(
+                    along(p) > from - FRAME && along(p) < to + FRAME,
+                    "opening {}: its mesh past its ends",
+                    opening.id.short()
+                );
+            }
+        }
+    }
+    meshes
+}
+
+/// How far a door's or window's frame may reach past its opening, metres.
+const FRAME: f64 = 0.05;
 
 /// The openings a segment across meets a wall through, at their middle and mid-height (journal/D-008, R4).
 fn uncut_openings(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) -> Vec<String> {

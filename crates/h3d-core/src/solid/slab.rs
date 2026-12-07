@@ -62,6 +62,7 @@ pub(super) fn floor(
     (!mesh.is_empty()).then_some(Part {
         element: None,
         surface: Surface::Slab,
+        colour: None,
         mesh,
     })
 }
@@ -110,6 +111,7 @@ pub(super) fn floors(level: &Level, elevation: Length) -> Vec<Part> {
             (!mesh.is_empty()).then_some(Part {
                 element: Some(room.id),
                 surface: Surface::Floor,
+                colour: None,
                 mesh,
             })
         })

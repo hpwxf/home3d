@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-07 (last revision, [R2](#r2)) |
+| **Date** | 2026-12-07 (last revision, [R3](#r3)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
 | **Changes** | lot 1a; the model's code at 1b |
@@ -82,11 +82,13 @@ GUIDs.
     middle control point off that line is reported by the importer);
   * `Opening`: its wall, its position along the wall (distance from the wall's start to the opening's left edge), its
     outline in the wall's plane (rectangle in the common case), a sill height, and its filling: door, window or none,
-    with an optional asset, its **leaves** (how many, side by side; swinging or sliding) and how they hang: the end of
+    with an optional asset, whose mesh lies in the opening's frame (`x` along the wall from the opening's position,
+    `y` towards the wall's left face, `z` up from the level's floor) so that it moves with the opening
+    ([R3](#r3)), its **leaves** (how many, side by side; swinging or sliding) and how they hang: the end of
     the opening a single leaf's hinges are at (towards the wall's start or its end) and the wall's face they open
     towards (left or right, looking from the wall's start to its end) ([R2](#r2));
   * `Room`: a name and a floor polygon; its area derived;
-  * `SlabOpening`: a polygon cut in the floor above or below (stair voids);
+  * `SlabOpening`: a polygon cut in its storey's floor (stair voids) ([R3](#r3));
   * `Roof`: an outline, a base height, and per side of the outline a kind (`Slope` with its pitch, `Gable`, or
     `Other` keeping LH3D's code), an overhang and a thickness; and, until our roof generator exists, the faces LH3D
     computed, as an **imported shape**;
@@ -159,3 +161,12 @@ shows no swing, so windows take a default.
 The user corrects any opening in the app; the corrections are kept once a project can be saved (step 4). The new
 fields are optional in the bundle: an older bundle reads with one swinging leaf and the default, and the schema
 version stays 1.
+
+<a id="r3"></a>
+### R3 — 2026-12-07
+
+Lot 3e: doors and windows get their meshes, as objects do. LH3D places a filling's mesh as a piece of furniture, by
+its own place in the storey; the importer bakes it into the opening's frame instead, so that the mesh follows the
+opening when it is moved (step 4). A mesh shows LH3D's hanging: flipping a leaf in the app (R2) leaves it as it is,
+until our own door and window assets (step 5). A slab opening cuts its own storey's floor, as D-008 settled at 3b;
+the user's project shows some under rooms of the same storey, left to be corrected by hand (step 4).
