@@ -52,10 +52,14 @@ impl Shape {
 /// The union of `regions` (simple polygons, any orientation) less the union of `cuts`, as shapes with holes.
 #[must_use]
 pub fn difference(regions: &[Vec<DVec2>], cuts: &[Vec<DVec2>]) -> Vec<Shape> {
+    overlay(regions, cuts, OverlayRule::Difference)
+}
+
+fn overlay(regions: &[Vec<DVec2>], others: &[Vec<DVec2>], rule: OverlayRule) -> Vec<Shape> {
     let subject: Vec<Vec<[f64; 2]>> = regions.iter().map(|r| to_arrays(&oriented(r))).collect();
-    let clip: Vec<Vec<[f64; 2]>> = cuts.iter().map(|c| to_arrays(&oriented(c))).collect();
+    let clip: Vec<Vec<[f64; 2]>> = others.iter().map(|c| to_arrays(&oriented(c))).collect();
     subject
-        .overlay(&clip, OverlayRule::Difference, FillRule::NonZero)
+        .overlay(&clip, rule, FillRule::NonZero)
         .into_iter()
         .filter_map(|contours| {
             let mut contours = contours
@@ -73,6 +77,12 @@ pub fn difference(regions: &[Vec<DVec2>], cuts: &[Vec<DVec2>]) -> Vec<Shape> {
 #[must_use]
 pub fn union(regions: &[Vec<DVec2>]) -> Vec<Shape> {
     difference(regions, &[])
+}
+
+/// The union of `regions` within the union of `clip`, as shapes with holes.
+#[must_use]
+pub fn intersection(regions: &[Vec<DVec2>], clip: &[Vec<DVec2>]) -> Vec<Shape> {
+    overlay(regions, clip, OverlayRule::Intersect)
 }
 
 /// The polygon counter-clockwise, so that overlapping regions add up under the non-zero rule.
@@ -153,6 +163,25 @@ mod tests {
         assert_eq!(shapes[0].holes.len(), 0);
         let area = 5.0 * 4.0 - 4.6 * 3.6 - 0.9 * 0.2;
         assert!((triangles_area(&shapes[0]) - area).abs() < 1e-6);
+    }
+
+    #[test]
+    fn an_intersection_keeps_what_both_cover() {
+        let shapes = super::intersection(
+            &[rectangle(0.0, 0.0, 4.0, 2.0), rectangle(3.0, 1.0, 6.0, 3.0)],
+            &[rectangle(2.0, -1.0, 5.0, 1.5)],
+        );
+        // [2, 4] × [0, 1.5] and [3, 5] × [1, 1.5], overlapping on [3, 4] × [1, 1.5]: one region.
+        assert_eq!(shapes.len(), 1);
+        let area = 2.0 * 1.5 + 2.0 * 0.5 - 1.0 * 0.5;
+        assert!((shapes[0].area() - area).abs() < 1e-9);
+        assert_eq!(
+            super::intersection(
+                &[rectangle(0.0, 0.0, 1.0, 1.0)],
+                &[rectangle(2.0, 2.0, 3.0, 3.0)]
+            ),
+            []
+        );
     }
 
     proptest::proptest! {

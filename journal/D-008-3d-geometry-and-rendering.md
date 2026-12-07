@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-07 (last revision, [R1](#r1)) |
+| **Date** | 2026-12-07 (last revision, [R2](#r2)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/etape-3-3d-view.md` (the step) |
 
 ## 1. Context
@@ -106,7 +106,16 @@ What the 3D view must handle:
     of an outline placed on the face where the face is at the same distance along the axis (a face narrowed to a
     thinner wall is not parallel to the axis), and triangulated;
   * each clipped outline is extruded across the wall, from one face to the other, as the opening's reveals (jambs,
-    sill, head), so faces and reveals meet edge to edge;
+    sill, head), so faces and reveals meet edge to edge; where it lies on the floor, on the top or on a square end
+    of the wall, the bottom, the top or that end is cut across the wall instead, and a door's threshold is open
+    ([R2](#r2));
+    * overlapping openings are merged first, an island of wall they enclose kept; a cut's coordinates are put back
+    on those they come from (an end of the stretch, the floor, the top, a sill, a head), the booleans moving them by
+    nanometres and LH3D writing some sills a few hundredths of a micrometre off the floor; a cut thinner than that
+    snap cuts nothing; a face's booleans run sheared so that its top is level, a cut on the floor reaching below it,
+    so that no cut edge lies along a face's edge ([R2](#r2));
+  * a wall whose two sides share no stretch of the axis (an irregular footprint, step 2) cuts none of its openings:
+    a reserve for the cleanup of imported walls (step 4) ([R2](#r2));
   * the footprint, triangulated, is the bottom and, tilted onto the top's slope, the top.
 
   Each wall is a closed mesh on its own, so its volume can be measured and tested; walls touching at a join meet
@@ -208,3 +217,16 @@ every level. A GPU refusing four samples for either target gets one, edges alias
 targets are sized as egui sizes the viewport, so the composite copies pixel for pixel. The ground grid, at the
 project's zero, flickered with a ground floor slab's top: it is drawn a centimetre under it. eframe no longer
 creates a depth buffer, the view drawing into its own targets.
+
+<a id="r2"></a>
+### R2 — 2026-12-07
+
+Lot 3c. A reveal on the floor, on the top or on a square end would double a face of the wall: a cut lying there
+opens that face across the wall instead (a door's threshold, a window reaching over the top, an opening stopped at a
+free end). The user's project showed doors whose sills LH3D writes at a few hundredths of a micrometre above the
+floor, and openings whose heads pass the wall's top: a cut's coordinates are put back on the floor, the top and the
+stretch's ends first, then on the values the openings give. Its review found an island of wall ringed by openings
+lost from both faces (now kept), cuts collapsed by the snap opening a face with nothing to close it (now dropped),
+and, once tested, slivers along a sloping top where a cut's edge lies on it (the face's booleans now run sheared
+level, a cut on the floor reaching below it). On the user's project, one opening of twelve lies on a wall whose
+sides share no stretch of the axis: it is not cut, until step 4 cleans such walls up.

@@ -208,23 +208,43 @@ pub(crate) fn reversed(indices: &[u32]) -> Vec<u32> {
         .collect()
 }
 
+/// Farther than this, metres, from every exact point, a point computed by the booleans or the triangulation is
+/// their own and stays.
+const SNAP: f64 = 1e-6;
+
+/// `point` put back on the nearest of `exact` within [`SNAP`].
+fn snap<'a>(point: &mut DVec2, exact: impl Iterator<Item = &'a DVec2>) {
+    if let Some(&nearest) = exact
+        .filter(|exact| exact.distance(*point) < SNAP)
+        .min_by(|a, b| a.distance(*point).total_cmp(&b.distance(*point)))
+    {
+        *point = nearest;
+    }
+}
+
 /// The triangles filling `shape`, their points put back exactly on the shape's own: the triangulation works on
 /// integers (journal/D-007) and moves them by nanometres, which would leave the faces around a solid a hair apart.
 pub(crate) fn triangles(shape: &Shape) -> Triangles {
-    /// Farther than this, metres, a point is the triangulation's own and stays.
-    const SNAP: f64 = 1e-6;
     let mut triangles = shape.triangles();
     for point in &mut triangles.points {
-        if let Some(&exact) = shape
-            .contours()
-            .flatten()
-            .filter(|exact| exact.distance(*point) < SNAP)
-            .min_by(|a, b| a.distance(*point).total_cmp(&b.distance(*point)))
-        {
-            *point = exact;
-        }
+        snap(point, shape.contours().flatten());
     }
     triangles
+}
+
+/// The shapes a boolean gave, their points put back exactly on `exact` (the points the boolean was given, or
+/// computed beside it), for the same reason as [`triangles`].
+pub(crate) fn snapped(mut shapes: Vec<Shape>, exact: &[DVec2]) -> Vec<Shape> {
+    for shape in &mut shapes {
+        for point in shape
+            .outline
+            .iter_mut()
+            .chain(shape.holes.iter_mut().flatten())
+        {
+            snap(point, exact.iter());
+        }
+    }
+    shapes
 }
 
 #[cfg(test)]

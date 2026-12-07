@@ -21,6 +21,8 @@ pub enum Surface {
     WallFace(WallFace),
     /// The rest of a wall's outside: its ends at the joins, its top and its bottom.
     WallEdge,
+    /// The faces of a wall around its openings, across its thickness: jambs, sills and heads.
+    Reveal,
     /// A floor slab: its top, its bottom and its edges.
     Slab,
 }
@@ -97,7 +99,7 @@ mod tests {
     use super::{Surface, project};
     use crate::geometry::Polygon;
     use crate::id::Id;
-    use crate::model::{FloorSlab, Level, SlabOpening, Wall};
+    use crate::model::{Filling, FillingKind, FloorSlab, Leaf, Level, Opening, SlabOpening, Wall};
     use crate::plan::footprints;
     use crate::sample;
     use crate::units::Length;
@@ -108,6 +110,43 @@ mod tests {
         assert!(mesh.is_closed(1e-9), "{what}: open");
         assert!(mesh.normals_agree(), "{what}: normals against the winding");
         assert!(mesh.volume() > 0.0, "{what}: faces in");
+    }
+
+    /// Each wall of `level` closed, holding its footprint times its height less its openings' cuts, the walls being
+    /// straight (their faces parallel to their axes) and flat-topped.
+    fn assert_walls_hold_their_footprints_less_openings(level: &Level, solids: &super::Solids) {
+        for footprint in footprints(&level.walls) {
+            let wall = level
+                .wall(footprint.wall)
+                .expect("a footprint of a wall of the level");
+            let mesh = whole(solids, wall.id);
+            assert_closed(&mesh, &format!("wall {}", wall.id));
+            let along = |p: DVec2| (p - wall.start).dot(wall.direction());
+            let low = along(footprint.start.left).max(along(footprint.start.right));
+            let high = along(footprint.end.left).min(along(footprint.end.right));
+            let height = wall.height_start.in_metres();
+            let cut: f64 = level
+                .openings
+                .iter()
+                .filter(|o| o.wall == wall.id)
+                .filter_map(|o| {
+                    let e = o.extent()?;
+                    let start = e.start.in_metres();
+                    Some(
+                        overlap(start, start + e.width.in_metres(), low, high)
+                            * overlap(e.sill.in_metres(), e.head.in_metres(), 0.0, height),
+                    )
+                })
+                .sum();
+            let expected =
+                expected_volume(wall, &footprint.outline()) - cut * wall.thickness.in_metres();
+            assert!(
+                (mesh.volume() - expected).abs() < 1e-9 * expected.max(1.0),
+                "wall {}: {} m³, {expected} m³ expected",
+                wall.id,
+                mesh.volume()
+            );
+        }
     }
 
     /// Each wall of `level` closed, holding its footprint times its height.
@@ -162,6 +201,54 @@ mod tests {
         }
     }
 
+    /// A window in `wall`, `width` wide from `position` along it, from `sill` to `head` above the floor.
+    fn opening(wall: &Wall, position: f64, width: f64, sill: f64, head: f64) -> Opening {
+        Opening {
+            id: fresh(),
+            wall: wall.id,
+            position: Length::metres(position),
+            outline: Polygon::rectangle(DVec2::new(0.0, sill), DVec2::new(width, head - sill)),
+            filling: Filling {
+                kind: FillingKind::Window,
+                name: String::new(),
+                asset: None,
+                leaf: Leaf::default(),
+                leaves: 1,
+                sliding: false,
+            },
+        }
+    }
+
+    /// The area between `sill` and the lower of `head` and `top(s)`, over `s` from `a` to `b`: exact, the integrand
+    /// being linear between the points where the slope crosses the sill or the head.
+    fn cut_under_slope(
+        (a, b): (f64, f64),
+        (sill, head): (f64, f64),
+        top: impl Fn(f64) -> f64,
+    ) -> f64 {
+        if b <= a {
+            return 0.0;
+        }
+        let height = |s: f64| (top(s).min(head) - sill).max(0.0);
+        let mut points = vec![a, b];
+        for level in [sill, head] {
+            let (ta, tb) = (top(a), top(b));
+            if (ta - level) * (tb - level) < 0.0 {
+                points.push(a + (b - a) * (level - ta) / (tb - ta));
+            }
+        }
+        points.sort_by(f64::total_cmp);
+        points
+            .windows(2)
+            .map(|w| (w[1] - w[0]) * (height(w[0]) + height(w[1])) / 2.0)
+            .sum()
+    }
+
+    /// The length of `[a0, a1]` inside `[b0, b1]`.
+    fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
+        (a1.min(b1) - a0.max(b0)).max(0.0)
+    }
+
     /// A rectangle of walls, `w` by `h` metres on their axes.
     fn ring(w: f64, h: f64, thickness: f64, heights: [f64; 2]) -> Level {
         let corners = [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
@@ -179,7 +266,7 @@ mod tests {
         let all = project(&house);
         let mut walls = 0;
         for (level, solids) in house.levels().zip(&all) {
-            assert_walls_hold_their_footprints(level, solids);
+            assert_walls_hold_their_footprints_less_openings(level, solids);
             walls += level.walls.len();
         }
         assert!(walls > 8, "the sample has walls on two storeys");
@@ -345,7 +432,216 @@ mod tests {
         area * height
     }
 
+    #[test]
+    fn a_door_cuts_down_to_the_floor() {
+        let lone = wall([0.0, 0.0], [5.0, 0.0], 0.2, [2.5, 2.5]);
+        let door = opening(&lone, 1.0, 0.9, 0.0, 2.1);
+        let level = Level {
+            walls: vec![lone.clone()],
+            openings: vec![door],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::ZERO, None);
+        let mesh = whole(&solids, lone.id);
+        assert_closed(&mesh, "wall with a door");
+        assert!((mesh.volume() - (5.0 * 0.2 * 2.5 - 0.9 * 2.1 * 0.2)).abs() < 1e-9);
+        // No floor under the door: the wall's bottom covers its footprint less the threshold.
+        let bottom: f64 = mesh
+            .corners()
+            .filter(|c| c.iter().all(|p| p.z.abs() < 1e-12))
+            .map(|[a, b, c]| -(b - a).cross(c - a).z / 2.0)
+            .sum();
+        assert!(
+            (bottom - (5.0 - 0.9) * 0.2).abs() < 1e-9,
+            "bottom {bottom} m²"
+        );
+        // Its reveals: two jambs and a head, facing into the opening.
+        let reveals: Vec<_> = solids
+            .of(lone.id)
+            .filter(|p| p.surface == Surface::Reveal)
+            .collect();
+        assert_eq!(reveals.len(), 1);
+        assert_eq!(reveals[0].mesh.triangles(), 3 * 2);
+    }
+
+    #[test]
+    fn an_opening_past_the_wall_end_is_clipped() {
+        // A window from before the ring's south-west corner: it stops at the inner corner, where both faces run.
+        let level = {
+            let mut level = ring(6.0, 4.0, 0.3, [2.5, 2.5]);
+            let south = level.walls[0].clone();
+            level.openings.push(opening(&south, -0.5, 1.5, 0.9, 2.1));
+            level
+        };
+        let solids = super::level(&level, Length::ZERO, None);
+        assert_walls_hold_their_footprints_less_openings(&level, &solids);
+        let south = whole(&solids, level.walls[0].id);
+        // The cut runs from the inner corner (0.15 along the axis) to 1.0.
+        let footprint = footprints(&level.walls)[0].outline();
+        let expected = expected_volume(&level.walls[0], &footprint) - 0.85 * 1.2 * 0.3;
+        assert!(
+            (south.volume() - expected).abs() < 1e-9,
+            "{} m³, {expected} expected",
+            south.volume()
+        );
+    }
+
+    #[test]
+    fn a_sill_a_hair_off_the_floor_is_on_it() {
+        // LH3D writes some doors' sills a few hundredths of a micrometre above the floor, and their heads over a
+        // wall's top: the wall is cut in two, its bottom and top open, closed all the same.
+        let lone = wall([0.0, 0.0], [4.0, 0.0], 0.2, [2.0, 2.0]);
+        let level = Level {
+            openings: vec![opening(&lone, 1.0, 1.0, 3.3e-8, 2.1)],
+            walls: vec![lone.clone()],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::ZERO, None);
+        let mesh = whole(&solids, lone.id);
+        assert_closed(&mesh, "wall cut in two");
+        assert!((mesh.volume() - 3.0 * 0.2 * 2.0).abs() < 1e-9);
+        assert!(
+            mesh.positions
+                .iter()
+                .all(|p| p.z == 0.0 || p.z >= 2.0 - 1e-12)
+        );
+    }
+
+    #[test]
+    fn an_opening_above_the_top_cuts_it() {
+        // A window reaching over a wall's top: the wall's top opens over it.
+        let lone = wall([0.0, 0.0], [4.0, 0.0], 0.2, [2.5, 2.5]);
+        let level = Level {
+            openings: vec![opening(&lone, 1.0, 1.0, 1.0, 3.0)],
+            walls: vec![lone.clone()],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::ZERO, None);
+        let mesh = whole(&solids, lone.id);
+        assert_closed(&mesh, "wall open at its top");
+        assert!((mesh.volume() - (4.0 * 0.2 * 2.5 - 1.0 * 1.5 * 0.2)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_sample_openings_are_cut() {
+        let house = sample::house();
+        let all = project(&house);
+        let mut cut = 0;
+        for (level, solids) in house.levels().zip(&all) {
+            for opening in &level.openings {
+                assert!(
+                    solids
+                        .of(opening.wall)
+                        .any(|part| part.surface == Surface::Reveal),
+                    "opening {} has its reveals",
+                    opening.id
+                );
+                cut += 1;
+            }
+        }
+        assert!(cut >= 2, "the sample has doors and windows");
+    }
+
+    #[test]
+    fn a_piece_of_wall_ringed_by_openings_keeps_its_faces() {
+        // Four openings around a panel of wall: the panel stays, closed, with its reveals facing out of it.
+        let lone = wall([0.0, 0.0], [6.0, 0.0], 0.2, [2.5, 2.5]);
+        let level = Level {
+            openings: vec![
+                opening(&lone, 1.0, 3.0, 0.5, 0.8),
+                opening(&lone, 1.0, 3.0, 1.8, 2.1),
+                opening(&lone, 1.0, 0.5, 0.5, 2.1),
+                opening(&lone, 3.5, 0.5, 0.5, 2.1),
+            ],
+            walls: vec![lone.clone()],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::ZERO, None);
+        let mesh = whole(&solids, lone.id);
+        assert_closed(&mesh, "wall with a panel");
+        let cut = 3.0 * 1.6 - 2.0 * 1.0;
+        assert!(
+            (mesh.volume() - (6.0 * 2.5 - cut) * 0.2).abs() < 1e-9,
+            "{} m³",
+            mesh.volume()
+        );
+    }
+
+    #[test]
+    fn a_cut_thinner_than_a_micrometre_cuts_nothing() {
+        // Openings reaching past an end, or over the top, by less than the snap: nothing to cut, nothing left open.
+        let lone = wall([0.0, 0.0], [4.0, 0.0], 0.2, [2.5, 2.5]);
+        for thin in [
+            opening(&lone, 4.0 - 5e-7, 1.0, 0.9, 2.1),
+            opening(&lone, 1.0, 1.0, 2.5 - 5e-7, 3.0),
+        ] {
+            let level = Level {
+                openings: vec![thin],
+                walls: vec![lone.clone()],
+                ..Level::default()
+            };
+            let mesh = whole(&super::level(&level, Length::ZERO, None), lone.id);
+            assert_closed(&mesh, "wall with a sliver of a cut");
+            assert!((mesh.volume() - 4.0 * 0.2 * 2.5).abs() < 1e-6);
+        }
+        // At a mitred corner: no pair of reveals back to back.
+        let mut level = ring(6.0, 4.0, 0.3, [2.5, 2.5]);
+        let south = level.walls[0].clone();
+        level
+            .openings
+            .push(opening(&south, -1.0, 1.15 + 5e-7, 0.9, 2.1));
+        let solids = super::level(&level, Length::ZERO, None);
+        assert!(
+            !solids
+                .of(south.id)
+                .any(|part| part.surface == Surface::Reveal)
+        );
+    }
+
     proptest! {
+        #[test]
+        fn an_opening_takes_its_volume_out_of_its_wall(
+            length in 2.0..8.0_f64, thickness in 0.05..0.5_f64, height in 2.2..3.0_f64,
+            rise in -1.0..1.0_f64, position in -1.0..8.0_f64, width in 0.3..2.0_f64,
+            door in proptest::bool::ANY, sill in 0.2..1.2_f64, tall in 0.4..2.5_f64,
+        ) {
+            // A lone wall, its top sloping or not, an opening anywhere along it: inside, overrunning either end,
+            // past its top, or off it.
+            let lone = wall([0.0, 0.0], [length, 0.0], thickness, [height, height + rise]);
+            let sill = if door { 0.0 } else { sill };
+            let head = sill + tall;
+            let level = Level {
+                openings: vec![opening(&lone, position, width, sill, head)],
+                walls: vec![lone.clone()],
+                ..Level::default()
+            };
+            let solids = super::level(&level, Length::ZERO, None);
+            let mesh = whole(&solids, lone.id);
+            assert_closed(&mesh, "wall");
+            let top = |s: f64| height + rise * s / length;
+            let cut = cut_under_slope((position.max(0.0), (position + width).min(length)), (sill, head), top);
+            let expected = (length * (height + rise / 2.0) - cut) * thickness;
+            prop_assert!((mesh.volume() - expected).abs() < 1e-9 * expected.max(1.0),
+                "{} m³, {expected} m³ expected", mesh.volume());
+        }
+
+        #[test]
+        fn openings_in_a_ring_keep_its_walls_closed(
+            w in 3.0..10.0_f64, h in 3.0..10.0_f64, thickness in 0.1..0.4_f64,
+            at in proptest::array::uniform4(-0.2..1.0_f64), width in 0.5..1.5_f64, sill in 0.0..1.0_f64,
+            tall in 0.5..3.0_f64,
+        ) {
+            // Openings anywhere, past the corners, from the floor or not, over the top or not.
+            let mut level = ring(w, h, thickness, [2.5, 2.5]);
+            let walls = level.walls.clone();
+            for (wall, at) in walls.iter().zip(at) {
+                let length = wall.length().in_metres();
+                level.openings.push(opening(wall, at * length, width, sill, sill + tall));
+            }
+            let solids = super::level(&level, Length::ZERO, None);
+            assert_walls_hold_their_footprints_less_openings(&level, &solids);
+        }
+
         #[test]
         fn a_wall_holds_its_footprint_times_its_height(
             w in 1.0..12.0_f64, h in 1.0..12.0_f64, thickness in 0.05..0.5_f64,

@@ -21,7 +21,7 @@ pub(crate) struct Vertex {
 fn colour(surface: Surface) -> [u8; 4] {
     match surface {
         Surface::WallFace(WallFace::Left | WallFace::Right) => [236, 232, 224, 255],
-        Surface::WallEdge => [196, 190, 180, 255],
+        Surface::WallEdge | Surface::Reveal => [196, 190, 180, 255],
         Surface::Slab => [170, 170, 168, 255],
     }
 }

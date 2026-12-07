@@ -47,6 +47,25 @@ fn the_user_project_builds_closed_solids() {
             }
         }
     }
+    // Openings left uncut: on a wall whose two sides share no stretch of the axis (an irregular footprint, step 2),
+    // a reserve for step 4's cleanup of imported walls (journal/D-008).
+    let uncut: Vec<String> = project
+        .levels()
+        .zip(&all)
+        .flat_map(|(level, solids)| {
+            level
+                .openings
+                .iter()
+                .filter(|opening| {
+                    !solids
+                        .of(opening.wall)
+                        .any(|part| part.surface == h3d_core::solid::Surface::Reveal)
+                })
+                .map(|opening| opening.id.short())
+        })
+        .collect();
+    let openings: usize = project.levels().map(|level| level.openings.len()).sum();
+    eprintln!("{} of {openings} openings uncut: {uncut:?}", uncut.len());
     let triangles: usize = all.iter().map(h3d_core::solid::Solids::triangles).sum();
     eprintln!("{solids} solids, {triangles} triangles, built in {elapsed:?}");
     assert_eq!(missing, Vec::<String>::new(), "walls without a solid");
