@@ -26,13 +26,13 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 
 | Step | In one line | Status |
 |---|---|---|
-| **0** — foundation | repository and rules, workspace, CI, stack spike, empty app on desktop and tablet | ⏳ [etape-0](docs/plan/avancement/etape-0.md) |
+| **0** — foundation (2026-12-07) | ✅ rules and journal, workspace and CI, egui chosen by spike (D-002), app skeleton native and web, Blender asset pipeline (D-004) | [etape-0](docs/plan/avancement/etape-0.md) |
 | **1** — model and import | domain model, native format (D-003), LH3D import of the structure | — |
 | **2** — plan view | the imported house drawn per storey, pan, zoom, touch, underlays | — |
 | **3** — 3D view | walls with openings, slabs, roofs, furniture meshes; orbit and walk cameras | — |
 | **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | — |
 | **5** — asset library | Blender sources and export scripts, a first catalogue | — |
-| **6** — drawings | plans to scale with dimensions, elevations, sections; SVG and PDF export | — |
+| **6** — drawings | plans to scale with dimensions, elevations, sections; PDF, SVG and DXF export | — |
 | **7** — technical networks | electricity, water, telecom, drainage as graphs of runs and fixtures, in plan and 3D | — |
 | **8** — located notes | notes anchored to points or elements, with photos | — |
 
@@ -40,12 +40,4 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ## Pending lots
 
-### Step 0 — foundation
-
-* **0d** — the app skeleton: done and checked on macOS (native, Chrome) and the iPad
-  ([etape-0](docs/plan/avancement/etape-0.md)). Left: CI's first run on GitHub. Publishing over HTTPS (GitHub Pages)
-  waits for the repository to go public, at a stage worth showing; until then the iPad uses `cargo xtask serve`
-  (WebGL2).
-
-Acceptance: definition of done green locally and in CI; the empty app runs in a desktop browser, natively, and on the
-tablet.
+Step 1 is not opened yet: its plan (`docs/plan/etape-1-*.md`) comes first, from `docs/plan/roadmap.md`.

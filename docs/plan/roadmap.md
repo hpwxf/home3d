@@ -15,6 +15,7 @@ The steps after step 0, in more detail than `PLAN.md`, and the open questions. A
 | 6 — drawings | sheets with scale (1/50, 1/100), title block, dimensions; plan, elevation and section by cutting the 3D model with a plane; PDF, SVG and DXF export | 2, 3 |
 | 7 — technical networks | per-network graph (nodes, runs, fixtures with type), drawn in plan with standard symbols and in 3D; filters per network. Documents the existing first; attributes (diameter, cable section, slope) kept open to later sizing and checks (NF C 15-100, drainage slopes) | 4, 6 |
 | 8 — located notes | notes anchored to a point or element, with text, date and photos (camera on the iPad); listed and shown as pins in plan and 3D | 4 |
+| when public | publish the web build over HTTPS on GitHub Pages (WebGPU on the iPad), with a deploy workflow run by hand | D-002 |
 | later | a Sweet Home 3D (`.sh3d`) importer and its free furniture libraries, licences permitting (`docs/research/similar-projects.md`); network sizing and checks; sun study (the project's latitude and orientation are in the LH3D file); renders; IFC export (not requested) | — |
 
 ## Framing answers (2026-12-07)

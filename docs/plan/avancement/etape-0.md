@@ -1,4 +1,13 @@
-# Step 0 — foundation (2026-12-07 →)
+# Step 0 — foundation (2026-12-07)
+
+## Summary
+
+**0** — foundation (2026-12-07): ✅ conventions after `../Alambic` (D-001), everything in English, `jj` on `master`;
+the user's framing answers (D-002 R1, D-003 adopted); a Cargo workspace with `cargo xtask ci` replayed by GitHub
+Actions; a spike that chose egui with an own `wgpu` renderer over Bevy, measured on desktop, iPhone and iPad
+(D-002 R2); the `h3d-app` skeleton, native and web, over a `Platform` trait (D-002 R3), checked by the user on macOS
+and the iPad; the Blender asset pipeline with a manifest checked in CI (D-004). Deferred: publishing on GitHub Pages,
+until the repository goes public (roadmap).
 
 ## Done
 
@@ -8,12 +17,13 @@
 | — framing answers | its own change | the user's answers recorded: D-002 revised (R1), D-003 adopted, roadmap, README, MIT OR Apache-2.0 |
 | 0b — workspace and CI | its own change | Cargo workspace (toolchain 1.100.0, edition 2024, pedantic lints), placeholder `h3d-core`, `cargo xtask ci`, GitHub Actions; the wasm check added to the definition of done |
 | 0c — stack spike | `cbc7cb92` (spike), its own change (adoption) | the same scene in egui + own `wgpu` renderer and in Bevy + `bevy_egui`, measured on desktop, iPhone and iPad (below); D-002 adopted (R2): egui. `spikes/` removed; read it with `git show cbc7cb92:spikes/<path>` (the egui renderer and touch handling are the starting point of 0d) |
-| 0d — app skeleton | its own change | `h3d-app`: egui frame (top bar, side panel, 3D and plan views, stacked when taller than wide), our `wgpu` grid pipeline in a paint callback, the spike's touch gestures, diagnostics (first frame, frame times, capabilities); the `Platform` trait (D-002 R3); four headless UI tests with `egui_kittest`; `cargo xtask web` and `cargo xtask serve` (std-only HTTP server, LAN address printed); wasm clippy in the definition of done. Checked by the user: native macOS, Chrome on macOS, the iPad over the local network. GitHub Pages pending |
+| 0d — app skeleton | its own change | `h3d-app`: egui frame (top bar, side panel, 3D and plan views, stacked when taller than wide), our `wgpu` grid pipeline in a paint callback, the spike's touch gestures, diagnostics (first frame, frame times, capabilities); the `Platform` trait (D-002 R3); four headless UI tests with `egui_kittest`; `cargo xtask web` and `cargo xtask serve` (std-only HTTP server, LAN address printed); wasm clippy in the definition of done. Checked by the user: native macOS, Chrome on macOS, the iPad over the local network. GitHub Pages deferred to the repository going public |
 | 0e — asset pipeline | its own change | D-004 adopted; `assets/src/door/build.py` (a parametric interior door: frame, leaf, lever handles, materials `frame`, `leaf`, `handle`) and the shared `assets/src/_lib/h3d_assets.py`; `cargo xtask assets` runs Blender headless and rewrites `assets/MANIFEST`; a test (no Blender) fails when a source changed without a new export, or an export has no source |
 
 ## Measured
 
 * `cargo xtask ci` on the empty workspace (warm cache): every step under a second.
+* GitHub Actions, first run (cold cache, `workflow_dispatch`, at the end of the step): green in 6 min 09 s.
 
 ### Lot 0e — asset pipeline (2026-12-07)
 
