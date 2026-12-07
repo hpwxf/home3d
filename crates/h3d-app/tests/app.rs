@@ -1,6 +1,11 @@
 //! The application driven headless by `egui_kittest`: no GPU, a platform whose capabilities the test chooses
 //! (journal/D-002, R3). The 3D view is absent without a GPU; everything else is the real UI.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test's panic is its failure report, helpers included"
+)]
+
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use h3d_app::App;

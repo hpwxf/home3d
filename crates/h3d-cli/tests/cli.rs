@@ -1,5 +1,10 @@
 //! The `home3d` command line, run as a user would, on the importer's invented fixture.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test's panic is its failure report, helpers included"
+)]
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

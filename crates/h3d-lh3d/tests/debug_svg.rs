@@ -1,5 +1,10 @@
 //! The debug drawings (lot 1h), on the invented fixture; the command line that writes them is tested in `h3d-cli`.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test's panic is its failure report, helpers included"
+)]
+
 mod common;
 
 use h3d_lh3d::{Lh3dFile, debug_svg, import};

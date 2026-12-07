@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Identifier** | D-006 |
-| **Date** | 2026-12-07 (initial, [R0](#r0)) |
+| **Date** | 2026-12-07 ([R1](#r1)) |
 | **Author** | Pascal Havé |
-| **Status** | adopted |
+| **Status** | adopted, revised |
 | **Changes** | this entry; then one change each: `AGENTS.md` without state, lints, `cargo xtask arch`, errors, tests, examples |
 | **Relations** | D-001 (the agent guide and the definition of done); D-002 (the core knows no UI; `cfg(target_arch)` confined); D-005 (units and frame) |
 
@@ -43,9 +43,11 @@ guide also said nothing on errors and tests, so each crate made its own choice, 
 ## 3. Decision
 
 * **A rule a tool can check is checked by a tool.** The prose says why and points to the check.
-* **Lints** (workspace): `missing_docs`, `unsafe_code = "forbid"`, `clippy::allow_attributes_without_reason`.
+* **Lints** (workspace): `missing_docs`, `unsafe_code = "deny"`, `clippy::allow_attributes_without_reason`,
+  `clippy::allow_attributes`, `clippy::unwrap_used` (allowed in tests by `clippy.toml`) ([R1](#r1)).
   A lint is silenced with `#[expect(lint, reason = "…")]`, so a silencing that no longer applies fails;
-  `#[allow(lint, reason = "…")]` only where an expectation cannot hold (code shared by several targets).
+  an inner `#![allow(lint, reason = "…")]` only where an expectation cannot hold (a module shared by several test
+  files, helpers of integration tests).
 * **Architecture checks**: `cargo xtask arch`, a step of the definition of done (D-001), checks that `h3d-core`
   and `h3d-lh3d` depend on no UI crate, that `cfg(target_arch)` stays in the files D-002 allows, and that no term
   of an ignored list (`projects/private-terms.txt`) appears in a tracked file or a commit message. The last check
@@ -64,6 +66,9 @@ guide also said nothing on errors and tests, so each crate made its own choice, 
   only for those that read it.
 * **`#[expect]` rather than `#[allow]`.** An `allow` outlives the code it excused; an `expect` that no longer
   applies is itself a warning.
+* **`unsafe_code` denied rather than forbidden** ([R1](#r1)). `forbid` cannot be lifted on one item, and a crate
+  cannot override a workspace lint while inheriting the others; `deny` lets a future need be met by a narrow
+  `#[expect(unsafe_code, reason = "…")]`, as for any lint.
 * **An `xtask` step rather than ordinary tests.** The checks are about the repository, not a crate's behaviour; as a
   named step they appear in the definition of done and in CI's log, where a reader looks for the rules.
 * **An `xtask` step rather than `cargo-deny` and hooks.** No tool to install, nothing a contributor can skip by not
@@ -89,3 +94,10 @@ guide also said nothing on errors and tests, so each crate made its own choice, 
 
 Initial decision, after a review of `AGENTS.md`: rules moved from prose to lints and an `xtask` step; errors with
 `thiserror` and `anyhow`; tests with `proptest` and `insta`; no state in `AGENTS.md`.
+
+<a id="r1"></a>
+### R1 — 2026-12-07
+
+After a review of the series: two rules still in prose become lints (`clippy::allow_attributes`,
+`clippy::unwrap_used`, the latter allowed in tests); `unsafe_code` is denied rather than forbidden, since the
+escape the comment described did not exist.

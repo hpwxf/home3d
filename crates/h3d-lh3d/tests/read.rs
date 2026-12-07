@@ -1,5 +1,10 @@
 //! Reading a `.lhzd` (lot 1d): the archive, `project.xml`, and the inventory of its object classes.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test's panic is its failure report, helpers included"
+)]
+
 mod common;
 
 use h3d_lh3d::{CONVERTED, Error, Lh3dFile, SKIPPED};

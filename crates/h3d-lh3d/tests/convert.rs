@@ -1,6 +1,11 @@
 //! Converting a project's structure (lot 1e), on the invented fixture and, when present, on the user's project
 //! against the values LH3D displays, kept in `projects/expectations.toml` (never committed).
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test's panic is its failure report, helpers included"
+)]
+
 mod common;
 
 use h3d_core::model::{FillingKind, RoofSideKind};
