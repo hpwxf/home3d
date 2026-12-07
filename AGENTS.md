@@ -11,9 +11,8 @@ Inspired by *Live Home 3D* (LH3D), whose existing project (`projects/*.lhzd`) mu
 and 3D views, the goals are: 2D plans for print, sections, technical networks (electricity, water, telecom,
 drainage…) and notes located in space, with photos.
 
-The project is at **step 0** (foundation): a workspace with a placeholder core, no application yet. The stack is
-adopted (journal/D-002): web first through WebAssembly, `egui`/`eframe` with an own `wgpu` renderer, Safari on iPad
-as the reference browser.
+The stack (journal/D-002): web first through WebAssembly, `egui`/`eframe` with an own `wgpu` renderer, Safari on
+iPad as the reference browser. Where the project stands is in `PLAN.md`, and only there.
 
 ## Where to read
 
@@ -29,6 +28,9 @@ as the reference browser.
 
 ## Working rules
 
+* **This file holds rules and routes, never state** (journal/D-006): no step number, no "not yet", no "a placeholder
+  until". State is `PLAN.md`'s; a sentence here that the next lot would make false belongs there. The layout
+  table below is a route: the change that adds or moves a module updates it.
 * **Read `PLAN.md` first**, then only what the current lot needs. Keep `PLAN.md` slim: one short line per step,
   and for a step in progress its pending lots only. A lot done moves, in the change that ends it, to
   `docs/plan/avancement/etape-N.md` (with its measurements). A step's plan (`docs/plan/etape-N-*.md`) lives only
@@ -86,7 +88,7 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 
 | Path | Role |
 |---|---|
-| `crates/h3d-core` | the UI-agnostic core (D-002); a placeholder until step 1 designs the model |
+| `crates/h3d-core` | the UI-agnostic core (D-002, D-005): `model.rs` (levels and parametric elements), `units.rs` (lengths and angles), `geometry.rs`, `id.rs`, `bundle.rs` (the `.h3d` file), `sample.rs` (a synthetic house) |
 | `crates/h3d-app` | the application, native and web from one crate: `app.rs` (the frame and the views), `render.rs` (our `wgpu` pipeline in an egui paint callback), `camera.rs`, `platform.rs` (the `Platform` trait), `web/index.html` (the page), `tests/` (UI tests with `egui_kittest`, headless) |
 | `assets/` | tracked `.glb` exports and `MANIFEST`; `assets/src/<name>/` the source of each (`build.py`, a `.blend` if modelled by hand), `assets/src/_lib/` the Python they share (D-004) |
 | `crates/h3d-lh3d` | the Live Home 3D importer (D-005), on bytes: `archive.rs` (the `.lhzd`), `xml.rs` (places, numbers, contours), the conversion, `ogre.rs` and `glb.rs` (meshes), `debug_svg.rs`; `tests/fixtures/house.xml`, an invented project; tests on the user's project skip when `projects/` is absent |
