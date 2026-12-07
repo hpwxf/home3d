@@ -735,6 +735,7 @@ mod tests {
                     material: None,
                 })
                 .collect(),
+            windows: Vec::new(),
         }
     }
 
@@ -1249,6 +1250,103 @@ mod tests {
             union.append(&part.mesh);
         }
         assert!(union.is_closed(1e-9));
+    }
+
+    #[test]
+    fn a_roof_window_cuts_its_face() {
+        // A 4 m square face on a 30° slope, the slope's underside 15 cm below it, a gable square to it, the far
+        // slope's face parallel to it 6 m away; a 1 m square window halfway through the roof's thickness, as LH3D
+        // places them.
+        let (sin, cos) = 30_f64.to_radians().sin_cos();
+        let normal = DVec3::new(0.0, -sin, cos);
+        let on_slope = |x: f64, d: f64| DVec3::new(x, d * cos, 2.0 + d * sin);
+        let square = |offset: DVec3| {
+            [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+                .map(|(x, d)| on_slope(x, d) + offset)
+                .to_vec()
+        };
+        let gable = vec![
+            on_slope(0.0, 0.0),
+            on_slope(0.0, 4.0),
+            DVec3::new(0.0, 4.0 * cos, 2.0),
+        ];
+        let mut skylit = roof(vec![
+            square(DVec3::ZERO),
+            square(-normal * 0.15),
+            gable,
+            square(normal * 6.0),
+        ]);
+        skylit.windows.push(crate::model::RoofWindow {
+            id: fresh(),
+            name: String::new(),
+            outline: [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]
+                .map(|(x, d)| on_slope(x, d) - normal * 0.075)
+                .to_vec(),
+            asset: None,
+        });
+        let level = Level {
+            roofs: vec![skylit.clone()],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
+        let drawn: f64 = solids.of(skylit.id).map(|part| area(&part.mesh)).sum();
+        // The top and the underside less the window, the gable and the far face whole, each drawn twice.
+        let gable_area = 4.0 * cos * 4.0 * sin / 2.0;
+        let expected = 2.0 * (2.0 * (16.0 - 1.0) + gable_area + 16.0);
+        assert!(
+            (drawn - expected).abs() < 1e-6,
+            "{drawn} m², {expected} m² expected"
+        );
+        // Through the window's middle, along the slope's normal: nothing of the roof's thickness.
+        let middle = on_slope(1.5, 1.5);
+        let roof_mesh = solids.of(skylit.id).next().expect("the roof").mesh.clone();
+        assert!(!crosses(
+            &roof_mesh,
+            middle - normal * 0.5,
+            middle + normal * 0.5
+        ));
+        assert!(crosses(
+            &roof_mesh,
+            on_slope(3.0, 3.0) - normal * 0.5,
+            on_slope(3.0, 3.0) + normal * 0.5
+        ));
+        // The far face, parallel but out of reach, keeps its middle.
+        assert!(crosses(
+            &roof_mesh,
+            middle + normal * 5.5,
+            middle + normal * 6.5
+        ));
+    }
+
+    #[test]
+    fn a_roof_window_leaves_a_face_below_it_whole() {
+        // A glazed bay pitched 15°, halfway through a roof 0.15 m thick, over the horizontal underside of the
+        // roof's eaves 0.33 m below: nearly parallel, but no part of the roof's thickness round the window.
+        let (sin, cos) = 15_f64.to_radians().sin_cos();
+        let normal = DVec3::new(0.0, -sin, cos);
+        let on_slope = |x: f64, d: f64| DVec3::new(x, d * cos, 3.0 + d * sin);
+        let eaves = vec![
+            DVec3::new(0.0, 0.0, 3.0 - 0.33),
+            DVec3::new(4.0, 0.0, 3.0 - 0.33),
+            DVec3::new(4.0, 1.0, 3.0 - 0.33),
+            DVec3::new(0.0, 1.0, 3.0 - 0.33),
+        ];
+        let mut bay = roof(vec![eaves]);
+        bay.windows.push(crate::model::RoofWindow {
+            id: fresh(),
+            name: String::new(),
+            outline: [(1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0)]
+                .map(|(x, d)| on_slope(x, d) - normal * 0.075)
+                .to_vec(),
+            asset: None,
+        });
+        let level = Level {
+            roofs: vec![bay.clone()],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
+        let drawn: f64 = solids.of(bay.id).map(|part| area(&part.mesh)).sum();
+        assert!((drawn - 2.0 * 4.0).abs() < 1e-9, "{drawn} m²");
     }
 
     proptest! {

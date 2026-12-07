@@ -381,6 +381,22 @@ pub struct Roof {
     /// The faces LH3D computed, kept until our roof generator exists (journal/D-005): an imported shape, read-only,
     /// dropped the first time the roof is edited.
     pub imported_faces: Vec<RoofFace>,
+    /// Its windows (journal/D-005, R5), part of the imported shape.
+    #[serde(default)]
+    pub windows: Vec<RoofWindow>,
+}
+
+/// A window in a roof, as LH3D placed it: where it opens the roof, and its filling's mesh (journal/D-005, R5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoofWindow {
+    /// Its identifier.
+    pub id: Id,
+    /// Its name, possibly empty.
+    pub name: String,
+    /// The polygon it opens, in the roof's plane: plan `x`, `y`, and height above the level's floor.
+    pub outline: Vec<DVec3>,
+    /// Its filling's mesh, in the level's frame (plan `x`, `y`, height above the level's floor).
+    pub asset: Option<AssetRef>,
 }
 
 /// A face of a roof as LH3D computed it: a planar polygon and its material (journal/D-005, R4).
@@ -566,6 +582,7 @@ impl Level {
             .chain(self.rooms.iter().map(|e| e.id))
             .chain(self.slab_openings.iter().map(|e| e.id))
             .chain(self.roofs.iter().map(|e| e.id))
+            .chain(self.roofs.iter().flat_map(|r| &r.windows).map(|w| w.id))
             .chain(self.measurements.iter().map(|e| e.id))
             .chain(self.underlays.iter().map(|e| e.id))
             .chain(self.objects.iter().map(|e| e.id))
@@ -632,6 +649,15 @@ impl Level {
                     "a roof needs one side per edge of its outline",
                 ));
             }
+            for window in &roof.windows {
+                let finite = window.outline.iter().all(|p| p.is_finite());
+                if window.outline.len() < 3 || !finite {
+                    issues.push(issue(
+                        window.id,
+                        "a roof window needs an outline of three points or more",
+                    ));
+                }
+            }
         }
         for underlay in &self.underlays {
             if !(0.0..=1.0).contains(&underlay.opacity) {
@@ -657,6 +683,36 @@ mod tests {
         assert_eq!(project.validate().len(), 1);
         project.storeys[0].level.openings[0].filling.leaves = 4;
         assert_eq!(project.validate().len(), 1);
+    }
+
+    #[test]
+    fn a_roof_window_needs_an_outline() {
+        let mut project = crate::sample::house();
+        let roof = project
+            .storeys
+            .iter_mut()
+            .find_map(|storey| storey.level.roofs.first_mut())
+            .expect("the sample's roof");
+        let mut window = super::RoofWindow {
+            id: Id::from_u128(0x5c1),
+            name: String::new(),
+            outline: vec![glam::DVec3::ZERO, glam::DVec3::X, glam::DVec3::Y],
+            asset: None,
+        };
+        roof.windows.push(window.clone());
+        assert_eq!(project.validate(), []);
+        window.id = Id::from_u128(0x5c2);
+        window.outline.truncate(2);
+        project
+            .storeys
+            .iter_mut()
+            .find_map(|storey| storey.level.roofs.first_mut())
+            .expect("the sample's roof")
+            .windows
+            .push(window);
+        let issues = project.validate();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].element, Id::from_u128(0x5c2));
     }
 
     #[test]

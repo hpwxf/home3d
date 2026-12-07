@@ -107,6 +107,18 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
 * the points are in the object's frame, `z` up; the furniture's 3D item adds a `location`, `direction` and `scale`,
   and the object's `place` a scale.
 
+## Roof windows
+
+* A `Roof`'s products hold, beside its `RoofSide`s, its windows: `Opening`s with a `Window` filling (windows, solar
+  panels and glazed bays alike). The opening's `place` is in the roof's frame, its `direction` a whole quaternion
+  that tilts it onto its slope; its `materialContour` is an opening's outline (`x` along, `y` up before the tilt).
+  The filling's `place` is a piece of furniture's, in the roof's frame too, with the same tilt and a scale that
+  stretches its mesh (`x` its width, `z` its height along the slope).
+* The outline lies halfway through the roof's thickness: the opening's `thickness` (0.15 or 0.2 m on the user's
+  roofs) split by its `thicknessSplitRatio` (0.5), 7.5 to 10 cm from the slope's top and underside.
+* A window in a gable is upright: its `direction` only turns it about `z`, like a wall opening's (seen once, its
+  `flags` with the high bit set; what the bit means is not known).
+
 ## Materials (`Materials/scripts/*.mat_json`)
 
 * Ogre-Next HLMS JSON: `samplers`, `macroblocks`, `blendblocks`, and `pbs`, the datablocks, each named by a GUID.

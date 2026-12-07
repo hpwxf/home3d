@@ -177,7 +177,6 @@ fn check_path(path: &str) -> Result<(), BundleError> {
     }
 }
 
-/// The bundle files the model refers to: underlay images and meshes.
 /// A mesh's path in the bundle, when it lives there.
 fn in_bundle(asset: Option<&AssetRef>) -> Option<&str> {
     match asset {
@@ -186,6 +185,8 @@ fn in_bundle(asset: Option<&AssetRef>) -> Option<&str> {
     }
 }
 
+/// The bundle files the model refers to: underlay images and meshes (objects', doors' and windows', roof
+/// windows').
 fn referenced_files(project: &Project) -> Vec<&str> {
     project
         .levels()
@@ -198,11 +199,16 @@ fn referenced_files(project: &Project) -> Vec<&str> {
                 .openings
                 .iter()
                 .filter_map(move |opening| in_bundle(opening.filling.asset.as_ref()));
+            let roof_windows = level
+                .roofs
+                .iter()
+                .flat_map(|roof| &roof.windows)
+                .filter_map(|window| in_bundle(window.asset.as_ref()));
             let images = level
                 .underlays
                 .iter()
                 .map(|underlay| underlay.image.as_str());
-            objects.chain(fillings).chain(images)
+            objects.chain(fillings).chain(roof_windows).chain(images)
         })
         .collect()
 }
@@ -258,6 +264,28 @@ mod tests {
         bundle.files.clear();
         assert!(
             matches!(bundle.write(), Err(BundleError::MissingFile(path)) if path == "images/site-plan.png")
+        );
+    }
+
+    #[test]
+    fn a_roof_window_s_mesh_must_be_there() {
+        let mut bundle = sample_bundle();
+        let roof = bundle
+            .project
+            .storeys
+            .iter_mut()
+            .find_map(|storey| storey.level.roofs.first_mut())
+            .expect("the sample's roof");
+        roof.windows.push(crate::model::RoofWindow {
+            id: crate::Id::from_u128(0x5c1),
+            name: String::new(),
+            outline: vec![glam::DVec3::ZERO, glam::DVec3::X, glam::DVec3::Y],
+            asset: Some(crate::model::AssetRef::Bundle(
+                "meshes/skylight.glb".to_owned(),
+            )),
+        });
+        assert!(
+            matches!(bundle.write(), Err(BundleError::MissingFile(path)) if path == "meshes/skylight.glb")
         );
     }
 

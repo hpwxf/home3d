@@ -199,6 +199,7 @@ fn first_floor(ids: &mut Ids) -> Level {
         base: Length::metres(2.3),
         sides: vec![slope.clone(), gable.clone(), slope, gable],
         imported_faces: Vec::new(),
+        windows: Vec::new(),
     };
     // Seated on the outer walls' outer faces, a quarter of their thickness outside the outline on their axes.
     roof.imported_faces = gable_roof(&roof, (DVec2::splat(-0.125), DVec2::new(9.125, 7.125)))

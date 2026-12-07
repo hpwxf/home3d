@@ -85,6 +85,8 @@ fn the_user_project_builds_closed_solids() {
         }
     }
     let meshes = meshes_drawn(project, &all);
+    let roof_windows = roof_windows_cut(project, &all);
+    eprintln!("{roof_windows} roof windows cut");
     eprintln!("{meshes} meshes drawn");
     let openings: usize = project.levels().map(|level| level.openings.len()).sum();
     assert_eq!(uncut, Vec::<String>::new(), "openings uncut, of {openings}");
@@ -111,6 +113,14 @@ fn meshes_drawn(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) ->
                     .iter()
                     .filter(|opening| opening.filling.asset.is_some())
                     .map(|opening| opening.id),
+            )
+            .chain(
+                level
+                    .roofs
+                    .iter()
+                    .flat_map(|roof| &roof.windows)
+                    .filter(|window| window.asset.is_some())
+                    .map(|window| window.id),
             );
         for element in with_mesh {
             // A box stands in without a colour; a mesh's parts have their materials'.
@@ -155,6 +165,84 @@ fn meshes_drawn(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) ->
 
 /// How far a door's or window's frame may reach past its opening, metres.
 const FRAME: f64 = 0.05;
+
+/// How many roof windows there are, each over its roof and cutting it, its mesh within its outline (journal/D-005,
+/// R5): a segment square to it through its middle meets its roof uncut, and no face of its roof cut; its mesh, laid
+/// in its plane, lies within its outline give or take a frame. Panics on one that does not.
+fn roof_windows_cut(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) -> usize {
+    let elevations: Vec<_> = std::iter::once(h3d_core::Length::ZERO)
+        .chain(project.storeys.iter().map(|s| s.elevation))
+        .collect();
+    let floors: Vec<_> = std::iter::once(None)
+        .chain(project.storeys.iter().map(|s| s.floor.as_ref()))
+        .collect();
+    let mut count = 0;
+    for (index, (level, solids)) in project.levels().zip(all).enumerate() {
+        let elevation = elevations[index].in_metres();
+        // The level with its roofs whole: what the windows lie over.
+        let mut uncut_level = level.clone();
+        uncut_level
+            .roofs
+            .iter_mut()
+            .for_each(|roof| roof.windows.clear());
+        let uncut = h3d_core::solid::level(
+            &uncut_level,
+            elevations[index],
+            floors[index],
+            &std::collections::BTreeMap::new(),
+            &project.materials,
+        );
+        for roof in &level.roofs {
+            for window in &roof.windows {
+                let short = window.id.short();
+                let points: Vec<glam::DVec3> = window
+                    .outline
+                    .iter()
+                    .map(|p| *p + glam::DVec3::Z * elevation)
+                    .collect();
+                #[expect(clippy::cast_precision_loss, reason = "a handful of points")]
+                let middle = points.iter().sum::<glam::DVec3>() / points.len() as f64;
+                let normal = (0..points.len())
+                    .map(|i| (points[i] - middle).cross(points[(i + 1) % points.len()] - middle))
+                    .sum::<glam::DVec3>()
+                    .normalize();
+                let (from, to) = (middle - normal * 0.3, middle + normal * 0.3);
+                assert!(
+                    uncut.of(roof.id).any(|part| crosses(&part.mesh, from, to)),
+                    "roof window {short} lies over its roof"
+                );
+                assert!(
+                    !solids.of(roof.id).any(|part| crosses(&part.mesh, from, to)),
+                    "roof window {short} opens its roof"
+                );
+                // Its mesh, laid in its plane, within its outline.
+                let along = (points[1] - points[0]).normalize();
+                let across = normal.cross(along);
+                let laid = |p: glam::DVec3| {
+                    glam::DVec2::new((p - middle).dot(along), (p - middle).dot(across))
+                };
+                let (low, high) = points.iter().fold(
+                    (glam::DVec2::INFINITY, glam::DVec2::NEG_INFINITY),
+                    |(l, h), &p| (l.min(laid(p)), h.max(laid(p))),
+                );
+                let mut mesh = solids
+                    .of(window.id)
+                    .flat_map(|part| &part.mesh.positions)
+                    .peekable();
+                assert!(mesh.peek().is_some(), "roof window {short} has its mesh");
+                for &p in mesh {
+                    let q = laid(p);
+                    assert!(
+                        q.cmpge(low - FRAME).all() && q.cmple(high + FRAME).all(),
+                        "roof window {short}: its mesh past its outline"
+                    );
+                }
+                count += 1;
+            }
+        }
+    }
+    count
+}
 
 /// The openings a segment across meets a wall through, at their middle and mid-height (journal/D-008, R4).
 fn uncut_openings(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) -> Vec<String> {

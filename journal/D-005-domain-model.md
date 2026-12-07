@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-07 (last revision, [R4](#r4)) |
+| **Date** | 2026-12-08 (last revision, [R5](#r5)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
 | **Changes** | lot 1a; the model's code at 1b |
@@ -96,7 +96,8 @@ GUIDs.
   * `SlabOpening`: a polygon cut in its storey's floor (stair voids) ([R3](#r3));
   * `Roof`: an outline, a base height, and per side of the outline a kind (`Slope` with its pitch, `Gable`, or
     `Other` keeping LH3D's code), an overhang and a thickness; and, until our roof generator exists, the faces LH3D
-    computed, as an **imported shape**;
+    computed, as an **imported shape**, with its roof windows (their outline in space and their filling's mesh, in
+    the level's frame) ([R5](#r5));
   * `Measurement`: two end points, an offset of the dimension line, and for each end an optional binding (element and
     point index) besides the last position;
   * `Underlay`: an image in the bundle, its rectangle in plan coordinates, its rotation and opacity;
@@ -183,3 +184,11 @@ Lot 3f: the 3D view is coloured after LH3D's materials. LH3D keeps them as HLMS 
 elements name per surface; the model keeps a table of them (name, colour, opacity) and the elements' references, so
 that a re-import or an edit keeps them, and textures can join them (3k). An imported roof face becomes a polygon and
 its material. The bundle's schema goes to 2: reading an older bundle is not a goal (the user's answer, 2026-12-07).
+
+<a id="r5"></a>
+### R5 — 2026-12-08
+
+Lot 3j: roof windows, LH3D's openings in a roof (windows, solar panels, glazed bays on the user's project), were
+skipped by the importer. They belong to the imported roof: each keeps its outline, a polygon in space, and its
+filling's mesh baked in the level's frame, as the roof's faces are kept; the 3D view cuts the roof's faces under
+each and draws its mesh. Our roof generator (later) will make them parametric.

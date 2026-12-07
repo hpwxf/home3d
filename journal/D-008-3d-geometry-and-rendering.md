@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-08 (last revision, [R6](#r6)) |
+| **Date** | 2026-12-08 (last revision, [R7](#r7)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/etape-3-3d-view.md` (the step) |
 
 ## 1. Context
@@ -123,16 +123,19 @@ What the 3D view must handle:
   no solid.
 * **Slabs** are a storey's floor outline less the slab openings of that storey's level (D-005's "the floor above or
   below" settled as the storey's own floor, checked against LH3D at 3b), extruded down by the slab's thickness from the
-  storey's elevation; **roofs** are their imported faces (D-005), each planar polygon triangulated in its own plane
-  and drawn on both sides, LH3D's faces not all turning the same way, until our roof generator exists; a **room's
+  storey's elevation; **roofs** are their imported faces (D-005), each planar polygon triangulated in its own plane,
+  less the roof windows lying in it (nearly parallel, within 25 cm: LH3D lays a window halfway through its roof's
+  thickness) ([R7](#r7)), and drawn on both sides, LH3D's faces not all turning the same way, until our roof
+  generator exists; a **room's
   floor** is its polygon less its level's slab openings, 5 mm over its storey's slab, facing up, as a floor covering
   would lie, so the depth buffer tells them apart at the distances the orbit fits a house to; a ceiling is the
   underside of the slab above, or of the roof, shown when the storey above is: the walk camera will need it (3g)
   ([R3](#r3)).
 * **Meshes are read with the `gltf` crate**, without default features (only `utils`, for the accessors), in the core:
-    objects' meshes from the bundle and from our library, door and window meshes, which the importer converts into
-  their opening's frame (D-005, R3). An object is placed by its position, its rotation about `z` and the level's
-  elevation; a door or window by its opening's frame; an object whose mesh is missing or unreadable is drawn as its
+  objects' meshes from the bundle and from our library, door and window meshes, which the importer converts into
+  their opening's frame (D-005, R3), and roof windows' meshes, which it converts into the level's frame (D-005, R5).
+  An object is placed by its position, its rotation about `z` and the level's elevation; a door or window by its
+  opening's frame; a roof window by the level's elevation alone ([R7](#r7)); an object whose mesh is missing or unreadable is drawn as its
   box; our library's meshes are read from step 5 ([R5](#r5)). A
   spike read the user's project's 11 meshes (22 261 triangles); the crate adds 219 KiB to the wasm (6413 → 6632 KiB,
   +3.4 %), 65 KiB with `gzip -9` (2484 → 2549 KiB, +2.6 %). glTF's `y` up is turned back to `z` up at
@@ -285,3 +288,13 @@ distance: panes rarely overlap in a house, and the blending of two panes in the 
 glass mesh blends its front and its back (an opacity of 0.3 shows as about 0.5); the blending works on sRGB-encoded
 values, a small error beside blending in linear ones. The user asked for textures too (2026-12-07): they come at
 3k, which the "what would change our mind" of textures wanted at 3f now is.
+
+<a id="r7"></a>
+### R7 — 2026-12-08
+
+Lot 3j. A roof window cuts every face of its roof nearly parallel to it (normals within about 18°) and lying
+within 25 cm of it, its outline laid in the face's plane: LH3D lays a window halfway through its roof's thickness
+(7.5 to 10 cm from either face on the user's roofs), so a slope's top and underside are cut, or a gable's outside
+and inside for an upright window in a gable; the eaves' underside, 33 cm under a glazed bay pitched 15°, is not.
+Its mesh is drawn in the level's frame. The roof's thickness has no reveal round the window: its frame's mesh
+covers it. After review: the reach was half a metre, which cut that eaves' underside.

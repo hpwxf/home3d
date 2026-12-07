@@ -1,5 +1,5 @@
-//! Objects, doors and windows in 3D (journal/D-008): their meshes from the bundle placed where the model puts
-//! them, an object's box standing in for a mesh it lacks.
+//! Objects, doors, windows and roof windows in 3D (journal/D-008): their meshes from the bundle placed where the
+//! model puts them, an object's box standing in for a mesh it lacks.
 
 use std::collections::BTreeMap;
 
@@ -12,9 +12,9 @@ use crate::units::Length;
 use super::mesh::{Frame, Mesh};
 use super::{Part, Surface};
 
-/// The parts of every object of `level`, and of every door and window, whose floor stands at `elevation`, their
-/// meshes read from `files` (the bundle's). An object whose mesh is missing or unreadable is drawn as its box; a door
-/// or window without a mesh draws nothing.
+/// The parts of every object of `level`, and of every door, window and roof window, whose floor stands at
+/// `elevation`, their meshes read from `files` (the bundle's). An object whose mesh is missing or unreadable is drawn
+/// as its box; a door, window or roof window without a mesh draws nothing.
 pub(super) fn meshes(
     level: &Level,
     elevation: Length,
@@ -65,6 +65,19 @@ pub(super) fn meshes(
             surface: Surface::Mesh,
             colour: piece.colour,
             mesh: moved(piece.mesh, place, normal),
+        }));
+    }
+    // Roof windows' meshes are in the level's frame already (journal/D-005, R5).
+    let lift = DVec3::Z * floor;
+    for window in level.roofs.iter().flat_map(|roof| &roof.windows) {
+        let Some(pieces) = pieces(window.asset.as_ref(), files) else {
+            continue;
+        };
+        parts.extend(pieces.into_iter().map(|piece| Part {
+            element: Some(window.id),
+            surface: Surface::Mesh,
+            colour: piece.colour,
+            mesh: moved(piece.mesh, |p| p + lift, |n| n),
         }));
     }
     parts
@@ -372,6 +385,36 @@ mod tests {
         );
         assert!(mesh.is_closed(1e-9) && mesh.normals_agree());
         assert!((mesh.volume() - 6.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_roof_window_draws_its_mesh() {
+        // Its mesh in the level's frame, raised by the storey's elevation.
+        let files = BTreeMap::from([("meshes/w.glb".to_owned(), cube_glb([0.4, 0.6, 0.9, 1.0]))]);
+        let window = crate::model::RoofWindow {
+            id: Id::from_u128(9),
+            name: String::new(),
+            outline: vec![DVec3::ZERO, DVec3::X, DVec3::new(1.0, 1.0, 0.0)],
+            asset: Some(AssetRef::Bundle("meshes/w.glb".to_owned())),
+        };
+        let level = Level {
+            roofs: vec![crate::model::Roof {
+                id: Id::from_u128(8),
+                name: String::new(),
+                outline: Polygon::rectangle(DVec2::ZERO, DVec2::ONE),
+                base: Length::ZERO,
+                sides: Vec::new(),
+                imported_faces: Vec::new(),
+                windows: vec![window],
+            }],
+            ..Level::default()
+        };
+        let solids = solid::level(&level, Length::metres(2.0), None, &files, &[]);
+        let parts: Vec<_> = solids.of(Id::from_u128(9)).collect();
+        assert_eq!(parts.len(), 1);
+        let (low, high) = parts[0].mesh.bounds().expect("a cube");
+        assert!(low.distance(DVec3::new(0.0, -1.0, 2.0)) < 1e-6, "{low}");
+        assert!(high.distance(DVec3::new(1.0, 0.0, 3.0)) < 1e-6, "{high}");
     }
 
     #[test]

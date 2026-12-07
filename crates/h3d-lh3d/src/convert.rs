@@ -613,6 +613,7 @@ impl Importer<'_> {
         );
         let mut sides: Vec<(i64, RoofSide)> = Vec::new();
         let mut faces = Vec::new();
+        let mut windows = Vec::new();
         for item in child_objects(node) {
             match class(item) {
                 "RoofSide" => {
@@ -625,7 +626,7 @@ impl Importer<'_> {
                     sides.push((index, side));
                     faces.extend(side_faces);
                 }
-                "Opening" => self.skip("Opening (roof)"),
+                "Opening" => windows.extend(self.roof_window(item, local, place.location.z)?),
                 other => self.skip(other),
             }
         }
@@ -646,7 +647,88 @@ impl Importer<'_> {
             base: Length::metres(place.location.z),
             sides,
             imported_faces: faces,
+            windows,
         })
+    }
+
+    /// A roof window (journal/D-005, R5), or `None`, noted, for one with no outline: its outline, an opening's (`x` along, `y` up) tilted onto its slope by its
+    /// place's whole rotation, and its filling's mesh, each carried from the roof's frame (`roof`, its base `base`
+    /// high) into the level's.
+    fn roof_window(
+        &mut self,
+        node: Node<'_, '_>,
+        roof: Frame,
+        base: f64,
+    ) -> Result<Option<h3d_core::model::RoofWindow>, Error> {
+        let id = guid(node)?;
+        let place = Place::of(node)?;
+        let carry = |local: DVec3| roof.apply(local.truncate()).extend(base + local.z);
+        // Its closing point, which LH3D repeats, dropped as a polygon drops it.
+        let outline: Vec<DVec3> = Polygon::new(contour(
+            node.attribute("materialContour").unwrap_or_default(),
+        ))
+        .points()
+        .iter()
+        .map(|p| carry(place.orientation * DVec3::new(p.x, 0.0, p.y) + place.location))
+        .collect();
+        if outline.len() < 3 {
+            self.report
+                .note(format!("roof window {id}: no outline, left out"));
+            return Ok(None);
+        }
+        let filling = child_objects(node).find(|item| matches!(class(*item), "Door" | "Window"));
+        let mut asset = None;
+        if let Some(item) = filling {
+            let fill = Place::of(item)?;
+            let what = format!("roof window {id}");
+            let (mesh, _) =
+                self.element_mesh(item, (&what, "drawn without its mesh in 3D"), fill.scale)?;
+            if let Some(mut mesh) = mesh {
+                let turn = glam::DQuat::from_rotation_z(roof.rotation) * fill.orientation;
+                for part in &mut mesh.parts {
+                    for p in &mut part.positions {
+                        let world =
+                            carry(fill.orientation * DVec3::from(p.map(f64::from)) + fill.location);
+                        #[expect(
+                            clippy::cast_possible_truncation,
+                            reason = "back to the mesh's own precision"
+                        )]
+                        {
+                            *p = world.to_array().map(|c| c as f32);
+                        }
+                    }
+                    for n in part.normals.iter_mut().flatten() {
+                        let world = turn * DVec3::from(n.map(f64::from));
+                        #[expect(
+                            clippy::cast_possible_truncation,
+                            reason = "back to the mesh's own precision"
+                        )]
+                        {
+                            *n = world.to_array().map(|c| c as f32);
+                        }
+                    }
+                }
+                let path = format!("meshes/{id}.glb");
+                let colours = self.part_colours(item, &mesh);
+                self.files
+                    .insert(path.clone(), crate::glb::write_coloured(&mesh, &colours));
+                asset = Some(AssetRef::Bundle(path));
+            }
+        }
+        self.report.converted(if asset.is_some() {
+            "Roof window (with its mesh)"
+        } else {
+            "Roof window"
+        });
+        Ok(Some(h3d_core::model::RoofWindow {
+            id,
+            name: filling
+                .and_then(|item| item.attribute("customName"))
+                .unwrap_or_default()
+                .to_owned(),
+            outline,
+            asset,
+        }))
     }
 
     /// A roof side and its faces, each in the material its kind takes of the side's `slots`: the outside for its top
@@ -1490,6 +1572,152 @@ mod tests {
             "the frame in white paint, the pane in glass"
         );
         assert!(colours[1].is_some_and(h3d_core::model::Colour::is_see_through));
+    }
+
+    /// The fixture's roof with a window in its south side: tilted by `pitch` about `x`, as LH3D places one, 1 m wide
+    /// and 0.8 m along the slope, its filling a pane of the same size.
+    fn fixture_with_a_roof_window(pitch: f64) -> crate::Lh3dFile {
+        use std::io::Write as _;
+
+        let (s, c) = (pitch / 2.0).sin_cos();
+        let quaternion = format!("{s},0,0,{c}");
+        let window = format!(
+            r#"<_4 class="Opening" GUID="{{00000000-0000-4000-8000-0000000000b0}}" materialContour="F1M0 0 1 0 1 0.8 0 0.8 0 0" thickness="0.15">
+										<place location="2,1,0.5" direction="{quaternion}" />
+										<openingFillings count="1">
+											<_0 class="Window" GUID="{{00000000-0000-4000-8000-0000000000b1}}" customName="Roof window">
+												<place location="2.5,1,0.5" direction="{quaternion}" />
+												<representations count="1"><_0 viewType="3" scale="1"><items count="1"><_0 itemType="2" mesh3Dname="skylight.mesh" location="0,0,0" direction="0,0,0,1" meshAabb="-0.5,-0.02,0,0.5,0.02,0.8" /></items></_0></representations>
+											</_0>
+										</openingFillings>
+									</_4>
+									</products>"#
+        );
+        // The roof moved and turned a quarter round `z`: its frame is not the level's.
+        let turned = format!(
+            r#"<place location="10,20,2.5" direction="0,0,{h},{h}" />
+									<products count="4">"#,
+            h = std::f64::consts::FRAC_1_SQRT_2
+        );
+        let xml = include_str!("../tests/fixtures/house.xml")
+            .replacen(
+                r#"<place location="0,0,2.5" direction="0,0,0,1" />
+									<products count="4">"#,
+                &turned,
+                1,
+            )
+            .replacen(
+                r#"<roofAttributes count="1" _0="1,1,2,0.2,0.4" />
+										</_3>
+									</products>"#,
+                &format!(
+                    r#"<roofAttributes count="1" _0="1,1,2,0.2,0.4" />
+										</_3>
+									{window}"#
+                ),
+                1,
+            );
+        assert!(
+            xml.contains("skylight.mesh"),
+            "the fixture's roof has its window"
+        );
+        let mesh = crate::ogre::Mesh {
+            parts: vec![crate::ogre::Part {
+                material: "BaseWhite".to_owned(),
+                positions: vec![
+                    [-0.5, 0.0, 0.0],
+                    [0.5, 0.0, 0.0],
+                    [0.5, 0.0, 0.8],
+                    [-0.5, 0.0, 0.8],
+                ],
+                normals: Some(vec![[0.0, -1.0, 0.0]; 4]),
+                indices: vec![0, 1, 2, 0, 2, 3],
+            }],
+        };
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, bytes) in [
+            ("project.xml", xml.into_bytes()),
+            ("Meshes/skylight.mesh", crate::ogre::write_for_tests(&mesh)),
+        ] {
+            zip.start_file(name, options).expect("a zip in memory");
+            zip.write_all(&bytes).expect("a zip in memory");
+        }
+        let bytes = zip.finish().expect("a zip in memory").into_inner();
+        crate::Lh3dFile::read(&bytes).expect("the fixture reads")
+    }
+
+    #[test]
+    fn a_roof_window_is_read() {
+        // Tilted back by 90° less the slope's pitch about `x`: upright as an opening's outline is (x along, y up),
+        // laid on a slope rising at 35° towards +y, in the roof's frame; the roof itself moved to (10, 20) and
+        // turned a quarter round `z`.
+        let pitch = 35_f64.to_radians();
+        let imported = crate::import(&fixture_with_a_roof_window(
+            pitch - std::f64::consts::FRAC_PI_2,
+        ))
+        .expect("the fixture imports");
+        let roof = imported
+            .bundle
+            .project
+            .levels()
+            .flat_map(|level| &level.roofs)
+            .next()
+            .expect("the roof");
+        assert_eq!(roof.windows.len(), 1);
+        let window = &roof.windows[0];
+        assert_eq!(window.name, "Roof window");
+        // Its outline: 1 m along the roof's x, 0.8 m along the slope, from (2, 1) in the roof's frame at its base
+        // height plus 0.5; in the level's, the roof's x is +y, its slope rises towards -x.
+        let points = &window.outline;
+        assert_eq!(points.len(), 4);
+        let (sin, cos) = pitch.sin_cos();
+        let along = glam::DVec3::Y;
+        let up_slope = glam::DVec3::new(-cos, 0.0, sin);
+        let normal = glam::DVec3::new(sin, 0.0, cos);
+        let origin = glam::DVec3::new(10.0 - 1.0, 20.0 + 2.0, 2.5 + 0.5);
+        let expected = [
+            origin,
+            origin + along,
+            origin + along + up_slope * 0.8,
+            origin + up_slope * 0.8,
+        ];
+        for (got, expected) in points.iter().zip(expected) {
+            assert!(got.distance(expected) < 1e-6, "{got} against {expected}");
+        }
+        // Its pane's mesh, read back, fills the outline on the slope, facing out of it.
+        let level = imported
+            .bundle
+            .project
+            .levels()
+            .find(|level| !level.roofs.is_empty())
+            .expect("the roof's level");
+        let solids = h3d_core::solid::level(
+            level,
+            h3d_core::Length::ZERO,
+            None,
+            &imported.bundle.files,
+            &[],
+        );
+        let pane = &solids.of(window.id).next().expect("the window's mesh").mesh;
+        let (low, high) = pane.bounds().expect("the pane has triangles");
+        let (outline_low, outline_high) = points.iter().fold(
+            (glam::DVec3::INFINITY, glam::DVec3::NEG_INFINITY),
+            |(l, h), &p| (l.min(p), h.max(p)),
+        );
+        assert!(
+            low.distance(outline_low) < 1e-5,
+            "{low} against {outline_low}"
+        );
+        assert!(
+            high.distance(outline_high) < 1e-5,
+            "{high} against {outline_high}"
+        );
+        for (&p, &n) in pane.positions.iter().zip(&pane.normals) {
+            assert!((p - origin).dot(normal).abs() < 1e-5, "{p} off the slope");
+            assert!(n.distance(normal) < 1e-5, "{n} against {normal}");
+        }
+        assert_eq!(imported.report.skipped.get("Opening (roof)"), None);
     }
 
     #[test]
