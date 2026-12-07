@@ -43,8 +43,9 @@ Details and dependencies: `docs/plan/roadmap.md`.
 ### Step 0 — foundation
 
 * **0d** — the app skeleton: done and checked on macOS (native, Chrome) and the iPad
-  ([etape-0](docs/plan/avancement/etape-0.md)). Left: publishing over HTTPS (GitHub Pages), once the user has created
-  the GitHub repository and pushed, and CI's first run.
+  ([etape-0](docs/plan/avancement/etape-0.md)). Left: CI's first run on GitHub. Publishing over HTTPS (GitHub Pages)
+  waits for the repository to go public, at a stage worth showing; until then the iPad uses `cargo xtask serve`
+  (WebGL2).
 
 Acceptance: definition of done green locally and in CI; the empty app runs in a desktop browser, natively, and on the
 tablet.
