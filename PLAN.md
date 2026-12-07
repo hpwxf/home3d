@@ -15,6 +15,7 @@ This file is the entry point, deliberately short: one line per step and the pend
 | `journal/` | ADRs; `README.md`: format and **the index of decisions in force** |
 | `docs/plan/roadmap.md` | steps to come in detail, open questions to the user |
 | `docs/plan/avancement/etape-N.md` | one step: lots done, measurements, reserves |
+| `docs/plan/review.md` | the brief for reviewing a lot |
 | `docs/lh3d-format.md` | the Live Home 3D format, as observed |
 | `docs/GLOSSARY.md` | terms, English ↔ French |
 

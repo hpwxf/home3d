@@ -75,7 +75,9 @@ cargo xtask arch
   `docs/plan/review.md`: a new session of any agent given that brief (in Claude Code, a subagent; not
   `/code-review`, which follows its own recipe and may run in the author's session), or a person. Each finding is
   fixed in the lot's change or recorded as a reserve in the progress file; the lot's row there says who reviewed it
-  and what came of it.
+  and what came of it. Work outside a step has no progress file: its review goes in the message of its last change
+  (who reviewed, what was fixed, what was set aside and why). A reserve still open, from any review, also goes in
+  `docs/plan/roadmap.md`, under the step that will treat it, and leaves it when treated.
 * **CI minutes are counted while the repository is private**: run `cargo xtask ci` locally before any push, push
   only when the user asks, several changes at once rather than one by one. Documentation-only changes
   (`**.md`, `docs/`, `journal/`) do not run CI.
@@ -90,9 +92,11 @@ These rules hold the same with git or `jj`; only the commands differ.
   `jj bookmark create <name>`. `projects` there is a link to the main tree's (`ln -s ../home3d/projects`), ignored
   like it.
 * **Opening, pausing or closing a line is recorded on `master`**, in `PLAN.md`, section "In flight": the branch,
-  its working tree, the work, the areas it rewrites (crates, files), its state. A session on a line reads that table
-  first, from `master` (`git show master:PLAN.md`, or `jj file show -r master PLAN.md`): its own `PLAN.md` is the
-  line's.
+  its working tree, the work, the areas it rewrites (crates, files), its state. The main working tree records it
+  (the user, or the session working there), in the same step as creating or removing the line's working tree; a
+  line cannot commit on `master`, checked out elsewhere, and asks there for its row to change. A session on a line
+  reads that table first, from `master` (`git show master:PLAN.md`, or `jj file show -r master PLAN.md`): its own
+  `PLAN.md` is the line's.
 * **`master` has priority.** A line rebases onto `master` before landing, never the reverse; it resolves the
   conflicts, adopts the rules `master` gained meanwhile, and replays `cargo xtask ci` on its rebased tip.
 * **ADR numbers are settled on landing.** A line takes the next free number on `master`; if `master` took it
@@ -137,7 +141,7 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 
 ## Rules that are easy to break
 
-* **Personal data stays out of the repository, which will be public** (private for now). `projects/` holds the user's real house
+* **Personal data stays out of the repository, which is meant to be public.** `projects/` holds the user's real house
   (address, plans, photos) and is ignored by git. Nothing from it reaches a commit: no address, no dimensions or
   photos of the house in fixtures, docs or commit messages. Tests that need it skip when it is absent; committed
   test fixtures are synthetic. `cargo xtask arch` fails on any term of `projects/private-terms.txt` (UTF-8, one
@@ -161,7 +165,8 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
   storage buffers.
 * **What differs between native and web goes through `h3d_app::platform::Platform`** (journal/D-002, R3): the UI
   asks for capabilities rather than testing `cfg(target_arch)`, which stays in `platform.rs`, `stats.rs`'s clock
-  and `main.rs` (`cargo xtask arch` checks it). A native-only feature may add, never be required to read or edit a project.
+  and `main.rs` (`cargo xtask arch` checks it). A native-only feature may add, never be required to read or edit a
+  project.
 * **UI tests see what accessibility sees**: `egui_kittest` finds widgets by label. Text a test must find is a
   widget (`Label`), not painted text.
 

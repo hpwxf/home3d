@@ -14,6 +14,7 @@ translation always gives the same word. A new term goes here when an entry first
 | parallel line | ligne parallèle | a branch worked on in its own working tree (git worktree, `jj` workspace), landing on `master` by rebase |
 | working tree | arbre de travail | a checkout of the repository on disk; several may share one repository |
 | acceptance test | test d'acceptation | a test that checks one "Done when" criterion of a lot, written before the code |
+| reserve | réserve | a review finding neither fixed nor dismissed: recorded, with its reason, until a later lot treats it |
 | review | revue | a reading of a lot's diff by someone with no part in it, before the lot closes (`docs/plan/review.md`) |
 | in flight | en cours | the parallel lines open, listed in `PLAN.md` |
 

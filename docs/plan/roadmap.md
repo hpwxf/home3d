@@ -1,6 +1,7 @@
 # Roadmap
 
-The steps after step 0, in more detail than `PLAN.md`, and the open questions. A step gets its own plan
+The steps after step 0, in more detail than `PLAN.md`, the open questions, and the reserves still open from
+reviews, under the step that will treat them (`AGENTS.md`). A step gets its own plan
 (`docs/plan/etape-N-*.md`) when it opens.
 
 ## Steps

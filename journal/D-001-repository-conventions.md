@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-001 |
-| **Date** | 2026-12-07 ([R3](#r3)) |
+| **Date** | 2026-12-07 ([R4](#r4)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work; R3: the change adding acceptance tests and reviews |
+| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work; R3: the change adding acceptance tests and reviews; R4: the last review fix of that series |
 | **Relations** | follows `../Alambic` journal/D-001, with the deviations listed in field 4; D-006 (the checks the definition of done gained) |
 
 ## 1. Context
@@ -17,8 +17,11 @@ the rules and the reasons": a slim plan, a journal of decisions, a single agent 
 rules, to use `jj` rather than plain git, and to write the documentation and the code in English while the
 conversation stays in French.
 
-Several agents now work at once, each on its own branch in its own working tree; two of them took the same ADR number within a
-minute, and both rewrote the same file ([R2](#r2)).
+Ignoring `projects/` keeps the user's file out of the repository, not what a session copies from it into a
+fixture, a doc or a commit message; the rule relied on each session's vigilance ([R1](#r1)).
+
+Several agents now work at once, each on its own branch in its own working tree; two of them took the same ADR
+number within a minute, and both rewrote the same file ([R2](#r2)).
 
 A lot's "Done when" was prose that the agent who wrote the code checked and reported; nothing replayed it, and no
 one else read the lot before it closed ([R3](#r3)).
@@ -44,6 +47,11 @@ one else read the lot before it closed ([R3](#r3)).
 
 * plain git;
 * `jj` colocated with git (`.jj/` next to `.git/`).
+
+**Guarding personal data** ([R1](#r1)):
+
+* `projects/` ignored, the rest left to review;
+* also a check in the definition of done against an ignored list of the user's terms.
 
 **Parallel work** ([R2](#r2)):
 
@@ -86,7 +94,8 @@ using git alone sees nothing of `jj`. One change per lot.
 
 **Parallel work** ([R2](#r2)): a parallel line is a branch in its own working tree (a git worktree or a `jj`
 workspace: the rules do not depend on the tool). Opening, pausing or closing
-one is recorded on `master` in `PLAN.md`, section "In flight", with the areas it rewrites. `master` has priority: a
+one is recorded on `master` in `PLAN.md`, section "In flight", with the areas it rewrites, by the main working tree
+([R4](#r4)). `master` has priority: a
 line rebases onto it before landing and adopts its rules. An ADR number is final on landing; a line whose number
 `master` took renumbers its entry. Decisions shared between agents go in the repository.
 
@@ -100,7 +109,8 @@ the export.
 
 **Acceptance and review** ([R3](#r3)): each lot's "Done when" names, per criterion, its test or its check; the tests
 are written first and seen failing. Before a lot closes, someone with no part in it reviews its diff following
-`docs/plan/review.md`; findings are fixed or recorded as reserves in the progress file.
+`docs/plan/review.md`; findings are fixed or recorded as reserves in the progress file. Work outside a step records
+its review in the message of its last change; a reserve still open also goes in `docs/plan/roadmap.md` ([R4](#r4)).
 
 **Definition of done:** a lot is done when its acceptance tests pass, it has been reviewed ([R3](#r3)), and
 `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features --no-deps -- -D warnings`,
@@ -164,10 +174,10 @@ when the list is absent, as on CI.
 <a id="r2"></a>
 ### R2 — 2026-12-07
 
-Parallel work, the same with git or `jj`. A second working tree (`step-2`) took the ADR number D-006 a minute before `master` did, coordinated
-by no shared record. Lines are now recorded on `master` (`PLAN.md`, "In flight"), `master` has priority, ADR
-numbers are settled on landing, and decisions shared between agents live in the repository. `projects` is ignored
-also as a link, for a secondary working tree.
+Parallel work, the same with git or `jj`. A second working tree (`step-2`) took the ADR number D-006 a minute
+before `master` did, coordinated by no shared record. Lines are now recorded on `master` (`PLAN.md`, "In flight"),
+`master` has priority, ADR numbers are settled on landing, and decisions shared between agents live in the
+repository. `projects` is ignored also as a link, for a secondary working tree.
 
 <a id="r3"></a>
 ### R3 — 2026-12-07
@@ -175,3 +185,10 @@ also as a link, for a secondary working tree.
 Acceptance tests and reviews. Each lot's "Done when" names its test or its check per criterion, the tests written
 first and seen failing; before a lot closes, someone with no part in it reviews its diff with the brief of
 `docs/plan/review.md`. Both join the definition of done.
+
+<a id="r4"></a>
+### R4 — 2026-12-07
+
+After the review of the series R1 to R3 belong to: the main working tree records the lines in flight, since a line
+cannot commit on `master`; work outside a step records its review in its last change's message, and open reserves
+go in the roadmap rather than a file of their own; R1 gets its context and options.
