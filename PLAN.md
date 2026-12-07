@@ -45,8 +45,10 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 Parallel lines (`AGENTS.md`, "Parallel work"): one row per open line, removed when it lands or is abandoned.
 
-None.
+| Branch | Work | Areas it rewrites | State |
+|---|---|---|---|
+| `step-3` | step 3, the 3D view: its plan, lots 3a–3j | `h3d-core` (a 3D module beside `plan/`), `h3d-lh3d` (door, window and roof window meshes, materials), `h3d-app` (`render.rs`, `camera.rs`, the 3D view, underlays) | open, on `master` since `step-2` landed |
 
 ## Pending lots
 
-Step 3 is not opened yet: its plan (`docs/plan/etape-3-*.md`) comes first, from `docs/plan/roadmap.md`.
+Step 3 runs on the `step-3` line (above); its plan and pending lots live there until it lands.
