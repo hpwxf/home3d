@@ -122,8 +122,10 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 
 * Edition 2024; MSRV equal to the pinned toolchain (`rust-version` in the root `Cargo.toml`).
 * Workspace lints in the root `Cargo.toml` (`clippy::pedantic` warn, `missing_debug_implementations`,
-  `unreachable_pub`, `rust_2018_idioms`); every crate opts in with `[lints] workspace = true`. Only
-  `module_name_repetitions` is allowed workspace-wide; any other `#[allow]` is narrowly scoped with a one-line
-  justification. Prefer restructuring to allowing.
-* Doc comments explain **why**, not what; every `pub` item has one.
+  `missing_docs`, `unreachable_pub`, `rust_2018_idioms`, `unsafe_code` forbidden); every crate opts in with
+  `[lints] workspace = true`. Only `module_name_repetitions` is allowed workspace-wide (journal/D-006).
+* A lint is silenced on the narrowest item, with `#[expect(lint, reason = "…")]`: an expectation that no longer
+  holds fails, an `allow` would outlive its cause. `#[allow(lint, reason = "…")]` only where an expectation cannot
+  hold (a module shared by several test files). A missing `reason` fails clippy. Prefer restructuring to silencing.
+* Doc comments explain **why**, not what; every `pub` item has one (`missing_docs`).
 * Prefer real types to aliases of primitives (a length, an angle, an identifier gets a newtype).

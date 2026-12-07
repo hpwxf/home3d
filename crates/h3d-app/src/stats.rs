@@ -27,7 +27,7 @@ impl FrameStats {
         if self.durations_ms.is_empty() {
             return 0.0;
         }
-        #[allow(clippy::cast_precision_loss)] // at most WINDOW frames
+        #[expect(clippy::cast_precision_loss, reason = "at most WINDOW frames")]
         let count = self.durations_ms.len() as f32;
         self.durations_ms.iter().sum::<f32>() / count
     }

@@ -178,8 +178,10 @@ impl Place {
 }
 
 #[cfg(test)]
-// The literals copy LH3D's text exactly, as it writes them.
-#[allow(clippy::unreadable_literal)]
+#[expect(
+    clippy::unreadable_literal,
+    reason = "the literals copy LH3D's text exactly, as it writes them"
+)]
 mod tests {
     use super::{contour, numbers, point3};
     use glam::DVec2;

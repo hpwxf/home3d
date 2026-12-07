@@ -62,8 +62,10 @@ impl App {
             self.first_frame_ms = Some(now);
         }
         if let Some(last) = self.last_frame_ms {
-            #[allow(clippy::cast_possible_truncation)]
-            // a frame lasts milliseconds, far inside f32
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a frame lasts milliseconds, far inside f32"
+            )]
             self.stats.push((now - last) as f32);
         }
         self.last_frame_ms = Some(now);
@@ -226,14 +228,17 @@ impl App {
         let high = plan.to_model(to_glam(rect.right_top() - rect.center()));
         let thin = Stroke::new(1.0, Color32::from_gray(228));
         let thick = Stroke::new(1.0, Color32::from_gray(200));
-        #[allow(clippy::cast_possible_truncation)] // a few hundred metres at most
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a few hundred metres at most"
+        )]
         let (x_range, y_range) = (
             (low.x.floor() as i32)..=(high.x.ceil() as i32),
             (low.y.floor() as i32)..=(high.y.ceil() as i32),
         );
         for x in x_range {
             let stroke = if x % 5 == 0 { thick } else { thin };
-            #[allow(clippy::cast_precision_loss)] // small integers
+            #[expect(clippy::cast_precision_loss, reason = "small integers")]
             let x = x as f32;
             painter.line_segment(
                 [to_pos(Vec2::new(x, low.y)), to_pos(Vec2::new(x, high.y))],
@@ -242,7 +247,7 @@ impl App {
         }
         for y in y_range {
             let stroke = if y % 5 == 0 { thick } else { thin };
-            #[allow(clippy::cast_precision_loss)] // small integers
+            #[expect(clippy::cast_precision_loss, reason = "small integers")]
             let y = y as f32;
             painter.line_segment(
                 [to_pos(Vec2::new(low.x, y)), to_pos(Vec2::new(high.x, y))],

@@ -34,14 +34,19 @@ web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElemen
 
 [workspace.lints.rust]
 missing_debug_implementations = "warn"
+missing_docs = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }
 unreachable_pub = "warn"
+# No crate needs it; a future one that does says why in its own [lints] (journal/D-006).
+unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 # Type names repeating their module (`model::ModelError`) read better at the
 # use site than the alternatives; the only pedantic lint allowed workspace-wide.
 module_name_repetitions = "allow"
+# A silenced lint says why; `#[expect]` rather than `#[allow]` so a stale one fails (journal/D-006).
+allow_attributes_without_reason = "warn"
 
 # The browser build (`cargo xtask web`): size matters more than build time.
 [profile.web]

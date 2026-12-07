@@ -1,7 +1,11 @@
 //! Shared by the importer's tests: the synthetic fixture zipped as a `.lhzd`, and the user's real project when it is
 //! present (never committed, `AGENTS.md`).
 
-#![allow(dead_code, unreachable_pub)] // each test file uses part of this module
+#![allow(
+    dead_code,
+    unreachable_pub,
+    reason = "each test file uses part of this module: an expectation would fail in some of them"
+)]
 
 use std::io::{Cursor, Write as _};
 use std::path::{Path, PathBuf};

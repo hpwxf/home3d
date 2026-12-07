@@ -600,7 +600,10 @@ impl Importer<'_> {
                 guid(node)?
             )));
         };
-        #[allow(clippy::cast_possible_truncation)] // a small code written as a number
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a small code written as a number"
+        )]
         let code = *kind as i32;
         let kind = match code {
             0 if *value > 0.0 => RoofSideKind::Slope {
@@ -716,14 +719,20 @@ impl ItemTransform {
                 let placed = (plan.extend(scaled.z) + self.location) * object_scale;
                 min = min.min(placed);
                 max = max.max(placed);
-                #[allow(clippy::cast_possible_truncation)] // back to the mesh's own precision
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "back to the mesh's own precision"
+                )]
                 {
                     *p = [placed.x as f32, placed.y as f32, placed.z as f32];
                 }
             }
             for n in part.normals.iter_mut().flatten() {
                 let plan = turn.rotate(DVec2::new(f64::from(n[0]), f64::from(n[1])));
-                #[allow(clippy::cast_possible_truncation)] // back to the mesh's own precision
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "back to the mesh's own precision"
+                )]
                 {
                     *n = [plan.x as f32, plan.y as f32, n[2]];
                 }
