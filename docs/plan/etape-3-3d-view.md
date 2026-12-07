@@ -26,7 +26,6 @@ Read-only: editing is step 4.
 
 | Lot | Content | Done when |
 |---|---|---|
-| **3a** | ADR **D-008, 3D geometry and rendering**: what the core derives for 3D (a level's meshes: positions, normals, triangles, tagged by element and by surface for a material), independent of `wgpu`; how walls are built from their footprints and cut by openings; how meshes in the bundle and in our library are read (`gltf` or our own reader, after a spike: the wasm size it costs); the renderer's pipeline (lit triangles, depth, multisampling, within WebGL2); picking by a ray in the core; the walk camera; which storeys show | entry adopted, first file of the lot's change; the spike's figures in it; reviewed against this row |
 | **3b** | **the house's mass** (lot 2h, carried): walls extruded from their joined footprints between the floor and their sloping top, floor slabs with their slab openings, per storey at its elevation; the 3D view draws them lit, the storeys up to the one chosen in the side panel | tests in the core's 3D module: `every_wall_is_a_closed_mesh` (each edge shared by two triangles, outward normals), `a_wall_holds_its_footprint_times_its_height` (volume; property test over walls and joins), `a_slab_per_storey_with_its_voids`, `storeys_stand_at_their_elevation`; `h3d-app/tests/app.rs`: `the_3d_view_draws_the_sample_house` (triangles handed to the renderer, counted); the user's project by eye, native and on the iPad, recorded in the progress file |
 | **3c** | **openings cut**: each wall's faces less its openings, the reveals (jambs, sill, head) closing the hole; an opening that overruns its wall's end (the reserve from 2c) | `an_opening_takes_its_volume_out_of_its_wall` (closed mesh, volume less the opening's; property test over positions along the wall), `a_door_cuts_down_to_the_floor`, `an_opening_past_the_wall_end_is_clipped`; the user's project by eye against LH3D's 3D view, recorded |
 | **3d** | **roofs and floors**: roofs from their imported faces (planar polygons, concave ones triangulated in their plane, both sides); rooms' floors as surfaces on their slab; ceilings under the slab above | `a_roof_face_is_triangulated_in_its_plane` (area kept, normal against the face's), `every_imported_face_is_drawn`, `a_room_has_its_floor`; the user's roofs by eye against LH3D, recorded |
@@ -46,8 +45,8 @@ user to check on the iPad.
 * **Joined footprints that are not plain shapes** (step 2: some walls' own footprints irregular where LH3D's long
   mitres apply, their union right): a wall extruded alone may show slivers. Mitigation: build walls from their own
   footprints (closed meshes, measurable) and list the irregular ones; the cleanup of imported walls stays at step 4.
-* **Openings past their wall**: an opening placed on a joined corner overruns its own wall; clipped to the wall's
-  footprint (3c), as a single wall cannot cut its neighbour.
+* **Openings past their wall**: an opening placed on a joined corner overruns its own wall; clipped to the
+  stretch of axis both of its wall's faces cover (3c, D-008), as a single wall cannot cut its neighbour.
 * **Mesh size on the iPad**: furniture meshes may hold far more triangles than the house; measured at 3e and 3i,
   with a level of detail or a merge per material if 60 fps does not hold.
 * **WebGL2**: no compute, no storage buffers, 16 uniform buffers at most, multisampling only on render targets;

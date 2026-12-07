@@ -63,3 +63,8 @@ translation always gives the same word. A new term goes here when an entry first
 | pole of inaccessibility | pôle d'inaccessibilité | the point inside a polygon farthest from its outline, where a room's label goes |
 | layer (of a drawing) | couche | a family of primitives shown or hidden together: walls, rooms, dimensions… (not an underlay, « calque ») |
 | reference object | objet de référence | an object placed to size a space (the car in the garage) |
+| reveal | embrasure | the faces of a wall around an opening, across its thickness: jambs, sill and head (D-008) |
+| sill, head | appui, linteau | the bottom and the top of an opening |
+| solid | solide | an element in 3D, as meshes derived from the model; closed for walls and slabs (D-008) |
+| surface (of a solid) | surface | what a part of a solid is (a wall's face, a reveal, a slab, a roof…), for its colour (D-008) |
+| orbit camera, walk camera | caméra orbitale, caméra de visite | turning round the house from outside; walking at eye height through it (D-008) |
