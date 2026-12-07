@@ -127,6 +127,7 @@ fn segments_meet((a, b): (DVec2, DVec2), (c, d): (DVec2, DVec2)) -> bool {
 mod tests {
     use super::Polygon;
     use glam::DVec2;
+    use proptest::prelude::*;
 
     fn square() -> Polygon {
         Polygon::rectangle(DVec2::ZERO, DVec2::new(4.0, 3.0))
@@ -174,5 +175,48 @@ mod tests {
     fn bounds_hold_every_point() {
         let (min, max) = square().translated(DVec2::new(-1.0, 2.0)).bounds().unwrap();
         assert_eq!((min, max), (DVec2::new(-1.0, 2.0), DVec2::new(3.0, 5.0)));
+    }
+
+    /// A point on a site of a few hundred metres, the scale the model works at (journal/D-005).
+    fn point() -> impl Strategy<Value = DVec2> {
+        (-100.0..100.0_f64, -100.0..100.0_f64).prop_map(|(x, y)| DVec2::new(x, y))
+    }
+
+    fn polygon() -> impl Strategy<Value = Polygon> {
+        proptest::collection::vec(point(), 3..12).prop_map(Polygon::new)
+    }
+
+    proptest! {
+        #[test]
+        fn moving_a_polygon_keeps_its_area(polygon in polygon(), offset in point()) {
+            let moved = polygon.translated(offset);
+            let tolerance = 1e-9 * (1.0 + polygon.area());
+            prop_assert!((moved.signed_area() - polygon.signed_area()).abs() <= tolerance);
+        }
+
+        #[test]
+        fn reversing_a_polygon_flips_its_signed_area(polygon in polygon()) {
+            let reversed = Polygon::new(polygon.points().iter().rev().copied().collect());
+            let tolerance = 1e-9 * (1.0 + polygon.area());
+            prop_assert!((reversed.signed_area() + polygon.signed_area()).abs() <= tolerance);
+        }
+
+        #[test]
+        fn a_rectangle_is_simple_and_has_its_area(min in point(), width in 0.01..50.0_f64, depth in 0.01..50.0_f64) {
+            let rectangle = Polygon::rectangle(min, DVec2::new(width, depth));
+            prop_assert!(rectangle.is_simple());
+            prop_assert!((rectangle.area() - width * depth).abs() <= 1e-9 * width * depth);
+        }
+
+        #[test]
+        #[expect(clippy::float_cmp, reason = "bounds are taken from the points, so an extreme equals one exactly")]
+        fn bounds_hold_every_point_and_touch_the_extremes(polygon in polygon()) {
+            let (min, max) = polygon.bounds().unwrap();
+            for point in polygon.points() {
+                prop_assert!(point.cmpge(min).all() && point.cmple(max).all());
+            }
+            prop_assert!(polygon.points().iter().any(|point| point.x == min.x));
+            prop_assert!(polygon.points().iter().any(|point| point.y == max.y));
+        }
     }
 }

@@ -141,4 +141,26 @@ mod tests {
     fn units_serialise_as_bare_numbers() {
         assert_eq!(serde_json::to_string(&Length::metres(2.5)).unwrap(), "2.5");
     }
+
+    proptest::proptest! {
+        #[test]
+        fn millimetres_are_thousandths_of_metres(mm in -1.0e6..1.0e6_f64) {
+            let metres = Length::millimetres(mm).in_metres();
+            proptest::prop_assert!((metres * 1000.0 - mm).abs() <= 1e-9 * mm.abs().max(1.0));
+        }
+
+        #[test]
+        fn a_length_reads_back_exactly(metres in proptest::num::f64::NORMAL | proptest::num::f64::ZERO) {
+            let length = Length::metres(metres);
+            let json = serde_json::to_string(&length).unwrap();
+            proptest::prop_assert_eq!(serde_json::from_str::<Length>(&json).unwrap(), length);
+        }
+
+        #[test]
+        fn degrees_and_radians_agree(degrees in -720.0..720.0_f64) {
+            let angle = Angle::degrees(degrees);
+            proptest::prop_assert!((angle.in_degrees() - degrees).abs() < 1e-9);
+            proptest::prop_assert!((angle.in_radians() - degrees.to_radians()).abs() < 1e-12);
+        }
+    }
 }

@@ -19,6 +19,7 @@ h3d-lh3d.workspace = true
 clap.workspace = true
 
 [dev-dependencies]
+insta.workspace = true
 zip.workspace = true
 
 [lints]

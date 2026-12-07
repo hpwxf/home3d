@@ -32,3 +32,63 @@ fn an_empty_level_still_draws() {
     );
     assert!(svg.contains("nothing: empty"));
 }
+
+/// The whole drawing, reviewed as a diff when it changes (journal/D-006). The underlay's bytes are left out (their
+/// presence is checked above), and numbers are rounded to the micrometre: `sin` and `cos` may differ in the last
+/// bit between the macOS and Linux maths libraries, and CI runs on Linux.
+#[test]
+fn the_ground_floor_drawing() {
+    let imported = import(&Lh3dFile::read(&common::fixture_lhzd()).unwrap()).unwrap();
+    let level = &imported.bundle.project.storeys[0].level;
+    let svg = debug_svg::level(&imported.bundle, level, "Ground floor");
+    insta::assert_snapshot!(rounded(&without_embedded_data(&svg)));
+}
+
+/// `svg` with each `data:…;base64,…` payload replaced by `…`.
+fn without_embedded_data(svg: &str) -> String {
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(start) = rest.find(";base64,") {
+        let payload = start + ";base64,".len();
+        out.push_str(&rest[..payload]);
+        out.push('…');
+        let end = rest[payload..]
+            .find('"')
+            .map_or(rest.len(), |end| payload + end);
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `text` with every number of more than six decimals rounded to six, trailing zeros dropped; labels such as
+/// `8.00 m` keep their own format.
+fn rounded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(|c: char| c.is_ascii_digit() || c == '-') {
+        out.push_str(&rest[..start]);
+        let token = &rest[start..];
+        let end = token
+            .char_indices()
+            .skip(1)
+            .find(|&(_, c)| !(c.is_ascii_digit() || c == '.'))
+            .map_or(token.len(), |(end, _)| end);
+        let number = &token[..end];
+        match number.parse::<f64>() {
+            Ok(value)
+                if number
+                    .split_once('.')
+                    .is_some_and(|(_, decimals)| decimals.len() > 6) =>
+            {
+                let fixed = format!("{value:.6}");
+                let fixed = fixed.trim_end_matches('0').trim_end_matches('.');
+                out.push_str(if fixed == "-0" { "0" } else { fixed });
+            }
+            _ => out.push_str(number),
+        }
+        rest = &token[end..];
+    }
+    out.push_str(rest);
+    out
+}

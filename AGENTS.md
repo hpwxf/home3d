@@ -137,6 +137,18 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 * Doc comments explain **why**, not what; every `pub` item has one (`missing_docs`).
 * Prefer real types to aliases of primitives (a length, an angle, an identifier gets a newtype).
 
+## Tests
+
+* Unit tests in a `mod tests` at the end of the file; tests of a crate's public behaviour in its `tests/`;
+  fixtures synthetic (`h3d_core::sample`, `crates/h3d-lh3d/tests/fixtures/`), never from `projects/`.
+* **`proptest`** for invariants of geometry and numbers (an area survives a translation, a length reads back
+  exactly): generators at the model's scale, tolerances relative. A failure writes `proptest-regressions/`, committed
+  with the fix.
+* **`insta`** for text outputs too long to assert by hand (SVG, reports, `home3d info`): snapshots in
+  `tests/snapshots/`, committed and reviewed as diffs (`cargo insta review`, or `INSTA_UPDATE=always cargo test`
+  then read `jj diff`). Strip from a snapshot what home3d does not decide (a compressed size, embedded bytes,
+  last-bit float noise between platforms); never put personal data in one.
+
 ## Errors
 
 * **Libraries** (`h3d-core`, `h3d-lh3d`) expose `thiserror` enums, never `anyhow`: a caller can match on them.

@@ -104,6 +104,8 @@ fn info_describes_a_bundle() {
         text.contains("Ground floor") && text.contains("4 walls"),
         "{text}"
     );
+    // Sizes depend on the zip library's compression, not on home3d: left out of the snapshot.
+    insta::assert_snapshot!(without_sizes(&text));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -119,4 +121,15 @@ fn mistakes_are_errors() {
     assert!(!home3d(&dir, &["import", "missing.lhzd"]).status.success());
     assert_eq!(files(&dir), ["house.lhzd"]);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `text` with every `(N KiB)` replaced by `(… KiB)`.
+fn without_sizes(text: &str) -> String {
+    text.lines()
+        .map(|line| match (line.rfind('('), line.strip_suffix(" KiB)")) {
+            (Some(open), Some(_)) => format!("{}(… KiB)", &line[..open]),
+            _ => line.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }

@@ -10,6 +10,10 @@ target/
 *.blend1
 *.blend2
 
+# insta writes these when a snapshot differs; `cargo insta review` accepts or rejects them.
+*.snap.new
+*.pending-snap
+
 # IDE
 .idea
 .vscode

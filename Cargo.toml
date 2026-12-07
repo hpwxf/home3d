@@ -22,6 +22,8 @@ eframe = { version = "0.38", default-features = false, features = ["wgpu", "defa
 egui_kittest = { version = "0.38", features = ["eframe"] }
 bytemuck = { version = "1", features = ["derive"] }
 glam = { version = "0.34", features = ["serde"] }
+insta = "1"
+proptest = "1"
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a project read back holds the very same numbers it was saved with.
 serde_json = { version = "1", features = ["float_roundtrip"] }

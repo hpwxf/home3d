@@ -1,0 +1,8 @@
+---
+source: crates/h3d-cli/tests/cli.rs
+expression: without_sizes(&text)
+---
+house (… KiB)
+  site: 1 walls, 0 openings, 0 rooms, 0 roofs, 0 measurements, 0 underlays, 1 objects
+  Ground floor (elevation 0.00 m, height 2.70 m): 4 walls, 3 openings, 1 rooms, 1 roofs, 1 measurements, 0 underlays, 0 objects
+  files: 0 (… KiB)
