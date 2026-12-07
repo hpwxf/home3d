@@ -18,8 +18,20 @@ use crate::stats::{self, FrameStats};
 /// Where the views look first: the origin, until a project gives them a house.
 const HOME: Vec2 = Vec2::ZERO;
 
-/// How close a tap must come to a line to select it, points.
+/// How close a click must come to an element to select it, points.
 const TAP_TOLERANCE: f32 = 8.0;
+
+/// How close a finger must come: a fingertip covers about a third of an inch, 24 points (lot 2g).
+const TOUCH_TOLERANCE: f32 = 12.0;
+
+/// The tolerance of a tap, by what tapped.
+fn tap_tolerance(touch: bool) -> f32 {
+    if touch {
+        TOUCH_TOLERANCE
+    } else {
+        TAP_TOLERANCE
+    }
+}
 
 /// How strongly the site shows under a storey.
 const SITE_UNDER: f32 = 0.35;
@@ -111,6 +123,7 @@ impl App {
     }
 
     fn time_frame(&mut self) {
+        self.textures.new_frame();
         let now = stats::since_start_ms();
         if self.first_frame_ms.is_none() {
             self.first_frame_ms = Some(now);
@@ -367,6 +380,22 @@ impl App {
                 self.stats = FrameStats::default();
                 self.last_frame_ms = None;
             }
+            // The underlays as the GPU holds them (lot 2g): their size, the GPU's limit, how long each took.
+            let limit = ui.input(|input| input.max_texture_side);
+            ui.label(format!(
+                "Underlays: {} read, GPU limit {limit} px",
+                self.textures.report.len()
+            ));
+            for decoded in &self.textures.report {
+                let Some(([w, h], [uw, uh])) = decoded.sizes else {
+                    ui.label(format!("  {}: cannot be decoded", decoded.file));
+                    continue;
+                };
+                ui.label(format!(
+                    "  {w}×{h} px, on the GPU {uw}×{uh}, {:.0} ms",
+                    decoded.milliseconds
+                ));
+            }
             let capabilities = self.platform.capabilities();
             let yes_no = |value: bool| if value { "yes" } else { "no" };
             ui.label(format!("Files: {}", yes_no(capabilities.file_system)));
@@ -461,7 +490,14 @@ impl App {
             && let Some(pos) = response.interact_pointer_pos()
         {
             let point = plan.to_model(to_glam(pos - rect.center())).as_dvec2();
-            let tolerance = f64::from(TAP_TOLERANCE / plan.scale);
+            let touch = ui.input(|input| {
+                input.any_touches()
+                    || input
+                        .events
+                        .iter()
+                        .any(|event| matches!(event, egui::Event::Touch { .. }))
+            });
+            let tolerance = f64::from(tap_tolerance(touch) / plan.scale);
             let layers = &self.layers;
             self.selected = self.plans.as_ref().and_then(|plans| {
                 plans

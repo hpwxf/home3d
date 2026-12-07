@@ -20,7 +20,6 @@ names and areas, dimension lines, objects, the scanned underlay aligned beneath,
 
 | Lot | Content | Done when |
 |---|---|---|
-| **2g** | **on the iPad**: the user's `.lhzd` opened in Safari (a reserve from 2e); the user's project drawn at 60 fps, underlay textures within the GPU's limit (downscaled at load since 2f), with mipmaps and decoded off the frame; the tap's tolerance for a finger (8 points at 2f); measurements recorded | on the iPad, the user's project: frame times (the app's stats) and underlay texture sizes recorded in the progress file; 60 fps held |
 | **2h** | *optional*: the 3D view shows the house's mass until step 3: walls extruded from their joined footprints, floor slabs, per storey | an `h3d-core` test: a level's mass has a closed mesh per wall and a slab per storey; with a project open, the 3D view checked by eye, native and on the iPad, recorded in the progress file |
 
 Each lot starts from the tests named in its row, run once failing, and is reviewed by a fresh context before it

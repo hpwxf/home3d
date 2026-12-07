@@ -113,6 +113,18 @@ fn diagnostics_list_the_platform_capabilities() {
 }
 
 #[test]
+fn diagnostics_show_the_underlays_decoded() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    // The site's underlay draws under the ground floor: decoded once on screen.
+    harness.get_by_label("Diagnostics").click();
+    harness.run();
+    harness.get_by_label_contains("Underlays: 1 read, GPU limit");
+    harness.get_by_label_contains("16×16 px, on the GPU 16×16");
+}
+
+#[test]
 fn reset_views_is_a_button() {
     let mut harness = harness(Capabilities::default());
     harness.get_by_label("Reset views").click();
@@ -344,6 +356,35 @@ fn tap(harness: &mut Harness<'static, App>, pos: egui::Pos2) {
     }
 }
 
+/// A tap at `pos`, by a finger when `touch`: the touch events come with the pointer's, as a browser sends them.
+fn tap_by(harness: &mut Harness<'static, App>, pos: egui::Pos2, touch: bool) {
+    for (pressed, phase) in [
+        (true, egui::TouchPhase::Start),
+        (false, egui::TouchPhase::End),
+    ] {
+        if touch {
+            harness.input_mut().events.push(egui::Event::Touch {
+                device_id: egui::TouchDeviceId(0),
+                id: egui::TouchId(0),
+                phase,
+                pos,
+                force: None,
+            });
+        }
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(pos));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+        harness.run();
+    }
+}
+
 /// The middle of the plan view: the right half of what the side panel leaves, the window being wider than high.
 fn plan_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
     let screen = harness.ctx.content_rect();
@@ -351,6 +392,27 @@ fn plan_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
         screen.right() - (screen.width() - 248.0) / 4.0,
         screen.center().y + 12.0,
     )
+}
+
+#[test]
+fn a_finger_selects_a_wall_from_further_than_a_mouse() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let wall_at = |harness: &mut Harness<'static, App>, pos, touch| {
+        tap_by(harness, pos, touch);
+        harness.query_by_label("Wall").is_some()
+    };
+    // From the plan's centre, in a room, leftwards: the first point where a click selects a wall.
+    let centre = plan_centre(&harness);
+    let reach = (0..400)
+        .map(|step| centre - egui::vec2(f32::from(u16::try_from(step).unwrap()), 0.0))
+        .find(|&pos| wall_at(&mut harness, pos, false))
+        .expect("a wall left of the centre");
+    // 3 points back into the room: beyond a click's reach, within a finger's.
+    let beyond = reach + egui::vec2(3.0, 0.0);
+    assert!(!wall_at(&mut harness, beyond, false));
+    assert!(wall_at(&mut harness, beyond, true));
 }
 
 #[test]

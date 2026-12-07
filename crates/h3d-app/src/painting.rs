@@ -68,48 +68,106 @@ fn style(layer: Layer) -> Style {
 /// The selected element's colour, over its own.
 const SELECTED: Color32 = Color32::from_rgb(255, 140, 0);
 
-/// Underlay pictures as textures, decoded once, by their path in the bundle; `None` when one cannot be decoded.
+/// Underlay pictures as textures, decoded once, by their path in the bundle; `None` when one cannot be decoded. One
+/// picture is decoded per frame at most, so that a storey of several scans spreads their decoding over as many
+/// frames rather than one long stall (lot 2g).
 #[derive(Default)]
-pub(crate) struct Textures(BTreeMap<String, Option<TextureHandle>>);
+pub(crate) struct Textures {
+    loaded: BTreeMap<String, Option<TextureHandle>>,
+    /// Whether a picture was decoded since the frame began.
+    decoded_this_frame: bool,
+    /// What each picture became, in the order decoded, for the diagnostics.
+    pub(crate) report: Vec<Decoded>,
+}
+
+/// A picture of the bundle, decoded into a texture or not: its size in the file and on the GPU, and how long it
+/// took.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Decoded {
+    /// Its path in the bundle.
+    pub(crate) file: String,
+    /// Width and height in the file and sent to the GPU (no side beyond `max_texture_side`), pixels; `None` when it
+    /// is missing from the bundle or cannot be decoded.
+    pub(crate) sizes: Option<([u32; 2], [u32; 2])>,
+    /// The time decoding and downscaling took, milliseconds; the upload to the GPU comes later, in the renderer.
+    pub(crate) milliseconds: f64,
+}
 
 impl std::fmt::Debug for Textures {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_set().entries(self.0.keys()).finish()
+        f.debug_set().entries(self.loaded.keys()).finish()
     }
 }
 
 impl Textures {
-    /// The texture of `file`, decoded from `files` at first use, downscaled to what the GPU takes.
+    /// A new frame begins: one more picture may be decoded.
+    pub(crate) fn new_frame(&mut self) {
+        self.decoded_this_frame = false;
+    }
+
+    /// The texture of `file`, decoded from `files` at first use, downscaled to what the GPU takes; `None` while
+    /// waiting for its frame, or when it cannot be decoded. (No mipmaps: egui's renderer makes none; a reserve for
+    /// our own renderer, step 3.)
     fn get(
         &mut self,
         ctx: &egui::Context,
         files: &BTreeMap<String, Vec<u8>>,
         file: &str,
     ) -> Option<&TextureHandle> {
-        self.0
-            .entry(file.to_owned())
-            .or_insert_with(|| {
-                let bytes = files.get(file)?;
-                let picture = image::load_from_memory(bytes).ok()?;
-                let largest =
-                    u32::try_from(ctx.input(|input| input.max_texture_side)).unwrap_or(u32::MAX);
-                let picture = if picture.width().max(picture.height()) > largest {
-                    picture.resize(largest, largest, image::imageops::FilterType::Triangle)
-                } else {
-                    picture
-                };
-                let rgba = picture.to_rgba8();
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                let colours = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-                Some(ctx.load_texture(file, colours, egui::TextureOptions::LINEAR))
-            })
-            .as_ref()
+        if !self.loaded.contains_key(file) {
+            if self.decoded_this_frame {
+                ctx.request_repaint();
+                return None;
+            }
+            self.decoded_this_frame = true;
+            let begun = crate::stats::since_start_ms();
+            let texture = decode(ctx, files, file);
+            self.report.push(Decoded {
+                file: file.to_owned(),
+                sizes: texture
+                    .as_ref()
+                    .map(|(_, original, uploaded)| (*original, *uploaded)),
+                milliseconds: crate::stats::since_start_ms() - begun,
+            });
+            // Panels drawn earlier in this frame show it at the next.
+            ctx.request_repaint();
+            self.loaded
+                .insert(file.to_owned(), texture.map(|(handle, ..)| handle));
+        }
+        self.loaded.get(file)?.as_ref()
     }
 
     /// Forgets every texture, for another project.
     pub(crate) fn clear(&mut self) {
-        self.0.clear();
+        self.loaded.clear();
+        self.report.clear();
     }
+}
+
+/// A picture of `files` as a texture, its size in the file and on the GPU.
+fn decode(
+    ctx: &egui::Context,
+    files: &BTreeMap<String, Vec<u8>>,
+    file: &str,
+) -> Option<(TextureHandle, [u32; 2], [u32; 2])> {
+    let bytes = files.get(file)?;
+    let picture = image::load_from_memory(bytes).ok()?;
+    let original = [picture.width(), picture.height()];
+    let largest = u32::try_from(ctx.input(|input| input.max_texture_side)).unwrap_or(u32::MAX);
+    let picture = if picture.width().max(picture.height()) > largest {
+        picture.resize(largest, largest, image::imageops::FilterType::Triangle)
+    } else {
+        picture
+    };
+    let rgba = picture.to_rgba8();
+    let uploaded = [rgba.width(), rgba.height()];
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    let colours = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+    Some((
+        ctx.load_texture(file, colours, egui::TextureOptions::LINEAR),
+        original,
+        uploaded,
+    ))
 }
 
 /// What to paint and how.
@@ -327,5 +385,45 @@ impl Painting<'_> {
         }
         mesh.indices = vec![0, 1, 2, 0, 2, 3];
         self.painter.add(mesh);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use eframe::egui;
+
+    use super::Textures;
+
+    #[test]
+    fn one_picture_is_decoded_per_frame() {
+        let ctx = egui::Context::default();
+        let picture = h3d_core::sample::SITE_PLAN_PNG.to_vec();
+        let files: BTreeMap<String, Vec<u8>> = [
+            ("a.png".to_owned(), picture.clone()),
+            ("b.png".to_owned(), picture),
+        ]
+        .into();
+        let mut textures = Textures::default();
+        textures.new_frame();
+        assert!(textures.get(&ctx, &files, "a.png").is_some());
+        assert!(
+            textures.get(&ctx, &files, "b.png").is_none(),
+            "its turn is the next frame"
+        );
+        assert!(
+            textures.get(&ctx, &files, "a.png").is_some(),
+            "decoded already"
+        );
+        textures.new_frame();
+        assert!(textures.get(&ctx, &files, "b.png").is_some());
+        assert_eq!(textures.report.len(), 2);
+        assert_eq!(textures.report[0].sizes, Some(([16, 16], [16, 16])));
+        // A picture that is not one is listed too.
+        let broken: BTreeMap<String, Vec<u8>> = [("c.png".to_owned(), b"no".to_vec())].into();
+        textures.new_frame();
+        assert!(textures.get(&ctx, &broken, "c.png").is_none());
+        assert_eq!(textures.report[2].sizes, None);
     }
 }
