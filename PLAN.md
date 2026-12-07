@@ -42,10 +42,9 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ### Step 0 — foundation
 
-* **0d** — the app skeleton: done on the desktop ([etape-0](docs/plan/avancement/etape-0.md)). Left: opening it on
-  the iPad (`cargo xtask serve`); publishing over HTTPS (GitHub Pages) once the GitHub repository exists.
-* **0e** — Blender pipeline: `cargo xtask assets` drives Blender headless on a sample `.blend` + Python script and
-  exports `.glb`.
+* **0d** — the app skeleton: done and checked on macOS (native, Chrome) and the iPad
+  ([etape-0](docs/plan/avancement/etape-0.md)). Left: publishing over HTTPS (GitHub Pages), once the user has created
+  the GitHub repository and pushed, and CI's first run.
 
 Acceptance: definition of done green locally and in CI; the empty app runs in a desktop browser, natively, and on the
 tablet.

@@ -3,6 +3,7 @@
 //! Kept to the standard library: it runs before anything else builds, and every step is a plain command that a
 //! contributor can copy.
 
+mod assets;
 mod serve;
 mod web;
 
@@ -43,7 +44,8 @@ const USAGE: &str = "usage: cargo xtask <command>
 
   ci                  the definition of done (AGENTS.md), stops at the first failure
   web                 builds the app for the browser into dist/web/
-  serve [--port N]    builds, then serves dist/web/ to the local network (default port 8642)";
+  serve [--port N]    builds, then serves dist/web/ to the local network (default port 8642)
+  assets [<name>…]    exports the assets (all, or those named) with Blender, headless; rewrites assets/MANIFEST";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -61,6 +63,10 @@ fn main() -> ExitCode {
             .parse()
             .map_err(|_| format!("not a port: {port}"))
             .and_then(|port| web::build(&root).and_then(|dir| serve::run(&dir, port))),
+        ["assets", names @ ..] => {
+            let names: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
+            assets::build(&root, &names)
+        }
         _ => Err(USAGE.to_owned()),
     };
     match result {

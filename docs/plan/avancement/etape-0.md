@@ -8,11 +8,17 @@
 | — framing answers | its own change | the user's answers recorded: D-002 revised (R1), D-003 adopted, roadmap, README, MIT OR Apache-2.0 |
 | 0b — workspace and CI | its own change | Cargo workspace (toolchain 1.100.0, edition 2024, pedantic lints), placeholder `h3d-core`, `cargo xtask ci`, GitHub Actions; the wasm check added to the definition of done |
 | 0c — stack spike | `cbc7cb92` (spike), its own change (adoption) | the same scene in egui + own `wgpu` renderer and in Bevy + `bevy_egui`, measured on desktop, iPhone and iPad (below); D-002 adopted (R2): egui. `spikes/` removed; read it with `git show cbc7cb92:spikes/<path>` (the egui renderer and touch handling are the starting point of 0d) |
-| 0d — app skeleton | its own change | `h3d-app`: egui frame (top bar, side panel, 3D and plan views, stacked when taller than wide), our `wgpu` grid pipeline in a paint callback, the spike's touch gestures, diagnostics (first frame, frame times, capabilities); the `Platform` trait (D-002 R3); four headless UI tests with `egui_kittest`; `cargo xtask web` and `cargo xtask serve` (std-only HTTP server, LAN address printed); wasm clippy in the definition of done. Native (Metal) and Chrome (WebGPU) checked; the iPad and GitHub Pages pending |
+| 0d — app skeleton | its own change | `h3d-app`: egui frame (top bar, side panel, 3D and plan views, stacked when taller than wide), our `wgpu` grid pipeline in a paint callback, the spike's touch gestures, diagnostics (first frame, frame times, capabilities); the `Platform` trait (D-002 R3); four headless UI tests with `egui_kittest`; `cargo xtask web` and `cargo xtask serve` (std-only HTTP server, LAN address printed); wasm clippy in the definition of done. Checked by the user: native macOS, Chrome on macOS, the iPad over the local network. GitHub Pages pending |
+| 0e — asset pipeline | its own change | D-004 adopted; `assets/src/door/build.py` (a parametric interior door: frame, leaf, lever handles, materials `frame`, `leaf`, `handle`) and the shared `assets/src/_lib/h3d_assets.py`; `cargo xtask assets` runs Blender headless and rewrites `assets/MANIFEST`; a test (no Blender) fails when a source changed without a new export, or an export has no source |
 
 ## Measured
 
 * `cargo xtask ci` on the empty workspace (warm cache): every step under a second.
+
+### Lot 0e — asset pipeline (2026-12-07)
+
+* `cargo xtask assets` (the door), Blender 5.3.0 headless: 3 s; `door.glb` 16 KiB.
+* Two exports of the same source are byte-identical: the exporter is deterministic here.
 
 ### Lot 0d — app skeleton (2026-12-07)
 

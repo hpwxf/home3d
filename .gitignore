@@ -20,3 +20,6 @@ target/
 # Tool-specific agent files are local; AGENTS.md is the shared guide
 # (journal/D-001).
 /CLAUDE.md
+
+# Python bytecode, should a build script ever write it (assets/src/).
+__pycache__/
