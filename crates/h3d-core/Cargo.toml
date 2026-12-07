@@ -1,0 +1,12 @@
+[package]
+name = "h3d-core"
+description = "The UI-agnostic core of home3d: model, geometry and file formats"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

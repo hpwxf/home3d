@@ -11,8 +11,9 @@ Inspired by *Live Home 3D* (LH3D), whose existing project (`projects/*.lhzd`) mu
 and 3D views, the goals are: 2D plans for print, sections, technical networks (electricity, water, telecom,
 drainage…) and notes located in space, with photos.
 
-The project is at **step 0** (foundation): no code yet. The stack is *proposed*, not adopted
-(journal/D-002, D-003); do not write code that presumes it before the entry is adopted.
+The project is at **step 0** (foundation): a workspace with a placeholder core, no application yet. The UI and
+rendering stack is *proposed*, not adopted (journal/D-002); do not write code that presumes a framework before the
+lot-0c spike settles it.
 
 ## Where to read
 
@@ -42,15 +43,35 @@ The project is at **step 0** (foundation): no code yet. The stack is *proposed*,
 * **Measurements** (wasm size, frame times, import timings) go in `docs/plan/avancement/`, never here.
 * **Version control is `jj`, colocated with git** (`jj git init --colocate`): the repository stays a plain git
   repository for GitHub and for contributors who use git only. One `jj` change per lot, described in English.
+  The main branch (the `jj` bookmark) is **`master`**, never `main`; CI triggers on it.
 * **Definition of done**: a lot is done only when these pass locally (the exact commands CI will replay):
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --no-deps -- -D warnings
 cargo test --all-features
+cargo check --package h3d-core --target wasm32-unknown-unknown
 ```
 
-  The web build check is added to this list when step 0 creates it.
+  `cargo xtask ci` runs exactly these (`xtask/src/main.rs`, `CI_STEPS`), and `.github/workflows/ci.yml` replays
+  them one per step; a change to one changes all three.
+
+## Commands
+
+```sh
+cargo xtask ci                      # the definition of done, stops at the first failure
+cargo test -p h3d-core some_name    # one crate, one test
+```
+
+`cargo xtask` is an alias in `.cargo/config.toml`. The toolchain (1.100.0, with the `wasm32-unknown-unknown`
+target) is pinned in `rust-toolchain.toml`.
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `crates/h3d-core` | the UI-agnostic core (D-002); a placeholder until step 1 designs the model |
+| `xtask` | development automation, standard library only |
 
 ## Rules that are easy to break
 
@@ -67,8 +88,10 @@ cargo test --all-features
 
 ## Code style and lints
 
-* Edition 2024, toolchain pinned in `rust-toolchain.toml` once step 0 creates the workspace.
-* Workspace lints in the root `Cargo.toml` (`clippy::pedantic` warn, as in the sibling repository `../Alambic`);
-  any `#[allow]` is narrowly scoped with a one-line justification.
+* Edition 2024; MSRV equal to the pinned toolchain (`rust-version` in the root `Cargo.toml`).
+* Workspace lints in the root `Cargo.toml` (`clippy::pedantic` warn, `missing_debug_implementations`,
+  `unreachable_pub`, `rust_2018_idioms`); every crate opts in with `[lints] workspace = true`. Only
+  `module_name_repetitions` is allowed workspace-wide; any other `#[allow]` is narrowly scoped with a one-line
+  justification. Prefer restructuring to allowing.
 * Doc comments explain **why**, not what; every `pub` item has one.
 * Prefer real types to aliases of primitives (a length, an angle, an identifier gets a newtype).
