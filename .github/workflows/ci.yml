@@ -1,10 +1,19 @@
 name: CI
 
+# The repository is private for now and its Actions minutes are counted:
+# documentation-only changes do not run CI, and a newer push cancels the run
+# still going on the same branch.
 on:
   push:
     branches: [master]
+    paths-ignore: ["**.md", "docs/**", "journal/**", "LICENSE-*"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "journal/**", "LICENSE-*"]
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -15,6 +24,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       # eframe's windowing (winit, X11 and Wayland) needs these headers to

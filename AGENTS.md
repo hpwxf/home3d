@@ -57,6 +57,9 @@ cargo clippy --package h3d-core --package h3d-app --target wasm32-unknown-unknow
 
   `cargo xtask ci` runs exactly these (`xtask/src/main.rs`, `CI_STEPS`), and `.github/workflows/ci.yml` replays
   them one per step; a change to one changes all three.
+* **CI minutes are counted while the repository is private**: run `cargo xtask ci` locally before any push, push
+  only when the user asks, several changes at once rather than one by one. Documentation-only changes
+  (`**.md`, `docs/`, `journal/`) do not run CI.
 
 ## Commands
 
@@ -86,7 +89,7 @@ target) is pinned in `rust-toolchain.toml`. `cargo xtask web` needs the `wasm-bi
 
 ## Rules that are easy to break
 
-* **Personal data stays out of the repository, which is public.** `projects/` holds the user's real house
+* **Personal data stays out of the repository, which will be public** (private for now). `projects/` holds the user's real house
   (address, plans, photos) and is ignored by git. Nothing from it reaches a commit: no address, no dimensions or
   photos of the house in fixtures, docs or commit messages. Tests that need it skip when it is absent; committed
   test fixtures are synthetic.
