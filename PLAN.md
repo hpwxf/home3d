@@ -42,5 +42,7 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ### Step 1 — the model and the Live Home 3D import
 
-Plan: [etape-1-model-and-import.md](docs/plan/etape-1-model-and-import.md). Lots 1a (ADR D-005, the domain model)
-to 1h (the converter and a debug SVG per storey), all pending.
+Plan: [etape-1-model-and-import.md](docs/plan/etape-1-model-and-import.md); done so far:
+[etape-1](docs/plan/avancement/etape-1.md). Pending: 1b (the model in `h3d-core`), 1c (the bundle), 1d (reading the
+`.lhzd`), 1e (structure), 1f (measurements, underlays, compass), 1g (the reference object), 1h (the converter and a
+debug SVG per storey).

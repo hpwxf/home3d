@@ -1,0 +1,140 @@
+# D-005 — The domain model: levels of parametric elements, joins derived, imported shapes kept until we generate them
+
+| | |
+|---|---|
+| **Identifier** | D-005 |
+| **Date** | 2026-12-07 (initial, [R0](#r0)) |
+| **Author** | Pascal Havé |
+| **Status** | adopted |
+| **Changes** | lot 1a; the model's code at 1b |
+| **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
+
+## 1. Context
+
+Step 1 imports the user's house from Live Home 3D (LH3D) and keeps it in our own model. The user's priorities are the
+structure (storeys, walls, openings, rooms and their areas, roofs), the measurements, the underlays (scanned plans
+under the plan view) and one reference object, a car that sizes the garage. Later steps add plans and sections,
+technical networks and located notes, which will hang on the same elements.
+
+What LH3D stores (`docs/lh3d-format.md`), read on the user's project:
+
+* a site level (fences and low walls, the site underlay, the compass, objects) and a building whose storeys nest
+  their content, with positions relative to the storey;
+* walls as a start point, a direction, a length, a thickness centred on the axis, and three height control points
+  (a wall's top may slope); each wall lists its openings by GUID, and the corner points of its joins with its
+  neighbours, computed by LH3D;
+* openings as a contour in the wall's plane (width and height, possibly not rectangular) holding a door or window;
+* rooms as floor polygons (`RoomSlab`), whose area is the one LH3D displays; ceilings as separate polygons;
+* roofs as a contour with, per side, a kind (sloped, gable…), a pitch (as a cotangent), a thickness and an overhang,
+  plus the faces LH3D computed from them;
+* measurements as two points, each possibly bound to an element.
+
+## 2. Options considered
+
+**How the model is organised:**
+
+* a flat list of elements, each with its storey as an attribute;
+* **levels**, a site level and the storeys, each holding its elements, positions relative to the level's elevation;
+* an entity-component store (as an ECS).
+
+**Wall joins:**
+
+* stored: each wall references its neighbours at each end (as LH3D does), corners recomputed from them;
+* derived: neighbours found from geometry (coincident end points, an end on another wall's axis), nothing stored;
+* LH3D's corner points kept as data.
+
+**Rooms** (decided with the user on 2026-12-07):
+
+* a drawn polygon, as LH3D;
+* a region derived from the walls around it;
+* both: the polygon is the data; a later editing tool recomputes it from the walls.
+
+**Roofs**, whose generation from parameters (a straight skeleton with gables and pitches) is a project of its own:
+
+* parameters only, generated at once;
+* parameters, plus the faces LH3D computed, kept as an imported shape until our generator exists;
+* faces only.
+
+**Measurement points bound to an element:**
+
+* the position only;
+* the binding only, position recomputed;
+* both: the binding and the last position.
+
+**Identifiers:** integers allocated per project; 128-bit identifiers written as UUIDs, the importer keeping LH3D's
+GUIDs.
+
+**Numbers:** `f32`, as the renderer; `f64` in the model.
+
+## 3. Decision
+
+* **A project holds levels**: a `site` level (elevation 0) and the `storeys`, ordered upwards. A storey has an
+  elevation (its floor's top, absolute), a height, and optionally a floor slab (outline and thickness, LH3D's
+  `BuildingSlab`). Every element belongs to one level; its positions are in plan coordinates (absolute `x`, `y`) and
+  heights relative to the level's elevation.
+* **Units and frame**: metres, `f64`, `x` east-ish as the file has it, `y` north-ish, `z` up; angles in radians.
+  North is a project property (the compass), not a rotation of the data. Lengths and angles are newtypes
+  (`Length`, `Angle`); points are `glam::DVec2` / `DVec3`.
+* **Identifiers**: `Id`, 128 bits, written as a UUID; the importer keeps LH3D's GUIDs, so re-importing finds the same
+  elements.
+* **Elements of a level**:
+  * `Wall`: start and end points of its axis, thickness centred on the axis, top height at start and end (linear; a
+    middle control point off that line is reported by the importer);
+  * `Opening`: its wall, its position along the wall (distance from the wall's start to the opening's left edge), its
+    outline in the wall's plane (rectangle in the common case), a sill height, and its filling: door, window or none,
+    with an optional asset;
+  * `Room`: a name and a floor polygon; its area derived;
+  * `SlabOpening`: a polygon cut in the floor above or below (stair voids);
+  * `Roof`: an outline, a base height, and per side of the outline a kind (`Slope` with its pitch, `Gable`, or
+    `Other` keeping LH3D's code), an overhang and a thickness; and, until our roof generator exists, the faces LH3D
+    computed, as an **imported shape**;
+  * `Measurement`: two end points, an offset of the dimension line, and for each end an optional binding (element and
+    point index) besides the last position;
+  * `Underlay`: an image in the bundle, its rectangle in plan coordinates, its rotation and opacity;
+  * `Object`: a name, an asset (a mesh in the bundle or in our library), position, rotation about `z`, scale, and the
+    size of its bounding box.
+* **Derived, never stored**: wall joins and footprints, rooms' areas, walls' lengths, all meshes and drawings.
+  Joins come from geometry: end points within 1 mm, or an end lying on another wall's axis.
+* **One exception, named**: an imported shape (a roof's faces) is stored until the code that generates it exists. It
+  is marked as imported, read-only, and dropped the first time its element is edited.
+* **Rooms are polygons** (the user's choice): the polygon is the data; recomputing it from the walls is an editing
+  tool (step 4).
+* **Crates**: the model, its derived geometry and the bundle format (D-003) in `h3d-core`; the LH3D reader and the
+  conversion in a new `h3d-lh3d`, which works on bytes (no file system) so the browser can import too, with the
+  command-line converter as its binary. Both build for wasm32.
+
+## 4. Why
+
+* **Levels rather than a flat list or an ECS.** Storeys are how a house is drawn, edited and printed (a plan per
+  storey); relative heights keep a storey movable. An ECS would scatter what a wall is across stores for no gain at
+  this size.
+* **Derived joins rather than stored references or LH3D's corners.** Editing moves walls: stored neighbours or corners
+  would have to be kept in step by every tool, and go stale. Geometry knows the neighbours; LH3D's corners serve to
+  check our joins on import, in the report.
+* **Polygon rooms with a later recompute tool.** The import is exact (LH3D's areas), open-plan rooms stay possible,
+  and the walls can still drive the rooms when the user asks.
+* **Imported roof faces rather than parameters alone or faces alone.** Generating roofs is step 3's work; until then
+  the user's roofs must still show. Faces alone would lose the parameters needed to edit them.
+* **The binding and the position for measurements.** The position draws the dimension without solving anything; the
+  binding lets an edit move it later.
+* **UUIDs, kept from LH3D.** No allocator to share between importer and editor, and a second import of the same file
+  maps onto the same elements.
+* **`f64` in the model.** Areas and sums of lengths across a site of tens of metres keep millimetre precision; the
+  renderer converts to `f32` at its edge.
+* **The importer on bytes, in its own crate.** The web build imports a `.lhzd` too (D-002: native extras are never
+  required), and `h3d-core` does not carry XML and LH3D specifics.
+
+## 5. What would change our mind
+
+* Elements that belong to several levels (a stair, a double-height space): a level range on the element.
+* Derived joins that miss cases LH3D handled (walls meeting at a point that is not an end): store explicit joins for
+  those.
+* Roof generation proving out of reach: keep imported faces as the editable truth, with simple manual tools.
+* Imports where LH3D's GUIDs collide or change between saves: our own identifiers with a mapping table.
+
+## Revisions
+
+<a id="r0"></a>
+### R0 — 2026-12-07
+
+Initial decision, lot 1a, after reading the user's project; rooms as polygons decided with the user.

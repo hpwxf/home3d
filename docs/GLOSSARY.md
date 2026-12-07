@@ -39,3 +39,11 @@ translation always gives the same word. A new term goes here when an entry first
 | fixture | appareil, terminal | a network's end point (socket, switch, tap, drain) |
 | located note | note localisée | a note anchored to a point or an element, with attachments (photos) |
 | underlay | calque, image de fond | a scanned plan or photo placed under the plan view |
+| level | niveau | the site or a storey: what elements belong to, with an elevation (D-005) |
+| site | terrain | the level outside the building: fences, low walls, the site underlay, outdoor objects |
+| measurement, dimension line | cote, ligne de cote | a distance between two points, drawn with its value |
+| slab opening | trémie | a hole in a floor (a stair void) |
+| pitch | pente | a roof side's angle with the horizontal |
+| gable | pignon | a roof side that stays vertical |
+| imported shape | forme importée | geometry kept from LH3D until our own code generates it; read-only (D-005) |
+| reference object | objet de référence | an object placed to size a space (the car in the garage) |
