@@ -54,9 +54,10 @@ cargo test --all-features
 
 ## Rules that are easy to break
 
-* **Personal data stays out of the repository.** `projects/` holds the user's real house (address, plans, photos)
-  and is ignored by git until the user decides otherwise. Tests that need it skip when it is absent; committed test
-  fixtures are synthetic or minimised and anonymised.
+* **Personal data stays out of the repository, which is public.** `projects/` holds the user's real house
+  (address, plans, photos) and is ignored by git. Nothing from it reaches a commit: no address, no dimensions or
+  photos of the house in fixtures, docs or commit messages. Tests that need it skip when it is absent; committed
+  test fixtures are synthetic.
 * **LH3D content is not ours to redistribute.** Meshes and textures inside a `.lhzd` come from LH3D's library: the
   importer may read them into the user's own project, but they never enter the repository as assets.
 * **Every asset made with Blender keeps its source.** The `.blend` file and the Python script that builds or

@@ -55,5 +55,5 @@ Each line describes the decision in force, not its history.
 | ID | Decision | Status |
 |---|---|---|
 | [D-001](D-001-repository-conventions.md) | repository conventions: `AGENTS.md` as the single agent guide, `PLAN.md` as a slim index, the journal, everything in English, `jj` colocated with git, personal data out of the repository, definition of done | adopted |
-| [D-002](D-002-platform-and-rendering-stack.md) | platform and rendering stack: a UI-agnostic Rust core, web-first through WebAssembly and `wgpu`; the UI framework to settle by a spike | proposed |
-| [D-003](D-003-native-format-and-lh3d-import.md) | an own project format (zip bundle, versioned JSON model, glTF meshes) and a one-way Live Home 3D importer | proposed |
+| [D-002](D-002-platform-and-rendering-stack.md) | platform and rendering stack: a UI-agnostic Rust core, web first through WebAssembly and `wgpu`, Safari on iPad as the reference, browser storage with bundle import and export; the UI framework (Bevy or `egui`) to settle by a spike | proposed |
+| [D-003](D-003-native-format-and-lh3d-import.md) | an own project format (zip bundle, versioned JSON model, glTF meshes, photos) and a one-way Live Home 3D importer; no IFC | adopted |
