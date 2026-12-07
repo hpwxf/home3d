@@ -17,6 +17,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # eframe's windowing (winit, X11 and Wayland) needs these headers to
+      # build on Linux; the UI tests themselves run headless (egui_kittest).
+      - name: Linux headers for eframe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev
       - uses: Swatinem/rust-cache@v2
       - name: rustfmt
         run: cargo fmt --all -- --check
@@ -24,5 +30,5 @@ jobs:
         run: cargo clippy --all-targets --all-features --no-deps -- -D warnings
       - name: test
         run: cargo test --all-features
-      - name: core builds for wasm32
-        run: cargo check --package h3d-core --target wasm32-unknown-unknown
+      - name: clippy for the browser
+        run: cargo clippy --package h3d-core --package h3d-app --target wasm32-unknown-unknown --no-deps -- -D warnings

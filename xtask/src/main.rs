@@ -1,7 +1,10 @@
 //! Development automation for `home3d`, run as `cargo xtask <command>`.
 //!
-//! Kept to the standard library: it runs before anything else builds, and every step is a plain `cargo`
-//! invocation that a contributor can copy.
+//! Kept to the standard library: it runs before anything else builds, and every step is a plain command that a
+//! contributor can copy.
+
+mod serve;
+mod web;
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -20,45 +23,83 @@ const CI_STEPS: &[&[&str]] = &[
         "warnings",
     ],
     &["test", "--all-features"],
-    // The core must stay buildable for the browser (journal/D-002).
+    // The core and the app must stay buildable, and clean, for the browser (journal/D-002).
     &[
-        "check",
+        "clippy",
         "--package",
         "h3d-core",
+        "--package",
+        "h3d-app",
         "--target",
         "wasm32-unknown-unknown",
+        "--no-deps",
+        "--",
+        "-D",
+        "warnings",
     ],
 ];
 
+const USAGE: &str = "usage: cargo xtask <command>
+
+  ci                  the definition of done (AGENTS.md), stops at the first failure
+  web                 builds the app for the browser into dist/web/
+  serve [--port N]    builds, then serves dist/web/ to the local network (default port 8642)";
+
 fn main() -> ExitCode {
-    if env::args().nth(1).as_deref() == Some("ci") {
-        ci()
-    } else {
-        eprintln!("usage: cargo xtask ci");
-        ExitCode::FAILURE
+    let args: Vec<String> = env::args().skip(1).collect();
+    let root = workspace_root();
+    let result = match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["ci"] => ci(&root),
+        ["web"] => web::build(&root).map(|_| ()),
+        ["serve"] => web::build(&root).and_then(|dir| serve::run(&dir, serve::DEFAULT_PORT)),
+        ["serve", "--port", port] => port
+            .parse()
+            .map_err(|_| format!("not a port: {port}"))
+            .and_then(|port| web::build(&root).and_then(|dir| serve::run(&dir, port))),
+        _ => Err(USAGE.to_owned()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("xtask: {message}");
+            ExitCode::FAILURE
+        }
     }
 }
 
 /// Runs every step of the definition of done, stopping at the first failure.
-fn ci() -> ExitCode {
-    let root = workspace_root();
-    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+fn ci(root: &Path) -> Result<(), String> {
     for step in CI_STEPS {
-        eprintln!("==> cargo {}", step.join(" "));
-        let status = Command::new(&cargo).args(*step).current_dir(&root).status();
-        match status {
-            Ok(status) if status.success() => {}
-            Ok(status) => {
-                eprintln!("xtask: `cargo {}` failed ({status})", step.join(" "));
-                return ExitCode::FAILURE;
-            }
-            Err(error) => {
-                eprintln!("xtask: cannot run cargo: {error}");
-                return ExitCode::FAILURE;
-            }
-        }
+        cargo(root, step)?;
     }
-    ExitCode::SUCCESS
+    Ok(())
+}
+
+/// Runs `cargo` with `args` from the workspace root, echoing the command first.
+fn cargo(root: &Path, args: &[&str]) -> Result<(), String> {
+    let program = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    run(
+        Command::new(program).args(args).current_dir(root),
+        &format!("cargo {}", args.join(" ")),
+    )
+}
+
+/// Runs a prepared command, echoing `display` first and turning a failure into a message.
+fn run(command: &mut Command, display: &str) -> Result<(), String> {
+    eprintln!("==> {display}");
+    let status = command
+        .status()
+        .map_err(|error| format!("cannot run `{display}`: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("`{display}` failed ({status})"))
+    }
 }
 
 /// The workspace root, one level above this crate, so the commands run the same from any directory.

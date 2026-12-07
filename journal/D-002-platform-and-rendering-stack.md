@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Identifier** | D-002 |
-| **Date** | 2026-12-07 (last revision, [R2](#r2)) |
+| **Date** | 2026-12-07 (last revision, [R3](#r3)) |
 | **Author** | Pascal Havé |
-| **Status** | adopted |
+| **Status** | adopted, revised |
 | **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it |
 | **Relations** | D-003 (the model the stack renders and the bundle it stores); `make_sound` journal/D-007 (egui chosen there too); `pdf-shrinker` journal/D-018 (the same core in the browser, on GitHub Pages) |
 
@@ -48,6 +48,12 @@ The target tablet is an **iPad, through Safari**; the tool must work offline and
 
 **Graphics API:** `wgpu`, WebGPU where available, WebGL2 as the fallback.
 
+**What differs between native and web** ([R3](#r3)):
+
+* `cfg(target_arch = "wasm32")` wherever the UI needs it;
+* one `Platform` trait, a native and a web implementation, the UI asking it for its capabilities;
+* two front-end crates.
+
 ## 3. Decision
 
 * **The core is UI-agnostic Rust**: the model, geometry, drawings and file formats live in crates that know nothing
@@ -64,6 +70,13 @@ The target tablet is an **iPad, through Safari**; the tool must work offline and
   development convenience, in WebGL2.
 * **Photorealistic images come from Blender**, not from the app's renderer ([R2](#r2)): the scene exported as glTF
   and rendered by Cycles, through the same headless Blender the asset pipeline drives (lot 0e).
+* **One application crate for both targets, `h3d-app`, over a thin platform layer** ([R3](#r3)): what differs
+  (storage, file dialogs, external tools such as Blender, several windows, all cores) sits behind the `Platform`
+  trait, which also reports what the platform can do. The UI asks it; `cfg(target_arch)` stays in the platform
+  module and the entry points.
+* **Native may do more, never something required** ([R3](#r3)): a native-only feature never becomes necessary to read
+  or edit a project. A project saved natively opens and edits on the web.
+* **No native iPad app for now** ([R3](#r3)): the iPad is served by the web build.
 
 ## 4. Why
 
@@ -82,6 +95,12 @@ The target tablet is an **iPad, through Safari**; the tool must work offline and
   egui for the same tool family (its D-007) and its practices carry over (offscreen tests with `egui_kittest`).
 * **Blender for photorealism rather than a realistic real-time renderer.** It needs no code in the app and nothing on
   the tablet; Blender is already part of the toolchain.
+* **A `Platform` trait rather than `cfg` through the UI, or two front ends** ([R3](#r3)). The UI stays one piece of
+  code, built and tested once; a test hands it a fake platform with chosen capabilities. Two front ends would
+  duplicate the UI; `cfg` scattered through it would leave the web paths untested on the host.
+* **Native extras that are never required** ([R3](#r3)). The user wants more on the desktop (Blender, several
+  windows, speed) as long as the web keeps a complete minimal tool; a project that only native could edit would
+  split the user's data in two.
 
 ## 5. What would change our mind
 
@@ -93,6 +112,10 @@ The target tablet is an **iPad, through Safari**; the tool must work offline and
 * The browser's private file system proving unreliable on iPadOS (storage evicted, import and export too awkward for
   daily use): a wrapped build (Tauri).
 * Touch handling in egui proving inadequate for drawing walls with a finger: a native gesture layer, or another UI.
+* A field need the web cannot meet on the iPad (offline photos lost to storage eviction, iCloud files): a native iPad
+  app, with a UIKit shell as `make_sound`'s D-010.
+* Opening a `.lhzd` or a project from Finder ("Open With") becoming important: winit has no API for that event; an
+  `objc2` patch of the application delegate, or Tauri.
 
 ## Revisions
 
@@ -113,3 +136,10 @@ bundle, no server; the spike compares Bevy and `egui` + own renderer only.
 Adopted after the spike: egui with an own `wgpu` renderer. Measured on a desktop, an iPhone and an iPad, in Safari
 and Chrome (`docs/plan/avancement/etape-0.md`). Added: hosting over HTTPS for WebGPU, photorealism through Blender.
 The spike's code was removed; it stays readable with `git show cbc7cb92:spikes/<path>`.
+
+<a id="r3"></a>
+### R3 — 2026-12-07, lot 0d
+
+Native and web from one crate: the `Platform` trait and its capabilities, native extras never required to edit a
+project, no native iPad app for now. Asked by the user: more features natively, as long as the minimal tool is shared
+with the web.

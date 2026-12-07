@@ -1,0 +1,304 @@
+//! The application's frame: a top bar, a side panel, and the 3D and plan views side by side (stacked when the
+//! window is taller than wide, as an iPad held upright).
+
+use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind};
+use glam::Vec2;
+
+use crate::camera::{Orbit, PlanView};
+use crate::platform::Platform;
+use crate::render::{self, SceneCallback};
+use crate::stats::{self, FrameStats};
+
+/// Where the views look first: the origin, until a project gives them a house.
+const HOME: Vec2 = Vec2::ZERO;
+
+/// The home3d application, one value for the native and the web build (journal/D-002).
+#[derive(Debug)]
+pub struct App {
+    platform: Box<dyn Platform>,
+    /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
+    backend: Option<String>,
+    orbit: Orbit,
+    plan: Option<PlanView>,
+    /// The width the plan was last fitted to, while it still follows its area (the canvas settling, a rotated
+    /// tablet); `None` once the user moved it.
+    plan_fit_width: Option<f32>,
+    stats: FrameStats,
+    first_frame_ms: Option<f64>,
+    last_frame_ms: Option<f64>,
+    /// Redraw every frame, to measure frame times; otherwise egui redraws on input only.
+    continuous: bool,
+}
+
+impl App {
+    /// Builds the app on `platform`, installing the 3D renderer when eframe runs on `wgpu`.
+    #[must_use]
+    pub fn new(cc: &eframe::CreationContext<'_>, platform: Box<dyn Platform>) -> Self {
+        let backend = cc.wgpu_render_state.as_ref().map(|state| {
+            render::install(state);
+            let info = state.adapter.get_info();
+            if info.name.is_empty() {
+                format!("{:?}", info.backend)
+            } else {
+                format!("{:?} — {}", info.backend, info.name)
+            }
+        });
+        Self {
+            platform,
+            backend,
+            orbit: Orbit::looking_at(HOME),
+            plan: None,
+            plan_fit_width: Some(0.0),
+            stats: FrameStats::default(),
+            first_frame_ms: None,
+            last_frame_ms: None,
+            continuous: false,
+        }
+    }
+
+    fn time_frame(&mut self) {
+        let now = stats::since_start_ms();
+        if self.first_frame_ms.is_none() {
+            self.first_frame_ms = Some(now);
+        }
+        if let Some(last) = self.last_frame_ms {
+            #[allow(clippy::cast_possible_truncation)]
+            // a frame lasts milliseconds, far inside f32
+            self.stats.push((now - last) as f32);
+        }
+        self.last_frame_ms = Some(now);
+    }
+
+    fn top_bar(&self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.strong("home3d");
+            ui.label(format!("v{}", h3d_core::version()));
+            ui.separator();
+            ui.label(self.platform.name());
+            if let Some(backend) = &self.backend {
+                ui.separator();
+                ui.label(backend);
+            }
+        });
+    }
+
+    fn side_panel(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Project");
+        ui.label("No project yet.");
+        ui.separator();
+        ui.heading("View");
+        if ui.button("Reset views").clicked() {
+            self.orbit = Orbit::looking_at(HOME);
+            self.plan = None;
+            self.plan_fit_width = Some(0.0);
+        }
+        ui.separator();
+        egui::CollapsingHeader::new("Diagnostics").show(ui, |ui| {
+            if let Some(first) = self.first_frame_ms {
+                ui.label(format!("First frame: {first:.0} ms"));
+            }
+            let mean = self.stats.mean();
+            ui.label(format!(
+                "Frame: {mean:.1} ms mean, {:.1} ms p95 ({:.0} fps)",
+                self.stats.p95(),
+                if mean > 0.0 { 1000.0 / mean } else { 0.0 }
+            ));
+            // Frame times mean something only while redrawing continuously: start them afresh on each switch.
+            if ui
+                .checkbox(&mut self.continuous, "Redraw continuously")
+                .changed()
+            {
+                self.stats = FrameStats::default();
+                self.last_frame_ms = None;
+            }
+            let capabilities = self.platform.capabilities();
+            let yes_no = |value: bool| if value { "yes" } else { "no" };
+            ui.label(format!("Files: {}", yes_no(capabilities.file_system)));
+            ui.label(format!(
+                "External tools: {}",
+                yes_no(capabilities.external_tools)
+            ));
+            ui.label(format!(
+                "Several windows: {}",
+                yes_no(capabilities.multiple_windows)
+            ));
+        });
+    }
+
+    fn view_3d(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let response = ui.interact(rect, ui.scope_id().with("3d"), Sense::click_and_drag());
+        if response.hovered() || response.dragged() {
+            let (multi_touch, zoom, scroll) = ui.input(|input| {
+                (
+                    input.multi_touch(),
+                    input.zoom_delta(),
+                    input.smooth_scroll_delta(),
+                )
+            });
+            if let Some(touch) = multi_touch {
+                self.orbit.zoom(touch.zoom_delta);
+                self.orbit
+                    .pan(to_glam(touch.translation_delta), rect.height());
+            } else {
+                if response.dragged_by(egui::PointerButton::Primary) {
+                    self.orbit.rotate(to_glam(response.drag_delta()));
+                }
+                if response.dragged_by(egui::PointerButton::Secondary)
+                    || response.dragged_by(egui::PointerButton::Middle)
+                {
+                    self.orbit
+                        .pan(to_glam(response.drag_delta()), rect.height());
+                }
+                self.orbit.zoom(zoom * (scroll.y * 0.002).exp());
+            }
+        }
+        let painter = ui.painter_at(rect);
+        // The paint callback draws over what egui painted before it, and clears nothing itself.
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(232, 236, 240));
+        if self.backend.is_some() {
+            let callback = SceneCallback {
+                view_projection: self
+                    .orbit
+                    .view_projection(rect.width() / rect.height().max(1.0)),
+            };
+            painter.add(eframe::egui_wgpu::Callback::new_paint_callback(
+                rect, callback,
+            ));
+        } else {
+            // A label rather than painted text: screen readers and the UI tests see it.
+            ui.put(
+                Rect::from_center_size(rect.center(), egui::vec2(rect.width(), 24.0)),
+                egui::Label::new("The 3D view needs a GPU."),
+            );
+        }
+        view_title(&painter, rect, "3D");
+    }
+
+    fn view_plan(&mut self, ui: &egui::Ui, rect: Rect) {
+        if rect.width() < 50.0 {
+            return;
+        }
+        if let Some(width) = self.plan_fit_width
+            && (width - rect.width()).abs() > 1.0
+        {
+            self.plan = Some(PlanView::new(HOME, rect.width()));
+            self.plan_fit_width = Some(rect.width());
+        }
+        let plan = self
+            .plan
+            .get_or_insert_with(|| PlanView::new(HOME, rect.width()));
+        let before = plan.clone();
+        let response = ui.interact(rect, ui.scope_id().with("plan"), Sense::click_and_drag());
+        let offset = |pos: Pos2| to_glam(pos - rect.center());
+        if response.hovered() || response.dragged() {
+            let (multi_touch, zoom, scroll, pointer) = ui.input(|input| {
+                (
+                    input.multi_touch(),
+                    input.zoom_delta(),
+                    input.smooth_scroll_delta(),
+                    input.pointer.hover_pos(),
+                )
+            });
+            if let Some(touch) = multi_touch {
+                plan.pan(to_glam(touch.translation_delta));
+                plan.zoom_at(offset(touch.center_pos), touch.zoom_delta);
+            } else {
+                if response.dragged() {
+                    plan.pan(to_glam(response.drag_delta()));
+                }
+                plan.zoom_at(
+                    pointer.map_or(Vec2::ZERO, offset),
+                    zoom * (scroll.y * 0.002).exp(),
+                );
+            }
+        }
+        if *plan != before {
+            self.plan_fit_width = None;
+        }
+
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(250, 250, 246));
+        let to_pos = |point: Vec2| {
+            let offset = plan.to_screen(point);
+            rect.center() + egui::vec2(offset.x, offset.y)
+        };
+        let low = plan.to_model(to_glam(rect.left_bottom() - rect.center()));
+        let high = plan.to_model(to_glam(rect.right_top() - rect.center()));
+        let thin = Stroke::new(1.0, Color32::from_gray(228));
+        let thick = Stroke::new(1.0, Color32::from_gray(200));
+        #[allow(clippy::cast_possible_truncation)] // a few hundred metres at most
+        let (x_range, y_range) = (
+            (low.x.floor() as i32)..=(high.x.ceil() as i32),
+            (low.y.floor() as i32)..=(high.y.ceil() as i32),
+        );
+        for x in x_range {
+            let stroke = if x % 5 == 0 { thick } else { thin };
+            #[allow(clippy::cast_precision_loss)] // small integers
+            let x = x as f32;
+            painter.line_segment(
+                [to_pos(Vec2::new(x, low.y)), to_pos(Vec2::new(x, high.y))],
+                stroke,
+            );
+        }
+        for y in y_range {
+            let stroke = if y % 5 == 0 { thick } else { thin };
+            #[allow(clippy::cast_precision_loss)] // small integers
+            let y = y as f32;
+            painter.line_segment(
+                [to_pos(Vec2::new(low.x, y)), to_pos(Vec2::new(high.x, y))],
+                stroke,
+            );
+        }
+        painter.line_segment(
+            [to_pos(Vec2::ZERO), to_pos(Vec2::X)],
+            Stroke::new(2.0, Color32::from_rgb(217, 64, 51)),
+        );
+        painter.line_segment(
+            [to_pos(Vec2::ZERO), to_pos(Vec2::Y)],
+            Stroke::new(2.0, Color32::from_rgb(64, 166, 64)),
+        );
+        painter.rect_stroke(
+            rect,
+            0.0,
+            Stroke::new(1.0, Color32::GRAY),
+            StrokeKind::Inside,
+        );
+        view_title(&painter, rect, "Plan");
+    }
+}
+
+fn view_title(painter: &egui::Painter, rect: Rect, title: &str) {
+    painter.text(
+        rect.left_top() + egui::vec2(8.0, 6.0),
+        egui::Align2::LEFT_TOP,
+        title,
+        egui::FontId::proportional(14.0),
+        Color32::DARK_GRAY,
+    );
+}
+
+fn to_glam(vector: egui::Vec2) -> Vec2 {
+    Vec2::new(vector.x, vector.y)
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.time_frame();
+        egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        egui::Panel::left("side")
+            .exact_size(240.0)
+            .resizable(false)
+            .show(ui, |ui| self.side_panel(ui));
+        let area = ui.available_rect_before_wrap();
+        let (first, second) = if area.width() >= area.height() {
+            area.split_left_right_at_fraction(0.5)
+        } else {
+            area.split_top_bottom_at_fraction(0.5)
+        };
+        self.view_3d(ui, first);
+        self.view_plan(ui, second);
+        if self.continuous {
+            ui.ctx().request_repaint();
+        }
+    }
+}

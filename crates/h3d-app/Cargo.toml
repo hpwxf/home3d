@@ -1,0 +1,30 @@
+[package]
+name = "h3d-app"
+description = "The home3d application: egui front end with an own wgpu renderer, native and in the browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+h3d-core.workspace = true
+eframe.workspace = true
+bytemuck.workspace = true
+glam.workspace = true
+
+# winit needs a display server backend on Linux; CI builds and tests there.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { workspace = true, features = ["x11", "wayland"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+
+[lints]
+workspace = true

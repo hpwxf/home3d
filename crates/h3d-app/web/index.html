@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- No page zoom: pinches belong to the app; on an iPad they would zoom Safari's page instead. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>home3d</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f4f4f0; overscroll-behavior: none; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; outline: none; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #555; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="loading">Loading home3d…</div>
+<script type="module">
+  import init from "./home3d.js";
+  await init();
+  document.getElementById("loading").remove();
+</script>
+</body>
+</html>

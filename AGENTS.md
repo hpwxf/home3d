@@ -52,7 +52,7 @@ as the reference browser.
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --no-deps -- -D warnings
 cargo test --all-features
-cargo check --package h3d-core --target wasm32-unknown-unknown
+cargo clippy --package h3d-core --package h3d-app --target wasm32-unknown-unknown --no-deps -- -D warnings
 ```
 
   `cargo xtask ci` runs exactly these (`xtask/src/main.rs`, `CI_STEPS`), and `.github/workflows/ci.yml` replays
@@ -63,17 +63,23 @@ cargo check --package h3d-core --target wasm32-unknown-unknown
 ```sh
 cargo xtask ci                      # the definition of done, stops at the first failure
 cargo test -p h3d-core some_name    # one crate, one test
+cargo run -p h3d-app                # the app, native
+cargo xtask web                     # the app for the browser, into dist/web/
+cargo xtask serve                   # builds, then serves dist/web/ on port 8642 to the local network (an iPad)
 ```
 
 `cargo xtask` is an alias in `.cargo/config.toml`. The toolchain (1.100.0, with the `wasm32-unknown-unknown`
-target) is pinned in `rust-toolchain.toml`.
+target) is pinned in `rust-toolchain.toml`. `cargo xtask web` needs the `wasm-bindgen` CLI at exactly the version
+`Cargo.lock` gives the crate (pinned in the root `Cargo.toml`); it checks and prints the install command.
+`cargo xtask serve` is plain HTTP: browsers give the page WebGL2, not WebGPU, which the renderer must handle.
 
 ## Layout
 
 | Path | Role |
 |---|---|
 | `crates/h3d-core` | the UI-agnostic core (D-002); a placeholder until step 1 designs the model |
-| `xtask` | development automation, standard library only |
+| `crates/h3d-app` | the application, native and web from one crate: `app.rs` (the frame and the views), `render.rs` (our `wgpu` pipeline in an egui paint callback), `camera.rs`, `platform.rs` (the `Platform` trait), `web/index.html` (the page), `tests/` (UI tests with `egui_kittest`, headless) |
+| `xtask` | development automation, standard library only: `ci`, `web`, `serve` |
 
 ## Rules that are easy to break
 
@@ -90,6 +96,11 @@ target) is pinned in `rust-toolchain.toml`.
 * **The core never depends on the UI.** Model, geometry, drawings and formats know nothing of egui or `wgpu`
   (journal/D-002); the front end consumes them. The renderer keeps to what WebGL2 allows: no compute shaders, no
   storage buffers.
+* **What differs between native and web goes through `h3d_app::platform::Platform`** (journal/D-002, R3): the UI
+  asks for capabilities rather than testing `cfg(target_arch)`, which stays in `platform.rs`, `stats.rs`'s clock
+  and `main.rs`. A native-only feature may add, never be required to read or edit a project.
+* **UI tests see what accessibility sees**: `egui_kittest` finds widgets by label. Text a test must find is a
+  widget (`Label`), not painted text.
 
 ## Code style and lints
 

@@ -9,8 +9,17 @@ located in space, with photos.
 
 ## Status
 
-Step 0, foundation: no usable application yet. See [`PLAN.md`](PLAN.md) for the progress and
-[`journal/`](journal/README.md) for the decisions.
+Step 0, foundation: an empty application (3D and plan views, no model yet). See [`PLAN.md`](PLAN.md) for the
+progress and [`journal/`](journal/README.md) for the decisions.
+
+## Running it
+
+```sh
+cargo run -p h3d-app        # native window
+cargo xtask serve           # browser build, served on the local network (open the printed address on a tablet)
+```
+
+The browser build needs the `wasm-bindgen` CLI at the version `Cargo.lock` pins; `cargo xtask web` says which.
 
 ## Contributing
 
