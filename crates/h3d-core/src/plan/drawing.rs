@@ -162,16 +162,26 @@ pub enum Primitive {
 
 impl Drawing {
     /// The element drawn at `point`, for selection (journal/D-007): the topmost item tied to an element, on a
-    /// layer `shown` accepts, whose fill holds the point or whose line or arc passes within `tolerance` metres of
-    /// it. Text and pictures are not hit.
+    /// layer `shown` accepts, whose fill holds the point or whose fill, line or arc passes within `tolerance` metres
+    /// of it, so that a wall thinner than a finger is found next to it. Text and pictures are not hit.
     #[must_use]
     pub fn hit(&self, point: DVec2, tolerance: f64, shown: impl Fn(Layer) -> bool) -> Option<Id> {
         self.items
             .iter()
             .rev()
-            .filter(|item| shown(item.layer))
+            // The walls' merged outline, tied to no element, lies over every wall: it must not hide them.
+            .filter(|item| item.element.is_some() && shown(item.layer))
             .find(|item| match &item.primitive {
-                Primitive::Fill { shape, .. } => contains(shape, point),
+                Primitive::Fill { shape, .. } => {
+                    contains(shape, point)
+                        || shape.contours().any(|contour| {
+                            let n = contour.len();
+                            (0..n).any(|i| {
+                                segment_distance(point, contour[i], contour[(i + 1) % n])
+                                    <= tolerance
+                            })
+                        })
+                }
                 Primitive::Line {
                     points,
                     closed,
@@ -321,7 +331,7 @@ fn segment_distance(point: DVec2, a: DVec2, b: DVec2) -> f64 {
 mod tests {
     use glam::DVec2;
 
-    use super::Layer;
+    use super::{Layer, Primitive};
 
     #[test]
     fn a_tap_finds_the_topmost_element() {
@@ -346,7 +356,44 @@ mod tests {
             drawing.hit(DVec2::new(4.0, -0.82), 0.05, all),
             Some(dimension)
         );
+        // The inner wall, 10 cm thick, tapped with a tolerance wider than it (zoomed out): the merged outline drawn
+        // over it, tied to no wall, does not hide it.
+        let inner = ground.walls[4].id;
+        assert_eq!(drawing.hit(DVec2::new(5.7, 3.0), 0.2, all), Some(inner));
+        // 5 cm off its face, in the kitchen, within the tolerance: the wall, drawn over the room.
+        assert_eq!(drawing.hit(DVec2::new(5.8, 3.0), 0.2, all), Some(inner));
+        // Just outside the south wall's outer face.
+        let south = &ground.walls[0];
+        let outside = DVec2::new(
+            3.0,
+            south.start.y - south.thickness.in_metres() / 2.0 - 0.03,
+        );
+        assert_eq!(drawing.hit(outside, 0.05, all), Some(south.id));
         // Far outside.
         assert_eq!(drawing.hit(DVec2::new(40.0, 40.0), 0.05, all), None);
+    }
+
+    #[test]
+    fn a_line_drawn_over_a_fill_is_found_first() {
+        let project = crate::sample::house();
+        let ground = &project.storeys[0].level;
+        let drawing = crate::plan::drawing(ground);
+        let in_a_room = |point: DVec2| {
+            drawing.on(Layer::Rooms).any(
+                |item| matches!(&item.primitive, Primitive::Fill { shape, .. } if super::contains(shape, point)),
+            )
+        };
+        // An opening's outline, drawn over the walls and the rooms: the middle of its edge inside a room.
+        let (door, edge) = drawing
+            .on(Layer::Openings)
+            .find_map(|item| match &item.primitive {
+                Primitive::Line { points, .. } => (0..points.len())
+                    .map(|i| (points[i] + points[(i + 1) % points.len()]) / 2.0)
+                    .find(|&middle| in_a_room(middle))
+                    .map(|middle| (item.element, middle)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(drawing.hit(edge, 0.01, |_| true), door);
     }
 }

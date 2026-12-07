@@ -137,8 +137,8 @@ What the drawing must handle:
   an inbox the app reads at each frame ([R3](#r3)): the desktop's dialog holds the frame while it is open, the
   browser answers later. A `.lhzd` is imported in the app, on bytes (D-005), and its report is shown.
 * **Selection** is a query on the drawing (`Drawing::hit`): the topmost item tied to an element whose fill holds
-  the tapped point, or whose line passes within a tolerance of it (metres, from a few points at the current scale),
-  on a layer shown ([R4](#r4)).
+  the tapped point, or whose fill or line passes within a tolerance of it (metres, from a few points at the current
+  scale), on a layer shown ([R4](#r4)).
 
 ## 4. Why
 
@@ -221,4 +221,6 @@ inbox the app reads at each frame, whatever the platform.
 ### R4 — 2026-12-07
 
 Lot 2f. Selection takes the topmost item under the tap, fill or line alike, rather than fills before lines: a
-dimension line drawn over a room is then selected where it is drawn.
+dimension line drawn over a room is then selected where it is drawn. After the lot, on the user's report: items tied
+to no element (the walls' merged outline) are skipped, and a fill is found within the tolerance of its outline too,
+so that a wall thinner on screen than a finger is selected next to it.

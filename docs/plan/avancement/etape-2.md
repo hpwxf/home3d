@@ -27,3 +27,14 @@ Plan, alive while the step is open: [`etape-2-plan-view.md`](../etape-2-plan-vie
 
 * The user's underlays are PNG pictures of about 3300 × 2300 px: within a 4096 px texture limit, without
   downscaling.
+
+## Corrected
+
+* **Walls not selectable** (reported by the user on lot 2f, more often on the web than on the desktop):
+  `Drawing::hit` stopped at the walls' merged outline, drawn on top and tied to no element, so a tap within the
+  tolerance (8 points) of a wall's faces selected nothing; a wall thinner on screen than twice that could not be
+  selected at all, which depends on the zoom, hence the difference between the two builds. Items tied to no element
+  are now skipped, and a fill is found within the tolerance of its outline, not only inside it (found by the lot's
+  review: a tap 5 cm off a 10 cm wall still selected the room). Tests tap the sample's 10 cm wall on its axis and
+  beside it, and just outside an outer wall.
+
