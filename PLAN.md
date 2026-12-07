@@ -32,7 +32,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | **0** — foundation (2026-12-07) | ✅ rules and journal, workspace and CI, egui chosen by spike (D-002), app skeleton native and web, Blender asset pipeline (D-004) | [etape-0](docs/plan/avancement/etape-0.md) |
 | **1** — model and import (2026-12-07) | ✅ domain model (D-005) and `.h3d` bundle, LH3D importer and `home3d import`: structure, measurements, underlays, objects with their meshes | [etape-1](docs/plan/avancement/etape-1.md) |
 | **2** — plan view (2026-12-07) | ✅ plan geometry derived in the core (D-007): wall joins as LH3D makes them, door and window symbols, labels, dimensions, underlays; the app opens a `.h3d` or `.lhzd`, draws and selects, 60 fps on the iPad | [etape-2](docs/plan/avancement/etape-2.md) |
-| **3** — 3D view | walls with openings, slabs, roofs, furniture meshes; orbit and walk cameras | — |
+| **3** — 3D view | walls with openings, slabs, roofs, furniture meshes; orbit and walk cameras | in progress |
 | **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | — |
 | **5** — asset library | Blender sources and export scripts, a first catalogue | — |
 | **6** — drawings | plans to scale with dimensions, elevations, sections; PDF, SVG and DXF export | — |
@@ -51,4 +51,8 @@ Parallel lines (`AGENTS.md`, "Parallel work"): one row per open line, removed wh
 
 ## Pending lots
 
-Step 3 runs on the `step-3` line (above); its plan and pending lots live there until it lands.
+### Step 3 — the 3D view
+
+Plan: [etape-3-3d-view.md](docs/plan/etape-3-3d-view.md). Pending: 3a (ADR D-008, 3D geometry and rendering), 3b (the
+house's mass), 3c (openings cut), 3d (roofs and floors), 3e (meshes: objects, doors and windows), 3f (materials),
+3g (cameras and selection), 3h (underlays with mipmaps), 3i (on the iPad), 3j (optional: roof windows).
