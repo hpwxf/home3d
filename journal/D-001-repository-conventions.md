@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-001 |
-| **Date** | 2026-12-07 ([R1](#r1)) |
+| **Date** | 2026-12-07 ([R2](#r2)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch` |
+| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work |
 | **Relations** | follows `../Alambic` journal/D-001, with the deviations listed in field 4; D-006 (the checks the definition of done gained) |
 
 ## 1. Context
@@ -16,6 +16,9 @@ no context. The sibling repository `../Alambic` already paid for the question "h
 the rules and the reasons": a slim plan, a journal of decisions, a single agent guide. The user asked to reuse those
 rules, to use `jj` rather than plain git, and to write the documentation and the code in English while the
 conversation stays in French.
+
+Several agents now work at once, each on its own branch in its own working tree; two of them took the same ADR number within a
+minute, and both rewrote the same file ([R2](#r2)).
 
 ## 2. Options considered
 
@@ -39,6 +42,12 @@ conversation stays in French.
 * plain git;
 * `jj` colocated with git (`.jj/` next to `.git/`).
 
+**Parallel work** ([R2](#r2)):
+
+* one line at a time;
+* parallel lines in separate working trees, coordinated only by conversation or by one tool's memory;
+* parallel lines recorded on `master` (`PLAN.md`, "In flight"), `master` first, ADR numbers settled on landing.
+
 **The user's real project file:**
 
 * committed under `projects/` as a test fixture;
@@ -61,6 +70,12 @@ conversation stays in French.
 
 **Version control:** `jj` colocated with git. The repository is an ordinary git repository on GitHub; a contributor
 using git alone sees nothing of `jj`. One change per lot.
+
+**Parallel work** ([R2](#r2)): a parallel line is a branch in its own working tree (a git worktree or a `jj`
+workspace: the rules do not depend on the tool). Opening, pausing or closing
+one is recorded on `master` in `PLAN.md`, section "In flight", with the areas it rewrites. `master` has priority: a
+line rebases onto it before landing and adopts its rules. An ADR number is final on landing; a line whose number
+`master` took renumbers its entry. Decisions shared between agents go in the repository.
 
 **Personal data:** `projects/` is ignored. Tests needing the real project skip when it is absent. `cargo xtask arch`
 fails on any term of the user's ignored list `projects/private-terms.txt` found in a file that would be committed
@@ -86,6 +101,11 @@ locally; CI replays exactly these.
   unaffected.
 * **`projects/` ignored rather than committed.** The file is the user's real house (address, plans) and embeds
   content of LH3D's library that is not ours to redistribute.
+* **Lines recorded on `master` rather than coordinated in conversation** ([R2](#r2)). A session in another
+  working tree, or another tool, sees neither the conversation nor Claude's memory; it sees `master`.
+* **`master` first, numbers on landing, rather than reserving numbers in advance.** A reservation needs a commit
+  on `master` for each entry a line may write; renumbering on rebase costs one `sed` to the line that lands
+  second, which already pays the merge.
 * **A checked term list rather than vigilance alone** ([R1](#r1)). Ignoring `projects/` keeps the file out, not
   what a session copies from it into a fixture, a doc or a commit message.
 
@@ -97,6 +117,8 @@ locally; CI replays exactly these.
 * A contributor hampered by `jj` artefacts in the git history (e.g. empty or conflicted commits pushed): restrict
   `jj` to local use and push with git.
 * The user wanting the real project in a private repository as a fixture: revisit the `projects/` rule.
+* Renumbering or merges between lines costing more than the work they protect: one line at a time, or lines
+  confined to disjoint crates.
 
 ## Revisions
 
@@ -112,3 +134,11 @@ with git, `projects/` ignored.
 `cargo xtask arch` joins the definition of done (journal/D-006): a UI-free core, `cfg(target_arch)` confined, and a
 guard on personal data, an ignored term list checked against tracked files and commit messages. The guard skips
 when the list is absent, as on CI.
+
+<a id="r2"></a>
+### R2 — 2026-12-07
+
+Parallel work, the same with git or `jj`. A second working tree (`step-2`) took the ADR number D-006 a minute before `master` did, coordinated
+by no shared record. Lines are now recorded on `master` (`PLAN.md`, "In flight"), `master` has priority, ADR
+numbers are settled on landing, and decisions shared between agents live in the repository. `projects` is ignored
+also as a link, for a secondary working tree.

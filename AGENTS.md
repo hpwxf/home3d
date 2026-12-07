@@ -38,7 +38,9 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
 * **Architectural decisions go in `journal/` as ADRs** (format in `journal/README.md`), committed *before or with*
   the code they describe, as the first file of that change. If the implementation diverges from a recorded
   decision, *revise* the entry (status `adopted, revised`, a dated `Rn` under `## Revisions`, fields 1–5 updated)
-  rather than opening a new one. Numbers are never reassigned. Keep the index in `journal/README.md` current.
+  rather than opening a new one. A number is final once on `master` and never reassigned there; a parallel line
+  renumbers its own entries if `master` took the number first (see "Parallel work"). Keep the index in
+  `journal/README.md` current.
   An assistant plan that carries an architectural decision must be tracked.
 * **Language**: everything in the repository is in **English** (code, comments, commit messages, `PLAN.md`,
   `docs/`, `journal/`), with the terms of `docs/GLOSSARY.md`. Conversation with the user is in French; the
@@ -64,6 +66,29 @@ cargo xtask arch
 * **CI minutes are counted while the repository is private**: run `cargo xtask ci` locally before any push, push
   only when the user asks, several changes at once rather than one by one. Documentation-only changes
   (`**.md`, `docs/`, `journal/`) do not run CI.
+
+## Parallel work
+
+Several agents, or people, may work at once, each on its own branch in its own working tree (journal/D-001, R2).
+These rules hold the same with git or `jj`; only the commands differ.
+
+* **A parallel line** is a branch (a bookmark, in `jj`) checked out in its own working tree, branched from
+  `master`: `git worktree add ../home3d-<name> -b <name> master`, or `jj workspace add ../home3d-<name>` then
+  `jj bookmark create <name>`. `projects` there is a link to the main tree's (`ln -s ../home3d/projects`), ignored
+  like it.
+* **Opening, pausing or closing a line is recorded on `master`**, in `PLAN.md`, section "In flight": the branch,
+  its working tree, the work, the areas it rewrites (crates, files), its state. A session on a line reads that table
+  first, from `master` (`git show master:PLAN.md`, or `jj file show -r master PLAN.md`): its own `PLAN.md` is the
+  line's.
+* **`master` has priority.** A line rebases onto `master` before landing, never the reverse; it resolves the
+  conflicts, adopts the rules `master` gained meanwhile, and replays `cargo xtask ci` on its rebased tip.
+* **ADR numbers are settled on landing.** A line takes the next free number on `master`; if `master` took it
+  meanwhile, the line renumbers on rebase: the file, the index row, every `journal/D-NNN` reference, and the
+  messages of its commits not yet pushed.
+* **Two lines avoid rewriting the same area.** When they must, the table says so; the line that lands second pays
+  the merge.
+* **Decisions shared between agents go in the repository**, never only in one tool's memory: an agent of another
+  tool, or a person, must find them (journal/D-001).
 
 ## Commands
 
@@ -169,7 +194,7 @@ let frame_ms = (now - last) as f32;
   with the fix.
 * **`insta`** for text outputs too long to assert by hand (SVG, reports, `home3d info`): snapshots in
   `tests/snapshots/`, committed and reviewed as diffs (`cargo insta review`, or `INSTA_UPDATE=always cargo test`
-  then read `jj diff`). Strip from a snapshot what home3d does not decide (a compressed size, embedded bytes,
+  then read the diff). Strip from a snapshot what home3d does not decide (a compressed size, embedded bytes,
   last-bit float noise between platforms); never put personal data in one.
 
 ## Errors

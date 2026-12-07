@@ -11,6 +11,9 @@ translation always gives the same word. A new term goes here when an entry first
 | lot | lot | a unit of work within a step (`0a`, `1c`) |
 | revision | révision | a dated change to a journal entry, `Rn` |
 | progress file | fichier d'avancement | `docs/plan/avancement/etape-N.md` |
+| parallel line | ligne parallèle | a branch worked on in its own working tree (git worktree, `jj` workspace), landing on `master` by rebase |
+| working tree | arbre de travail | a checkout of the repository on disk; several may share one repository |
+| in flight | en cours | the parallel lines open, listed in `PLAN.md` |
 
 ## Assets
 

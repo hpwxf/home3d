@@ -4,7 +4,8 @@ target/
 **/*.rs.bk
 
 # The user's real projects (personal data, LH3D library content); see AGENTS.md.
-/projects/
+# No trailing slash: in a second working tree (git worktree, jj workspace) `projects` is a link to the main one's, and must be ignored too.
+/projects
 
 # Blender autosaves and backups; the .blend sources themselves are tracked.
 *.blend1

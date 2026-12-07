@@ -45,8 +45,9 @@ record is not invented.
 ## Precedence rule
 
 An entry is committed **before or with** the code it describes, as the first file of that change. If the
-implementation deviates from a recorded decision, the entry is **revised**, never replaced. Numbers are never
-reassigned.
+implementation deviates from a recorded decision, the entry is **revised**, never replaced. A number is final once
+the entry is on `master`; a parallel line whose number `master` took first renumbers its entry on rebase
+(D-001, R2). Numbers on `master` are never reassigned.
 
 ## Index
 
@@ -54,7 +55,7 @@ Each line describes the decision in force, not its history.
 
 | ID | Decision | Status |
 |---|---|---|
-| [D-001](D-001-repository-conventions.md) | repository conventions: `AGENTS.md` as the single agent guide, `PLAN.md` as a slim index, the journal, everything in English, `jj` colocated with git, personal data out of the repository and checked against a term list, definition of done | adopted, revised |
+| [D-001](D-001-repository-conventions.md) | repository conventions: `AGENTS.md` as the single agent guide, `PLAN.md` as a slim index, the journal, everything in English, `jj` colocated with git, personal data out of the repository and checked against a term list, definition of done, parallel lines recorded on `master` with ADR numbers settled on landing | adopted, revised |
 | [D-002](D-002-platform-and-rendering-stack.md) | platform and rendering stack: a UI-agnostic Rust core, web first through WebAssembly, Safari on iPad as the reference, browser storage with bundle import and export; `egui`/`eframe` with an own `wgpu` renderer (WebGPU, WebGL2 fallback); hosted over HTTPS; photorealism through Blender; one app crate over a `Platform` trait, native extras never required to edit a project; no native iPad app for now | adopted, revised |
 | [D-003](D-003-native-format-and-lh3d-import.md) | an own project format (zip bundle, versioned JSON model, glTF meshes, photos) and a one-way Live Home 3D importer; no IFC | adopted |
 | [D-004](D-004-asset-pipeline-blender.md) | asset pipeline: a source per asset in `assets/src/<name>/` (a `build.py` building it through Blender's API, a `.blend` only when modelled by hand), tracked `.glb` exports, `cargo xtask assets` running Blender headless, a manifest of source hashes checked by a test without Blender | adopted |
