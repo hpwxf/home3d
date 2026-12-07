@@ -17,10 +17,8 @@ fn main() -> std::process::ExitCode {
 fn run_native() -> anyhow::Result<()> {
     use anyhow::Context as _;
     h3d_app::mark_start();
-    let options = eframe::NativeOptions {
-        depth_buffer: h3d_app::DEPTH_BITS,
-        ..Default::default()
-    };
+    // No depth buffer: the 3D view draws into targets of its own (journal/D-008).
+    let options = eframe::NativeOptions::default();
     eframe::run_native(
         "home3d",
         options,
@@ -44,10 +42,7 @@ fn main() {
             .and_then(|document| document.get_element_by_id("canvas"))
             .and_then(|element| element.dyn_into::<web_sys::HtmlCanvasElement>().ok())
             .expect("the page has a <canvas id=\"canvas\">");
-        let options = eframe::WebOptions {
-            depth_buffer: h3d_app::DEPTH_BITS,
-            ..Default::default()
-        };
+        let options = eframe::WebOptions::default();
         let started = eframe::WebRunner::new()
             .start(
                 canvas,

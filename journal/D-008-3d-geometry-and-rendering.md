@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-07 (initial decision, [R0](#r0)) |
+| **Date** | 2026-12-07 (last revision, [R1](#r1)) |
 | **Author** | Pascal Havé |
-| **Status** | adopted |
-| **Changes** | lot 3a; the code from 3b |
+| **Status** | adopted, revised |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/etape-3-3d-view.md` (the step) |
 
 ## 1. Context
@@ -122,7 +122,8 @@ What the 3D view must handle:
   +3.4 %), 65 KiB with `gzip -9` (2484 → 2549 KiB, +2.6 %). glTF's `y` up is turned back to `z` up at
   reading, as `h3d_lh3d::glb` turned it on writing.
 * **The renderer draws the scene into targets of its own**, in the paint callback's `prepare`: a colour target
-  and a depth target, both multisampled four times, sized to the view in pixels, resolved, then composited into egui's
+  and a depth target, both multisampled four times where the GPU takes it for both formats (one sample otherwise,
+  edges then aliasing) ([R1](#r1)), sized to the view in pixels as egui sizes the viewport it paints into, resolved, then composited into egui's
   pass in `paint` as one textured triangle covering the view. It keeps to WebGL2: vertex and fragment shaders only,
   uniform buffers, no storage buffers.
 * **Lit with a colour per vertex**: a vertex holds a position and a normal (`f32`, converted once from the core's
@@ -137,9 +138,11 @@ What the 3D view must handle:
   the plan's (D-007).
 * **Two cameras**: the orbit (step 0), fitted to the project when it opens; and a **walk** at eye height (1.6 m)
   above the chosen storey's floor, looking round by a drag, moving on the floor (keys on the desktop; on the iPad,
-  two fingers by default, to confirm with the user at 3g), through walls (no collision).
-* **The storey chosen and those below it show**, the site always; showing all storeys is an option of the view. A
-  default, to confirm with the user at 3b.
+  two fingers, the user's choice ([R1](#r1))), through walls (no collision).
+* **The storey chosen and those below it show**, the site always; showing all storeys is an option of the view; the
+  site chosen shows every level, the house whole seen from it. The user's choice ([R1](#r1)).
+* **The ground grid** is drawn a centimetre under the project's zero, so that a floor at zero hides it rather than
+  flickers with it ([R1](#r1)).
 
 ## 4. Why
 
@@ -173,7 +176,7 @@ What the 3D view must handle:
   offers; a free camera is easy to lose on a tablet. Collision is left out: walking through a wall is a feature when looking for a
   room.
 * **The storey chosen and those below rather than all.** From outside, the upper storeys hide the one chosen; hidden,
-  the chosen storey's rooms show from above. A default until the user's answer at 3b.
+  the chosen storey's rooms show from above. The user chose it over the upper storeys faded, or all always ([R1](#r1)).
 
 ## 5. What would change our mind
 
@@ -194,3 +197,14 @@ What the 3D view must handle:
 
 Initial decision, lot 3a, after a spike on `gltf` 1.4.1 (its default features off): the user's project's meshes read
 from the importer's `.glb`, and the wasm built with and without it.
+
+<a id="r1"></a>
+### R1 — 2026-12-07
+
+Lot 3b. The user chose the storeys shown (the one chosen and those below, as the default had it, rather than the
+upper ones faded or all always) and the walk's controls on the iPad (two fingers, rather than an on-screen stick or a
+tap to go). With the site chosen, "the storeys below it" left the house out of the 3D view: the site chosen now shows
+every level. A GPU refusing four samples for either target gets one, edges aliasing, rather than no 3D view. The
+targets are sized as egui sizes the viewport, so the composite copies pixel for pixel. The ground grid, at the
+project's zero, flickered with a ground floor slab's top: it is drawn a centimetre under it. eframe no longer
+creates a depth buffer, the view drawing into its own targets.

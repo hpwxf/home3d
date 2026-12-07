@@ -1,0 +1,54 @@
+//! The user's project in 3D (journal/D-008): every wall a solid, every wall and slab closed, facing out. Skips
+//! without `projects/`.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test's panic is its failure report, helpers included"
+)]
+
+mod common;
+
+use h3d_lh3d::{Lh3dFile, import};
+
+#[test]
+fn the_user_project_builds_closed_solids() {
+    let Some(path) = common::user_project() else {
+        eprintln!("skipped: no project in projects/");
+        return;
+    };
+    let imported = import(&Lh3dFile::read(&std::fs::read(path).unwrap()).unwrap()).unwrap();
+    let project = &imported.bundle.project;
+    let started = std::time::Instant::now();
+    let all = h3d_core::solid::project(project);
+    let elapsed = started.elapsed();
+    let (mut solids, mut open, mut missing) = (0, Vec::new(), Vec::new());
+    for (level, level_solids) in project.levels().zip(&all) {
+        // Every wall long enough to join has a solid (journal/D-008).
+        missing.extend(
+            level
+                .walls
+                .iter()
+                .filter(|wall| wall.length().in_metres() > h3d_core::plan::joins::NODE_TOLERANCE)
+                .filter(|wall| level_solids.of(wall.id).next().is_none())
+                .map(|wall| wall.id.short()),
+        );
+        let elements = level.walls.iter().map(|wall| Some(wall.id)).chain([None]);
+        for element in elements {
+            let mut mesh = h3d_core::solid::Mesh::default();
+            for part in level_solids.parts.iter().filter(|p| p.element == element) {
+                mesh.append(&part.mesh);
+            }
+            if mesh.is_empty() {
+                continue;
+            }
+            solids += 1;
+            if !mesh.is_closed(1e-9) || !mesh.normals_agree() || mesh.volume() <= 0.0 {
+                open.push(element.map_or_else(|| "a slab".to_owned(), h3d_core::Id::short));
+            }
+        }
+    }
+    let triangles: usize = all.iter().map(h3d_core::solid::Solids::triangles).sum();
+    eprintln!("{solids} solids, {triangles} triangles, built in {elapsed:?}");
+    assert_eq!(missing, Vec::<String>::new(), "walls without a solid");
+    assert_eq!(open, Vec::<String>::new(), "open or inside out");
+}

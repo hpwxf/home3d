@@ -151,6 +151,35 @@ fn the_sample_house_is_one_click_away() {
 }
 
 #[test]
+fn the_3d_view_draws_the_sample_house() {
+    let mut harness = harness(Capabilities::default());
+    assert_eq!(harness.state_mut().triangles_in_3d(), None);
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let project = h3d_core::sample::house();
+    let solids = h3d_core::solid::project(&project);
+    let triangles = |levels: std::ops::Range<usize>| -> usize {
+        solids[levels]
+            .iter()
+            .map(h3d_core::solid::Solids::triangles)
+            .sum()
+    };
+    // The ground floor: the site and the ground floor's walls and slab.
+    let ground = harness.state_mut().triangles_in_3d().unwrap();
+    assert!(triangles(1..2) > 0);
+    assert_eq!(ground, triangles(0..2));
+    // The first floor: the storeys under it too.
+    harness.get_by_label("First floor").click();
+    harness.run();
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles(0..3)));
+    // Every storey, from the ground floor.
+    harness.get_by_label("Ground floor").click();
+    harness.get_by_label("Every storey in 3D").click();
+    harness.run();
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles(0..3)));
+}
+
+#[test]
 fn a_live_home_3d_project_opens_with_its_report() {
     let mut harness = harness_picking(Capabilities::default(), Some(fixture_lhzd()));
     harness.get_by_label("Open…").click();

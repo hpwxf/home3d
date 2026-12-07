@@ -8,10 +8,8 @@ mod painting;
 pub mod platform;
 pub mod project;
 mod render;
+mod scene;
 mod stats;
 
 pub use app::App;
 pub use stats::mark_start;
-
-/// The depth buffer eframe must create for the 3D view, in bits: `main` passes it in eframe's options.
-pub const DEPTH_BITS: u8 = render::DEPTH_BITS;

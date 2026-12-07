@@ -2,6 +2,7 @@
 //! window is taller than wide, as an iPad held upright).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind};
 use glam::Vec2;
@@ -13,6 +14,7 @@ use crate::painting::{Painting, Textures};
 use crate::platform::{Inbox, Platform};
 use crate::project::Opened;
 use crate::render::{self, SceneCallback};
+use crate::scene::{Scene, shown_levels};
 use crate::stats::{self, FrameStats};
 
 /// Where the views look first: the origin, until a project gives them a house.
@@ -61,6 +63,10 @@ pub struct App {
     /// How doors and windows are drawn (journal/D-007, R5).
     symbols: Symbols,
     plans: Option<Plans>,
+    /// The project in 3D, kept until it changes (journal/D-008).
+    scene: Option<Arc<Scene>>,
+    /// Whether the 3D view shows every storey, not only those up to the one chosen.
+    all_storeys: bool,
     textures: Textures,
     /// The layers shown.
     layers: BTreeSet<Layer>,
@@ -70,7 +76,8 @@ pub struct App {
     selected: Option<Id>,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
     backend: Option<String>,
-    orbit: Orbit,
+    /// The 3D view's camera; `None` until the view fits it to the project, at its next frame, knowing its shape.
+    orbit: Option<Orbit>,
     plan: Option<PlanView>,
     /// The size the plan was last fitted to, while it still follows its area (the canvas settling, a rotated
     /// tablet, another level); `None` once the user moved it.
@@ -103,6 +110,8 @@ impl App {
             generation: 0,
             symbols: Symbols::default(),
             plans: None,
+            scene: None,
+            all_storeys: false,
             textures: Textures::default(),
             // Identifiers shown on demand: they crowd the plan.
             layers: Layer::ALL
@@ -112,7 +121,7 @@ impl App {
             site_under: true,
             selected: None,
             backend,
-            orbit: Orbit::looking_at(HOME),
+            orbit: None,
             plan: None,
             plan_fit: Some(egui::Vec2::ZERO),
             stats: FrameStats::default(),
@@ -181,6 +190,37 @@ impl App {
         self.textures.clear();
         self.selected = None;
         self.refit();
+        self.orbit = None;
+    }
+
+    /// The project in 3D, derived again when the project changed.
+    fn scene(&mut self) -> Option<&Arc<Scene>> {
+        let opened = self.opened.as_ref()?;
+        if self
+            .scene
+            .as_ref()
+            .is_none_or(|scene| scene.generation != self.generation)
+        {
+            self.scene = Some(Arc::new(Scene::of(&opened.bundle.project, self.generation)));
+        }
+        self.scene.as_ref()
+    }
+
+    /// The levels the 3D view shows, as indices into the project's levels.
+    fn shown_levels(&self) -> Vec<usize> {
+        self.opened.as_ref().map_or_else(Vec::new, |opened| {
+            shown_levels(
+                opened.level,
+                opened.bundle.project.levels().count(),
+                self.all_storeys,
+            )
+        })
+    }
+
+    /// The triangles the 3D view hands the GPU for the levels it shows; `None` without a project.
+    pub fn triangles_in_3d(&mut self) -> Option<usize> {
+        let shown = self.shown_levels();
+        self.scene().map(|scene| scene.triangles(&shown))
     }
 
     /// Fits the plan to what it shows at the next frame, and until the user moves it.
@@ -358,9 +398,10 @@ impl App {
     fn view_panel(&mut self, ui: &mut egui::Ui) {
         ui.heading("View");
         if ui.button("Reset views").clicked() {
-            self.orbit = Orbit::looking_at(HOME);
+            self.orbit = None;
             self.refit();
         }
+        ui.checkbox(&mut self.all_storeys, "Every storey in 3D");
         ui.separator();
         egui::CollapsingHeader::new("Diagnostics").show(ui, |ui| {
             if let Some(first) = self.first_frame_ms {
@@ -411,6 +452,14 @@ impl App {
     }
 
     fn view_3d(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let aspect = rect.width() / rect.height().max(1.0);
+        let bounds = self.scene().and_then(|scene| scene.bounds);
+        let orbit = self.orbit.get_or_insert_with(|| {
+            bounds.map_or_else(
+                || Orbit::looking_at(HOME),
+                |(low, high)| Orbit::fitting(low, high, aspect),
+            )
+        });
         let response = ui.interact(rect, ui.scope_id().with("3d"), Sense::click_and_drag());
         if response.hovered() || response.dragged() {
             let (multi_touch, zoom, scroll) = ui.input(|input| {
@@ -421,30 +470,32 @@ impl App {
                 )
             });
             if let Some(touch) = multi_touch {
-                self.orbit.zoom(touch.zoom_delta);
-                self.orbit
-                    .pan(to_glam(touch.translation_delta), rect.height());
+                orbit.zoom(touch.zoom_delta);
+                orbit.pan(to_glam(touch.translation_delta), rect.height());
             } else {
                 if response.dragged_by(egui::PointerButton::Primary) {
-                    self.orbit.rotate(to_glam(response.drag_delta()));
+                    orbit.rotate(to_glam(response.drag_delta()));
                 }
                 if response.dragged_by(egui::PointerButton::Secondary)
                     || response.dragged_by(egui::PointerButton::Middle)
                 {
-                    self.orbit
-                        .pan(to_glam(response.drag_delta()), rect.height());
+                    orbit.pan(to_glam(response.drag_delta()), rect.height());
                 }
-                self.orbit.zoom(zoom * (scroll.y * 0.002).exp());
+                orbit.zoom(zoom * (scroll.y * 0.002).exp());
             }
         }
+        let view_projection = orbit.view_projection(aspect);
         let painter = ui.painter_at(rect);
-        // The paint callback draws over what egui painted before it, and clears nothing itself.
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(232, 236, 240));
+        // Under the scene, which covers it, for a view without a GPU.
+        let [r, g, b] = render::BACKGROUND;
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
         if self.backend.is_some() {
+            let shown = self.shown_levels();
             let callback = SceneCallback {
-                view_projection: self
-                    .orbit
-                    .view_projection(rect.width() / rect.height().max(1.0)),
+                view_projection,
+                rect,
+                scene: self.scene().cloned(),
+                shown,
             };
             painter.add(eframe::egui_wgpu::Callback::new_paint_callback(
                 rect, callback,

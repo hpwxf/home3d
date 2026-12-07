@@ -35,6 +35,19 @@ impl Orbit {
         }
     }
 
+    /// A three-quarter view of the box from `low` to `high` (metres), whole with a margin in a view `aspect` times
+    /// wider than tall.
+    #[must_use]
+    pub fn fitting(low: Vec3, high: Vec3, aspect: f32) -> Self {
+        let mut orbit = Self::looking_at(Vec2::ZERO);
+        orbit.target = (low + high) / 2.0;
+        let radius = ((high - low).length() / 2.0).max(1.0);
+        // The narrower of the two half-angles: the vertical field, or the horizontal one a narrow view gives.
+        let half = (orbit.fov / 2.0).min(((orbit.fov / 2.0).tan() * aspect.max(0.01)).atan());
+        orbit.distance = (radius / half.sin() * 1.1).clamp(1.0, 200.0);
+        orbit
+    }
+
     /// Turns the camera by a drag of `delta` points.
     pub fn rotate(&mut self, delta: Vec2) {
         self.yaw -= delta.x * RADIANS_PER_POINT;
@@ -184,6 +197,28 @@ mod tests {
         let mut orbit = Orbit::looking_at(Vec2::ZERO);
         orbit.rotate(Vec2::new(0.0, -10_000.0));
         assert!(orbit.eye().z > orbit.target.z);
+    }
+
+    #[test]
+    fn a_fitted_orbit_sees_its_whole_box() {
+        let (low, high) = (Vec3::new(-2.0, 1.0, 0.0), Vec3::new(14.0, 11.0, 9.0));
+        // Wide, square and narrow views: an iPad held either way beside the plan.
+        for aspect in [2.0, 1.0, 0.5] {
+            let orbit = Orbit::fitting(low, high, aspect);
+            for x in [low.x, high.x] {
+                for y in [low.y, high.y] {
+                    for z in [low.z, high.z] {
+                        let clip = orbit.view_projection(aspect) * Vec3::new(x, y, z).extend(1.0);
+                        let ndc = clip.truncate() / clip.w;
+                        assert!(
+                            ndc.x.abs() < 1.0 && ndc.y.abs() < 1.0,
+                            "{aspect}: {x} {y} {z} at {ndc}"
+                        );
+                        assert!((0.0..=1.0).contains(&ndc.z));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

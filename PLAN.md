@@ -53,6 +53,6 @@ Parallel lines (`AGENTS.md`, "Parallel work"): one row per open line, removed wh
 
 ### Step 3 — the 3D view
 
-Plan: [etape-3-3d-view.md](docs/plan/etape-3-3d-view.md). Pending: 3b (the house's mass), 3c (openings cut),
+Plan: [etape-3-3d-view.md](docs/plan/etape-3-3d-view.md). Pending: 3c (openings cut),
 3d (roofs and floors), 3e (meshes: objects, doors and windows), 3f (materials), 3g (cameras and selection),
 3h (underlays with mipmaps), 3i (on the iPad), 3j (optional: roof windows).

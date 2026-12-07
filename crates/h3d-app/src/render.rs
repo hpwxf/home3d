@@ -1,36 +1,53 @@
-//! The 3D view, drawn by our own `wgpu` pipeline inside egui's render pass through a paint callback
-//! (journal/D-002). It keeps to what WebGL2 allows: no compute, no storage buffers.
+//! The 3D view, drawn by our own `wgpu` pipeline through an egui paint callback (journal/D-002, D-008).
 //!
-//! Step 0 draws a ground grid and the axes only; the house's meshes come with step 3.
+//! The scene is drawn in the callback's `prepare` into targets of our own, multisampled four times where the GPU
+//! allows it (eframe's web painter draws with one sample), resolved, and composited into egui's pass in `paint` as
+//! one triangle covering the view. It keeps to what WebGL2 allows: no compute, no storage buffers.
+
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use eframe::egui_wgpu::{self, wgpu};
 use glam::Mat4;
 
-/// The depth buffer the app asks eframe for, in bits; the pipeline uses the matching format.
-pub(crate) const DEPTH_BITS: u8 = 24;
+use crate::scene::{Scene, Vertex};
 
 /// Half the grid's side, metres.
 const GRID_HALF: i16 = 15;
 
-/// One vertex as the shader reads it.
+/// The grid's height, metres: a centimetre under the ground, so that a floor at zero hides it rather than flickers
+/// with it.
+const GRID_Z: f32 = -0.01;
+
+/// The samples per pixel asked of the GPU; one where it cannot.
+const SAMPLES: u32 = 4;
+
+/// The format of our own colour targets: sRGB-encoded values in a plain format, as egui's target holds them.
+const COLOUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
+
+/// The view's background, sRGB.
+pub(crate) const BACKGROUND: [u8; 3] = [232, 236, 240];
+
+/// One vertex of the grid as its shader reads it.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct Vertex {
+struct LineVertex {
     position: [f32; 3],
     colour: [f32; 3],
 }
 
 /// The ground grid, a line every metre with a stronger one every five, and the three axes (x red, y green, z
 /// blue), as a line list.
-fn grid_lines() -> Vec<Vertex> {
+fn grid_lines() -> Vec<LineVertex> {
     let mut vertices = Vec::new();
     let mut line = |from: [f32; 3], to: [f32; 3], colour: [f32; 3]| {
-        vertices.push(Vertex {
+        vertices.push(LineVertex {
             position: from,
             colour,
         });
-        vertices.push(Vertex {
+        vertices.push(LineVertex {
             position: to,
             colour,
         });
@@ -48,48 +65,235 @@ fn grid_lines() -> Vec<Vertex> {
     line([-half, 0.0, 0.0], [half, 0.0, 0.0], [0.85, 0.25, 0.2]);
     line([0.0, -half, 0.0], [0.0, half, 0.0], [0.25, 0.65, 0.25]);
     line([0.0, 0.0, 0.0], [0.0, 0.0, 3.0], [0.25, 0.4, 0.9]);
+    for vertex in &mut vertices {
+        vertex.position[2] += GRID_Z;
+    }
     vertices
 }
 
+/// The grid and the scene. Colours arrive and leave sRGB-encoded; light is computed in linear values.
 const SHADER: &str = r"
 struct Uniforms {
     view_projection: mat4x4<f32>,
 };
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 
-struct VertexOut {
+struct LineOut {
     @builtin(position) position: vec4<f32>,
     @location(0) colour: vec3<f32>,
 };
 
 @vertex
-fn vs_main(@location(0) position: vec3<f32>, @location(1) colour: vec3<f32>) -> VertexOut {
-    var out: VertexOut;
+fn line_vs(@location(0) position: vec3<f32>, @location(1) colour: vec3<f32>) -> LineOut {
+    var out: LineOut;
     out.position = uniforms.view_projection * vec4<f32>(position, 1.0);
     out.colour = colour;
     return out;
 }
 
 @fragment
-fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+fn line_fs(in: LineOut) -> @location(0) vec4<f32> {
     return vec4<f32>(in.colour, 1.0);
+}
+
+struct SceneOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) colour: vec3<f32>,
+};
+
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+fn to_srgb(c: vec3<f32>) -> vec3<f32> {
+    return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3<f32>(0.0031308));
+}
+
+@vertex
+fn scene_vs(
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) colour: vec4<f32>,
+) -> SceneOut {
+    var out: SceneOut;
+    out.position = uniforms.view_projection * vec4<f32>(position, 1.0);
+    out.normal = normal;
+    out.colour = to_linear(colour.rgb);
+    return out;
+}
+
+@fragment
+fn scene_fs(in: SceneOut) -> @location(0) vec4<f32> {
+    let n = normalize(in.normal);
+    // A sun high in the south-west of the plan's axes, a sky above and a ground below.
+    let sun = normalize(vec3<f32>(-0.45, -0.6, 0.75));
+    let diffuse = max(dot(n, sun), 0.0);
+    let ambient = mix(vec3<f32>(0.30, 0.28, 0.26), vec3<f32>(0.55, 0.58, 0.62), n.z * 0.5 + 0.5);
+    let light = ambient + vec3<f32>(0.62, 0.60, 0.56) * diffuse;
+    return vec4<f32>(to_srgb(clamp(in.colour * light, vec3<f32>(0.0), vec3<f32>(1.0))), 1.0);
 }
 ";
 
+/// The composite: the resolved scene copied into egui's target, as one triangle covering the viewport egui sets to
+/// the view's rectangle.
+const COMPOSITE: &str = r"
+@group(0) @binding(0) var scene: texture_2d<f32>;
+@group(0) @binding(1) var scene_sampler: sampler;
+
+struct Out {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> Out {
+    let uv = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
+    var out: Out;
+    out.position = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+    out.uv = uv;
+    return out;
+}
+
+// egui's target holds sRGB-encoded values in a plain format, as ours: a copy.
+@fragment
+fn fs_gamma(in: Out) -> @location(0) vec4<f32> {
+    return textureSample(scene, scene_sampler, in.uv);
+}
+
+// An sRGB target encodes what it is given: decode first.
+@fragment
+fn fs_linear(in: Out) -> @location(0) vec4<f32> {
+    let c = textureSample(scene, scene_sampler, in.uv);
+    return vec4<f32>(select(pow((c.rgb + 0.055) / 1.055, vec3<f32>(2.4)), c.rgb / 12.92, c.rgb <= vec3<f32>(0.04045)), c.a);
+}
+";
+
+/// The targets the scene is drawn into, for one size of the view.
+struct Targets {
+    size: [u32; 2],
+    /// Multisampled; `None` with one sample, the scene then drawn straight into `resolved`.
+    colour: Option<wgpu::TextureView>,
+    depth: wgpu::TextureView,
+    resolved: wgpu::TextureView,
+    composite: wgpu::BindGroup,
+}
+
+/// A level's buffers on the GPU.
+struct LevelBuffers {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    count: u32,
+}
+
 /// The GPU side, kept in egui's callback resources between frames.
 struct Gpu {
-    pipeline: wgpu::RenderPipeline,
+    samples: u32,
+    line_pipeline: wgpu::RenderPipeline,
+    scene_pipeline: wgpu::RenderPipeline,
+    composite_pipeline: wgpu::RenderPipeline,
+    composite_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     grid: wgpu::Buffer,
     grid_vertices: u32,
+    targets: Option<Targets>,
+    levels: Vec<Option<LevelBuffers>>,
+    /// The scene's generation uploaded, if any.
+    uploaded: Option<u64>,
 }
 
-/// Creates the pipeline and the grid once, and hands them to egui's renderer.
-pub(crate) fn install(render_state: &egui_wgpu::RenderState) {
-    use wgpu::util::DeviceExt as _;
+/// Four samples where the GPU takes them for both targets, otherwise one.
+fn samples(render_state: &egui_wgpu::RenderState) -> u32 {
+    let takes = |format: wgpu::TextureFormat| {
+        render_state
+            .adapter
+            .get_texture_format_features(format)
+            .flags
+            .sample_count_supported(SAMPLES)
+    };
+    if takes(COLOUR_FORMAT) && takes(DEPTH_FORMAT) {
+        SAMPLES
+    } else {
+        1
+    }
+}
 
-    let device = &render_state.device;
+/// What tells the grid's pipeline and the scene's apart.
+struct Drawing<'a> {
+    shader: &'a wgpu::ShaderModule,
+    /// The shader's entry points are `<entry>_vs` and `<entry>_fs`.
+    entry: &'static str,
+    stride: usize,
+    attributes: &'a [wgpu::VertexAttribute],
+    topology: wgpu::PrimitiveTopology,
+    samples: u32,
+}
+
+/// A pipeline drawing into our own targets, with depth.
+fn drawing_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    drawing: &Drawing<'_>,
+) -> wgpu::RenderPipeline {
+    let vertex_entry = format!("{}_vs", drawing.entry);
+    let fragment_entry = format!("{}_fs", drawing.entry);
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(drawing.entry),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: drawing.shader,
+            entry_point: Some(&vertex_entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: drawing.stride as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: drawing.attributes,
+            })],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: drawing.topology,
+            front_face: wgpu::FrontFace::Ccw,
+            // Solids are closed and face out (journal/D-008): their insides are never seen. Lines have no face.
+            cull_mode: Some(wgpu::Face::Back),
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: drawing.samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: drawing.shader,
+            entry_point: Some(&fragment_entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: COLOUR_FORMAT,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The scene's pipelines (grid and solids), their uniforms and their bind group, for targets of `samples` samples.
+struct ScenePipelines {
+    line: wgpu::RenderPipeline,
+    scene: wgpu::RenderPipeline,
+    uniforms: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+}
+
+fn scene_pipelines(device: &wgpu::Device, samples: u32) -> ScenePipelines {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("scene"),
         source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -126,39 +330,100 @@ pub(crate) fn install(render_state: &egui_wgpu::RenderState) {
         bind_group_layouts: &[Some(&layout)],
         ..Default::default()
     });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("grid"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
-            })],
-        },
-        primitive: wgpu::PrimitiveState {
+    let line_pipeline = drawing_pipeline(
+        device,
+        &pipeline_layout,
+        &Drawing {
+            shader: &shader,
+            entry: "line",
+            stride: std::mem::size_of::<LineVertex>(),
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
             topology: wgpu::PrimitiveTopology::LineList,
-            ..Default::default()
+            samples,
         },
-        depth_stencil: egui_wgpu::depth_format_from_bits(DEPTH_BITS, 0).map(|format| {
-            wgpu::DepthStencilState {
-                format,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }
-        }),
+    );
+    let scene_pipeline = drawing_pipeline(
+        device,
+        &pipeline_layout,
+        &Drawing {
+            shader: &shader,
+            entry: "scene",
+            stride: std::mem::size_of::<Vertex>(),
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4],
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            samples,
+        },
+    );
+    ScenePipelines {
+        line: line_pipeline,
+        scene: scene_pipeline,
+        uniforms,
+        bind_group,
+    }
+}
+
+/// The pipeline copying the resolved scene into egui's target of `format`, its layout and its sampler.
+struct Composite {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+}
+
+fn composite(device: &wgpu::Device, format: wgpu::TextureFormat) -> Composite {
+    let composite = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("composite"),
+        source: wgpu::ShaderSource::Wgsl(COMPOSITE.into()),
+    });
+    let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("composite"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    });
+    let composite_pipeline_layout =
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("composite"),
+            bind_group_layouts: &[Some(&composite_layout)],
+            ..Default::default()
+        });
+    let composite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("composite"),
+        layout: Some(&composite_pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &composite,
+            entry_point: Some("vs"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        // eframe asks for no depth buffer: egui's pass has none.
+        depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
+            module: &composite,
+            entry_point: Some(if format.is_srgb() {
+                "fs_linear"
+            } else {
+                "fs_gamma"
+            }),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format: render_state.target_format,
+                format,
                 blend: Some(wgpu::BlendState::REPLACE),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -166,6 +431,28 @@ pub(crate) fn install(render_state: &egui_wgpu::RenderState) {
         multiview_mask: None,
         cache: None,
     });
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("composite"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+
+    Composite {
+        pipeline: composite_pipeline,
+        layout: composite_layout,
+        sampler,
+    }
+}
+
+/// Creates the pipelines and the grid once, and hands them to egui's renderer.
+pub(crate) fn install(render_state: &egui_wgpu::RenderState) {
+    use wgpu::util::DeviceExt as _;
+
+    let device = &render_state.device;
+    let samples = samples(render_state);
+    let pipelines = scene_pipelines(device, samples);
+    let composite = composite(device, render_state.target_format);
     let vertices = grid_lines();
     let grid = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("grid"),
@@ -178,36 +465,211 @@ pub(crate) fn install(render_state: &egui_wgpu::RenderState) {
         .write()
         .callback_resources
         .insert(Gpu {
-            pipeline,
-            uniforms,
-            bind_group,
+            samples,
+            line_pipeline: pipelines.line,
+            scene_pipeline: pipelines.scene,
+            composite_pipeline: composite.pipeline,
+            composite_layout: composite.layout,
+            sampler: composite.sampler,
+            uniforms: pipelines.uniforms,
+            bind_group: pipelines.bind_group,
             grid,
             grid_vertices,
+            targets: None,
+            levels: Vec::new(),
+            uploaded: None,
         });
 }
 
-/// One frame of the 3D view: the camera to draw it with.
+impl Gpu {
+    /// Makes the targets for a view of `size` pixels when the size changed.
+    fn fit_targets(&mut self, device: &wgpu::Device, size: [u32; 2]) {
+        if self.targets.as_ref().is_some_and(|t| t.size == size) {
+            return;
+        }
+        let texture = |label, format, samples, usage| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: size[0],
+                        height: size[1],
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: samples,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let resolved = texture(
+            "scene resolved",
+            COLOUR_FORMAT,
+            1,
+            attachment | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let composite = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("composite"),
+            layout: &self.composite_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&resolved),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        self.targets = Some(Targets {
+            size,
+            colour: (self.samples > 1)
+                .then(|| texture("scene colour", COLOUR_FORMAT, self.samples, attachment)),
+            depth: texture("scene depth", DEPTH_FORMAT, self.samples, attachment),
+            resolved,
+            composite,
+        });
+    }
+
+    /// Uploads the scene's levels when its generation is not the one on the GPU.
+    fn upload(&mut self, device: &wgpu::Device, scene: &Scene) {
+        use wgpu::util::DeviceExt as _;
+
+        if self.uploaded == Some(scene.generation) {
+            return;
+        }
+        self.levels = scene
+            .levels
+            .iter()
+            .map(|level| {
+                let count = u32::try_from(level.indices.len()).ok()?;
+                (count > 0).then(|| LevelBuffers {
+                    vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("level vertices"),
+                        contents: bytemuck::cast_slice(&level.vertices),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    }),
+                    indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("level indices"),
+                        contents: bytemuck::cast_slice(&level.indices),
+                        usage: wgpu::BufferUsages::INDEX,
+                    }),
+                    count,
+                })
+            })
+            .collect();
+        self.uploaded = Some(scene.generation);
+    }
+
+    /// Draws the grid and the levels `shown` into the targets.
+    fn draw(&self, encoder: &mut wgpu::CommandEncoder, shown: &[usize]) {
+        let Some(targets) = &self.targets else {
+            return;
+        };
+        let [r, g, b] = BACKGROUND.map(|c| f64::from(c) / 255.0);
+        let (view, resolve_target) = match &targets.colour {
+            Some(colour) => (colour, Some(&targets.resolved)),
+            None => (&targets.resolved, None),
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("scene"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                    // Only the resolve is read: a tiled GPU (the iPad's) need not write the samples back.
+                    store: if resolve_target.is_some() {
+                        wgpu::StoreOp::Discard
+                    } else {
+                        wgpu::StoreOp::Store
+                    },
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_pipeline(&self.line_pipeline);
+        pass.set_vertex_buffer(0, self.grid.slice(..));
+        pass.draw(0..self.grid_vertices, 0..1);
+        pass.set_pipeline(&self.scene_pipeline);
+        for level in shown
+            .iter()
+            .filter_map(|&index| self.levels.get(index).and_then(Option::as_ref))
+        {
+            pass.set_vertex_buffer(0, level.vertices.slice(..));
+            pass.set_index_buffer(level.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..level.count, 0, 0..1);
+        }
+    }
+}
+
+/// One frame of the 3D view.
 #[derive(Debug)]
 pub(crate) struct SceneCallback {
     pub(crate) view_projection: Mat4,
+    /// The view, points: its size in pixels is computed as egui computes the viewport it paints into.
+    pub(crate) rect: eframe::egui::Rect,
+    /// The project's scene, if one is open.
+    pub(crate) scene: Option<Arc<Scene>>,
+    /// The levels drawn, as indices into the scene's.
+    pub(crate) shown: Vec<usize>,
 }
 
 impl egui_wgpu::CallbackTrait for SceneCallback {
     fn prepare(
         &self,
-        _device: &wgpu::Device,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
-        _screen_descriptor: &egui_wgpu::ScreenDescriptor,
-        _encoder: &mut wgpu::CommandEncoder,
+        screen_descriptor: &egui_wgpu::ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
-        if let Some(gpu) = resources.get::<Gpu>() {
-            queue.write_buffer(
-                &gpu.uniforms,
-                0,
-                bytemuck::bytes_of(&self.view_projection.to_cols_array_2d()),
-            );
+        let Some(gpu) = resources.get_mut::<Gpu>() else {
+            return Vec::new();
+        };
+        let viewport = eframe::egui::PaintCallbackInfo {
+            viewport: self.rect,
+            clip_rect: self.rect,
+            pixels_per_point: screen_descriptor.pixels_per_point,
+            screen_size_px: screen_descriptor.size_in_pixels,
         }
+        .viewport_in_pixels();
+        let (Ok(width), Ok(height)) = (
+            u32::try_from(viewport.width_px),
+            u32::try_from(viewport.height_px),
+        ) else {
+            return Vec::new();
+        };
+        if width == 0 || height == 0 {
+            return Vec::new();
+        }
+        if let Some(scene) = &self.scene {
+            gpu.upload(device, scene);
+        }
+        queue.write_buffer(
+            &gpu.uniforms,
+            0,
+            bytemuck::bytes_of(&self.view_projection.to_cols_array_2d()),
+        );
+        gpu.fit_targets(device, [width, height]);
+        gpu.draw(encoder, &self.shown);
         Vec::new()
     }
 
@@ -220,10 +682,12 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         let Some(gpu) = resources.get::<Gpu>() else {
             return;
         };
-        pass.set_pipeline(&gpu.pipeline);
-        pass.set_bind_group(0, &gpu.bind_group, &[]);
-        pass.set_vertex_buffer(0, gpu.grid.slice(..));
-        pass.draw(0..gpu.grid_vertices, 0..1);
+        let Some(targets) = &gpu.targets else {
+            return;
+        };
+        pass.set_pipeline(&gpu.composite_pipeline);
+        pass.set_bind_group(0, &targets.composite, &[]);
+        pass.draw(0..3, 0..1);
     }
 }
 
