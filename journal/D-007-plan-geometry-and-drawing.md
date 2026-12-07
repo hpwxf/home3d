@@ -7,7 +7,7 @@
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
 | **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)) |
-| **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/etape-2-plan-view.md` |
+| **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
 

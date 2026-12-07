@@ -1,6 +1,18 @@
-# Step 2 — the plan view in the app
+# Step 2 — the plan view in the app (2026-12-07)
 
-Plan, alive while the step is open: [`etape-2-plan-view.md`](../etape-2-plan-view.md).
+Plan, removed at the step's close: `git show 26e7b9f2:docs/plan/etape-2-plan-view.md`.
+
+## Summary
+
+**2** — the plan view in the app (2026-12-07): ✅ plan geometry derived in `h3d-core` as a drawing of primitives
+(D-007): wall joins as LH3D makes them (96.8 % of its corners within 1 cm on the user's project), walls merged and
+cut by their openings, rooms with their names and areas, dimension lines, objects, underlays; door and window
+symbols in French drawing or LH3D's look, read from LH3D's symbols and corrected by hand; each element's short
+identifier. The app opens a `.h3d` or a `.lhzd` (file dialog, file picker, drag and drop), draws each storey with
+the site faded beneath, selects an element by tap, and holds 60 fps on the iPad. The step was rebased onto the code
+conventions (D-006) and its lots reviewed by a fresh context. Not done: lot 2h (the house's mass in the 3D view),
+left to step 3, as the user chose. Carried to the roadmap: a cleanup of imported walls, corrections kept once
+projects save (step 4); the windows that slide, underlays with mipmaps, the mass (step 3).
 
 ## Done
 
