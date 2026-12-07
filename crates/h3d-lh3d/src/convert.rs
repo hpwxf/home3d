@@ -13,6 +13,7 @@ use h3d_core::{Angle, Id, Length, Polygon};
 use roxmltree::Node;
 
 use crate::archive::{Error, Lh3dFile};
+use crate::joins::{EndCorners, WallCorners};
 use crate::xml::{Place, child, child_objects, class, contour, guid, number, numbers, point3};
 
 /// What an import produced: the bundle, and an account of what was read, left out and noticed.
@@ -22,6 +23,8 @@ pub struct Import {
     pub bundle: Bundle,
     /// What happened.
     pub report: Report,
+    /// The corners LH3D computed where walls meet, to measure our joins against (diagnosis only, journal/D-007).
+    pub corners: Vec<WallCorners>,
 }
 
 /// An account of an import.
@@ -88,6 +91,7 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
         file,
         report: Report::default(),
         files: BTreeMap::new(),
+        corners: Vec::new(),
     };
     let site_frame = Frame::IDENTITY.then(&Place::of(site_node)?);
     let mut project = Project {
@@ -130,6 +134,7 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
             files: importer.files,
         },
         report: importer.report,
+        corners: importer.corners,
     })
 }
 
@@ -138,6 +143,8 @@ struct Importer<'f> {
     report: Report,
     /// The files copied into the bundle, by their bundle path.
     files: BTreeMap<String, Vec<u8>>,
+    /// LH3D's wall corners, for diagnosis.
+    corners: Vec<WallCorners>,
 }
 
 /// North, from `projectSetup`'s `worldOrientationAngle`, as LH3D stores it (`docs/lh3d-format.md`).
@@ -468,14 +475,40 @@ impl Importer<'_> {
             ));
         }
         self.report.converted("Wall");
-        Ok(Wall {
+        let wall = Wall {
             id,
             start: local.apply(DVec2::new(start.x, 0.0)),
             end: local.apply(DVec2::new(end.x, 0.0)),
             thickness: Length::metres(number(node, "thickness")?),
             height_start: Length::metres(place.location.z + start.z),
             height_end: Length::metres(place.location.z + end.z),
-        })
+        };
+        let corners = |name: &str| -> Option<EndCorners> {
+            let connect = child(node, name)?;
+            let point = |attribute: &str| -> Option<DVec2> {
+                match numbers(connect.attribute(attribute)?)[..] {
+                    [along, across] => Some(local.apply(DVec2::new(along, across))),
+                    _ => None,
+                }
+            };
+            let (a, b) = (point("leftPoint")?, point("rightPoint")?);
+            // LH3D names the sides looking out of the end; ours are seen along the wall: sort by side.
+            let side = |p: DVec2| (p - wall.start).perp_dot(wall.direction());
+            Some(if side(a) < side(b) {
+                EndCorners { left: a, right: b }
+            } else {
+                EndCorners { left: b, right: a }
+            })
+        };
+        let (at_start, at_end) = (corners("wallConnect0"), corners("wallConnect1"));
+        if at_start.is_some() || at_end.is_some() {
+            self.corners.push(WallCorners {
+                wall: id,
+                start: at_start,
+                end: at_end,
+            });
+        }
+        Ok(wall)
     }
 
     /// An opening, its outline carried into its wall's frame: along the wall from the wall's start, up from the

@@ -6,6 +6,7 @@ pub mod bundle;
 pub mod geometry;
 pub mod id;
 pub mod model;
+pub mod plan;
 pub mod sample;
 pub mod units;
 

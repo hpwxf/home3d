@@ -52,5 +52,5 @@ None.
 ### Step 2 — the plan view in the app
 
 Plan: [etape-2-plan-view.md](docs/plan/etape-2-plan-view.md). Pending:
-2b (wall joins), 2c (plan geometry), 2d (doors and windows), 2e (opening a project in the app), 2f (drawing the plan),
+2c (plan geometry), 2d (doors and windows), 2e (opening a project in the app), 2f (drawing the plan),
 2g (on the iPad), 2h (optional: the house's mass in 3D).

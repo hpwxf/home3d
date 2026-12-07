@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-07 (initial, [R0](#r0)) |
+| **Date** | 2026-12-07 (last revision, [R1](#r1)) |
 | **Author** | Pascal Havé |
-| **Status** | adopted |
-| **Changes** | lot 2a; the code from 2b |
+| **Status** | adopted, revised |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/etape-2-plan-view.md` |
 
 ## 1. Context
@@ -47,7 +47,7 @@ What the drawing must handle:
 **Wall joins:**
 
 * LH3D's corner points (`wallConnect`), read at import;
-* **derived**: nodes found from geometry (ends within 1 mm; an end on another wall's axis), faces intersected around
+* **derived**: nodes found from geometry (ends close to each other; an end on another wall), faces intersected around
   each node;
 * a full straight skeleton of the walls' axes.
 
@@ -95,16 +95,27 @@ What the drawing must handle:
 
   Each primitive carries its **layer** (walls, openings, rooms, dimensions, objects, roofs, slab openings) and the
   `Id` of its element, for the layers panel and for selection. Colours are chosen by the front end from the layer;
-  widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6 start
-  from it.
-* **Wall joins are derived** (D-005), in `plan::joins`:
-  * a **node** gathers wall ends within 1 mm; at a node, walls are sorted by angle and each pair of neighbours'
-    facing sides are intersected, giving the corner points (L, Y, X);
-  * an end lying on another wall's axis, inside it, is a **T**: the end is cut at that wall's face;
-  * collinear walls at a node continue straight; a corner farther from the node than a mitre limit (2 × the larger
-    thickness) is cut square;
+  widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6
+  start from it.
+* **Wall joins are derived** (D-005), in `plan::joins`, by the rules LH3D applies, as measured on the user's project
+  ([R1](#r1)):
+  * a **node** gathers wall ends closer than half the thicker wall, so an end drawn to the other wall's face, or
+    anywhere inside it, joins; two free ends also join when their axes cross within a thickness of both (an L whose
+    walls overshoot each other); the nearest ends join first, and a node never takes both ends of one wall;
+  * at a node, walls are sorted by angle and each pair of neighbours' facing sides are intersected, giving the corner
+    points (L, Y, X); a node of three walls or more also gives each wall the node's centre, so the footprints tile;
+  * a wall running through a node (the node within its thickness, away from its ends) takes part as two rays that
+    are not cut: the ends there are trimmed at its face (a **T**);
+  * walls nearly in line (within about 3°, a sine of 0.05) meet where their faces cross if that lies along both
+    walls (a long, thin mitre); otherwise they share a corner on the inner of the two faces, the thicker end
+    narrowing to the thinner wall;
+  * other sides meeting farther from the node than twice the thicker wall's thickness (a very acute angle) are cut
+    square;
+  * a side whose two corners have passed each other (mitres from both ends of a short wall reaching across, on the
+    same face) is cut square at both ends, so every footprint is a simple polygon; LH3D leaves such sides crossed,
+    and its corners are untangled the same way before they are compared with ours;
   * each wall gets its **footprint**, a polygon; LH3D's corners (`wallConnect`) are read by the importer for
-    diagnosis only, to measure our joins (2b), never kept in the model.
+    diagnosis only (`h3d_lh3d::joins`, reported by `home3d import`), never kept in the model.
 * **Booleans with `i_overlay`, triangles with `i_triangle`** (both MIT or Apache-2.0, pure Rust, wasm32 clean; a
   spike merged four walls, cut a door and triangulated the result, with errors below 10 nm). Openings are cut from
   the footprints; a level's footprints are merged into shapes with holes; each shape is triangulated in the core.
@@ -136,8 +147,9 @@ What the drawing must handle:
   same on screen and on paper; a size in points keeps them readable at every zoom and at every print scale, and
   says nothing of a screen.
 * **Derived joins rather than LH3D's corners or a straight skeleton.** LH3D's corners go stale at the first edit
-  (D-005). A straight skeleton solves a harder problem (whole regions) than a node at a time and gives the same
-  corners on walls.
+  (D-005); its rules, once measured, can be derived instead: 96.8 % of the corners it computed on the user's project
+  fall within 1 cm of ours ([R1](#r1)). A straight skeleton solves a harder problem (whole regions) than a node at a
+  time and gives the same corners on walls.
 * **`i_overlay` rather than `geo`, `cavalier_contours` or our own.** `geo` adds geospatial types and dependencies to
   reach the same engine; `cavalier_contours` is built for offsets of polylines with arcs, which walls do not need yet;
   booleans on touching and collinear edges, which joined walls produce everywhere, are where a home-made clipper
@@ -174,3 +186,13 @@ What the drawing must handle:
 
 Initial decision, lot 2a, after a spike on `i_overlay` 9.2 and `i_triangle` 0.52 (union, difference, triangulation,
 wasm32 build).
+
+<a id="r1"></a>
+### R1 — 2026-12-07
+
+Lot 2b. Ends within 1 mm of each other, and ends on another wall's axis, found only three quarters of the joins LH3D
+made on the user's project: LH3D joins ends a few centimetres apart, ends inside the other wall, and L corners whose
+walls overshoot. Nodes now gather ends closer than half the thicker wall, and free ends whose axes cross within a
+thickness; walls nearly in line meet in a long mitre or narrow to the thinner wall; a side whose corners cross is
+cut square (found by a property test). The outliers left (6 corners of
+190) are walls in line of different thicknesses at a node of three, and duplicated walls on top of each other.

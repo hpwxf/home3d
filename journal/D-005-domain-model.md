@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-07 (initial, [R0](#r0)) |
+| **Date** | 2026-12-07 (last revision, [R1](#r1)) |
 | **Author** | Pascal Havé |
-| **Status** | adopted |
+| **Status** | adopted, revised |
 | **Changes** | lot 1a; the model's code at 1b |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
 
@@ -94,7 +94,7 @@ GUIDs.
   * `Object`: a name, an asset (a mesh in the bundle or in our library), position, rotation about `z`, scale, and the
     size of its bounding box.
 * **Derived, never stored**: wall joins and footprints, rooms' areas, walls' lengths, all meshes and drawings.
-  Joins come from geometry: end points within 1 mm, or an end lying on another wall's axis.
+  Joins come from geometry: ends close to each other or lying in another wall, by the rules of D-007 ([R1](#r1)).
 * **One exception, named**: an imported shape (a roof's faces) is stored until the code that generates it exists. It
   is marked as imported, read-only, and dropped the first time its element is edited.
 * **Rooms are polygons** (the user's choice): the polygon is the data; recomputing it from the walls is an editing
@@ -138,3 +138,9 @@ GUIDs.
 ### R0 — 2026-12-07
 
 Initial decision, lot 1a, after reading the user's project; rooms as polygons decided with the user.
+
+<a id="r1"></a>
+### R1 — 2026-12-07
+
+Lot 2b: the rules that find joins (ends within 1 mm, an end on another wall's axis) missed a quarter of LH3D's joins
+on the user's project; they now live in D-007, which measures them against LH3D.

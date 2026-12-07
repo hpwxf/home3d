@@ -58,7 +58,10 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
 * **Wall**: `place` gives the axis's start and its direction (a rotation about `z`); `thickness` is centred on the
   axis; `control0..2` are `along,0,height` at the start, middle and end: the length is `control2`'s first number and
   the top may slope (heights 2, 3, 4). `openings` lists the GUIDs of the wall's `Opening`s. `wallConnect0/1` give, at
-  each end, the neighbouring walls and the footprint's corner points (wall-local), computed by LH3D. `wallType` is 0
+  each end, the neighbouring walls (`leftWall`, `rightWall`) and the footprint's corner points (`leftPoint`,
+  `rightPoint`, wall-local `along,across`; left and right looking out of the end), computed by LH3D. It joins ends a
+  few centimetres apart (within half the thicker wall), L corners whose walls overshoot, and walls nearly in line
+  with a long mitre; the rules our joins follow are in journal/D-007. `wallType` is 0
   inside the building, 1 for most site walls and some low walls, 2 seen once: meaning not established.
 * **Opening**: `place` on the wall's axis; `materialContour` its outline in the wall's plane (`x` along, `y` up, e.g.
   `0 0 0.88 0 0.88 2 0 2`); `thickness` the wall's. Its filling (`Door`, `Window`) has its own `place` and mesh.

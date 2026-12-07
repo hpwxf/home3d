@@ -1,12 +1,13 @@
 //! A debug drawing of one level as SVG, to check an import by eye against LH3D (lot 1h): the underlay under walls,
 //! openings, rooms with their areas, slab openings, roof outlines, measurements and objects. Not a drawing for print
-//! (that is step 6): no joins, no conventions, plain colours.
+//! (that is step 6): walls joined (journal/D-007) but not merged, no conventions, plain colours.
 
 use std::fmt::Write as _;
 
 use glam::DVec2;
 use h3d_core::Bundle;
 use h3d_core::model::{Level, Wall};
+use h3d_core::plan::footprints;
 
 /// Space around the drawing, metres.
 const MARGIN: f64 = 1.0;
@@ -107,10 +108,10 @@ fn structure(svg: &mut String, level: &Level) {
             true,
         );
     }
-    for wall in &level.walls {
+    for footprint in footprints(&level.walls) {
         polygon(
             svg,
-            &footprint(wall),
+            footprint.outline().points(),
             "#666666",
             0.85,
             "#000000",
@@ -192,8 +193,8 @@ fn annotations(svg: &mut String, level: &Level) {
     }
 }
 
-/// A wall's rectangle around its axis, without joins.
-fn footprint(wall: &Wall) -> [DVec2; 4] {
+/// A wall's rectangle around its axis, without joins: enough to frame the drawing.
+fn rectangle(wall: &Wall) -> [DVec2; 4] {
     let side = wall.direction().perp() * (wall.thickness.in_metres() / 2.0);
     [
         wall.start - side,
@@ -208,7 +209,7 @@ fn bounds(level: &Level) -> Option<(DVec2, DVec2)> {
     let points = level
         .walls
         .iter()
-        .flat_map(footprint)
+        .flat_map(rectangle)
         .chain(
             level
                 .rooms

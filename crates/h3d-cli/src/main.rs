@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use anyhow::{Context as _, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use h3d_core::Bundle;
-use h3d_lh3d::{Import, Lh3dFile, debug_svg};
+use h3d_lh3d::{Import, Lh3dFile, debug_svg, joins};
 
 /// home3d on the command line: import Live Home 3D projects, inspect bundles.
 #[derive(Debug, Parser)]
@@ -86,6 +86,7 @@ fn import(args: &ImportArgs) -> Result<()> {
         bundle.len() / 1024
     );
     print_report(&imported);
+    print_joins(&imported);
     if let Some(dir) = &args.svg {
         draw(&imported.bundle, dir)?;
     }
@@ -107,6 +108,30 @@ fn print_report(imported: &Import) {
         for note in &report.notes {
             println!("  - {note}");
         }
+    }
+}
+
+/// How our wall joins compare with LH3D's corners (journal/D-007), with the farthest corners.
+fn print_joins(imported: &Import) {
+    const SHOWN: usize = 10;
+    let tolerance = h3d_core::Length::metres(0.01);
+    let comparison = joins::compare(&imported.bundle.project, &imported.corners, tolerance);
+    println!(
+        "joins: {} of {} corners within 1 cm of LH3D's ({:.1} %)",
+        comparison.within,
+        comparison.corners,
+        comparison.ratio() * 100.0
+    );
+    for outlier in comparison.outliers.iter().take(SHOWN) {
+        println!(
+            "  - wall {} {}: {:.0} mm off",
+            outlier.wall,
+            outlier.corner,
+            outlier.distance().in_metres() * 1000.0
+        );
+    }
+    if comparison.outliers.len() > SHOWN {
+        println!("  - and {} more", comparison.outliers.len() - SHOWN);
     }
 }
 
