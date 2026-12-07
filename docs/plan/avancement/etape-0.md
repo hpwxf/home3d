@@ -11,3 +11,36 @@
 ## Measured
 
 * `cargo xtask ci` on the empty workspace (warm cache): every step under a second.
+
+### Lot 0c — stack spike (in progress, 2026-12-07)
+
+The same scene (`spikes/`, see its `README.md`) in egui 0.38 + own `wgpu` 30 renderer, and in Bevy 0.20.1 +
+`bevy_egui` 0.43. Desktop: MacBook Pro M1 Max, Chrome, page served from `localhost`; release wasm built `opt-level
+= "s"`, fat LTO, `panic = "abort"`, name section removed, no `wasm-opt`.
+
+| | egui + own renderer | Bevy + `bevy_egui` |
+|---|---|---|
+| wasm, raw | 5.3 MiB | 30.4 MiB |
+| wasm, `gzip -9` | 2.0 MiB | 8.6 MiB |
+| code / data sections (before removing names) | 4.0 / 1.2 MiB | 24.5 / 5.7 MiB |
+| browser backend chosen | WebGPU (WebGL2 fallback built in) | WebGL2 (one API per build) |
+| first frame, Chrome, warm cache | 101 ms | 336–473 ms |
+| first frame, Chrome, first load | 2.4 s | not measured |
+| frame time, continuous redraw | 16.7 ms mean, 17.7 ms p95 (vsync-bound) | 16.7 ms mean, 17.5 ms p95 (vsync-bound) |
+| first frame, native debug build (Metal) | 547 ms | 423 ms |
+| first dev build from scratch | not measured | 4 min 33 s |
+| release wasm build from scratch | ≈ 28 s | ≈ 5 min 15 s |
+| incremental dev rebuild (touch `main.rs`) | 2.8 s | 5.2 s |
+| lines of front-end code | `main.rs` + `renderer.rs` (own pipeline, WGSL shader) | `main.rs` only |
+
+Observations:
+
+* Both draw the scene, the plan and the selection correctly and stay at 60 fps; neither is pushed by this scene.
+* In WebGL2, Bevy turns off what needs compute or storage buffers (SSAO, OIT, GPU clustering and preprocessing,
+  atmosphere, environment maps): its PBR runs, its advanced features do not.
+* Safari exposes WebGPU only to secure contexts: served over plain HTTP on the local network, the iPad gets WebGL2
+  from both. Hosting the real app over HTTPS gives WebGPU where the browser has it.
+* `jj` snapshotted `spikes/target` before it was ignored (17 626 files, 570 MB in `.git`); fixed by ignoring every
+  `target/`, untracking, dropping the operation log and collecting garbage. Rule added to `AGENTS.md`.
+
+Pending: the iPad trial by the user (checklist in `spikes/README.md`).

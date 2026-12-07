@@ -42,8 +42,9 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ### Step 0 — foundation
 
-* **0c** — stack spike (D-002): the same minimal scene in Bevy and in `egui` + `wgpu`, native and wasm; measure wasm
-  size, start-up, frame time, touch on the tablet; adopt D-002.
+* **0c** — stack spike (D-002): both spikes built and measured on the desktop (`spikes/`,
+  [etape-0](docs/plan/avancement/etape-0.md)). Left: the iPad trial (checklist in `spikes/README.md`), then adopt
+  D-002 and remove `spikes/`.
 * **0d** — the empty app: the chosen front end served locally (`cargo xtask serve`), opened on desktop and tablet;
   the web build added to the definition of done.
 * **0e** — Blender pipeline: `cargo xtask assets` drives Blender headless on a sample `.blend` + Python script and

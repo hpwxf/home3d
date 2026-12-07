@@ -44,6 +44,8 @@ lot-0c spike settles it.
 * **Version control is `jj`, colocated with git** (`jj git init --colocate`): the repository stays a plain git
   repository for GitHub and for contributors who use git only. One `jj` change per lot, described in English.
   The main branch (the `jj` bookmark) is **`master`**, never `main`; CI triggers on it.
+  `jj` snapshots every file that is not ignored, at every command: a new directory that will hold build outputs
+  (a `target/`, a `dist/`) is added to `.gitignore` *before* the first build in it.
 * **Definition of done**: a lot is done only when these pass locally (the exact commands CI will replay):
 
 ```sh

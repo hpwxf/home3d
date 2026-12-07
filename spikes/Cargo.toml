@@ -1,0 +1,47 @@
+# The lot-0c spike (journal/D-002): the same minimal scene in Bevy and in
+# egui + an own wgpu renderer. A workspace of its own, outside the root one,
+# so that neither framework enters the definition of done or CI; removed once
+# D-002 is adopted.
+[workspace]
+resolver = "3"
+members = ["scene", "bevy-scene", "egui-scene"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+spike-scene = { path = "scene" }
+glam = "0.34"
+# Pinned to the installed wasm-bindgen CLI: the two must match exactly.
+wasm-bindgen = "=0.2.129"
+web-sys = { version = "0.3", features = ["Window", "Performance", "console", "Document", "HtmlCanvasElement"] }
+
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+# Pixel and metre conversions between f32, f64 and u32 are everywhere here.
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+# Throwaway code whose two front ends mirror each other function by function;
+# splitting them further would make the comparison harder to read.
+too_many_lines = "allow"
+
+# Measured builds are release builds sized for the web.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+[profile.dev.package."*"]
+opt-level = 2
