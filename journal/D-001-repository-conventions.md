@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Identifier** | D-001 |
-| **Date** | 2026-12-07 (initial, [R0](#r0)) |
+| **Date** | 2026-12-07 ([R1](#r1)) |
 | **Author** | Pascal Havé |
-| **Status** | adopted |
-| **Changes** | the change opening the repository |
-| **Relations** | follows `../Alambic` journal/D-001, with the deviations listed in field 4 |
+| **Status** | adopted, revised |
+| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch` |
+| **Relations** | follows `../Alambic` journal/D-001, with the deviations listed in field 4; D-006 (the checks the definition of done gained) |
 
 ## 1. Context
 
@@ -62,13 +62,16 @@ conversation stays in French.
 **Version control:** `jj` colocated with git. The repository is an ordinary git repository on GitHub; a contributor
 using git alone sees nothing of `jj`. One change per lot.
 
-**Personal data:** `projects/` is ignored. Tests needing the real project skip when it is absent.
+**Personal data:** `projects/` is ignored. Tests needing the real project skip when it is absent. `cargo xtask arch`
+fails on any term of the user's ignored list `projects/private-terms.txt` found in a tracked file or a commit
+message ([R1](#r1)).
 
 **Assets:** every asset modelled in Blender keeps its `.blend` source and the script that exports it, tracked next to
 the export.
 
 **Definition of done:** `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features --no-deps -- -D
-warnings`, `cargo test --all-features`, and the commands each step adds, pass locally; CI replays exactly these.
+warnings`, `cargo test --all-features`, `cargo xtask arch` ([R1](#r1)), and the commands each step adds, pass
+locally; CI replays exactly these.
 
 ## 4. Why
 
@@ -82,6 +85,8 @@ warnings`, `cargo test --all-features`, and the commands each step adds, pass lo
   unaffected.
 * **`projects/` ignored rather than committed.** The file is the user's real house (address, plans) and embeds
   content of LH3D's library that is not ours to redistribute.
+* **A checked term list rather than vigilance alone** ([R1](#r1)). Ignoring `projects/` keeps the file out, not
+  what a session copies from it into a fixture, a doc or a commit message.
 
 ## 5. What would change our mind
 
@@ -99,3 +104,10 @@ warnings`, `cargo test --all-features`, and the commands each step adds, pass lo
 
 Initial decision, taken when opening the repository: Alambic's conventions, everything in English, `jj` colocated
 with git, `projects/` ignored.
+
+<a id="r1"></a>
+### R1 — 2026-12-07
+
+`cargo xtask arch` joins the definition of done (journal/D-006): a UI-free core, `cfg(target_arch)` confined, and a
+guard on personal data, an ignored term list checked against tracked files and commit messages. The guard skips
+when the list is absent, as on CI.

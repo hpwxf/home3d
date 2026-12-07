@@ -3,6 +3,7 @@
 //! Kept to the standard library: it runs before anything else builds, and every step is a plain command that a
 //! contributor can copy.
 
+mod arch;
 mod assets;
 mod serve;
 mod web;
@@ -40,11 +41,14 @@ const CI_STEPS: &[&[&str]] = &[
         "-D",
         "warnings",
     ],
+    // The rules a scan can check: a UI-free core, `cfg(target_arch)` confined, no personal data (journal/D-006).
+    &["xtask", "arch"],
 ];
 
 const USAGE: &str = "usage: cargo xtask <command>
 
   ci                  the definition of done (AGENTS.md), stops at the first failure
+  arch                checks the architecture rules: UI-free core, cfg(target_arch) confined, no personal data
   web                 builds the app for the browser into dist/web/
   serve [--port N]    builds, then serves dist/web/ to the local network (default port 8642)
   assets [<name>…]    exports the assets (all, or those named) with Blender, headless; rewrites assets/MANIFEST";
@@ -59,6 +63,7 @@ fn main() -> ExitCode {
         .as_slice()
     {
         ["ci"] => ci(&root),
+        ["arch"] => arch::run(&root),
         ["web"] => web::build(&root).map(|_| ()),
         ["serve"] => web::build(&root).and_then(|dir| serve::run(&dir, serve::DEFAULT_PORT)),
         ["serve", "--port", port] => port

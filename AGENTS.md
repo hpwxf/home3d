@@ -56,6 +56,7 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --no-deps -- -D warnings
 cargo test --all-features
 cargo clippy --package h3d-core --package h3d-app --package h3d-lh3d --target wasm32-unknown-unknown --no-deps -- -D warnings
+cargo xtask arch
 ```
 
   `cargo xtask ci` runs exactly these (`xtask/src/main.rs`, `CI_STEPS`), and `.github/workflows/ci.yml` replays
@@ -68,6 +69,7 @@ cargo clippy --package h3d-core --package h3d-app --package h3d-lh3d --target wa
 
 ```sh
 cargo xtask ci                      # the definition of done, stops at the first failure
+cargo xtask arch                    # the architecture rules alone (journal/D-006)
 cargo test -p h3d-core some_name    # one crate, one test
 cargo run -p h3d-app                # the app, native
 cargo xtask web                     # the app for the browser, into dist/web/
@@ -100,7 +102,8 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 * **Personal data stays out of the repository, which will be public** (private for now). `projects/` holds the user's real house
   (address, plans, photos) and is ignored by git. Nothing from it reaches a commit: no address, no dimensions or
   photos of the house in fixtures, docs or commit messages. Tests that need it skip when it is absent; committed
-  test fixtures are synthetic.
+  test fixtures are synthetic. `cargo xtask arch` fails on any term of `projects/private-terms.txt` (one per line,
+  `#` comments; the user keeps it, ignored) found in a tracked file or a commit message.
 * **LH3D content is not ours to redistribute.** Meshes and textures inside a `.lhzd` come from LH3D's library: the
   importer may read them into the user's own project, but they never enter the repository as assets.
 * **Every asset made with Blender keeps its source** (journal/D-004). Its source is `assets/src/<name>/`
@@ -110,11 +113,12 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 * **Geometry is derived, never stored as the truth.** Walls, openings, slabs and roofs are parametric; meshes, plan
   outlines and sections are computed from them (journal/D-003).
 * **The core never depends on the UI.** Model, geometry, drawings and formats know nothing of egui or `wgpu`
-  (journal/D-002); the front end consumes them. The renderer keeps to what WebGL2 allows: no compute shaders, no
+  (journal/D-002); the front end consumes them; `cargo xtask arch` fails if `h3d-core` or `h3d-lh3d` depends on a
+  UI or browser crate. The renderer keeps to what WebGL2 allows: no compute shaders, no
   storage buffers.
 * **What differs between native and web goes through `h3d_app::platform::Platform`** (journal/D-002, R3): the UI
   asks for capabilities rather than testing `cfg(target_arch)`, which stays in `platform.rs`, `stats.rs`'s clock
-  and `main.rs`. A native-only feature may add, never be required to read or edit a project.
+  and `main.rs` (`cargo xtask arch` checks it). A native-only feature may add, never be required to read or edit a project.
 * **UI tests see what accessibility sees**: `egui_kittest` finds widgets by label. Text a test must find is a
   widget (`Label`), not painted text.
 
