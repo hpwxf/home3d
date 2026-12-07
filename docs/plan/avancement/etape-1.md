@@ -1,6 +1,15 @@
-# Step 1 — the model and the Live Home 3D import (2026-12-07 →)
+# Step 1 — the model and the Live Home 3D import (2026-12-07)
 
-Plan: [etape-1-model-and-import.md](../etape-1-model-and-import.md).
+Plan, removed at the step's close: `git show 621bec89:docs/plan/etape-1-model-and-import.md`.
+
+## Summary
+
+**1** — the model and the LH3D import (2026-12-07): ✅ the domain model (D-005) in `h3d-core` with the `.h3d` bundle
+(D-003); the `h3d-lh3d` importer, on bytes: storeys, walls, openings, rooms, slab openings, roofs (with LH3D's faces
+as an imported shape), measurements, underlays, north, and objects with their meshes converted from Ogre to glTF;
+the `lh3d2home3d` converter with its report and a debug SVG per level. On the user's project the storeys, room areas
+and dimension lines match what LH3D displays, and the plan lies on its scanned underlay. Carried to the roadmap: roof
+windows, door and window meshes, materials, wall joins against LH3D's corners, the sign of north.
 
 ## Done
 

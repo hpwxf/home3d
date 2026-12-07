@@ -27,7 +27,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | Step | In one line | Status |
 |---|---|---|
 | **0** — foundation (2026-12-07) | ✅ rules and journal, workspace and CI, egui chosen by spike (D-002), app skeleton native and web, Blender asset pipeline (D-004) | [etape-0](docs/plan/avancement/etape-0.md) |
-| **1** — model and import | domain model, native bundle (D-003), LH3D import of the structure, measurements, underlays and the reference car | ⏳ |
+| **1** — model and import (2026-12-07) | ✅ domain model (D-005) and `.h3d` bundle, LH3D importer and `lh3d2home3d`: structure, measurements, underlays, objects with their meshes | [etape-1](docs/plan/avancement/etape-1.md) |
 | **2** — plan view | the imported house drawn per storey, pan, zoom, touch, underlays | — |
 | **3** — 3D view | walls with openings, slabs, roofs, furniture meshes; orbit and walk cameras | — |
 | **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | — |
@@ -40,7 +40,4 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ## Pending lots
 
-### Step 1 — the model and the Live Home 3D import
-
-Plan: [etape-1-model-and-import.md](docs/plan/etape-1-model-and-import.md); done so far:
-[etape-1](docs/plan/avancement/etape-1.md). Pending:
+Step 2 is not opened yet: its plan (`docs/plan/etape-2-*.md`) comes first, from `docs/plan/roadmap.md`.

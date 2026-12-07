@@ -7,9 +7,8 @@ The steps after step 0, in more detail than `PLAN.md`, and the open questions. A
 
 | Step | Expected content | Depends on |
 |---|---|---|
-| 1 — model and import | opened: [etape-1-model-and-import.md](etape-1-model-and-import.md) | D-003 |
-| 2 — plan view | per-storey plan from the model: wall outlines with joins, openings with swing symbols, room labels and areas; underlay images (LH3D's `Images/`) | 1, D-002 |
-| 3 — 3D view | wall meshing with openings cut, slabs, roof sides; Ogre-Next mesh reader → glTF for imported doors, windows and furniture; materials approximated from HLMS JSON | 1, D-002 |
+| 2 — plan view | per-storey plan from the model in the app: wall outlines with joins (derived, D-005; checked against LH3D's `wallConnect` corners), openings with swing symbols, room labels and areas, measurements, underlays; opening a `.h3d`, and importing a `.lhzd` in the app (native and web); the sign of north checked against LH3D's compass | 1, D-002 |
+| 3 — 3D view | wall meshing with openings cut, slabs, roofs (LH3D's imported faces first, our generator next); door and window meshes from LH3D converted like the objects'; roof windows (openings in roofs); materials approximated from HLMS JSON | 1, D-002 |
 | 4 — editing | tools for walls, rooms, openings, furniture; snapping; undo/redo as model commands; save/open; tablet storage (OPFS or a wrapped build) | 2, 3 |
 | 5 — asset library | `assets/src/<name>/{<name>.blend, build.py}` → `assets/<name>.glb` by `cargo xtask assets`; first catalogue (doors, windows, sockets, switches, sanitary) | 0e |
 | 6 — drawings | sheets with scale (1/50, 1/100), title block, dimensions; plan, elevation and section by cutting the 3D model with a plane; PDF, SVG and DXF export | 2, 3 |
