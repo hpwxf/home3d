@@ -1,0 +1,344 @@
+//! The project bundle, `.h3d` (journal/D-003): a zip holding `model.json` (the model, versioned, readable),
+//! `images/` (underlays, photos) and `meshes/` (glTF binary).
+//!
+//! It works on bytes, not files, so the browser build reads and writes it too (journal/D-002). The same project
+//! always gives the same bytes: entries are sorted, dated and permissioned identically, and the JSON is
+//! pretty-printed, so a bundle diffs and tests well.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::io::{Cursor, Read as _, Write as _};
+
+use serde::{Deserialize, Serialize};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
+
+use crate::model::{AssetRef, Project};
+
+/// The model's schema version; a reader refuses a newer one rather than misread it.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// The bundle's file extension.
+pub const EXTENSION: &str = "h3d";
+
+const MODEL: &str = "model.json";
+const FORMAT: &str = "home3d";
+/// The only directories a bundle may hold files in.
+const DIRECTORIES: [&str; 2] = ["images/", "meshes/"];
+
+/// A project and the files it refers to.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Bundle {
+    /// The model.
+    pub project: Project,
+    /// The other files, by their path in the bundle (`images/…`, `meshes/…`).
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+/// What `model.json` holds: the model under a header that says what it is.
+#[derive(Serialize, Deserialize)]
+struct Document {
+    format: String,
+    version: u32,
+    project: Project,
+}
+
+/// Why a bundle cannot be written or read.
+#[derive(Debug)]
+pub enum BundleError {
+    /// The zip container itself.
+    Zip(zip::result::ZipError),
+    /// Reading or writing an entry.
+    Io(std::io::Error),
+    /// `model.json` is not a home3d model.
+    Model(serde_json::Error),
+    /// The file is some other zip.
+    NotAProject,
+    /// Written by a newer home3d.
+    NewerVersion(u32),
+    /// A file sits outside `images/` and `meshes/`, or its path is not plain.
+    BadPath(String),
+    /// The model refers to a file the bundle does not hold.
+    MissingFile(String),
+}
+
+impl fmt::Display for BundleError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Zip(error) => write!(f, "not a readable zip: {error}"),
+            Self::Io(error) => write!(f, "cannot read or write an entry: {error}"),
+            Self::Model(error) => write!(f, "{MODEL} is not a home3d model: {error}"),
+            Self::NotAProject => write!(f, "this zip is not a home3d project"),
+            Self::NewerVersion(version) => write!(
+                f,
+                "written by a newer home3d (schema {version}, this one reads up to {SCHEMA_VERSION})"
+            ),
+            Self::BadPath(path) => write!(f, "unexpected file in the bundle: {path}"),
+            Self::MissingFile(path) => write!(
+                f,
+                "the model refers to {path}, which the bundle does not hold"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for BundleError {}
+
+impl From<zip::result::ZipError> for BundleError {
+    fn from(error: zip::result::ZipError) -> Self {
+        Self::Zip(error)
+    }
+}
+
+impl From<std::io::Error> for BundleError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl Bundle {
+    /// The bundle as zip bytes.
+    ///
+    /// # Errors
+    /// A file outside `images/` and `meshes/`, or a file the model refers to and the bundle lacks.
+    pub fn write(&self) -> Result<Vec<u8>, BundleError> {
+        self.check_files()?;
+        let document = Document {
+            format: FORMAT.to_owned(),
+            version: SCHEMA_VERSION,
+            project: self.project.clone(),
+        };
+        let json = serde_json::to_vec_pretty(&document).map_err(BundleError::Model)?;
+
+        let fixed = SimpleFileOptions::default()
+            .last_modified_time(DateTime::default())
+            .unix_permissions(0o644);
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(MODEL, fixed.compression_method(CompressionMethod::Deflated))?;
+        zip.write_all(&json)?;
+        // Images and meshes are compressed already: stored as they are.
+        for (path, bytes) in &self.files {
+            zip.start_file(
+                path.as_str(),
+                fixed.compression_method(CompressionMethod::Stored),
+            )?;
+            zip.write_all(bytes)?;
+        }
+        Ok(zip.finish()?.into_inner())
+    }
+
+    /// A bundle from zip bytes.
+    ///
+    /// # Errors
+    /// Not a zip, not a home3d project, a newer schema, an unexpected or missing file.
+    pub fn read(bytes: &[u8]) -> Result<Self, BundleError> {
+        let mut zip = ZipArchive::new(Cursor::new(bytes))?;
+        let mut document = None;
+        let mut files = BTreeMap::new();
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index)?;
+            if entry.is_dir() {
+                continue;
+            }
+            let name = entry.name()?.into_owned();
+            let mut content = Vec::new();
+            entry.read_to_end(&mut content)?;
+            if name == MODEL {
+                document = Some(content);
+            } else {
+                // Paths are checked once the zip is known to be a project, in `check_files`.
+                files.insert(name, content);
+            }
+        }
+        let document = document.ok_or(BundleError::NotAProject)?;
+        let header: serde_json::Value =
+            serde_json::from_slice(&document).map_err(BundleError::Model)?;
+        if header.get("format").and_then(serde_json::Value::as_str) != Some(FORMAT) {
+            return Err(BundleError::NotAProject);
+        }
+        if let Some(version) = header.get("version").and_then(serde_json::Value::as_u64)
+            && version > u64::from(SCHEMA_VERSION)
+        {
+            return Err(BundleError::NewerVersion(
+                u32::try_from(version).unwrap_or(u32::MAX),
+            ));
+        }
+        let Document { project, .. } =
+            serde_json::from_value(header).map_err(BundleError::Model)?;
+        let bundle = Self { project, files };
+        bundle.check_files()?;
+        Ok(bundle)
+    }
+
+    /// Every file is in an allowed directory, and every file the model refers to is there.
+    fn check_files(&self) -> Result<(), BundleError> {
+        for path in self.files.keys() {
+            check_path(path)?;
+        }
+        for path in referenced_files(&self.project) {
+            if !self.files.contains_key(path) {
+                return Err(BundleError::MissingFile(path.to_owned()));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn check_path(path: &str) -> Result<(), BundleError> {
+    let plain = DIRECTORIES.iter().any(|dir| path.starts_with(dir))
+        && !path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+        && !path.contains('\\');
+    if plain {
+        Ok(())
+    } else {
+        Err(BundleError::BadPath(path.to_owned()))
+    }
+}
+
+/// The bundle files the model refers to: underlay images and meshes.
+/// A mesh's path in the bundle, when it lives there.
+fn in_bundle(asset: Option<&AssetRef>) -> Option<&str> {
+    match asset {
+        Some(AssetRef::Bundle(path)) => Some(path.as_str()),
+        _ => None,
+    }
+}
+
+fn referenced_files(project: &Project) -> Vec<&str> {
+    project
+        .levels()
+        .flat_map(|level| {
+            let objects = level
+                .objects
+                .iter()
+                .filter_map(move |object| in_bundle(object.asset.as_ref()));
+            let fillings = level
+                .openings
+                .iter()
+                .filter_map(move |opening| in_bundle(opening.filling.asset.as_ref()));
+            let images = level
+                .underlays
+                .iter()
+                .map(|underlay| underlay.image.as_str());
+            objects.chain(fillings).chain(images)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bundle, BundleError, SCHEMA_VERSION};
+    use crate::sample;
+
+    fn sample_bundle() -> Bundle {
+        let mut bundle = Bundle {
+            project: sample::house(),
+            ..Bundle::default()
+        };
+        bundle.files.insert(
+            "images/site-plan.png".to_owned(),
+            b"\x89PNG not really".to_vec(),
+        );
+        bundle
+    }
+
+    #[test]
+    fn the_sample_round_trips() {
+        let bundle = sample_bundle();
+        let bytes = bundle.write().unwrap();
+        assert_eq!(Bundle::read(&bytes).unwrap(), bundle);
+    }
+
+    #[test]
+    fn the_same_project_gives_the_same_bytes() {
+        assert_eq!(
+            sample_bundle().write().unwrap(),
+            sample_bundle().write().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_referenced_file_must_be_there() {
+        let mut bundle = sample_bundle();
+        bundle.files.clear();
+        assert!(
+            matches!(bundle.write(), Err(BundleError::MissingFile(path)) if path == "images/site-plan.png")
+        );
+    }
+
+    #[test]
+    fn files_stay_in_their_directories() {
+        let mut bundle = sample_bundle();
+        bundle
+            .files
+            .insert("images/../model.json".to_owned(), Vec::new());
+        assert!(matches!(bundle.write(), Err(BundleError::BadPath(_))));
+        let mut bundle = sample_bundle();
+        bundle.files.insert("notes.txt".to_owned(), Vec::new());
+        assert!(matches!(bundle.write(), Err(BundleError::BadPath(_))));
+    }
+
+    #[test]
+    fn a_newer_schema_is_refused() {
+        let bytes = sample_bundle().write().unwrap();
+        let text = String::from_utf8_lossy(&unzip_model(&bytes)).replace(
+            &format!("\"version\": {SCHEMA_VERSION}"),
+            &format!("\"version\": {}", SCHEMA_VERSION + 1),
+        );
+        let newer = rezip_model(&bytes, text.as_bytes());
+        assert!(matches!(
+            Bundle::read(&newer),
+            Err(BundleError::NewerVersion(_))
+        ));
+    }
+
+    #[test]
+    fn another_zip_is_not_a_project() {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("readme.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        assert!(matches!(
+            Bundle::read(&bytes),
+            Err(BundleError::NotAProject)
+        ));
+        assert!(matches!(
+            Bundle::read(b"not a zip"),
+            Err(BundleError::Zip(_))
+        ));
+    }
+
+    fn unzip_model(bytes: &[u8]) -> Vec<u8> {
+        use std::io::Read as _;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut model = Vec::new();
+        zip.by_name("model.json")
+            .unwrap()
+            .read_to_end(&mut model)
+            .unwrap();
+        model
+    }
+
+    fn rezip_model(bytes: &[u8], model: &[u8]) -> Vec<u8> {
+        use std::io::{Read as _, Write as _};
+        let mut source = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for index in 0..source.len() {
+            let mut entry = source.by_index(index).unwrap();
+            let name = entry.name().unwrap().into_owned();
+            let mut content = Vec::new();
+            entry.read_to_end(&mut content).unwrap();
+            zip.start_file(name.as_str(), zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(if name == "model.json" {
+                model
+            } else {
+                &content
+            })
+            .unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+}

@@ -2,12 +2,14 @@
 //! the file formats, free of any UI or renderer, so that the desktop and the browser builds share one tested
 //! implementation.
 
+pub mod bundle;
 pub mod geometry;
 pub mod id;
 pub mod model;
 pub mod sample;
 pub mod units;
 
+pub use bundle::Bundle;
 pub use geometry::Polygon;
 pub use id::Id;
 pub use model::Project;
