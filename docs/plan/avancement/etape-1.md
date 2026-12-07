@@ -7,6 +7,7 @@ Plan: [etape-1-model-and-import.md](../etape-1-model-and-import.md).
 | Lot | Change | Content |
 |---|---|---|
 | 1a — domain model | its own change | D-005 adopted: levels (site, storeys) of parametric elements, joins and areas derived, rooms as polygons (the user's choice), imported roof faces kept until we generate roofs, UUIDs kept from LH3D, `h3d-core` and `h3d-lh3d`; glossary terms added |
+| 1b — the model | its own change | `h3d-core`: `Length`, `Angle`, `Id` (UUIDs, LH3D's braces accepted), `Polygon` (area, bounds, simplicity), the model of D-005 (project, storeys, levels, walls, openings with their derived extent, rooms with their area, slab openings, roofs with imported faces, measurements with bindings, underlays, objects), `Project::validate`; `h3d_core::sample::house()`, an invented two-storey house; 16 tests, wasm32 clean |
 
 ## Measured
 

@@ -1,0 +1,161 @@
+//! Plane polygons: rooms, slab openings, roof outlines, opening outlines (journal/D-005).
+
+use glam::DVec2;
+use serde::{Deserialize, Serialize};
+
+/// A closed polygon, its last point joined to its first (not repeated).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Polygon(Vec<DVec2>);
+
+impl Polygon {
+    /// A polygon through `points`; a last point equal to the first is dropped, as LH3D's contours repeat it.
+    #[must_use]
+    pub fn new(mut points: Vec<DVec2>) -> Self {
+        if points.len() > 1
+            && points
+                .first()
+                .zip(points.last())
+                .is_some_and(|(a, b)| a.distance(*b) < 1e-9)
+        {
+            points.pop();
+        }
+        Self(points)
+    }
+
+    /// An axis-aligned rectangle from its lower corner and its size.
+    #[must_use]
+    pub fn rectangle(min: DVec2, size: DVec2) -> Self {
+        Self(vec![
+            min,
+            min + DVec2::new(size.x, 0.0),
+            min + size,
+            min + DVec2::new(0.0, size.y),
+        ])
+    }
+
+    /// The points, in order.
+    #[must_use]
+    pub fn points(&self) -> &[DVec2] {
+        &self.0
+    }
+
+    /// The edges, each from a point to the next, the last back to the first.
+    pub fn edges(&self) -> impl Iterator<Item = (DVec2, DVec2)> + '_ {
+        let n = self.0.len();
+        (0..n).map(move |i| (self.0[i], self.0[(i + 1) % n]))
+    }
+
+    /// The area enclosed, positive when the points turn counter-clockwise (shoelace formula).
+    #[must_use]
+    pub fn signed_area(&self) -> f64 {
+        self.edges().map(|(a, b)| a.perp_dot(b)).sum::<f64>() / 2.0
+    }
+
+    /// The area enclosed, in square metres when the points are in metres.
+    #[must_use]
+    pub fn area(&self) -> f64 {
+        self.signed_area().abs()
+    }
+
+    /// The smallest axis-aligned box holding the polygon, as `(min, max)`; `None` when empty.
+    #[must_use]
+    pub fn bounds(&self) -> Option<(DVec2, DVec2)> {
+        let first = *self.0.first()?;
+        Some(
+            self.0
+                .iter()
+                .fold((first, first), |(min, max), &p| (min.min(p), max.max(p))),
+        )
+    }
+
+    /// Whether the polygon has at least three points and no two of its edges cross or touch, other than
+    /// neighbours at their shared point.
+    #[must_use]
+    pub fn is_simple(&self) -> bool {
+        let n = self.0.len();
+        if n < 3 || self.area() < 1e-12 {
+            return false;
+        }
+        let edges: Vec<(DVec2, DVec2)> = self.edges().collect();
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let neighbours = j == i + 1 || (i == 0 && j == n - 1);
+                if !neighbours && segments_meet(edges[i], edges[j]) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// The polygon moved by `offset`.
+    #[must_use]
+    pub fn translated(&self, offset: DVec2) -> Self {
+        Self(self.0.iter().map(|&p| p + offset).collect())
+    }
+}
+
+/// Whether two segments share a point (crossing, touching or overlapping).
+fn segments_meet((a, b): (DVec2, DVec2), (c, d): (DVec2, DVec2)) -> bool {
+    const EPSILON: f64 = 1e-12;
+    let side = |p: DVec2, q: DVec2, r: DVec2| (q - p).perp_dot(r - p);
+    let on_segment = |p: DVec2, q: DVec2, r: DVec2| {
+        r.x >= p.x.min(q.x) - EPSILON
+            && r.x <= p.x.max(q.x) + EPSILON
+            && r.y >= p.y.min(q.y) - EPSILON
+            && r.y <= p.y.max(q.y) + EPSILON
+    };
+    let (d1, d2) = (side(c, d, a), side(c, d, b));
+    let (d3, d4) = (side(a, b, c), side(a, b, d));
+    if ((d1 > EPSILON && d2 < -EPSILON) || (d1 < -EPSILON && d2 > EPSILON))
+        && ((d3 > EPSILON && d4 < -EPSILON) || (d3 < -EPSILON && d4 > EPSILON))
+    {
+        return true;
+    }
+    (d1.abs() <= EPSILON && on_segment(c, d, a))
+        || (d2.abs() <= EPSILON && on_segment(c, d, b))
+        || (d3.abs() <= EPSILON && on_segment(a, b, c))
+        || (d4.abs() <= EPSILON && on_segment(a, b, d))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Polygon;
+    use glam::DVec2;
+
+    fn square() -> Polygon {
+        Polygon::rectangle(DVec2::ZERO, DVec2::new(4.0, 3.0))
+    }
+
+    #[test]
+    fn a_rectangle_has_its_area() {
+        assert!((square().area() - 12.0).abs() < 1e-12);
+        assert!(square().signed_area() > 0.0);
+    }
+
+    #[test]
+    fn a_repeated_closing_point_is_dropped() {
+        let closed = Polygon::new(vec![DVec2::ZERO, DVec2::X, DVec2::ONE, DVec2::ZERO]);
+        assert_eq!(closed.points().len(), 3);
+    }
+
+    #[test]
+    fn simplicity() {
+        assert!(square().is_simple());
+        let bow_tie = Polygon::new(vec![
+            DVec2::ZERO,
+            DVec2::new(2.0, 2.0),
+            DVec2::new(2.0, 0.0),
+            DVec2::new(0.0, 2.0),
+        ]);
+        assert!(!bow_tie.is_simple());
+        assert!(!Polygon::new(vec![DVec2::ZERO, DVec2::X]).is_simple());
+    }
+
+    #[test]
+    fn bounds_hold_every_point() {
+        let (min, max) = square().translated(DVec2::new(-1.0, 2.0)).bounds().unwrap();
+        assert_eq!((min, max), (DVec2::new(-1.0, 2.0), DVec2::new(3.0, 5.0)));
+    }
+}

@@ -1,0 +1,212 @@
+//! An invented house, small but complete: two storeys, a roof, openings, rooms, a stair void, a measurement, an
+//! underlay and a reference car. Tests across the crates use it; it is never the user's house (`AGENTS.md`).
+
+use glam::{DVec2, DVec3};
+
+use crate::geometry::Polygon;
+use crate::id::Id;
+use crate::model::{
+    Binding, Filling, FillingKind, FloorSlab, Level, Measurement, Object, Opening, Project, Roof,
+    RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
+};
+use crate::units::{Angle, Length};
+
+/// Hands out identifiers in order, so the sample is the same on every call.
+struct Ids(u128);
+
+impl Ids {
+    fn next(&mut self) -> Id {
+        self.0 += 1;
+        Id::from_u128(self.0)
+    }
+}
+
+fn wall(ids: &mut Ids, start: [f64; 2], end: [f64; 2], thickness: f64, height: f64) -> Wall {
+    Wall {
+        id: ids.next(),
+        start: start.into(),
+        end: end.into(),
+        thickness: Length::metres(thickness),
+        height_start: Length::metres(height),
+        height_end: Length::metres(height),
+    }
+}
+
+/// The four outer walls of a 9 m by 7 m box, counter-clockwise from the south-west corner.
+fn outer_walls(ids: &mut Ids, height: f64) -> Vec<Wall> {
+    let corners = [[0.0, 0.0], [9.0, 0.0], [9.0, 7.0], [0.0, 7.0]];
+    (0..4)
+        .map(|i| wall(ids, corners[i], corners[(i + 1) % 4], 0.25, height))
+        .collect()
+}
+
+fn opening(
+    ids: &mut Ids,
+    wall: Id,
+    position: f64,
+    kind: FillingKind,
+    size: [f64; 2],
+    sill: f64,
+) -> Opening {
+    Opening {
+        id: ids.next(),
+        wall,
+        position: Length::metres(position),
+        outline: Polygon::rectangle(DVec2::new(0.0, sill), size.into()),
+        filling: Filling {
+            kind,
+            name: match kind {
+                FillingKind::Door => "Door".to_owned(),
+                FillingKind::Window => "Window".to_owned(),
+                FillingKind::None => String::new(),
+            },
+            asset: None,
+        },
+    }
+}
+
+fn room(ids: &mut Ids, name: &str, min: [f64; 2], size: [f64; 2]) -> Room {
+    Room {
+        id: ids.next(),
+        name: name.to_owned(),
+        outline: Polygon::rectangle(min.into(), size.into()),
+    }
+}
+
+/// The ground floor: a living room and a kitchen, a door, a window, a measurement along the south wall.
+fn ground_floor(ids: &mut Ids) -> Level {
+    let mut ground = Level {
+        walls: outer_walls(ids, 2.5),
+        ..Level::default()
+    };
+    ground
+        .walls
+        .push(wall(ids, [5.7, 0.0], [5.7, 7.0], 0.1, 2.5));
+    let (south, east) = (ground.walls[0].id, ground.walls[1].id);
+    ground.openings = vec![
+        opening(ids, south, 1.0, FillingKind::Door, [0.93, 2.04], 0.0),
+        opening(ids, east, 2.0, FillingKind::Window, [1.2, 1.25], 0.9),
+    ];
+    ground.rooms = vec![
+        room(ids, "Living room", [0.125, 0.2], [5.5, 6.6]),
+        room(ids, "Kitchen", [5.75, 0.2], [3.125, 6.6]),
+    ];
+    ground.measurements = vec![Measurement {
+        id: ids.next(),
+        start: DVec3::new(0.0, 0.0, 0.0),
+        end: DVec3::new(9.0, 0.0, 0.0),
+        offset: Length::metres(-0.8),
+        bindings: [
+            Some(Binding {
+                element: south,
+                point: 0,
+            }),
+            Some(Binding {
+                element: south,
+                point: 1,
+            }),
+        ],
+    }];
+
+    ground
+}
+
+/// The first floor: a bedroom, the stair void, the roof.
+fn first_floor(ids: &mut Ids) -> Level {
+    let mut upper = Level {
+        walls: outer_walls(ids, 2.3),
+        ..Level::default()
+    };
+    upper.slab_openings = vec![SlabOpening {
+        id: ids.next(),
+        outline: Polygon::rectangle(DVec2::new(4.6, 4.0), DVec2::new(1.0, 2.8)),
+    }];
+    upper.rooms = vec![room(ids, "Bedroom", [0.125, 0.125], [4.4, 6.75])];
+    let slope = RoofSide {
+        kind: RoofSideKind::Slope {
+            pitch: Angle::degrees(35.0),
+        },
+        overhang: Length::metres(0.4),
+        thickness: Length::metres(0.25),
+    };
+    let gable = RoofSide {
+        kind: RoofSideKind::Gable,
+        ..slope.clone()
+    };
+    upper.roofs = vec![Roof {
+        id: ids.next(),
+        name: "Main roof".to_owned(),
+        outline: Polygon::rectangle(DVec2::ZERO, DVec2::new(9.0, 7.0)),
+        base: Length::metres(2.3),
+        sides: vec![slope.clone(), gable.clone(), slope, gable],
+        imported_faces: Vec::new(),
+    }];
+
+    upper
+}
+
+/// The site: a fence, the site underlay, the reference car.
+fn site(ids: &mut Ids) -> Level {
+    let mut site = Level::default();
+    site.walls
+        .push(wall(ids, [-2.0, -3.0], [14.0, -3.0], 0.1, 1.2));
+    site.underlays.push(Underlay {
+        id: ids.next(),
+        name: "Site plan".to_owned(),
+        image: "images/site-plan.png".to_owned(),
+        centre: DVec2::new(6.0, 3.5),
+        size: DVec2::new(24.0, 16.0),
+        rotation: Angle::ZERO,
+        opacity: 0.4,
+    });
+    site.objects.push(Object {
+        id: ids.next(),
+        name: "Car".to_owned(),
+        asset: None,
+        position: DVec3::new(11.5, 2.0, 0.0),
+        rotation: Angle::degrees(90.0),
+        size: DVec3::new(4.7, 1.85, 1.45),
+    });
+
+    site
+}
+
+/// The invented house.
+#[must_use]
+pub fn house() -> Project {
+    let mut ids = Ids(0);
+    let ground = ground_floor(&mut ids);
+    let upper = first_floor(&mut ids);
+    let site = site(&mut ids);
+    let outline = Polygon::rectangle(DVec2::ZERO, DVec2::new(9.0, 7.0));
+    let storeys = vec![
+        Storey {
+            id: ids.next(),
+            name: "Ground floor".to_owned(),
+            elevation: Length::ZERO,
+            height: Length::metres(2.7),
+            floor: Some(FloorSlab {
+                outline: outline.clone(),
+                thickness: Length::metres(0.2),
+            }),
+            level: ground,
+        },
+        Storey {
+            id: ids.next(),
+            name: "First floor".to_owned(),
+            elevation: Length::metres(2.7),
+            height: Length::metres(2.5),
+            floor: Some(FloorSlab {
+                outline,
+                thickness: Length::metres(0.2),
+            }),
+            level: upper,
+        },
+    ];
+    Project {
+        name: "Sample house".to_owned(),
+        north: Angle::ZERO,
+        site,
+        storeys,
+    }
+}

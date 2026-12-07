@@ -1,0 +1,511 @@
+//! The domain model (journal/D-005): a project holds a site level and storeys; each level holds its parametric
+//! elements. Plan coordinates are absolute metres; heights are relative to the level's elevation; `z` is up.
+//!
+//! Only parameters are stored. Joins, footprints, areas, meshes and drawings are derived; the one exception, a roof's
+//! imported faces, is named as such ([`Roof::imported_faces`]).
+
+use std::collections::HashSet;
+
+use glam::{DVec2, DVec3};
+use serde::{Deserialize, Serialize};
+
+use crate::geometry::Polygon;
+use crate::id::Id;
+use crate::units::{Angle, Length};
+
+/// A house: its site and its storeys.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Project {
+    /// The project's name, as the user gave it.
+    pub name: String,
+    /// The direction of north, counter-clockwise from the plan's `+y` (from the compass).
+    pub north: Angle,
+    /// What lies outside the building: fences, low walls, the site underlay, outdoor objects. Elevation 0.
+    pub site: Level,
+    /// The building's storeys, ordered upwards.
+    pub storeys: Vec<Storey>,
+}
+
+/// A storey of the building.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Storey {
+    /// The storey's identifier.
+    pub id: Id,
+    /// Its name ("Ground floor"), possibly empty.
+    pub name: String,
+    /// The height of its floor's top above the site, absolute.
+    pub elevation: Length,
+    /// From its floor to the next storey's floor slab.
+    pub height: Length,
+    /// The structural slab under the storey, if any (LH3D's `BuildingSlab`).
+    pub floor: Option<FloorSlab>,
+    /// What the storey holds.
+    pub level: Level,
+}
+
+/// A floor slab: an outline and a thickness below the storey's elevation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FloorSlab {
+    /// The slab's outline in plan.
+    pub outline: Polygon,
+    /// Its thickness, downwards from the storey's elevation.
+    pub thickness: Length,
+}
+
+/// The elements of one level (the site or a storey).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Level {
+    /// The walls.
+    pub walls: Vec<Wall>,
+    /// The openings, each in one of this level's walls.
+    pub openings: Vec<Opening>,
+    /// The rooms, as floor polygons.
+    pub rooms: Vec<Room>,
+    /// The holes in the floor (stair voids).
+    pub slab_openings: Vec<SlabOpening>,
+    /// The roofs.
+    pub roofs: Vec<Roof>,
+    /// The dimension lines.
+    pub measurements: Vec<Measurement>,
+    /// The images under the plan.
+    pub underlays: Vec<Underlay>,
+    /// The placed objects (furniture, the reference car…).
+    pub objects: Vec<Object>,
+}
+
+/// A straight wall: an axis on the floor, a thickness centred on it, a top that may slope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Wall {
+    /// The wall's identifier.
+    pub id: Id,
+    /// The axis's start, in plan.
+    pub start: DVec2,
+    /// The axis's end, in plan.
+    pub end: DVec2,
+    /// The thickness, half on each side of the axis.
+    pub thickness: Length,
+    /// The top's height above the level's floor at the start.
+    pub height_start: Length,
+    /// The top's height above the level's floor at the end.
+    pub height_end: Length,
+}
+
+impl Wall {
+    /// The axis's length.
+    #[must_use]
+    pub fn length(&self) -> Length {
+        Length::metres(self.start.distance(self.end))
+    }
+
+    /// The unit vector from start to end; zero for a wall of no length.
+    #[must_use]
+    pub fn direction(&self) -> DVec2 {
+        (self.end - self.start).normalize_or_zero()
+    }
+}
+
+/// A hole in a wall, possibly filled by a door or a window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Opening {
+    /// The opening's identifier.
+    pub id: Id,
+    /// The wall that holds it, in the same level.
+    pub wall: Id,
+    /// The distance along the wall's axis, from its start, to the outline's origin.
+    pub position: Length,
+    /// The outline in the wall's plane: `x` along the wall from `position`, `y` up from the level's floor.
+    pub outline: Polygon,
+    /// What fills it.
+    pub filling: Filling,
+}
+
+impl Opening {
+    /// The width along the wall, the height of the sill and of the head, from the outline's bounds.
+    #[must_use]
+    pub fn extent(&self) -> Option<OpeningExtent> {
+        let (min, max) = self.outline.bounds()?;
+        Some(OpeningExtent {
+            start: self.position + Length::metres(min.x),
+            width: Length::metres(max.x - min.x),
+            sill: Length::metres(min.y),
+            head: Length::metres(max.y),
+        })
+    }
+}
+
+/// An opening's extent, derived from its outline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OpeningExtent {
+    /// Distance along the wall from its start to the opening's first side.
+    pub start: Length,
+    /// Width along the wall.
+    pub width: Length,
+    /// Height of the bottom above the level's floor.
+    pub sill: Length,
+    /// Height of the top above the level's floor.
+    pub head: Length,
+}
+
+/// What fills an opening.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Filling {
+    /// A door, a window, or nothing.
+    pub kind: FillingKind,
+    /// Its name, as the user or the importer gave it.
+    pub name: String,
+    /// The mesh drawing it, if any.
+    pub asset: Option<AssetRef>,
+}
+
+/// The kinds of filling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FillingKind {
+    /// An empty opening.
+    None,
+    /// A door.
+    Door,
+    /// A window.
+    Window,
+}
+
+/// Where a mesh comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "from", content = "path")]
+pub enum AssetRef {
+    /// A mesh inside the project's bundle (`meshes/…`), such as one converted from LH3D.
+    Bundle(String),
+    /// One of our own assets (`assets/<name>.glb`, journal/D-004).
+    Library(String),
+}
+
+/// A room: a name and a floor polygon (journal/D-005: the polygon is the data).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Room {
+    /// The room's identifier.
+    pub id: Id,
+    /// Its name, possibly empty.
+    pub name: String,
+    /// The floor's outline in plan.
+    pub outline: Polygon,
+}
+
+impl Room {
+    /// The floor's area, square metres.
+    #[must_use]
+    pub fn area(&self) -> f64 {
+        self.outline.area()
+    }
+}
+
+/// A hole in a floor slab, such as a stair void.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SlabOpening {
+    /// The opening's identifier.
+    pub id: Id,
+    /// Its outline in plan.
+    pub outline: Polygon,
+}
+
+/// A roof: an outline and, per side, how the roof rises from it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Roof {
+    /// The roof's identifier.
+    pub id: Id,
+    /// Its name, possibly empty.
+    pub name: String,
+    /// The outline of its base, in plan.
+    pub outline: Polygon,
+    /// The height of the base above the level's floor.
+    pub base: Length,
+    /// One per edge of the outline, in the same order.
+    pub sides: Vec<RoofSide>,
+    /// The faces LH3D computed, kept until our roof generator exists (journal/D-005): an imported shape, read-only,
+    /// dropped the first time the roof is edited. Points in plan `x`, `y`, and height above the level's floor.
+    pub imported_faces: Vec<Vec<DVec3>>,
+}
+
+/// How a roof rises from one edge of its outline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoofSide {
+    /// Sloped, gable or other.
+    pub kind: RoofSideKind,
+    /// How far the roof reaches beyond the edge.
+    pub overhang: Length,
+    /// The roof's thickness on this side.
+    pub thickness: Length,
+}
+
+/// The kinds of roof side.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum RoofSideKind {
+    /// A sloped side, rising inwards at `pitch` above the horizontal.
+    Slope {
+        /// The angle with the horizontal.
+        pitch: Angle,
+    },
+    /// A vertical side: a gable wall closes the roof.
+    Gable,
+    /// A kind the importer does not understand yet; LH3D's code is kept.
+    Other {
+        /// LH3D's code for the side.
+        code: i32,
+    },
+}
+
+/// A dimension line between two points.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Measurement {
+    /// The measurement's identifier.
+    pub id: Id,
+    /// The first end, in plan and height above the level's floor.
+    pub start: DVec3,
+    /// The second end.
+    pub end: DVec3,
+    /// How far the drawn line sits from the measured points, to the left of start → end.
+    pub offset: Length,
+    /// For each end, the element it is bound to, if any: the positions above are its last known places.
+    pub bindings: [Option<Binding>; 2],
+}
+
+impl Measurement {
+    /// The measured distance, in plan.
+    #[must_use]
+    pub fn length(&self) -> Length {
+        Length::metres(self.start.truncate().distance(self.end.truncate()))
+    }
+}
+
+/// A measurement's end bound to a point of an element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Binding {
+    /// The element.
+    pub element: Id,
+    /// Which of its points (its meaning depends on the element's kind, as LH3D's index).
+    pub point: u32,
+}
+
+/// An image under the plan: a scanned or drawn plan of the house or the site.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Underlay {
+    /// The underlay's identifier.
+    pub id: Id,
+    /// Its name, possibly empty.
+    pub name: String,
+    /// The image's path inside the bundle (`images/…`).
+    pub image: String,
+    /// The image's centre, in plan.
+    pub centre: DVec2,
+    /// Its width and height, metres.
+    pub size: DVec2,
+    /// Its rotation about its centre, counter-clockwise.
+    pub rotation: Angle,
+    /// From 0, invisible, to 1, opaque.
+    pub opacity: f64,
+}
+
+/// A placed object: furniture, a fixture, the reference car.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Object {
+    /// The object's identifier.
+    pub id: Id,
+    /// Its name.
+    pub name: String,
+    /// The mesh drawing it, if any; without one, its bounding box stands in.
+    pub asset: Option<AssetRef>,
+    /// Where its origin is: plan `x`, `y`, and height above the level's floor.
+    pub position: DVec3,
+    /// Its rotation about `z`, counter-clockwise.
+    pub rotation: Angle,
+    /// The size of its bounding box, metres, once placed and scaled.
+    pub size: DVec3,
+}
+
+/// Something wrong in a project, found by [`Project::validate`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Issue {
+    /// The element concerned.
+    pub element: Id,
+    /// What is wrong, in a sentence.
+    pub problem: String,
+}
+
+impl Project {
+    /// The levels, the site first, then the storeys upwards.
+    pub fn levels(&self) -> impl Iterator<Item = &Level> {
+        std::iter::once(&self.site).chain(self.storeys.iter().map(|storey| &storey.level))
+    }
+
+    /// What breaks the model's invariants: duplicate identifiers, an opening without its wall or outside it, a
+    /// polygon that is not simple, a non-positive size, an opacity outside `[0, 1]`.
+    #[must_use]
+    pub fn validate(&self) -> Vec<Issue> {
+        let mut issues = Vec::new();
+        let mut seen = HashSet::new();
+        let mut once = |id: Id, issues: &mut Vec<Issue>| {
+            if !seen.insert(id) {
+                issues.push(Issue {
+                    element: id,
+                    problem: "its identifier is used twice".to_owned(),
+                });
+            }
+        };
+        for storey in &self.storeys {
+            once(storey.id, &mut issues);
+            if storey.height <= Length::ZERO {
+                issues.push(issue(storey.id, "a storey must have a positive height"));
+            }
+        }
+        for level in self.levels() {
+            for id in level.ids() {
+                once(id, &mut issues);
+            }
+            level.validate(&mut issues);
+        }
+        issues
+    }
+}
+
+fn issue(element: Id, problem: &str) -> Issue {
+    Issue {
+        element,
+        problem: problem.to_owned(),
+    }
+}
+
+impl Level {
+    /// Every element's identifier, in no particular order.
+    pub fn ids(&self) -> impl Iterator<Item = Id> + '_ {
+        self.walls
+            .iter()
+            .map(|e| e.id)
+            .chain(self.openings.iter().map(|e| e.id))
+            .chain(self.rooms.iter().map(|e| e.id))
+            .chain(self.slab_openings.iter().map(|e| e.id))
+            .chain(self.roofs.iter().map(|e| e.id))
+            .chain(self.measurements.iter().map(|e| e.id))
+            .chain(self.underlays.iter().map(|e| e.id))
+            .chain(self.objects.iter().map(|e| e.id))
+    }
+
+    /// The wall with this identifier, in this level.
+    #[must_use]
+    pub fn wall(&self, id: Id) -> Option<&Wall> {
+        self.walls.iter().find(|wall| wall.id == id)
+    }
+
+    fn validate(&self, issues: &mut Vec<Issue>) {
+        /// An opening may reach this far past its wall's ends: LH3D places some on the joined corner.
+        const SLACK: f64 = 0.01;
+        for wall in &self.walls {
+            if wall.length() <= Length::ZERO {
+                issues.push(issue(wall.id, "a wall must have a length"));
+            }
+            if wall.thickness <= Length::ZERO {
+                issues.push(issue(wall.id, "a wall must have a thickness"));
+            }
+        }
+        for opening in &self.openings {
+            let Some(wall) = self.wall(opening.wall) else {
+                issues.push(issue(opening.id, "its wall is not in this level"));
+                continue;
+            };
+            match opening.extent() {
+                None => issues.push(issue(opening.id, "an opening needs an outline")),
+                Some(extent) => {
+                    let end = (extent.start + extent.width).in_metres();
+                    if extent.start.in_metres() < -SLACK || end > wall.length().in_metres() + SLACK
+                    {
+                        issues.push(issue(opening.id, "it does not fit along its wall"));
+                    }
+                }
+            }
+        }
+        let polygons = self
+            .rooms
+            .iter()
+            .map(|room| (room.id, &room.outline))
+            .chain(
+                self.slab_openings
+                    .iter()
+                    .map(|hole| (hole.id, &hole.outline)),
+            )
+            .chain(self.roofs.iter().map(|roof| (roof.id, &roof.outline)));
+        for (id, outline) in polygons {
+            if !outline.is_simple() {
+                issues.push(issue(id, "its outline is not a simple polygon"));
+            }
+        }
+        for roof in &self.roofs {
+            if roof.sides.len() != roof.outline.points().len() {
+                issues.push(issue(
+                    roof.id,
+                    "a roof needs one side per edge of its outline",
+                ));
+            }
+        }
+        for underlay in &self.underlays {
+            if !(0.0..=1.0).contains(&underlay.opacity) {
+                issues.push(issue(underlay.id, "an opacity lies between 0 and 1"));
+            }
+            if underlay.size.min_element() <= 0.0 {
+                issues.push(issue(underlay.id, "an underlay must have a size"));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::id::Id;
+    use crate::sample;
+    use crate::units::Length;
+
+    #[test]
+    fn the_sample_house_is_valid() {
+        let house = sample::house();
+        assert_eq!(house.validate(), Vec::new());
+    }
+
+    #[test]
+    fn derived_values() {
+        let house = sample::house();
+        let ground = &house.storeys[0].level;
+        let living = ground
+            .rooms
+            .iter()
+            .find(|room| room.name == "Living room")
+            .unwrap();
+        assert!((living.area() - 5.5 * 6.6).abs() < 1e-9);
+        assert!((ground.walls[0].length().in_metres() - 9.0).abs() < 1e-12);
+        let door = ground.openings[0].extent().unwrap();
+        assert!((door.width.in_metres() - 0.93).abs() < 1e-12);
+        assert!(door.sill.in_metres().abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_duplicate_id_is_found() {
+        let mut house = sample::house();
+        let first = house.storeys[0].level.walls[0].id;
+        house.storeys[0].level.walls[1].id = first;
+        assert!(house.validate().iter().any(|issue| issue.element == first));
+    }
+
+    #[test]
+    fn an_opening_must_fit_its_wall() {
+        let mut house = sample::house();
+        let opening = &mut house.storeys[0].level.openings[0];
+        opening.position = Length::metres(8.5);
+        let id = opening.id;
+        assert!(house.validate().iter().any(|issue| issue.element == id));
+    }
+
+    #[test]
+    fn an_opening_needs_its_wall_in_the_same_level() {
+        let mut house = sample::house();
+        house.storeys[0].level.openings[0].wall = Id::from_u128(0xdead);
+        let id = house.storeys[0].level.openings[0].id;
+        assert!(house.validate().iter().any(|issue| issue.element == id));
+    }
+}

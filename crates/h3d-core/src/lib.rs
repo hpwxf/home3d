@@ -1,9 +1,17 @@
-//! The UI-agnostic core of `home3d` (journal/D-002): the building model, its derived geometry and the file
-//! formats live here, free of any UI or renderer, so that the desktop and the browser builds share one tested
+//! The UI-agnostic core of `home3d` (journal/D-002): the building model (journal/D-005), its derived geometry and
+//! the file formats, free of any UI or renderer, so that the desktop and the browser builds share one tested
 //! implementation.
-//!
-//! Step 0 placeholder: the crate exists so the workspace, CI and the wasm check have something to build. Step 1
-//! designs the model and may split or rename it.
+
+pub mod geometry;
+pub mod id;
+pub mod model;
+pub mod sample;
+pub mod units;
+
+pub use geometry::Polygon;
+pub use id::Id;
+pub use model::Project;
+pub use units::{Angle, Length};
 
 /// The version of this crate, so a front end can show which core it runs.
 #[must_use]
