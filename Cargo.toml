@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/h3d-core", "crates/h3d-app", "xtask"]
+members = ["crates/h3d-core", "crates/h3d-app", "crates/h3d-lh3d", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ authors = ["Pascal Havé"]
 
 [workspace.dependencies]
 h3d-core = { path = "crates/h3d-core" }
+roxmltree = "0.21"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts"] }
 egui_kittest = { version = "0.38", features = ["eframe"] }
 bytemuck = { version = "1", features = ["derive"] }

@@ -53,7 +53,7 @@ as the reference browser.
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --no-deps -- -D warnings
 cargo test --all-features
-cargo clippy --package h3d-core --package h3d-app --target wasm32-unknown-unknown --no-deps -- -D warnings
+cargo clippy --package h3d-core --package h3d-app --package h3d-lh3d --target wasm32-unknown-unknown --no-deps -- -D warnings
 ```
 
   `cargo xtask ci` runs exactly these (`xtask/src/main.rs`, `CI_STEPS`), and `.github/workflows/ci.yml` replays
@@ -86,6 +86,7 @@ target) is pinned in `rust-toolchain.toml`. `cargo xtask web` needs the `wasm-bi
 | `crates/h3d-core` | the UI-agnostic core (D-002); a placeholder until step 1 designs the model |
 | `crates/h3d-app` | the application, native and web from one crate: `app.rs` (the frame and the views), `render.rs` (our `wgpu` pipeline in an egui paint callback), `camera.rs`, `platform.rs` (the `Platform` trait), `web/index.html` (the page), `tests/` (UI tests with `egui_kittest`, headless) |
 | `assets/` | tracked `.glb` exports and `MANIFEST`; `assets/src/<name>/` the source of each (`build.py`, a `.blend` if modelled by hand), `assets/src/_lib/` the Python they share (D-004) |
+| `crates/h3d-lh3d` | the Live Home 3D importer (D-005), on bytes: `archive.rs` (the `.lhzd`), `xml.rs` (places, numbers, contours), the conversion; `tests/fixtures/house.xml`, an invented project; tests on the user's project skip when `projects/` is absent |
 | `xtask` | development automation, standard library only: `ci`, `web`, `serve`, `assets` |
 
 ## Rules that are easy to break

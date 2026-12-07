@@ -1,0 +1,21 @@
+[package]
+name = "h3d-lh3d"
+description = "Reads Live Home 3D projects (.lhzd) into the home3d model (journal/D-003, D-005)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+h3d-core.workspace = true
+glam.workspace = true
+roxmltree.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+zip.workspace = true
+
+[lints]
+workspace = true

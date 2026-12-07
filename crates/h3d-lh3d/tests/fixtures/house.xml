@@ -1,0 +1,135 @@
+<?xml version="1.0"?>
+<!-- An invented house in the shape of a Live Home 3D project.xml (serializeVersion 335), written by hand for the
+     importer's tests: an 8 m by 6 m storey, a door, a window, a room, a measurement, an underlay, a roof, a fence,
+     a car on the site, a compass, and a sprite the importer skips. Never the user's house. -->
+<Document serializeVersion="335" generator="Live Home 3D (test fixture)">
+	<Project GUID="{00000000-0000-4000-8000-000000000001}">
+		<projectSetup worldOrientationAngle="0.5" />
+		<Site GUID="{00000000-0000-4000-8000-000000000002}">
+			<place location="0,0,0" direction="0,0,0,1" />
+			<auxiliaryProducts count="2">
+				<_0 class="Image" GUID="{00000000-0000-4000-8000-000000000010}" image2DOpacity="1" scale="0.01">
+					<place location="5,2,0" direction="0,0,0,1" />
+					<representations count="1">
+						<_0 viewType="4" scale="0.01">
+							<items count="1">
+								<_0 itemType="3" image2Dname="site_{00000000-0000-4000-8000-0000000000a1}.png" rect="-15,-10,30,20" />
+							</items>
+						</_0>
+					</representations>
+				</_0>
+				<_1 class="Compass" GUID="{00000000-0000-4000-8000-000000000011}" scale="0.01" image2Dsize="0.8,1.1">
+					<place location="14,9,0" direction="0,0,0,1" />
+				</_1>
+			</auxiliaryProducts>
+			<products count="4">
+				<_0 class="Wall" GUID="{00000000-0000-4000-8000-000000000020}" wallType="1" thickness="0.1" control0="0,0,1.2" control1="6,0,1.2" control2="12,0,1.2">
+					<place location="-2,-3,0" direction="0,0,0,1" />
+				</_0>
+				<_1 class="Sprite" GUID="{00000000-0000-4000-8000-000000000021}">
+					<place location="12,8,0" direction="0,0,0,1" />
+				</_1>
+				<_2 class="Furniture" GUID="{00000000-0000-4000-8000-000000000022}" customName="Car">
+					<place location="11,2,0" direction="0,0,0.70710677,0.70710677" />
+					<representations count="1">
+						<_0 viewType="3" scale="1">
+							<items count="1">
+								<_0 itemType="2" mesh3Dname="car_{00000000-0000-4000-8000-0000000000a2}.mesh" location="0,0,0" direction="0,0,0,1" meshAabb="-2.35,-0.925,0,2.35,0.925,1.45" aabb="-2.35,-0.925,0,2.35,0.925,1.45" />
+							</items>
+						</_0>
+					</representations>
+				</_2>
+				<_3 class="Building" GUID="{00000000-0000-4000-8000-000000000030}">
+					<place location="0,0,0" direction="0,0,0,1" />
+					<products count="2">
+						<_0 class="BuildingSlab" GUID="{00000000-0000-4000-8000-000000000031}" slabThickness="0.2" materialContour="F1M0 0 8 0 8 6 0 6 0 0">
+							<place location="0,0,-0.2" direction="0,0,0,1" />
+						</_0>
+						<_1 class="BuildingStorey" GUID="{00000000-0000-4000-8000-000000000032}" customName="Ground floor" storeyHeight="2.7">
+							<place location="0,0,0" direction="0,0,0,1" />
+							<auxiliaryProducts count="2">
+								<_0 class="Image" GUID="{00000000-0000-4000-8000-000000000040}" image2DOpacity="0.5" scale="0.01">
+									<place location="4,3,0" direction="0,0,0,1" />
+									<representations count="1">
+										<_0 viewType="4" scale="0.01">
+											<items count="1">
+												<_0 itemType="3" image2Dname="plan_{00000000-0000-4000-8000-0000000000a3}.png" rect="-6,-4.5,12,9" />
+											</items>
+										</_0>
+									</representations>
+								</_0>
+								<_1 class="Measurement" GUID="{00000000-0000-4000-8000-000000000041}" distanceToLine="-0.5" measurementBehaviour="0" measurementOffset="0">
+									<place location="0,-1,0" direction="0,0,0,1" />
+									<measurementLimits count="2">
+										<_0 isBoundToElement="1" boundElementGUID="{00000000-0000-4000-8000-000000000050}" measurementPointIndex="0" spatialPoint="0,-1,0" />
+										<_1 isBoundToElement="0" spatialPoint="8,-1,0" />
+									</measurementLimits>
+								</_1>
+							</auxiliaryProducts>
+							<products count="9">
+								<_0 class="Wall" GUID="{00000000-0000-4000-8000-000000000050}" wallType="0" thickness="0.2" control0="0,0,2.5" control1="4,0,2.5" control2="8,0,2.5">
+									<place location="0,0,0" direction="0,0,0,1" />
+									<openings count="1" _0="{00000000-0000-4000-8000-000000000060}" />
+								</_0>
+								<_1 class="Wall" GUID="{00000000-0000-4000-8000-000000000051}" wallType="0" thickness="0.2" control0="0,0,2.5" control1="3,0,2.5" control2="6,0,2.5">
+									<place location="8,0,0" direction="0,0,0.70710677,0.70710677" />
+									<openings count="1" _0="{00000000-0000-4000-8000-000000000061}" />
+								</_1>
+								<_2 class="Wall" GUID="{00000000-0000-4000-8000-000000000052}" wallType="0" thickness="0.2" control0="0,0,2.5" control1="4,0,2.5" control2="8,0,2.5">
+									<place location="8,6,0" direction="0,0,1,1.9470718e-07" />
+								</_2>
+								<_3 class="Wall" GUID="{00000000-0000-4000-8000-000000000053}" wallType="0" thickness="0.2" control0="0,0,2.5" control1="3,0,2.5" control2="6,0,2.5">
+									<place location="0,6,0" direction="0,0,0.70710677,-0.70710677" />
+								</_3>
+								<_4 class="Opening" GUID="{00000000-0000-4000-8000-000000000060}" materialContour="F1M0 0 0.9 0 0.9 2.1 0 2.1 0 0" thickness="0.2">
+									<place location="2,0,0" direction="0,0,0,1" />
+									<openingFillings count="1">
+										<_0 class="Door" GUID="{00000000-0000-4000-8000-000000000070}" customName="Front door">
+											<place location="2.45,0,0" direction="0,0,0,1" />
+										</_0>
+									</openingFillings>
+								</_4>
+								<_5 class="Opening" GUID="{00000000-0000-4000-8000-000000000061}" materialContour="F1M0 0 1.2 0 1.2 1.2 0 1.2 0 0" thickness="0.2">
+									<place location="8,2,0.9" direction="0,0,0.70710677,0.70710677" />
+									<openingFillings count="1">
+										<_0 class="Window" GUID="{00000000-0000-4000-8000-000000000071}" customName="Window">
+											<place location="8,2.6,0.9" direction="0,0,0.70710677,0.70710677" />
+										</_0>
+									</openingFillings>
+								</_5>
+								<_6 class="RoomSlab" GUID="{00000000-0000-4000-8000-000000000080}" customName="Living room" materialContour="F1M0 0 7.8 0 7.8 5.8 0 5.8 0 0" thickness="0" slabType="0">
+									<place location="0.1,0.1,0" direction="0,0,0,1" />
+								</_6>
+								<_7 class="RoomSlab" GUID="{00000000-0000-4000-8000-000000000081}" materialContour="F1M0 0 7.8 0 7.8 5.8 0 5.8 0 0" thickness="0" slabType="1">
+									<place location="0.1,0.1,2.5" direction="0,0,0,1" />
+								</_7>
+								<_8 class="Roof" GUID="{00000000-0000-4000-8000-000000000090}" customName="Roof" soffitType="3" fasciaHeight="0.15" customContour="F1M0 0 8 0 8 6 0 6 0 0">
+									<place location="0,0,2.5" direction="0,0,0,1" />
+									<products count="4">
+										<_0 class="RoofSide" GUID="{00000000-0000-4000-8000-000000000091}" roofBasePt0="0,0,0" roofBaseOri="1,0" roofBaseLen="8" roofIndex="0">
+											<roofAttributes count="1" _0="0,1.428148,2,0.2,0.4" />
+											<roofFaces count="1">
+												<_0 segment="0" kind="2" matrix4="1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1" height="2.1">
+													<polyContour count="1" _0="0,0,8,0,4,3" />
+												</_0>
+											</roofFaces>
+										</_0>
+										<_1 class="RoofSide" GUID="{00000000-0000-4000-8000-000000000092}" roofBasePt0="8,0,0" roofBaseOri="0,1" roofBaseLen="6" roofIndex="1">
+											<roofAttributes count="1" _0="1,1,2,0.2,0.4" />
+										</_1>
+										<_2 class="RoofSide" GUID="{00000000-0000-4000-8000-000000000093}" roofBasePt0="8,6,0" roofBaseOri="-1,0" roofBaseLen="8" roofIndex="2">
+											<roofAttributes count="1" _0="0,1.428148,2,0.2,0.4" />
+										</_2>
+										<_3 class="RoofSide" GUID="{00000000-0000-4000-8000-000000000094}" roofBasePt0="0,6,0" roofBaseOri="0,-1" roofBaseLen="6" roofIndex="3">
+											<roofAttributes count="1" _0="1,1,2,0.2,0.4" />
+										</_3>
+									</products>
+								</_8>
+							</products>
+						</_1>
+					</products>
+				</_3>
+			</products>
+		</Site>
+	</Project>
+</Document>

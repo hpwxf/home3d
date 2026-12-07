@@ -36,8 +36,49 @@ A zip archive (method *store*), about 120 entries:
 * `projectSetup` holds the geographic position (`latitudeCoef`, `longitudeCoef`, `worldOrientationAngle`,
   `timeZone`), useful for sun studies.
 
+## Where objects live
+
+Objects (elements with a `class`) sit in containers (`products`, `auxiliaryProducts`, `openingFillings`), as list
+items `_0`, `_1`…:
+
+| Path | Classes |
+|---|---|
+| `Document/Project/Site/auxiliaryProducts` | `Image` (the site underlay), `Compass` |
+| `Document/Project/Site/products` | `Wall` (fences, low walls), `Furniture` (outdoor objects), `Sprite`, `PathBasedBlock` (garden paths), `PlanarTerrain`, `Building` |
+| `Building/products` | `BuildingSlab` (the structural slab under a storey), `BuildingStorey`, alternating upwards |
+| `BuildingStorey/auxiliaryProducts` | `Image` (the storey's underlay), `Measurement` |
+| `BuildingStorey/products` | `Wall`, `Opening`, `RoomSlab`, `SlabOpening`, `Roof`, `Furniture` |
+| `Opening/openingFillings` | `Door`, `Window` |
+| `Roof/products` | `RoofSide`, `Opening` (roof windows), `WallPanel` |
+
+A storey's `place` gives its elevation (`location` `z`); its content's positions are relative to it.
+
+## Elements
+
+* **Wall**: `place` gives the axis's start and its direction (a rotation about `z`); `thickness` is centred on the
+  axis; `control0..2` are `along,0,height` at the start, middle and end: the length is `control2`'s first number and
+  the top may slope (heights 2, 3, 4). `openings` lists the GUIDs of the wall's `Opening`s. `wallConnect0/1` give, at
+  each end, the neighbouring walls and the footprint's corner points (wall-local), computed by LH3D. `wallType` is 0
+  inside the building, 1 for most site walls and some low walls, 2 seen once: meaning not established.
+* **Opening**: `place` on the wall's axis; `materialContour` its outline in the wall's plane (`x` along, `y` up, e.g.
+  `0 0 0.88 0 0.88 2 0 2`); `thickness` the wall's. Its filling (`Door`, `Window`) has its own `place` and mesh.
+* **RoomSlab**: `materialContour` relative to `place`; `slabType` 0 is the floor (its area is the one LH3D displays),
+  1 the ceiling.
+* **Roof**: `customContour` its base outline, `place` `z` its base height in the storey. One `RoofSide` per edge,
+  with `roofAttributes` `_0="kind,value,?,thickness,overhang"`: kind 0 is a slope whose `value` is the pitch's
+  cotangent (5.671282 for 10°, 3.73205 for 15°), kind 1 appears on gables, kind 2 once. `roofFaces` hold the faces LH3D
+  computed: a `matrix4` and a `polyContour` each.
+* **Measurement**: `measurementLimits` holds the two ends, each a `spatialPoint`, bound to an element
+  (`isBoundToElement`, `boundElementGUID`, `measurementPointIndex`) or free; `distanceToLine` offsets the line. Its
+  label is RTF.
+* **Image**: the item of its plan representation names the file (`image2Dname`, in `Images/`) and its rectangle
+  `rect="x,y,width,height"` in metres around `place`; `image2DOpacity` its opacity.
+* **Furniture**: the item of its 3D representation names its mesh (`mesh3Dname`, in `Meshes/`) and its bounding box
+  (`meshAabb`, `aabb`); `place` may scale it.
+* **North**: `projectSetup`'s `worldOrientationAngle` (radians); the `Compass` is its drawing.
+
 ## Not yet understood
 
 * The binary layout of `MeshSerializer_v1.8` (Ogre-Next's own serializer; the Ogre source is the reference).
-* `flags` bit fields, `wallType`, `control0..2` on walls, `slabType`.
-* How openings bind to their host wall (`openingOffset`, `glueOpt`, `gluedBy`).
+* `flags` bit fields, `wallType`, `slabType` beyond 0 and 1, roof side kinds beyond 0 and 1.
+* The frame of a roof face's `matrix4` and `polyContour`.
