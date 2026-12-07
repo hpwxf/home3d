@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 /// The commands of the definition of done (AGENTS.md), which also asks for acceptance tests and a review: each
-/// entry is one `cargo` invocation, replayed identically by CI.
+/// entry is one `cargo` invocation, replayed identically by CI. `AGENTS.md` and `.github/workflows/ci.yml` copy
+/// the list, in order; the tests below fail when either differs (journal/D-006, R2).
 const CI_STEPS: &[&[&str]] = &[
     &["fmt", "--all", "--", "--check"],
     &[
@@ -123,4 +124,248 @@ fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+}
+
+#[cfg(test)]
+mod tests {
+    //! The definition of done is written three times: `CI_STEPS`, `.github/workflows/ci.yml` and `AGENTS.md`. Kept
+    //! equal by hand, such copies drift; these tests fail when they part (journal/D-006, R2), at `cargo xtask ci`
+    //! before a push. CI alone would see it late: a change to `AGENTS.md` only does not run CI.
+    //!
+    //! The workflow is read line by line, not parsed: it is held to a plain form, and anything else fails. Every
+    //! `cargo` command is a plain `run:` value, one per step, in `CI_STEPS`' order; a block (`|`, `>`) holds none.
+    //! No key can skip a step or change what it runs: no `if`, `continue-on-error`, `working-directory`, `shell`,
+    //! `defaults`, and no `env` but `CARGO_TERM_COLOR`. It runs on pushes to `master`. Its actions (`uses:`) are
+    //! left to review.
+
+    use super::{CI_STEPS, workspace_root};
+    use std::fs;
+
+    /// Keys that can make a step not run, run elsewhere or fail quietly.
+    const FORBIDDEN_KEYS: &[&str] = &[
+        "if",
+        "continue-on-error",
+        "working-directory",
+        "shell",
+        "defaults",
+    ];
+
+    /// The variables an `env` block may set: none that changes what cargo builds or checks.
+    const ALLOWED_ENV: &[&str] = &["CARGO_TERM_COLOR"];
+
+    fn steps() -> Vec<String> {
+        CI_STEPS
+            .iter()
+            .map(|args| format!("cargo {}", args.join(" ")))
+            .collect()
+    }
+
+    fn words(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    fn indent_of(line: &str) -> usize {
+        line.len() - line.trim_start().len()
+    }
+
+    /// A line's key, as GitHub reads it (a list item's `- `, quotes and spaces before the colon dropped), and its
+    /// value with a trailing comment and quotes dropped. `None` for a comment, a blank line or a line with no key.
+    fn key_value(line: &str) -> Option<(String, String)> {
+        let text = line.trim().trim_start_matches("- ").trim_start();
+        if text.is_empty() || text.starts_with('#') {
+            return None;
+        }
+        let (key, value) = text.split_once(':')?;
+        let key = key
+            .trim()
+            .trim_matches(|quote| quote == '"' || quote == '\'');
+        if key.is_empty() || key.contains(' ') {
+            return None;
+        }
+        let value = value.split(" #").next().unwrap_or(value).trim();
+        let value = value.trim_matches(|quote| quote == '"' || quote == '\'');
+        Some((key.to_owned(), value.to_owned()))
+    }
+
+    /// What the workflow runs, and what breaks the plain form.
+    #[derive(Debug, Default)]
+    struct Workflow {
+        commands: Vec<String>,
+        problems: Vec<String>,
+    }
+
+    fn read_workflow(yaml: &str) -> Workflow {
+        let lines: Vec<&str> = yaml.lines().collect();
+        let mut workflow = Workflow::default();
+        let mut on_master = false;
+        // The block below the current key (a `run: |`, an `env:`), with its indent and kind.
+        let mut block: Option<(usize, &str)> = None;
+        for line in &lines {
+            if let Some((indent, kind)) = block {
+                if line.trim().is_empty() || indent_of(line) > indent {
+                    let text = line.trim();
+                    if kind == "run" && text.starts_with("cargo") {
+                        workflow
+                            .problems
+                            .push(format!("a cargo command inside a run block: {text}"));
+                    }
+                    if kind == "env"
+                        && let Some((name, _)) = key_value(line)
+                        && !ALLOWED_ENV.contains(&name.as_str())
+                    {
+                        workflow.problems.push(format!("env sets {name}"));
+                    }
+                    continue;
+                }
+                block = None;
+            }
+            let Some((key, value)) = key_value(line) else {
+                continue;
+            };
+            let indent = indent_of(line)
+                + if line.trim_start().starts_with("- ") {
+                    2
+                } else {
+                    0
+                };
+            if FORBIDDEN_KEYS.contains(&key.as_str()) {
+                workflow
+                    .problems
+                    .push(format!("the key `{key}`: {}", line.trim()));
+            }
+            match key.as_str() {
+                "run" if value.starts_with('|') || value.starts_with('>') => {
+                    block = Some((indent, "run"));
+                }
+                "run" if value.starts_with("cargo") => workflow.commands.push(words(&value)),
+                "env" if value.is_empty() => block = Some((indent, "env")),
+                "env" => workflow.problems.push(format!("an inline env: {value}")),
+                "branches" => on_master |= value == "[master]",
+                _ => {}
+            }
+        }
+        if !on_master {
+            workflow
+                .problems
+                .push("no `branches: [master]` trigger".to_owned());
+        }
+        workflow
+    }
+
+    /// The commands of `AGENTS.md`'s definition of done: the first `sh` block after "**Definition of done**".
+    fn agents_commands(agents: &str) -> Vec<String> {
+        let (_, after) = agents
+            .split_once("**Definition of done**")
+            .expect("AGENTS.md has a definition of done");
+        let (_, block) = after
+            .split_once("```sh\n")
+            .expect("the definition of done has an sh block");
+        let (block, _) = block.split_once("```").expect("the sh block ends");
+        block
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(words)
+            .collect()
+    }
+
+    #[test]
+    fn the_workflow_runs_exactly_the_steps_in_order_and_nothing_skips_them() {
+        let yaml = fs::read_to_string(workspace_root().join(".github/workflows/ci.yml")).unwrap();
+        let workflow = read_workflow(&yaml);
+        assert_eq!(
+            workflow.problems,
+            Vec::<String>::new(),
+            "ci.yml leaves its plain form"
+        );
+        assert_eq!(
+            workflow.commands,
+            steps(),
+            "ci.yml's cargo commands and CI_STEPS differ: change both, in the same order"
+        );
+    }
+
+    #[test]
+    fn agents_md_lists_exactly_the_steps_in_order() {
+        let agents = fs::read_to_string(workspace_root().join("AGENTS.md")).unwrap();
+        assert_eq!(
+            agents_commands(&agents),
+            steps(),
+            "AGENTS.md's definition of done and CI_STEPS differ: change both, in the same order"
+        );
+    }
+
+    const PLAIN: &str = "on:\n  push:\n    branches: [master]\nenv:\n  CARGO_TERM_COLOR: always\njobs:\n  check:\n    steps:\n      - name: headers\n        run: |\n          sudo apt-get update\n      - name: fmt\n        run: cargo   fmt --all  # format\n      - run: \"cargo test\"\n      # run: cargo commented\n";
+
+    #[test]
+    fn the_reader_takes_the_plain_form() {
+        let workflow = read_workflow(PLAIN);
+        assert_eq!(workflow.problems, Vec::<String>::new());
+        assert_eq!(workflow.commands, ["cargo fmt --all", "cargo test"]);
+    }
+
+    #[test]
+    fn the_reader_refuses_what_can_skip_or_change_a_step() {
+        let cases = [
+            ("      - run: \"cargo test\"\n", "        if: false\n"),
+            ("      - run: \"cargo test\"\n", "        \"if\": false\n"),
+            ("      - run: \"cargo test\"\n", "        if : false\n"),
+            (
+                "      - run: \"cargo test\"\n",
+                "        'continue-on-error': true\n",
+            ),
+            (
+                "      - run: \"cargo test\"\n",
+                "        working-directory: crates\n",
+            ),
+            ("      - run: \"cargo test\"\n", "        shell: bash {0}\n"),
+            (
+                "  check:\n",
+                "    defaults:\n      run:\n        working-directory: crates\n",
+            ),
+            (
+                "  CARGO_TERM_COLOR: always\n",
+                "  RUSTFLAGS: --cap-lints=warn\n",
+            ),
+            (
+                "      - run: \"cargo test\"\n",
+                "        env:\n          RUSTUP_TOOLCHAIN: stable\n",
+            ),
+            (
+                "      - run: \"cargo test\"\n",
+                "        env: { RUSTFLAGS: x }\n",
+            ),
+        ];
+        for (after, added) in cases {
+            let yaml = PLAIN.replacen(after, &format!("{after}{added}"), 1);
+            assert!(
+                !read_workflow(&yaml).problems.is_empty(),
+                "accepted:\n{yaml}"
+            );
+        }
+        let blocks = [
+            "          set +e\n          cargo fmt --all\n          exit 0\n",
+            "          if false; then\n            cargo fmt --all\n          fi\n",
+        ];
+        for block in blocks {
+            let yaml = PLAIN.replacen("          sudo apt-get update\n", block, 1);
+            assert!(
+                !read_workflow(&yaml).problems.is_empty(),
+                "accepted:\n{yaml}"
+            );
+        }
+        let folded = PLAIN.replacen(
+            "run: |\n          sudo apt-get update",
+            "run: >\n          cargo fmt\n          cargo test",
+            1,
+        );
+        assert!(
+            !read_workflow(&folded).problems.is_empty(),
+            "accepted:\n{folded}"
+        );
+        let main = PLAIN.replacen("[master]", "[main]", 1);
+        assert!(
+            !read_workflow(&main).problems.is_empty(),
+            "accepted:\n{main}"
+        );
+    }
 }

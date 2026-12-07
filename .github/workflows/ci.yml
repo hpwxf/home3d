@@ -20,7 +20,10 @@ env:
 
 # Each step is one command of the definition of done (AGENTS.md), the same
 # command `cargo xtask ci` runs locally. The toolchain, its components and the
-# wasm32 target come from rust-toolchain.toml.
+# wasm32 target come from rust-toolchain.toml. xtask's tests fail when these
+# steps and CI_STEPS differ, and hold this file to a plain form: no other cargo
+# command, no `if`, `continue-on-error`, `working-directory`, `shell`,
+# `defaults`, no `env` but CARGO_TERM_COLOR (journal/D-006, R2).
 jobs:
   check:
     runs-on: ubuntu-latest

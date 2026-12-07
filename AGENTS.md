@@ -69,7 +69,9 @@ cargo xtask arch
 ```
 
   `cargo xtask ci` runs exactly these (`xtask/src/main.rs`, `CI_STEPS`), and `.github/workflows/ci.yml` replays
-  them one per step; a change to one changes all three.
+  them one per step, in the same order; a change to one changes all three, and `xtask`'s tests fail until it
+  does. The workflow keeps the plain form those tests read: no other `cargo` command, nothing that skips a step or
+  changes what it runs (journal/D-006, R2).
 * **A lot is reviewed by a fresh context before it closes** (journal/D-001, R3). Once the commands pass, someone
   with no part in the lot reviews its diff against its row of the step plan and `AGENTS.md`, following
   `docs/plan/review.md`: a new session of any agent given that brief, or a person. A command that follows its own

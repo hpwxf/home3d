@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-006 |
-| **Date** | 2026-12-07 ([R1](#r1)) |
+| **Date** | 2026-12-07 ([R2](#r2)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | this entry; then one change each: `AGENTS.md` without state, lints, `cargo xtask arch`, errors, tests, examples |
+| **Changes** | this entry; then one change each: `AGENTS.md` without state, lints, `cargo xtask arch`, errors, tests, examples; [R2](#r2): its own change |
 | **Relations** | D-001 (the agent guide and the definition of done); D-002 (the core knows no UI; `cfg(target_arch)` confined); D-005 (units and frame) |
 
 ## 1. Context
@@ -16,6 +16,10 @@ core free of UI crates, `cfg(target_arch)` confined to three files, personal dat
 that does not read a rule, or reads it and forgets, breaks it silently; a reviewer finds it late, if at all. The
 guide also said nothing on errors and tests, so each crate made its own choice, and it carried project state
 ("step 0") that rotted within a day.
+
+The definition of done itself was written three times, kept equal by hand: `CI_STEPS` in `xtask`, the CI workflow,
+and `AGENTS.md` ([R2](#r2)). Copies kept by hand drift, and a workflow step can be silenced (an `if:`, an `env`
+that caps the lints) while the commands still read the same.
 
 ## 2. Options considered
 
@@ -29,6 +33,12 @@ guide also said nothing on errors and tests, so each crate made its own choice, 
 * ordinary tests, run by `cargo test`;
 * a step of `cargo xtask ci` (`cargo xtask arch`), replayed by CI;
 * external tools (`cargo-deny`, a pre-push hook).
+
+**How the copies of the definition of done stay equal** ([R2](#r2)):
+
+* by hand, the prose saying "a change to one changes all three";
+* CI running `cargo xtask ci` as its only step, so the workflow holds no copy;
+* tests in `xtask` comparing the copies with `CI_STEPS`, the workflow held to a plain form they can read.
 
 **Errors:**
 
@@ -53,6 +63,11 @@ guide also said nothing on errors and tests, so each crate made its own choice, 
   `cfg` on the target stays in the files D-002 allows, and that no term of an ignored list
   (`projects/private-terms.txt`) appears in a file that would be committed or in an unpushed commit message. The
   last check skips when the list is absent, as on CI, and fails when the list is unreadable.
+* **One definition of done** ([R2](#r2)): `CI_STEPS` in `xtask` is the list; `AGENTS.md` and the workflow copy it,
+  in order, and `xtask`'s tests fail when a copy differs. The workflow keeps a plain form: every `cargo` command a
+  plain `run:` value, in no block; no key that can skip a step or change what it runs (`if`, `continue-on-error`,
+  `working-directory`, `shell`, `defaults`, an `env` but `CARGO_TERM_COLOR`); triggered on `master`. Its actions
+  (`uses:`) are left to review.
 * **Errors**: libraries expose `thiserror` enums and keep the cause chain (`#[from]`, `#[source]`); binaries and
   `xtask` use `anyhow` with context. No `unwrap` in library code outside tests; `expect` only for an invariant,
   its message stating it.
@@ -72,6 +87,10 @@ guide also said nothing on errors and tests, so each crate made its own choice, 
   `#[expect(unsafe_code, reason = "…")]`, as for any lint.
 * **An `xtask` step rather than ordinary tests.** The checks are about the repository, not a crate's behaviour; as a
   named step they appear in the definition of done and in CI's log, where a reader looks for the rules.
+* **Tests on the copies rather than CI running `cargo xtask ci` alone** ([R2](#r2)). One step per command keeps
+  CI's log readable (which command failed, how long each took); the tests cost less than that readability is
+  worth. A plain form read line by line rather than a YAML parser: no dependency, and a form the tests cannot
+  read fails rather than passes.
 * **An `xtask` step rather than `cargo-deny` and hooks.** No tool to install, nothing a contributor can skip by not
   installing a hook; `cargo tree` and a scan of the sources are enough for three rules.
 * **A term list ignored rather than committed.** The list is itself personal data.
@@ -86,6 +105,8 @@ guide also said nothing on errors and tests, so each crate made its own choice, 
 * A check that fails without a real breach more than once: fix the check, or drop it back to prose.
 * `cargo xtask arch` becoming slow (over a few seconds) or needing a parser: move to `cargo-deny` or a library.
 * `insta` snapshots changed in most changes without being read: narrow them to stable outputs.
+* The workflow needing a form the tests refuse (a matrix, a second job): parse it, or run `cargo xtask ci` as
+  one step ([R2](#r2)).
 * `proptest` regressions that are noise (float tolerance): bound the generators rather than skip the property.
 
 ## Revisions
@@ -104,3 +125,11 @@ After a review of the series: two rules still in prose become lints (`clippy::al
 escape the comment described did not exist. `cargo xtask arch` covers every feature and egui's type crates,
 any `cfg` on the target outside comments, and only unpushed commit messages; it fails on an unreadable term list
 or a term under 4 characters.
+
+<a id="r2"></a>
+### R2 — 2026-12-07
+
+The definition of done stood in three places kept equal by hand (`CI_STEPS`, the workflow, `AGENTS.md`). Tests in
+`xtask` now compare the copies with `CI_STEPS`, in order, and hold the workflow to a plain form: no `cargo` command
+in a block, no key that skips a step or changes what it runs, an `env` limited to `CARGO_TERM_COLOR`, the trigger
+on `master`. D-001's field 3 names the commands the decision started with; the list in force is `CI_STEPS`.
