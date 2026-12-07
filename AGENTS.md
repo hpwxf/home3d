@@ -25,6 +25,7 @@ as the reference browser.
 | Why a choice was made | `journal/` (ADRs in English; format in `journal/README.md`). Fields 1–5 are the text in force; read `## Revisions` only for history (`sed '/^## Revisions/q'`) |
 | Terms (English ↔ French, building vocabulary) | `docs/GLOSSARY.md` |
 | The Live Home 3D file format, as observed | `docs/lh3d-format.md` |
+| Similar projects, references to read, crates to use, licences of third-party models | `docs/research/similar-projects.md` |
 
 ## Working rules
 
