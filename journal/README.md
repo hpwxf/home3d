@@ -1,0 +1,59 @@
+# Decision journal — `home3d`
+
+A journal of ADRs (*Architecture Decision Records*): one file per architectural trade-off, with the options
+rejected and what would change our mind. The format is the one of the sibling repository `../Alambic`
+(its `journal/README.md`).
+
+## What goes here
+
+What **the goal does not settle**. The goal (model a house, view it in 2D and 3D, draw plans and sections, record
+technical networks and located notes, import the existing Live Home 3D project, run on a computer and a tablet)
+says what must work. It does not say the platform, the rendering stack, the file format, the data model, the asset
+pipeline or the tooling policy. That is this journal's scope. A measurement goes in the step's progress file, not
+here.
+
+## Format
+
+One file per decision, `D-NNN-english-slug.md`, in English. An entry reads in two parts:
+
+* **the text in force** (header and fields 1 to 5): what holds today, revisions included;
+* **the revisions**, at the end of the file: the history. To read the text in force alone:
+  `sed '/^## Revisions/q' D-NNN-*.md`.
+
+**Header**: identifier; date of the last revision, with a link to it; author; status (`proposed` / `adopted` /
+`adopted, revised` / `abandoned`); changes; relations.
+
+**Five fields**, all required:
+
+1. **Context** — the question that arose, and the needs that appeared since, each with its link (`[R2](#r2)`);
+2. **Options considered** — by axis of choice, at least two options per axis, with what tells them apart;
+3. **Decision** — what is chosen, as it stands. A point that comes from a revision carries its link;
+4. **Why** — one point per choice, in the form "X rather than Y", with the reason to reject Y;
+5. **What would change our mind** — the signals still valid.
+
+A `proposed` entry has fields 1 and 2 filled in; field 3 says what is left to settle and how (a spike, a
+measurement, a question to the user). It becomes `adopted` in the change that settles it.
+
+**Revisions**: a `## Revisions` section, one subsection per revision in date order, each preceded by an anchor
+`<a id="rN"></a>`. `R0` sums up the initial decision and its date; `R1`… give the date, the lot, what changes and
+why. A revision summarises; the detail stays in the version history.
+
+**Style**: one idea per sentence; lists for procedures, rules and options; code names as they are today; the terms
+of [`docs/GLOSSARY.md`](../docs/GLOSSARY.md). An entry does not say who proposed what; a reason absent from the
+record is not invented.
+
+## Precedence rule
+
+An entry is committed **before or with** the code it describes, as the first file of that change. If the
+implementation deviates from a recorded decision, the entry is **revised**, never replaced. Numbers are never
+reassigned.
+
+## Index
+
+Each line describes the decision in force, not its history.
+
+| ID | Decision | Status |
+|---|---|---|
+| [D-001](D-001-repository-conventions.md) | repository conventions: `AGENTS.md` as the single agent guide, `PLAN.md` as a slim index, the journal, everything in English, `jj` colocated with git, personal data out of the repository, definition of done | adopted |
+| [D-002](D-002-platform-and-rendering-stack.md) | platform and rendering stack: a UI-agnostic Rust core, web-first through WebAssembly and `wgpu`; the UI framework to settle by a spike | proposed |
+| [D-003](D-003-native-format-and-lh3d-import.md) | an own project format (zip bundle, versioned JSON model, glTF meshes) and a one-way Live Home 3D importer | proposed |

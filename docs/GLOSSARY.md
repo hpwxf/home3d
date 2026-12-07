@@ -1,0 +1,32 @@
+# Glossary — `home3d`
+
+Terms the journal, the code and the plan use, with the French word the working documents use, so that a
+translation always gives the same word. A new term goes here when an entry first needs it.
+
+## Journal and plan
+
+| English | French | Meaning |
+|---|---|---|
+| step (of the plan) | étape | a stage of `PLAN.md` |
+| lot | lot | a unit of work within a step (`0a`, `1c`) |
+| revision | révision | a dated change to a journal entry, `Rn` |
+| progress file | fichier d'avancement | `docs/plan/avancement/etape-N.md` |
+
+## Building
+
+| English | French | Meaning |
+|---|---|---|
+| storey | étage, niveau | a horizontal level of a building, with its height |
+| wall | mur | a parametric element: an axis, a thickness, a height |
+| opening | ouverture, baie | a hole in a wall, possibly filled by a door or a window |
+| slab | dalle | a floor or ceiling element bounded by a polygon |
+| room | pièce | a named region of a storey, with its floor slab |
+| roof, roof side | toit, pan de toit | |
+| plan (view) | plan, vue en plan | a horizontal cut seen from above |
+| section | coupe | a vertical cut |
+| elevation | élévation, façade | an exterior vertical view, uncut |
+| technical network | réseau technique | electricity, water, telecom, drainage, heating, ventilation… as a graph of runs |
+| run | tronçon | a segment of a technical network between two nodes |
+| fixture | appareil, terminal | a network's end point (socket, switch, tap, drain) |
+| located note | note localisée | a note anchored to a point or an element, with attachments (photos) |
+| underlay | calque, image de fond | a scanned plan or photo placed under the plan view |
