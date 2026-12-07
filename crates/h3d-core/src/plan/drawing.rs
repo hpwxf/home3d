@@ -161,6 +161,51 @@ pub enum Primitive {
 }
 
 impl Drawing {
+    /// The element drawn at `point`, for selection (journal/D-007): the topmost item tied to an element, on a
+    /// layer `shown` accepts, whose fill holds the point or whose line or arc passes within `tolerance` metres of
+    /// it. Text and pictures are not hit.
+    #[must_use]
+    pub fn hit(&self, point: DVec2, tolerance: f64, shown: impl Fn(Layer) -> bool) -> Option<Id> {
+        self.items
+            .iter()
+            .rev()
+            .filter(|item| shown(item.layer))
+            .find(|item| match &item.primitive {
+                Primitive::Fill { shape, .. } => contains(shape, point),
+                Primitive::Line {
+                    points,
+                    closed,
+                    width,
+                    ..
+                } => {
+                    let reach = tolerance + metres(*width) / 2.0;
+                    let n = points.len();
+                    let segments = if *closed { n } else { n.saturating_sub(1) };
+                    (0..segments)
+                        .any(|i| segment_distance(point, points[i], points[(i + 1) % n]) <= reach)
+                }
+                Primitive::Arc {
+                    centre,
+                    radius,
+                    start,
+                    sweep,
+                    width,
+                } => {
+                    let reach = tolerance + metres(*width) / 2.0;
+                    let turn = (point - *centre).to_angle() - start.in_radians();
+                    let sweep = sweep.in_radians();
+                    let within = if sweep >= 0.0 {
+                        turn.rem_euclid(std::f64::consts::TAU) <= sweep
+                    } else {
+                        (-turn).rem_euclid(std::f64::consts::TAU) <= -sweep
+                    };
+                    within && (point.distance(*centre) - radius).abs() <= reach
+                }
+                Primitive::Text { .. } | Primitive::Image { .. } => false,
+            })
+            .and_then(|item| item.element)
+    }
+
     /// The items on `layer`.
     pub fn on(&self, layer: Layer) -> impl Iterator<Item = &Item> {
         self.items.iter().filter(move |item| item.layer == layer)
@@ -233,5 +278,75 @@ impl Primitive {
                     .collect()
             }
         }
+    }
+}
+
+/// A size in metres; screen points count as nothing, the tolerance standing in for them.
+fn metres(size: Size) -> f64 {
+    match size {
+        Size::Metres(metres) => metres,
+        Size::Points(_) => 0.0,
+    }
+}
+
+/// Whether `point` is inside `shape`, holes excluded (even-odd over every contour).
+fn contains(shape: &Shape, point: DVec2) -> bool {
+    let mut inside = false;
+    for contour in shape.contours() {
+        let n = contour.len();
+        for i in 0..n {
+            let (a, b) = (contour[i], contour[(i + 1) % n]);
+            if (a.y > point.y) != (b.y > point.y)
+                && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x
+            {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+fn segment_distance(point: DVec2, a: DVec2, b: DVec2) -> f64 {
+    let along = b - a;
+    let length = along.length_squared();
+    let t = if length > 0.0 {
+        ((point - a).dot(along) / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    point.distance(a + along * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::DVec2;
+
+    use super::Layer;
+
+    #[test]
+    fn a_tap_finds_the_topmost_element() {
+        let project = crate::sample::house();
+        let ground = &project.storeys[0].level;
+        let drawing = crate::plan::drawing(ground);
+        let all = |_| true;
+        // Inside the south wall, near its middle, away from the door.
+        let wall = ground.walls[0].id;
+        assert_eq!(drawing.hit(DVec2::new(3.0, 0.0), 0.05, all), Some(wall));
+        // In the living room, away from its walls.
+        let room = ground.rooms[0].id;
+        assert_eq!(drawing.hit(DVec2::new(2.5, 3.5), 0.05, all), Some(room));
+        // Rooms hidden: nothing there.
+        assert_eq!(
+            drawing.hit(DVec2::new(2.5, 3.5), 0.05, |layer| layer != Layer::Rooms),
+            None
+        );
+        // Near the dimension line below the house.
+        let dimension = ground.measurements[0].id;
+        assert_eq!(
+            drawing.hit(DVec2::new(4.0, -0.82), 0.05, all),
+            Some(dimension)
+        );
+        // Far outside.
+        assert_eq!(drawing.hit(DVec2::new(40.0, 40.0), 0.05, all), None);
     }
 }

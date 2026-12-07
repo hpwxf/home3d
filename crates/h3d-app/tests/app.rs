@@ -185,3 +185,123 @@ fn a_file_that_is_no_project_says_why() {
     harness.run();
     harness.get_by_label_contains("notes.txt: not a project");
 }
+
+/// A tap at `pos`, as a finger or a mouse gives it.
+fn tap(harness: &mut Harness<'static, App>, pos: egui::Pos2) {
+    for pressed in [true, false] {
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(pos));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+        harness.run();
+    }
+}
+
+/// The middle of the plan view: the right half of what the side panel leaves, the window being wider than high.
+fn plan_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
+    let screen = harness.ctx.content_rect();
+    egui::pos2(
+        screen.right() - (screen.width() - 248.0) / 4.0,
+        screen.center().y + 12.0,
+    )
+}
+
+#[test]
+fn a_tap_on_the_plan_selects_and_describes() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let centre = plan_centre(&harness);
+    tap(&mut harness, centre);
+    // The plan fits the ground floor: its middle is in the living room.
+    harness.get_by_label("Room");
+    harness.get_by_label("Living room");
+    harness.get_by_label_contains("Area: ");
+}
+
+#[test]
+fn hidden_layers_are_not_selected() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    harness.get_by_label("Rooms").click();
+    harness.run();
+    let centre = plan_centre(&harness);
+    tap(&mut harness, centre);
+    assert!(harness.query_by_label_contains("Area: ").is_none());
+    harness.get_by_label("Rooms").click();
+    harness.run();
+    tap(&mut harness, centre);
+    harness.get_by_label_contains("Area: ");
+    // Hidden again, the room is no longer drawn: neither selected nor described.
+    harness.get_by_label("Rooms").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Area: ").is_none());
+}
+
+/// The user's project, when `projects/` holds one (never committed, `AGENTS.md`): it opens, and its levels draw,
+/// their underlays decoded.
+#[test]
+fn the_user_project_opens_and_every_level_draws() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../projects");
+    let Some(path) = std::fs::read_dir(dir).ok().and_then(|entries| {
+        entries
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|e| e == "lhzd"))
+    }) else {
+        eprintln!("skipped: no project in projects/");
+        return;
+    };
+    let picked = PickedFile {
+        name: path.file_name().unwrap().to_string_lossy().into_owned(),
+        bytes: std::fs::read(&path).unwrap(),
+    };
+    let expectations = path.with_file_name("expectations.toml");
+    let Ok(text) = std::fs::read_to_string(&expectations) else {
+        eprintln!("skipped: no projects/expectations.toml");
+        return;
+    };
+    let expected: toml::Table = text.parse().unwrap();
+    let storeys = usize::try_from(expected["storeys"].as_integer().unwrap()).unwrap();
+    // What the app opens, read here too for its levels' names, which stay out of the repository.
+    let opened = h3d_app::project::Opened::read(&picked.name, &picked.bytes).unwrap();
+    let names = opened.level_names();
+    assert_eq!(names.len(), storeys + 1, "the site and every storey");
+    for (file, bytes) in &opened.bundle.files {
+        if std::path::Path::new(file)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("jpg"))
+        {
+            assert!(image::load_from_memory(bytes).is_ok(), "{file} decodes");
+        }
+    }
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Import report");
+    for (index, name) in names.iter().enumerate() {
+        harness.get_by_label(name).click();
+        harness.run();
+        assert_eq!(
+            harness.get_by_label(name).accesskit_node().toggled(),
+            Some(Toggled::True),
+            "level {index} shown"
+        );
+        let level = if index == 0 {
+            &opened.bundle.project.site
+        } else {
+            &opened.bundle.project.storeys[index - 1].level
+        };
+        assert!(
+            !h3d_core::plan::drawing(level).items.is_empty(),
+            "level {index} draws something"
+        );
+    }
+}

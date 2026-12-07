@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-07 (last revision, [R3](#r3)) |
+| **Date** | 2026-12-07 (last revision, [R4](#r4)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/etape-2-plan-view.md` |
 
 ## 1. Context
@@ -136,8 +136,9 @@ What the drawing must handle:
   web, and dropped files (egui's `dropped_files`) deliver a file's name and bytes, or why it could not be read, into
   an inbox the app reads at each frame ([R3](#r3)): the desktop's dialog holds the frame while it is open, the
   browser answers later. A `.lhzd` is imported in the app, on bytes (D-005), and its report is shown.
-* **Selection** is a query on the drawing: the element under a point, by its fills first, then its lines within a
-  tolerance in metres, which the front end converts from a few points at the current scale.
+* **Selection** is a query on the drawing (`Drawing::hit`): the topmost item tied to an element whose fill holds
+  the tapped point, or whose line passes within a tolerance of it (metres, from a few points at the current scale),
+  on a layer shown ([R4](#r4)).
 
 ## 4. Why
 
@@ -215,3 +216,9 @@ medium, never a pixel).
 Lot 2e. `pick_file` was to return a file asynchronously; a browser answers after the frame that asked, and a file
 may fail to read (evicted from iCloud, not allowed). Files, and the reasons they could not be read, now arrive in an
 inbox the app reads at each frame, whatever the platform.
+
+<a id="r4"></a>
+### R4 — 2026-12-07
+
+Lot 2f. Selection takes the topmost item under the tap, fill or line alike, rather than fills before lines: a
+dimension line drawn over a room is then selected where it is drawn.

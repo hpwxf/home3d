@@ -4,6 +4,7 @@
 
 mod app;
 pub mod camera;
+mod painting;
 pub mod platform;
 pub mod project;
 mod render;

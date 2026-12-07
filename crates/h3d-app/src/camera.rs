@@ -97,6 +97,17 @@ impl PlanView {
         }
     }
 
+    /// A view showing the box from `low` to `high` whole, with a margin, in a view of `size` points.
+    #[must_use]
+    pub fn fitting(low: Vec2, high: Vec2, size: Vec2) -> Self {
+        let extent = (high - low).max(Vec2::splat(1.0));
+        let scale = (size.x / extent.x).min(size.y / extent.y) * 0.9;
+        Self {
+            centre: (low + high) / 2.0,
+            scale: scale.clamp(2.0, 2000.0),
+        }
+    }
+
     /// Model point → offset from the view's centre, points.
     #[must_use]
     pub fn to_screen(&self, point: Vec2) -> Vec2 {
@@ -138,6 +149,18 @@ mod tests {
         let before = view.to_model(anchor);
         view.zoom_at(anchor, 1.7);
         assert!(view.to_model(anchor).distance(before) < 1e-4);
+    }
+
+    #[test]
+    fn a_plan_fits_its_box() {
+        let view = PlanView::fitting(
+            Vec2::new(0.0, 0.0),
+            Vec2::new(20.0, 10.0),
+            Vec2::new(400.0, 400.0),
+        );
+        assert_eq!(view.centre, Vec2::new(10.0, 5.0));
+        // 20 m across 400 points, with a tenth to spare.
+        assert!((view.scale - 18.0).abs() < 1e-4);
     }
 
     #[test]

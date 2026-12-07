@@ -1,8 +1,8 @@
 //! The project open in the app: read from a `.h3d` bundle, imported on the fly from a `.lhzd` (journal/D-007), or
 //! the sample house. Everything works on bytes: the browser hands over no path (journal/D-002).
 
-use h3d_core::model::Level;
-use h3d_core::{Bundle, Length};
+use h3d_core::model::{FillingKind, Level};
+use h3d_core::{Bundle, Id, Length};
 use h3d_lh3d::{Lh3dFile, joins};
 
 /// A project open in the app, and what the user looks at in it.
@@ -99,6 +99,85 @@ impl Opened {
     }
 }
 
+impl Opened {
+    /// What the selection panel says of element `id` on the level shown: a title and lines of properties.
+    #[must_use]
+    pub fn describe(&self, id: Id) -> Option<(String, Vec<String>)> {
+        let level = self.shown();
+        let metres = |length: Length| format!("{:.2} m", length.in_metres());
+        if let Some(wall) = level.walls.iter().find(|w| w.id == id) {
+            let height = if wall.height_start == wall.height_end {
+                metres(wall.height_start)
+            } else {
+                format!(
+                    "{} to {}",
+                    metres(wall.height_start),
+                    metres(wall.height_end)
+                )
+            };
+            return Some((
+                "Wall".to_owned(),
+                vec![
+                    format!("Length: {}", metres(wall.length())),
+                    format!("Thickness: {}", metres(wall.thickness)),
+                    format!("Height: {height}"),
+                ],
+            ));
+        }
+        if let Some(opening) = level.openings.iter().find(|o| o.id == id) {
+            let title = match opening.filling.kind {
+                FillingKind::Door => "Door",
+                FillingKind::Window => "Window",
+                FillingKind::None => "Opening",
+            };
+            let mut lines = Vec::new();
+            if !opening.filling.name.is_empty() {
+                lines.push(opening.filling.name.clone());
+            }
+            if let Some(extent) = opening.extent() {
+                lines.push(format!("Width: {}", metres(extent.width)));
+                lines.push(format!("Height: {}", metres(extent.head - extent.sill)));
+                lines.push(format!("Sill: {}", metres(extent.sill)));
+            }
+            return Some((title.to_owned(), lines));
+        }
+        if let Some(room) = level.rooms.iter().find(|r| r.id == id) {
+            let mut lines = Vec::new();
+            if !room.name.is_empty() {
+                lines.push(room.name.clone());
+            }
+            lines.push(format!("Area: {:.2} m²", room.area()));
+            return Some(("Room".to_owned(), lines));
+        }
+        if let Some(hole) = level.slab_openings.iter().find(|s| s.id == id) {
+            return Some((
+                "Slab opening".to_owned(),
+                vec![format!("Area: {:.2} m²", hole.outline.area())],
+            ));
+        }
+        if let Some(roof) = level.roofs.iter().find(|r| r.id == id) {
+            return Some(("Roof".to_owned(), vec![roof.name.clone()]));
+        }
+        if let Some(measurement) = level.measurements.iter().find(|m| m.id == id) {
+            return Some((
+                "Dimension".to_owned(),
+                vec![format!("Length: {}", metres(measurement.length()))],
+            ));
+        }
+        let object = level.objects.iter().find(|o| o.id == id)?;
+        Some((
+            "Object".to_owned(),
+            vec![
+                object.name.clone(),
+                format!(
+                    "Size: {:.2} × {:.2} × {:.2} m",
+                    object.size.x, object.size.y, object.size.z
+                ),
+            ],
+        ))
+    }
+}
+
 /// Why the file `name` was refused, its causes included on one line (`AGENTS.md`, Errors): a library error's
 /// message does not repeat its cause.
 fn refused(name: &str, error: &dyn std::error::Error) -> String {
@@ -155,6 +234,24 @@ mod tests {
             ["Site", "Ground floor", "First floor"]
         );
         assert_eq!(opened.shown().walls.len(), 5);
+    }
+
+    #[test]
+    fn a_selection_describes_its_element() {
+        let opened = Opened::sample();
+        let ground = opened.shown();
+        let (title, lines) = opened.describe(ground.walls[0].id).unwrap();
+        assert_eq!(title, "Wall");
+        assert!(lines.contains(&"Length: 9.00 m".to_owned()), "{lines:?}");
+        let (title, lines) = opened.describe(ground.rooms[0].id).unwrap();
+        assert_eq!((title.as_str(), lines[0].as_str()), ("Room", "Living room"));
+        let (title, _) = opened.describe(ground.openings[0].id).unwrap();
+        assert_eq!(title, "Door");
+        assert!(
+            opened
+                .describe(h3d_core::Id::from_u128(u128::MAX))
+                .is_none()
+        );
     }
 
     #[test]

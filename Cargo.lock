@@ -1511,7 +1511,9 @@ dependencies = [
  "glam",
  "h3d-core",
  "h3d-lh3d",
+ "image",
  "rfd",
+ "toml",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -1697,6 +1699,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
