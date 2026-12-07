@@ -43,5 +43,4 @@ Details and dependencies: `docs/plan/roadmap.md`.
 ### Step 1 — the model and the Live Home 3D import
 
 Plan: [etape-1-model-and-import.md](docs/plan/etape-1-model-and-import.md); done so far:
-[etape-1](docs/plan/avancement/etape-1.md). Pending: 1h (the converter and a
-debug SVG per storey).
+[etape-1](docs/plan/avancement/etape-1.md). Pending:

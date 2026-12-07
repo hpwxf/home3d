@@ -71,13 +71,15 @@ cargo run -p h3d-app                # the app, native
 cargo xtask web                     # the app for the browser, into dist/web/
 cargo xtask serve                   # builds, then serves dist/web/ on port 8642 to the local network (an iPad)
 cargo xtask assets [door …]         # exports assets with Blender, headless, and rewrites assets/MANIFEST
+cargo run -p h3d-lh3d --bin lh3d2home3d -- <in.lhzd> <out.h3d> --svg <dir>   # LH3D → bundle, report, debug SVGs
 ```
 
 `cargo xtask` is an alias in `.cargo/config.toml`. The toolchain (1.100.0, with the `wasm32-unknown-unknown`
 target) is pinned in `rust-toolchain.toml`. `cargo xtask web` needs the `wasm-bindgen` CLI at exactly the version
 `Cargo.lock` gives the crate (pinned in the root `Cargo.toml`); it checks and prints the install command.
 `cargo xtask serve` is plain HTTP: browsers give the page WebGL2, not WebGPU, which the renderer must handle.
-`cargo xtask assets` finds Blender through `BLENDER`, the `PATH`, or `/Applications/Blender.app`.
+`cargo xtask assets` finds Blender through `BLENDER`, the `PATH`, or `/Applications/Blender.app`. Convert the user's
+project into `projects/out/` (ignored, like all of `projects/`); its expected values are in `projects/expectations.toml`.
 
 ## Layout
 
