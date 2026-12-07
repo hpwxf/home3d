@@ -11,7 +11,8 @@ lot (journal/D-001, R3). Self-contained: read this, then the inputs, nothing els
 
 ## What to check
 
-Skip what the tools already check (formatting, lints, `cargo xtask arch`): `cargo xtask ci` has passed.
+Skip what the tools already check (formatting, lints, `cargo xtask arch`, `cargo xtask adr check`): `cargo xtask ci`
+has passed.
 
 1. **The lot does what its row says, and no more.** Every "Done when" criterion has its test, or its check recorded
    in the progress file. Each test would fail without the change: it asserts the behaviour, not that the code

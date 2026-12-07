@@ -39,9 +39,9 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
 * **Architectural decisions go in `journal/` as ADRs** (format in `journal/README.md`), committed *before or with*
   the code they describe, as the first file of that change. If the implementation diverges from a recorded
   decision, *revise* the entry (status `adopted, revised`, a dated `Rn` under `## Revisions`, fields 1–5 updated)
-  rather than opening a new one. A number is final once on `master` and never reassigned there; a parallel line
-  renumbers its own entries if `master` took the number first (see "Parallel work"). Keep the index in
-  `journal/README.md` current.
+  rather than opening a new one. A line names its new entries and revisions provisionally, and they get their
+  numbers when it lands (see "Parallel work"); a number on `master` is final and never reassigned. Keep the index
+  in `journal/README.md` current.
   An assistant plan that carries an architectural decision must be tracked.
 * **Language**: everything in the repository is in **English** (code, comments, commit messages, `PLAN.md`,
   `docs/`, `journal/`), with the terms of `docs/GLOSSARY.md`. Conversation with the user is in French; the
@@ -66,6 +66,7 @@ cargo clippy --all-targets --all-features --no-deps -- -D warnings
 cargo test --all-features
 cargo clippy --package h3d-core --package h3d-app --package h3d-lh3d --target wasm32-unknown-unknown --no-deps -- -D warnings
 cargo xtask arch
+cargo xtask adr check
 ```
 
   `cargo xtask ci` runs exactly these (`xtask/src/main.rs`, `CI_STEPS`), and `.github/workflows/ci.yml` replays
@@ -86,29 +87,41 @@ cargo xtask arch
 
 ## Parallel work
 
-Several agents, or people, may work at once, each on its own branch (journal/D-001, R2, R5). Where a branch is worked
-does not matter to these rules: another working tree on this machine, another clone on another machine, a session
-in the cloud. They hold the same with git or `jj`; only the commands differ.
+Several agents, or people, may work at once, each on its own branch (journal/D-001, R2, R5, R-new-lines). Where a
+branch is worked does not matter to these rules: another working tree on this machine, another clone on another
+machine, a session in the cloud. They hold the same with git or `jj`; only the commands differ.
 
 * **A parallel line** is a branch (a bookmark, in `jj`) from `master`. On this machine it gets its own working tree:
   `git worktree add ../home3d-<name> -b <name> master`, or `jj workspace add ../home3d-<name>` then
   `jj bookmark create <name>`; `projects` there is a link to the main one's (`ln -s ../home3d/projects`), ignored
   like it. On another machine it is a clone, with its own copy of `projects/`, never committed.
-* **Opening, pausing or closing a line is recorded on `master`**, in `PLAN.md`, section "In flight": the branch,
-  the work, the areas it rewrites (crates, files), its state. Whoever works on `master` records it (the user, or
-  the session working there); a line never writes on `master`, and asks there for its row to change. A session on a
-  line reads that table first, from `master` (`git show master:PLAN.md`, or `jj file show -r master PLAN.md`): its
-  own `PLAN.md` is the line's.
-* **On another machine, `master` is what was last pushed.** A line there fetches and reads `origin/master`
-  (`git show origin/master:PLAN.md`, or `jj file show -r master@origin PLAN.md`) and rebases onto it; a row or a
-  rule that must reach it is pushed first, when the user asks.
+* **Lines are not recorded on `master`.** What is open is read from the repository itself: the branches
+  (`jj bookmark list --all`, `git branch -r`), the pull requests (`gh pr list`), what a line rewrites
+  (`git diff --stat master...<branch>`). A line that wants to be seen pushes its branch, when the user asks; it
+  opens its pull request only once numbered (below), since CI refuses provisional identifiers bound for `master`.
+  An experimental line announces nothing. `PLAN.md` on `master` says only which branch carries a step in
+  progress; a session on a line reads `master`'s rules from `master` (`jj file show -r master AGENTS.md`), its own
+  `PLAN.md` being the line's.
+* **On another machine, `master` is what was last pushed.** A line there fetches and rebases onto `origin/master`
+  (`master@origin` in `jj`); a rule that must reach it is pushed first, when the user asks.
 * **`master` has priority.** A line rebases onto `master` before landing, never the reverse; it resolves the
   conflicts, adopts the rules `master` gained meanwhile, and replays `cargo xtask ci` on its rebased tip.
-* **ADR numbers are settled on landing.** A line takes the next free number on `master`; if `master` took it
-  meanwhile, the line renumbers on rebase: the file, the index row, every `journal/D-NNN` reference, and the
-  messages of its commits not yet pushed.
-* **Two lines avoid rewriting the same area.** When they must, the table says so; the line that lands second pays
-  the merge.
+* **ADR identifiers are provisional on a line, numbered when it lands** (journal/D-001, journal/D-006):
+  * a new entry is `journal/D-new-<slug>.md`, cited `D-new-<slug>` (its index row too); a new revision of an entry
+    already on `master` is `R-new-<word>`, its anchor `r-new-<word>`, the word unique in the tree; a slug or a word is
+    lowercase ASCII letters, digits and `-`; a new entry's own revisions are `R1`, `R2`… as usual;
+  * they are cited anywhere in the tree, never in a commit message, which is not rewritten: a message names the
+    entry in words;
+  * once rebased, the line runs `cargo xtask adr land` as its last change: it numbers the entries after `master`'s
+    last, in the order of the index, and each new revision after its entry's last; renames the files; rewrites
+    every citation; prints the numbers, for the pull request. The numbering stays a change of its own: if `master`
+    takes a number before the line lands, the line drops that change, rebases, and runs `adr land` again;
+  * `cargo xtask adr check` refuses a gap or a repeat among numbered entries or an entry's revisions, a provisional
+    identifier outside the grammar or that names nothing, and any provisional identifier bound for `master` (a pull
+    request into it, a push to it, a git branch `master` checked out). A pull request that changes only
+    documentation runs no CI: `adr land` before it is the guard.
+* **Two lines avoid rewriting the same area.** Before starting, a session looks at what the open lines rewrite
+  (above); when two must, the line that lands second pays the merge.
 * **Decisions shared between agents go in the repository**, never only in one tool's memory: an agent of another
   tool, or a person, must find them (journal/D-001).
 
@@ -117,6 +130,8 @@ in the cloud. They hold the same with git or `jj`; only the commands differ.
 ```sh
 cargo xtask ci                      # the commands of the definition of done, stops at the first failure
 cargo xtask arch                    # the architecture rules alone (journal/D-006)
+cargo xtask adr check               # the journal's rules alone (journal/D-006)
+cargo xtask adr land                # numbers a line's provisional ADR identifiers: its last change before landing
 cargo test -p h3d-core some_name    # one crate, one test
 cargo run -p h3d-app [-- <project>]  # the app, native, opening a .h3d or a .lhzd if named
 cargo xtask web                     # the app for the browser, into dist/web/
@@ -142,7 +157,7 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 | `assets/` | tracked `.glb` exports and `MANIFEST`; `assets/src/<name>/` the source of each (`build.py`, a `.blend` if modelled by hand), `assets/src/_lib/` the Python they share (D-004) |
 | `crates/h3d-lh3d` | the Live Home 3D importer (D-005), on bytes: `archive.rs` (the `.lhzd`), `xml.rs` (places, numbers, contours), the conversion, `ogre.rs` and `glb.rs` (meshes), `materials.rs` (HLMS datablocks to materials), `debug_svg.rs`, `joins.rs` (LH3D's wall corners, to measure our joins); `tests/fixtures/house.xml`, an invented project; tests on the user's project skip when `projects/` is absent |
 | `crates/h3d-cli` | the `home3d` command line (clap, native only): `import`, `info`; `tests/cli.rs` runs the binary |
-| `xtask` | development automation, standard library and a few small crates (`anyhow`, `unicode-normalization`): `ci`, `arch` (`arch.rs`, the architecture rules), `web`, `serve`, `assets` |
+| `xtask` | development automation, standard library and a few small crates (`anyhow`, `unicode-normalization`): `ci`, `arch` (`arch.rs`, the architecture rules), `adr check` and `adr land` (`adr.rs`, the journal's numbers and provisional identifiers), `repo.rs` (what git and `jj` say: the files to commit, unpushed messages, the branch targeted), `web`, `serve`, `assets` |
 
 ## Rules that are easy to break
 
@@ -212,6 +227,11 @@ let frame_ms = (now - last) as f32;
 
 * Unit tests in a `mod tests` at the end of the file; tests of a crate's public behaviour in its `tests/`;
   fixtures synthetic (`h3d_core::sample`, `crates/h3d-lh3d/tests/fixtures/`), never from `projects/`.
+* **A rule on the repository splits by hermeticity** (journal/D-006): its logic in pure functions tested on
+  synthetic cases; what reads only the files git would commit also runs as a test on the tree (`cargo test` alone
+  sees a breach; it skips outside a git work tree); what depends on the environment (git history, CI's variables,
+  an ignored file) or is too costly for `cargo test` (`cargo tree`) is an `xtask` command in the definition of
+  done.
 * **`proptest`** for invariants of geometry and numbers (an area survives a translation, a length reads back
   exactly): generators at the model's scale, tolerances relative. A failure writes `proptest-regressions/`, committed
   with the fix.

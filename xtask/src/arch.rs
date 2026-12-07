@@ -7,10 +7,11 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::process::Command;
 
 use anyhow::{Context as _, Result, anyhow};
 use unicode_normalization::UnicodeNormalization as _;
+
+use crate::repo::{output, tracked_files, unpushed_messages};
 
 /// The crates that must know no UI and no browser API (journal/D-002): the model and the importer build for any
 /// front end.
@@ -92,17 +93,7 @@ pub(crate) fn run(root: &Path) -> Result<()> {
         PLATFORM_FILES.join(", ")
     );
     let files = tracked_files(root)?;
-    for file in files.iter().filter(|file| {
-        file.starts_with("crates/") && Path::new(file).extension().is_some_and(|ext| ext == "rs")
-    }) {
-        let text =
-            fs::read_to_string(root.join(file)).with_context(|| format!("cannot read {file}"))?;
-        if let Some(key) = misplaced_target_cfg(file, &text) {
-            breaches.push(format!(
-                "{file} tests {key}: ask h3d_app::platform::Platform instead (journal/D-002)"
-            ));
-        }
-    }
+    breaches.extend(target_cfg_breaches(root, &files)?);
 
     match fs::read(root.join(PRIVATE_TERMS)) {
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -146,67 +137,22 @@ pub(crate) fn run(root: &Path) -> Result<()> {
     }
 }
 
-/// The files git or `jj` would commit: tracked, or new and not ignored (a `jj` change not yet exported to git's
-/// index is still checked). NUL-separated, so that a path with accents is not quoted and lost.
-fn tracked_files(root: &Path) -> Result<Vec<String>> {
-    let list = output(
-        root,
-        "git",
-        &[
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ],
-    )?;
-    Ok(list
-        .split('\0')
-        .filter(|file| !file.is_empty() && root.join(file).is_file())
-        .map(str::to_owned)
-        .collect())
-}
-
-/// The messages not yet pushed: git's commits that no remote branch holds, and, with `jj`, the working-copy
-/// change, whose description git does not see until the next `jj new`. Pushed history is left alone: a term found
-/// there could not be removed without rewriting it.
-fn unpushed_messages(root: &Path) -> Result<Vec<(String, String)>> {
-    let log = output(
-        root,
-        "git",
-        &["log", "--format=%x1e%h%n%B", "HEAD", "--not", "--remotes"],
-    )?;
-    let mut messages: Vec<(String, String)> = commit_messages(&log)
-        .map(|(commit, message)| (commit.to_owned(), message.to_owned()))
-        .collect();
-    if root.join(".jj").is_dir() {
-        let description = output(
-            root,
-            "jj",
-            &["log", "--no-graph", "-r", "@", "-T", "description"],
-        )?;
-        messages.push(("@ (jj working copy)".to_owned(), description));
+/// The sources of `files` that test the target outside [`PLATFORM_FILES`]. Hermetic, so a test runs it on the
+/// tree too (journal/D-006).
+fn target_cfg_breaches(root: &Path, files: &[String]) -> Result<Vec<String>> {
+    let mut breaches = Vec::new();
+    for file in files.iter().filter(|file| {
+        file.starts_with("crates/") && Path::new(file).extension().is_some_and(|ext| ext == "rs")
+    }) {
+        let text =
+            fs::read_to_string(root.join(file)).with_context(|| format!("cannot read {file}"))?;
+        if let Some(key) = misplaced_target_cfg(file, &text) {
+            breaches.push(format!(
+                "{file} tests {key}: ask h3d_app::platform::Platform instead (journal/D-002)"
+            ));
+        }
     }
-    Ok(messages)
-}
-
-/// Runs `program` from the workspace root and returns what it printed.
-fn output(root: &Path, program: &str, args: &[&str]) -> Result<String> {
-    let display = format!("{program} {}", args.join(" "));
-    let output = Command::new(program)
-        .args(args)
-        .current_dir(root)
-        .output()
-        .with_context(|| format!("cannot run `{display}`"))?;
-    if output.status.success() {
-        String::from_utf8(output.stdout).with_context(|| format!("`{display}` printed non-UTF-8"))
-    } else {
-        Err(anyhow!(
-            "`{display}` failed ({}): {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        ))
-    }
+    Ok(breaches)
 }
 
 /// The UI crates in the output of `cargo tree --prefix none` (one `name vX.Y.Z …` per line).
@@ -226,11 +172,6 @@ fn misplaced_target_cfg(file: &str, text: &str) -> Option<&'static str> {
     text.lines()
         .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
         .find_map(|code| TARGET_KEYS.iter().copied().find(|key| code.contains(key)))
-}
-
-/// Each commit of `git log --format=%x1e%h%n%B` with its message.
-fn commit_messages(log: &str) -> impl Iterator<Item = (&str, &str)> {
-    log.split('\x1e').filter_map(|entry| entry.split_once('\n'))
 }
 
 /// The terms of the list: one per line, blank lines and `#` comments skipped, compared in NFC and without case.
@@ -271,8 +212,24 @@ fn normalised(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        commit_messages, misplaced_target_cfg, parse_terms, private_terms_in, ui_dependencies,
+        misplaced_target_cfg, parse_terms, private_terms_in, target_cfg_breaches, ui_dependencies,
     };
+    use crate::repo::{in_git_work_tree, tracked_files};
+    use crate::workspace_root;
+
+    /// The hermetic part of `cargo xtask arch`, on the tree itself, so that `cargo test` alone sees a breach.
+    #[test]
+    fn the_tree_confines_its_target_cfg() {
+        let root = workspace_root();
+        if !in_git_work_tree(&root) {
+            return;
+        }
+        let files = tracked_files(&root).unwrap();
+        assert_eq!(
+            target_cfg_breaches(&root, &files).unwrap(),
+            Vec::<String>::new()
+        );
+    }
 
     #[test]
     fn a_ui_crate_in_the_tree_is_found() {
@@ -321,16 +278,6 @@ mod tests {
         assert_eq!(
             misplaced_target_cfg("crates/h3d-app/src/app.rs", text),
             None
-        );
-    }
-
-    #[test]
-    fn the_log_splits_into_commits() {
-        let log = "\x1eabc1234\nFirst\n\nbody\n\x1edef5678\nSecond\n";
-        let commits: Vec<_> = commit_messages(log).collect();
-        assert_eq!(
-            commits,
-            [("abc1234", "First\n\nbody\n"), ("def5678", "Second\n")]
         );
     }
 
