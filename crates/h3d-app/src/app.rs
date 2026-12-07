@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind};
 use glam::Vec2;
 use h3d_core::Id;
-use h3d_core::plan::{Drawing, Layer};
+use h3d_core::plan::{Drawing, Layer, Symbols};
 
 use crate::camera::{Orbit, PlanView};
 use crate::painting::{Painting, Textures};
@@ -27,8 +27,8 @@ const SITE_UNDER: f32 = 0.35;
 /// The drawings of the level shown and of the site under it, kept until either changes.
 #[derive(Debug)]
 struct Plans {
-    /// The project's generation and the level they were drawn for.
-    key: (u64, usize),
+    /// The project's generation, the level and the symbols' convention they were drawn for.
+    key: (u64, usize, Symbols),
     level: Drawing,
     /// The site, when a storey is shown.
     site: Option<Drawing>,
@@ -44,8 +44,10 @@ pub struct App {
     opened: Option<Opened>,
     /// Why the last file could not be opened.
     error: Option<String>,
-    /// Counts the projects opened, so that cached drawings know theirs.
+    /// Counts the projects opened and their changes, so that cached drawings know theirs.
     generation: u64,
+    /// How doors and windows are drawn (journal/D-007, R5).
+    symbols: Symbols,
     plans: Option<Plans>,
     textures: Textures,
     /// The layers shown.
@@ -87,9 +89,14 @@ impl App {
             opened: None,
             error: None,
             generation: 0,
+            symbols: Symbols::default(),
             plans: None,
             textures: Textures::default(),
-            layers: Layer::ALL.into_iter().collect(),
+            // Identifiers shown on demand: they crowd the plan.
+            layers: Layer::ALL
+                .into_iter()
+                .filter(|&layer| layer != Layer::Identifiers)
+                .collect(),
             site_under: true,
             selected: None,
             backend,
@@ -172,13 +179,13 @@ impl App {
     /// The drawings of the level shown, drawn again when the project or the level changed.
     fn plans(&mut self) -> Option<&Plans> {
         let opened = self.opened.as_ref()?;
-        let key = (self.generation, opened.level);
+        let key = (self.generation, opened.level, self.symbols);
         if self.plans.as_ref().is_none_or(|plans| plans.key != key) {
             self.plans = Some(Plans {
                 key,
-                level: h3d_core::plan::drawing(opened.shown()),
+                level: h3d_core::plan::drawing(opened.shown(), self.symbols),
                 site: (opened.level > 0)
-                    .then(|| h3d_core::plan::drawing(&opened.bundle.project.site)),
+                    .then(|| h3d_core::plan::drawing(&opened.bundle.project.site, self.symbols)),
             });
         }
         self.plans.as_ref()
@@ -231,8 +238,8 @@ impl App {
         });
     }
 
-    fn selection_panel(&self, ui: &mut egui::Ui) {
-        let (Some(opened), Some(id)) = (&self.opened, self.selected) else {
+    fn selection_panel(&mut self, ui: &mut egui::Ui) {
+        let (Some(opened), Some(id)) = (&mut self.opened, self.selected) else {
             return;
         };
         let Some((title, lines)) = opened.describe(id) else {
@@ -240,9 +247,50 @@ impl App {
         };
         ui.separator();
         ui.heading(title);
+        ui.label(format!("Id: {}", id.short()));
         for line in lines {
             ui.label(line);
         }
+        // A door's or window's leaves, read from LH3D's symbol where it shows them (journal/D-005, R2): corrected by
+        // hand.
+        if let Some(filling) = opened.filling_mut(id) {
+            let before = (filling.leaf, filling.leaves, filling.sliding);
+            ui.horizontal(|ui| {
+                // Two leaves hang from both jambs, and sliding ones have no hinges: nothing to flip.
+                if filling.leaves != 2 && !filling.sliding && ui.button("Flip hinges").clicked() {
+                    filling.leaf.flip_hinges();
+                }
+                if !filling.sliding && ui.button("Flip side").clicked() {
+                    filling.leaf.flip_side();
+                }
+            });
+            ui.horizontal(|ui| {
+                for count in 1..=h3d_core::model::MAX_LEAVES {
+                    let label = if count == 1 {
+                        "1 leaf".to_owned()
+                    } else {
+                        format!("{count} leaves")
+                    };
+                    ui.radio_value(&mut filling.leaves, count, label);
+                }
+                ui.checkbox(&mut filling.sliding, "Sliding");
+            });
+            if (filling.leaf, filling.leaves, filling.sliding) != before {
+                // The project changed: drawn again, and described again at once.
+                self.generation += 1;
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    /// Selects the element `id` of the level shown, as a tap on it does; `None` clears the selection.
+    pub fn select(&mut self, id: Option<Id>) {
+        self.selected = id;
+    }
+
+    /// The drawing of the level shown, as it is painted; `None` without a project.
+    pub fn plan(&mut self) -> Option<&Drawing> {
+        self.plans().map(|plans| &plans.level)
     }
 
     fn layers_panel(&mut self, ui: &mut egui::Ui) {
@@ -261,6 +309,10 @@ impl App {
                     }
                 }
                 ui.checkbox(&mut self.site_under, "Site under storeys");
+                ui.label("Doors and windows:");
+                for symbols in Symbols::ALL {
+                    ui.radio_value(&mut self.symbols, symbols, symbols.name());
+                }
             });
     }
 
@@ -273,7 +325,12 @@ impl App {
             .level
             .items
             .iter()
-            .any(|item| item.element == Some(id) && self.layers.contains(&item.layer));
+            // An identifier is no way to see or tap its element.
+            .any(|item| {
+                item.element == Some(id)
+                    && item.layer != Layer::Identifiers
+                    && self.layers.contains(&item.layer)
+            });
         if !drawn {
             self.selected = None;
         }

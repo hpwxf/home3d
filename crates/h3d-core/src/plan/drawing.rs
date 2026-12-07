@@ -45,11 +45,13 @@ pub enum Layer {
     Roofs,
     /// Dimension lines.
     Dimensions,
+    /// Each element's short identifier, for pointing at it (`Id::short`).
+    Identifiers,
 }
 
 impl Layer {
     /// Every layer, bottom first.
-    pub const ALL: [Layer; 8] = [
+    pub const ALL: [Layer; 9] = [
         Layer::Underlays,
         Layer::Rooms,
         Layer::SlabOpenings,
@@ -58,6 +60,7 @@ impl Layer {
         Layer::Objects,
         Layer::Roofs,
         Layer::Dimensions,
+        Layer::Identifiers,
     ];
 
     /// The layer's name, as the layers panel shows it.
@@ -72,6 +75,7 @@ impl Layer {
             Layer::Objects => "Objects",
             Layer::Roofs => "Roofs",
             Layer::Dimensions => "Dimensions",
+            Layer::Identifiers => "Identifiers",
         }
     }
 }
@@ -96,6 +100,9 @@ pub enum Anchor {
     Centre,
     /// The middle of the text's bottom edge is on the anchor (a dimension's value above its line).
     Bottom,
+    /// The middle of the text's top edge this many output points below the anchor (an identifier under a label
+    /// centred on the same point).
+    Under(u16),
 }
 
 /// What an item draws.
@@ -268,11 +275,31 @@ impl Primitive {
         match self {
             Primitive::Fill { shape, .. } => shape.outline.clone(),
             Primitive::Line { points, .. } => points.clone(),
-            Primitive::Arc { centre, radius, .. } => {
-                vec![
-                    *centre - DVec2::splat(*radius),
-                    *centre + DVec2::splat(*radius),
-                ]
+            Primitive::Arc {
+                centre,
+                radius,
+                start,
+                sweep,
+                ..
+            } => {
+                // Its ends, and the points due east, north, west and south of the centre that it passes.
+                let (from, turn) = (start.in_radians(), sweep.in_radians());
+                let mut points = vec![
+                    *centre + DVec2::from_angle(from) * *radius,
+                    *centre + DVec2::from_angle(from + turn) * *radius,
+                ];
+                for quarter in 0..4 {
+                    let angle = f64::from(quarter) * std::f64::consts::FRAC_PI_2;
+                    let past = if turn >= 0.0 {
+                        (angle - from).rem_euclid(std::f64::consts::TAU)
+                    } else {
+                        (from - angle).rem_euclid(std::f64::consts::TAU)
+                    };
+                    if past <= turn.abs() {
+                        points.push(*centre + DVec2::from_angle(angle) * *radius);
+                    }
+                }
+                points
             }
             Primitive::Text { at, .. } => vec![*at],
             Primitive::Image {
@@ -337,7 +364,7 @@ mod tests {
     fn a_tap_finds_the_topmost_element() {
         let project = crate::sample::house();
         let ground = &project.storeys[0].level;
-        let drawing = crate::plan::drawing(ground);
+        let drawing = crate::plan::drawing(ground, crate::plan::Symbols::French);
         let all = |_| true;
         // Inside the south wall, near its middle, away from the door.
         let wall = ground.walls[0].id;
@@ -377,7 +404,7 @@ mod tests {
     fn a_line_drawn_over_a_fill_is_found_first() {
         let project = crate::sample::house();
         let ground = &project.storeys[0].level;
-        let drawing = crate::plan::drawing(ground);
+        let drawing = crate::plan::drawing(ground, crate::plan::Symbols::French);
         let in_a_room = |point: DVec2| {
             drawing.on(Layer::Rooms).any(
                 |item| matches!(&item.primitive, Primitive::Fill { shape, .. } if super::contains(shape, point)),
@@ -395,5 +422,28 @@ mod tests {
             })
             .unwrap();
         assert_eq!(drawing.hit(edge, 0.01, |_| true), door);
+    }
+
+    #[test]
+    fn an_arc_is_bounded_by_what_it_draws() {
+        use crate::units::Angle;
+        let quarter = super::Drawing {
+            items: vec![super::Item {
+                layer: Layer::Openings,
+                element: None,
+                primitive: Primitive::Arc {
+                    centre: DVec2::ZERO,
+                    radius: 1.0,
+                    start: Angle::degrees(90.0),
+                    sweep: Angle::degrees(-90.0),
+                    width: super::Size::Points(1.0),
+                },
+            }],
+        };
+        let (low, high) = quarter.bounds().unwrap();
+        assert!(
+            low.distance(DVec2::ZERO) < 1e-9 && high.distance(DVec2::ONE) < 1e-9,
+            "{low} {high}"
+        );
     }
 }

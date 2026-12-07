@@ -73,7 +73,7 @@ fn the_user_project_draws() {
         .bundle
         .project
         .levels()
-        .map(h3d_core::plan::drawing)
+        .map(|level| h3d_core::plan::drawing(level, h3d_core::plan::Symbols::French))
         .collect();
     let elapsed = started.elapsed();
     let triangles: usize = drawings

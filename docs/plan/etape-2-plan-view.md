@@ -20,7 +20,6 @@ names and areas, dimension lines, objects, the scanned underlay aligned beneath,
 
 | Lot | Content | Done when |
 |---|---|---|
-| **2d** | **doors and windows**: D-005 revised with an opening's hinge side and swing side, read from LH3D's door placement (to establish on the user's project); plan symbols: a door's leaf and arc, a window's frame lines, a sliding door's leaves | `h3d-lh3d` tests reading the hinge and swing sides on the fixture's doors (added to it, one per side); a `h3d_core::plan` test per symbol (leaf and arc, window frame, sliding leaves); the user's doors compared by eye with LH3D's plan, recorded in the progress file |
 | **2g** | **on the iPad**: the user's `.lhzd` opened in Safari (a reserve from 2e); the user's project drawn at 60 fps, underlay textures within the GPU's limit (downscaled at load since 2f), with mipmaps and decoded off the frame; the tap's tolerance for a finger (8 points at 2f); measurements recorded | on the iPad, the user's project: frame times (the app's stats) and underlay texture sizes recorded in the progress file; 60 fps held |
 | **2h** | *optional*: the 3D view shows the house's mass until step 3: walls extruded from their joined footprints, floor slabs, per storey | an `h3d-core` test: a level's mass has a closed mesh per wall and a slab per storey; with a project open, the 3D view checked by eye, native and on the iPad, recorded in the progress file |
 
@@ -33,8 +32,8 @@ user to check on the iPad.
 * **Joins**: LH3D's corners come from its own rules (wall types, priorities); some nodes (walls of different
   thicknesses meeting at an angle, short walls) may differ. Mitigation: measure against LH3D's corners in 2b, list
   the outliers, decide case by case.
-* **Door swings**: where LH3D keeps the hinge and swing sides is not known yet (the door's `place`, a negative scale,
-  `openingOffset`); 2d starts by reading it on the user's doors.
+* **Door swings**: read from the side of LH3D's symbol; a mirrored hinge, if LH3D stores one, is not read yet: the
+  user names the doors still wrong by their identifier, and flips them (D-005 R2).
 * **Filling concave polygons in egui**: its painter fills convex shapes only; walls with holes need triangles, built
   in the core (2c) and sent as an egui mesh.
 * **Large underlays on the iPad**: WebGL2 limits texture size (4096 px on some devices); the user's scans may exceed
@@ -44,5 +43,6 @@ user to check on the iPad.
 
 ## Questions for the user
 
-* At 2d: the drawing conventions for doors and windows (French architectural symbols, or LH3D's look).
+* At 2d: the drawing conventions for doors and windows. Answered (2026-12-07): French architectural symbols by
+  default, LH3D's look as a display option.
 * At 2f: how walls should look on screen. Drawn with a solid dark fill for now; hatching by material later, if wanted.

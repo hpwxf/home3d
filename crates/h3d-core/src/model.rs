@@ -155,6 +155,75 @@ pub struct Filling {
     pub name: String,
     /// The mesh drawing it, if any.
     pub asset: Option<AssetRef>,
+    /// How its leaf hangs, or the first of its leaves; absent from bundles written before it existed (journal/D-005,
+    /// R2).
+    #[serde(default)]
+    pub leaf: Leaf,
+    /// How many leaves side by side, from 1 to [`MAX_LEAVES`]. Two leaves hang from both jambs.
+    #[serde(default = "one")]
+    pub leaves: u8,
+    /// Whether its leaves slide along the wall rather than swing.
+    #[serde(default)]
+    pub sliding: bool,
+}
+
+/// The most leaves a door or window has, side by side.
+pub const MAX_LEAVES: u8 = 3;
+
+/// One leaf, for bundles written before the count of leaves existed.
+fn one() -> u8 {
+    1
+}
+
+/// How a door's or window's leaf hangs: the end of the opening its hinges are at, and the wall's face it opens
+/// towards. LH3D's files do not show it in a way read so far: imported openings take the default, which the user
+/// flips (journal/D-005, R2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Leaf {
+    /// The end of the opening its hinges are at.
+    pub hinges: HingeEnd,
+    /// The face of the wall it opens towards.
+    pub opens: WallFace,
+}
+
+impl Leaf {
+    /// The hinges moved to the opening's other end.
+    pub fn flip_hinges(&mut self) {
+        self.hinges = match self.hinges {
+            HingeEnd::Start => HingeEnd::End,
+            HingeEnd::End => HingeEnd::Start,
+        };
+    }
+
+    /// The leaf opening towards the wall's other face.
+    pub fn flip_side(&mut self) {
+        self.opens = match self.opens {
+            WallFace::Left => WallFace::Right,
+            WallFace::Right => WallFace::Left,
+        };
+    }
+}
+
+/// An end of an opening along its wall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HingeEnd {
+    /// The end towards the wall's start.
+    #[default]
+    Start,
+    /// The end towards the wall's end.
+    End,
+}
+
+/// A face of a wall, looking from its start to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WallFace {
+    /// On the left.
+    #[default]
+    Left,
+    /// On the right.
+    Right,
 }
 
 /// The kinds of filling.
@@ -421,6 +490,12 @@ impl Level {
                     }
                 }
             }
+            if !(1..=MAX_LEAVES).contains(&opening.filling.leaves) {
+                issues.push(issue(
+                    opening.id,
+                    "a door or window has one to three leaves",
+                ));
+            }
         }
         let polygons = self
             .rooms
@@ -461,6 +536,34 @@ mod tests {
     use crate::id::Id;
     use crate::sample;
     use crate::units::Length;
+
+    #[test]
+    fn a_count_of_leaves_out_of_range_is_an_issue() {
+        let mut project = crate::sample::house();
+        project.storeys[0].level.openings[0].filling.leaves = 0;
+        assert_eq!(project.validate().len(), 1);
+        project.storeys[0].level.openings[0].filling.leaves = 4;
+        assert_eq!(project.validate().len(), 1);
+    }
+
+    #[test]
+    fn a_filling_without_a_leaf_reads_with_the_default() {
+        let filling: super::Filling =
+            serde_json::from_str(r#"{"kind":"door","name":"Door","asset":null}"#).unwrap();
+        let leaf = super::Leaf {
+            hinges: super::HingeEnd::Start,
+            opens: super::WallFace::Left,
+        };
+        assert_eq!(filling.leaf, leaf);
+        assert_eq!((filling.leaves, filling.sliding), (1, false));
+        let mut flipped = leaf;
+        flipped.flip_hinges();
+        flipped.flip_side();
+        assert_eq!(
+            (flipped.hinges, flipped.opens),
+            (super::HingeEnd::End, super::WallFace::Right)
+        );
+    }
 
     #[test]
     fn the_sample_house_is_valid() {

@@ -56,6 +56,11 @@ fn style(layer: Layer) -> Style {
             Color32::from_rgb(190, 30, 140),
             Color32::from_rgb(190, 30, 140),
         ),
+        Layer::Identifiers => (
+            Color32::TRANSPARENT,
+            Color32::from_rgb(10, 120, 60),
+            Color32::from_rgb(10, 120, 60),
+        ),
     };
     Style { fill, stroke, text }
 }
@@ -283,6 +288,7 @@ impl Painting<'_> {
         let mut top = match anchor {
             Anchor::Centre => -total / 2.0,
             Anchor::Bottom => -total,
+            Anchor::Under(points) => f32::from(points),
         };
         for galley in galleys {
             let local = Vec2::new(-galley.size().x / 2.0, top);

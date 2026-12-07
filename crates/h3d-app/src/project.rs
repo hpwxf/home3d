@@ -1,7 +1,7 @@
 //! The project open in the app: read from a `.h3d` bundle, imported on the fly from a `.lhzd` (journal/D-007), or
 //! the sample house. Everything works on bytes: the browser hands over no path (journal/D-002).
 
-use h3d_core::model::{FillingKind, Level};
+use h3d_core::model::{Filling, FillingKind, HingeEnd, Level, WallFace};
 use h3d_core::{Bundle, Id, Length};
 use h3d_lh3d::{Lh3dFile, joins};
 
@@ -84,6 +84,15 @@ impl Opened {
         std::iter::once("Site".to_owned()).chain(storeys).collect()
     }
 
+    /// The level shown, to change it.
+    pub fn shown_mut(&mut self) -> &mut Level {
+        let storeys = self.bundle.project.storeys.len();
+        match self.level.checked_sub(1) {
+            Some(storey) if storey < storeys => &mut self.bundle.project.storeys[storey].level,
+            _ => &mut self.bundle.project.site,
+        }
+    }
+
     /// The level shown.
     #[must_use]
     pub fn shown(&self) -> &Level {
@@ -139,6 +148,26 @@ impl Opened {
                 lines.push(format!("Height: {}", metres(extent.head - extent.sill)));
                 lines.push(format!("Sill: {}", metres(extent.sill)));
             }
+            let filling = &opening.filling;
+            if filling.kind != FillingKind::None {
+                lines.push(format!(
+                    "Leaves: {}{}",
+                    filling.leaves,
+                    if filling.sliding { ", sliding" } else { "" }
+                ));
+            }
+            if filling.kind != FillingKind::None && !filling.sliding {
+                if filling.leaves == 1 {
+                    lines.push(match filling.leaf.hinges {
+                        HingeEnd::Start => "Hinges: start side".to_owned(),
+                        HingeEnd::End => "Hinges: end side".to_owned(),
+                    });
+                }
+                lines.push(match filling.leaf.opens {
+                    WallFace::Left => "Opens to: left face".to_owned(),
+                    WallFace::Right => "Opens to: right face".to_owned(),
+                });
+            }
             return Some((title.to_owned(), lines));
         }
         if let Some(room) = level.rooms.iter().find(|r| r.id == id) {
@@ -175,6 +204,18 @@ impl Opened {
                 ),
             ],
         ))
+    }
+}
+
+impl Opened {
+    /// The filling of the door or window `id` on the level shown, to flip its leaves or count them; `None` for any
+    /// other element.
+    pub fn filling_mut(&mut self, id: Id) -> Option<&mut Filling> {
+        self.shown_mut()
+            .openings
+            .iter_mut()
+            .find(|o| o.id == id && o.filling.kind != FillingKind::None)
+            .map(|o| &mut o.filling)
     }
 }
 

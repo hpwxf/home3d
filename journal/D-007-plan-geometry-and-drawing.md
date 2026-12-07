@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-07 (last revision, [R4](#r4)) |
+| **Date** | 2026-12-07 (last revision, [R5](#r5)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/etape-2-plan-view.md` |
 
 ## 1. Context
@@ -82,7 +82,8 @@ What the drawing must handle:
 
 ## 3. Decision
 
-* **Plan geometry is derived in `h3d-core`**, in a `plan` module, from a level and nothing else: no egui, no `wgpu`.
+* **Plan geometry is derived in `h3d-core`**, in a `plan` module, from a level and the convention of its symbols
+  ([R5](#r5)), nothing else: no egui, no `wgpu`.
   It is recomputed when the level changes and cached by the front end; nothing of it is stored (D-003).
 * **The core hands over a drawing**: `plan::Drawing`, a list of primitives in plan coordinates (metres, `y` up):
   * `Fill`: a shape (an outline and its holes) and its triangles;
@@ -122,6 +123,16 @@ What the drawing must handle:
 * **Booleans with `i_overlay`, triangles with `i_triangle`** (both MIT or Apache-2.0, pure Rust, wasm32 clean; a
   spike merged four walls, cut a door and triangulated the result, with errors below 10 nm). Openings are cut from
   the footprints; a level's footprints are merged into shapes with holes; each shape is triangulated in the core.
+* **Door and window symbols are drawn by the core**, on the openings' layer, tied to their opening, in the
+  convention the front end chooses (`plan::Symbols`) ([R5](#r5)):
+  * **French** (the default): each leaf drawn open at right angles from its hinges, on the side it opens to, and
+    the quarter circle it sweeps, thin for a window; a window's glazing as a double line in the middle of the wall,
+    its frame closing the wall's faces; sliding leaves as two panels in the wall; a bare opening's jambs;
+  * **LH3D's look**: the opening framed across the wall; a door's leaves as thin panels and their arcs, or sliding
+    panels; a window's glazing as one line, a mullion between its leaves, no swing, as LH3D draws them.
+
+  Each element's short identifier (`Id::short`, the end of its UUID) is drawn on a layer of its own, hidden by
+  default in the app, for the user to point at an element.
 * **Room labels at the pole of inaccessibility**, our own short implementation (grid refinement), with the room's
   name and area.
 * **Dimension marks** are built in the core: extension lines, the dimension line at its offset, ticks, the value as
@@ -224,3 +235,11 @@ Lot 2f. Selection takes the topmost item under the tap, fill or line alike, rath
 dimension line drawn over a room is then selected where it is drawn. After the lot, on the user's report: items tied
 to no element (the walls' merged outline) are skipped, and a fill is found within the tolerance of its outline too,
 so that a wall thinner on screen than a finger is selected next to it.
+
+<a id="r5"></a>
+### R5 — 2026-12-07
+
+Lot 2d. Door and window symbols follow French architectural drawing by default, as the user chose; LH3D's look is
+an option, for comparing with LH3D by eye. Identifiers got a layer, so that the user can name the element a remark
+is about. The convention is a parameter of the drawing, not a layer: both draw the
+same openings, and the print of step 6 will take the same choice.

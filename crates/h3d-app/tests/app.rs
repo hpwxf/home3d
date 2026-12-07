@@ -14,6 +14,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use h3d_app::App;
 use h3d_app::platform::{Capabilities, Inbox, PickedFile, Platform};
+use h3d_core::plan::{Layer, Primitive};
 
 /// A platform whose capabilities the test chooses, and whose file picker hands over a chosen file.
 #[derive(Debug)]
@@ -147,6 +148,136 @@ fn a_live_home_3d_project_opens_with_its_report() {
     harness.get_by_label("Import report").click();
     harness.run();
     harness.get_by_label("Wall joins: 4 of 4 corners within 1 cm of LH3D's");
+}
+
+#[test]
+fn a_door_flips_from_the_selection_panel() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let door = h3d_core::sample::house().storeys[0]
+        .level
+        .openings
+        .iter()
+        .find(|o| o.filling.kind == h3d_core::model::FillingKind::Door)
+        .unwrap()
+        .id;
+    // Where the door's arc is centred, in the drawing painted.
+    let hinge = |harness: &mut Harness<'_, App>| {
+        harness
+            .state_mut()
+            .plan()
+            .unwrap()
+            .items
+            .iter()
+            .find_map(|item| match &item.primitive {
+                Primitive::Arc { centre, .. } if item.element == Some(door) => Some(*centre),
+                _ => None,
+            })
+            .unwrap()
+    };
+    harness.state_mut().select(Some(door));
+    harness.run();
+    let before = hinge(&mut harness);
+    harness.get_by_label(&format!("Id: {}", door.short()));
+    harness.get_by_label("Hinges: start side");
+    harness.get_by_label("Opens to: left face");
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    let flipped = hinge(&mut harness);
+    assert!(
+        flipped.distance(before) > 0.5,
+        "drawn again: {before} {flipped}"
+    );
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    harness.get_by_label("Opens to: right face");
+    assert!(hinge(&mut harness).distance(flipped) > 0.1);
+    // Two leaves: two arcs.
+    harness.get_by_label("2 leaves").click();
+    harness.run();
+    harness.get_by_label("Leaves: 2");
+    let arcs = harness
+        .state_mut()
+        .plan()
+        .unwrap()
+        .items
+        .iter()
+        .filter(|item| {
+            item.element == Some(door) && matches!(item.primitive, Primitive::Arc { .. })
+        })
+        .count();
+    assert_eq!(arcs, 2);
+}
+
+#[test]
+fn a_window_flips_and_slides_from_the_selection_panel() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let window = h3d_core::sample::house().storeys[0]
+        .level
+        .openings
+        .iter()
+        .find(|o| o.filling.kind == h3d_core::model::FillingKind::Window)
+        .unwrap()
+        .id;
+    let arcs = |harness: &mut Harness<'_, App>| -> Vec<_> {
+        harness
+            .state_mut()
+            .plan()
+            .unwrap()
+            .items
+            .iter()
+            .filter_map(|item| match &item.primitive {
+                Primitive::Arc { centre, .. } if item.element == Some(window) => Some(*centre),
+                _ => None,
+            })
+            .collect()
+    };
+    harness.state_mut().select(Some(window));
+    harness.run();
+    let before = arcs(&mut harness);
+    assert_eq!(before.len(), 1, "a window's leaf, open");
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    harness.get_by_label("Opens to: right face");
+    assert!(arcs(&mut harness)[0].distance(before[0]) > 0.1);
+    // Sliding: no swing, nothing to flip. (A taller window, for the panel's last row to be on screen.)
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    harness.get_by_label("Sliding").click();
+    harness.run();
+    harness.get_by_label("Leaves: 1, sliding");
+    assert_eq!(arcs(&mut harness), []);
+    assert!(harness.query_by_label("Flip side").is_none());
+}
+
+#[test]
+fn symbols_follow_the_chosen_convention() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let chosen = |harness: &Harness<'_, App>, label: &str| {
+        harness.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True)
+    };
+    assert!(chosen(&harness, "French symbols") && !chosen(&harness, "Live Home 3D's look"));
+    // LH3D's look frames every opening across its wall; French drawing frames none.
+    let frames = |harness: &mut Harness<'_, App>| {
+        harness
+            .state_mut()
+            .plan()
+            .unwrap()
+            .on(Layer::Openings)
+            .filter(|item| matches!(item.primitive, Primitive::Line { closed: true, .. }))
+            .count()
+    };
+    assert_eq!(frames(&mut harness), 0);
+    harness.get_by_label("Live Home 3D's look").click();
+    harness.run();
+    assert!(chosen(&harness, "Live Home 3D's look") && !chosen(&harness, "French symbols"));
+    assert_ne!(frames(&mut harness), 0);
 }
 
 /// A dropped file whose bytes cannot be read: a file evicted from iCloud, or one the app may not read.
@@ -300,7 +431,9 @@ fn the_user_project_opens_and_every_level_draws() {
             &opened.bundle.project.storeys[index - 1].level
         };
         assert!(
-            !h3d_core::plan::drawing(level).items.is_empty(),
+            !h3d_core::plan::drawing(level, h3d_core::plan::Symbols::French)
+                .items
+                .is_empty(),
             "level {index} draws something"
         );
     }

@@ -3,6 +3,7 @@
 
 use glam::DVec2;
 
+use crate::Id;
 use crate::geometry::Polygon;
 use crate::model::{Level, Measurement, Opening, Wall};
 use crate::units::Angle;
@@ -11,6 +12,7 @@ use super::drawing::{Anchor, Drawing, Layer, Primitive, Size};
 use super::joins::footprints;
 use super::label::pole;
 use super::shapes::{Shape, difference};
+use super::symbols::Symbols;
 
 /// Thin lines: outlines and hairlines.
 const HAIRLINE: Size = Size::Points(1.0);
@@ -20,6 +22,12 @@ const ROOM_TEXT: Size = Size::Points(12.0);
 const OBJECT_TEXT: Size = Size::Points(9.0);
 /// A dimension's value.
 const DIMENSION_TEXT: Size = Size::Points(10.0);
+/// Identifiers: small, they sit on the elements.
+const IDENTIFIER_TEXT: Size = Size::Points(8.0);
+/// Below a room's label (two lines of `ROOM_TEXT` centred on its point) with a margin, output points.
+const ROOM_LABEL_BELOW: u16 = 14;
+/// Below an object's name (a line of `OBJECT_TEXT` centred on its point) with a margin, output points.
+const OBJECT_LABEL_BELOW: u16 = 6;
 /// How far a cut reaches beyond a wall's faces, metres, so that it cuts through.
 const CUT_MARGIN: f64 = 0.01;
 /// How far a dimension's extension lines run past its line, metres.
@@ -29,9 +37,9 @@ const TICK: f64 = 0.07;
 /// How precisely a room's label is placed, metres.
 const LABEL_PRECISION: f64 = 0.01;
 
-/// The drawing of `level`.
+/// The drawing of `level`, its doors and windows in the convention `symbols`.
 #[must_use]
-pub fn drawing(level: &Level) -> Drawing {
+pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {
     let mut drawing = Drawing::default();
     underlays(&mut drawing, level);
     rooms(&mut drawing, level);
@@ -43,6 +51,11 @@ pub fn drawing(level: &Level) -> Drawing {
         );
     }
     walls(&mut drawing, level);
+    for opening in &level.openings {
+        if let Some(wall) = level.wall(opening.wall) {
+            super::symbols::opening(&mut drawing, wall, opening, symbols);
+        }
+    }
     objects(&mut drawing, level);
     for roof in &level.roofs {
         drawing.push(
@@ -54,7 +67,54 @@ pub fn drawing(level: &Level) -> Drawing {
     for measurement in &level.measurements {
         dimension(&mut drawing, measurement);
     }
+    identifiers(&mut drawing, level);
     drawing
+}
+
+/// Each wall's, opening's, room's and object's short identifier, on its axis, its middle, below its label or at its
+/// centre.
+fn identifiers(drawing: &mut Drawing, level: &Level) {
+    let mut label = |id: Id, at: DVec2, anchor: Anchor| {
+        drawing.push(
+            Layer::Identifiers,
+            Some(id),
+            Primitive::Text {
+                at,
+                text: id.short(),
+                height: IDENTIFIER_TEXT,
+                rotation: Angle::radians(0.0),
+                anchor,
+            },
+        );
+    };
+    for wall in &level.walls {
+        label(wall.id, (wall.start + wall.end) / 2.0, Anchor::Centre);
+    }
+    for opening in &level.openings {
+        let (Some(wall), Some(extent)) = (level.wall(opening.wall), opening.extent()) else {
+            continue;
+        };
+        let middle = extent.start.in_metres() + extent.width.in_metres() / 2.0;
+        label(
+            opening.id,
+            wall.start + wall.direction() * middle,
+            Anchor::Centre,
+        );
+    }
+    for room in &level.rooms {
+        if let Some(at) = pole(&[room.outline.points()], LABEL_PRECISION) {
+            // Under the room's name and area, two lines centred on the same point.
+            label(room.id, at, Anchor::Under(ROOM_LABEL_BELOW));
+        }
+    }
+    for object in &level.objects {
+        // Under the object's name, centred on its centre.
+        label(
+            object.id,
+            object.position.truncate(),
+            Anchor::Under(OBJECT_LABEL_BELOW),
+        );
+    }
 }
 
 fn underlays(drawing: &mut Drawing, level: &Level) {
@@ -140,20 +200,10 @@ fn walls(drawing: &mut Drawing, level: &Level) {
             );
         }
     }
-    for opening in &level.openings {
-        let Some(outline) = level.wall(opening.wall).and_then(|wall| cut(wall, opening)) else {
-            continue;
-        };
-        drawing.push(
-            Layer::Openings,
-            Some(opening.id),
-            Primitive::line(outline, true, HAIRLINE),
-        );
-    }
 }
 
 /// The rectangle an opening cuts through its wall, in plan, a little beyond both faces.
-fn cut(wall: &Wall, opening: &Opening) -> Option<Vec<DVec2>> {
+pub(super) fn cut(wall: &Wall, opening: &Opening) -> Option<Vec<DVec2>> {
     let extent = opening.extent()?;
     let (along, across) = (wall.direction(), wall.direction().perp());
     let half = wall.thickness.in_metres() / 2.0 + CUT_MARGIN;
@@ -286,11 +336,12 @@ mod tests {
     use crate::Id;
     use crate::geometry::Polygon;
     use crate::model::Level;
+    use crate::plan::Symbols;
     use crate::plan::drawing::{Anchor, Layer, Primitive};
     use crate::units::Length;
 
     fn texts(layer: Layer, level: &crate::model::Level) -> Vec<(DVec2, String)> {
-        drawing(level)
+        drawing(level, Symbols::French)
             .on(layer)
             .filter_map(|item| match &item.primitive {
                 Primitive::Text { at, text, .. } => Some((*at, text.clone())),
@@ -300,7 +351,7 @@ mod tests {
     }
 
     fn filled_area(layer: Layer, level: &crate::model::Level) -> f64 {
-        drawing(level)
+        drawing(level, Symbols::French)
             .on(layer)
             .filter_map(|item| match &item.primitive {
                 Primitive::Fill { shape, .. } => Some(shape.area()),
@@ -334,7 +385,7 @@ mod tests {
         // The merged outline, without seams: the door and the window open both rooms to the outside, so one
         // contour runs around everything; closed, the walls show the outside and each room.
         let outlines = |level: &crate::model::Level| {
-            drawing(level)
+            drawing(level, Symbols::French)
                 .on(Layer::Walls)
                 .filter(|item| item.element.is_none())
                 .count()
@@ -363,7 +414,7 @@ mod tests {
 
     /// The dimensions' values: where, the text, its rotation and anchor.
     fn values(level: &crate::model::Level) -> Vec<(DVec2, String, f64, Anchor)> {
-        drawing(level)
+        drawing(level, Symbols::French)
             .on(Layer::Dimensions)
             .filter_map(|item| match &item.primitive {
                 Primitive::Text {
@@ -389,7 +440,7 @@ mod tests {
         // 9 m along the south wall, 0.8 m below it; the text's bottom on the line, read left to right.
         assert!(at.distance(DVec2::new(4.5, -0.8)) < 1e-9, "{at}");
         assert_eq!((*anchor, *rotation), (Anchor::Bottom, 0.0));
-        let lines = drawing(&ground)
+        let lines = drawing(&ground, Symbols::French)
             .on(Layer::Dimensions)
             .filter(|item| matches!(item.primitive, Primitive::Line { .. }))
             .count();
@@ -408,7 +459,7 @@ mod tests {
 
     #[test]
     fn an_empty_level_draws_nothing() {
-        let drawing = drawing(&Level::default());
+        let drawing = drawing(&Level::default(), Symbols::French);
         assert_eq!(drawing.items, []);
         assert_eq!(drawing.bounds(), None);
     }
@@ -426,7 +477,7 @@ mod tests {
         ground.rooms[0].outline = Polygon::new(vec![DVec2::ZERO, DVec2::X]);
         ground.openings[0].outline = Polygon::rectangle(DVec2::ZERO, DVec2::new(0.0, 2.0));
         ground.measurements[0].end = ground.measurements[0].start;
-        let drawing = drawing(&ground);
+        let drawing = drawing(&ground, Symbols::French);
         let fills = |layer| {
             drawing
                 .on(layer)
@@ -453,10 +504,32 @@ mod tests {
     }
 
     #[test]
+    fn every_element_shows_its_identifier() {
+        let project = crate::sample::house();
+        let ground = &project.storeys[0].level;
+        let shown = texts(Layer::Identifiers, ground);
+        let expected =
+            ground.walls.len() + ground.openings.len() + ground.rooms.len() + ground.objects.len();
+        assert_eq!(shown.len(), expected);
+        let door = &ground.openings[0];
+        assert!(
+            shown.iter().any(|(_, text)| text == &door.id.short()),
+            "{shown:?}"
+        );
+        // A room's identifier under its label, not over it.
+        let room = ground.rooms[0].id;
+        let under = drawing(ground, Symbols::French).on(Layer::Identifiers).any(|item| {
+            item.element == Some(room)
+                && matches!(item.primitive, Primitive::Text { anchor: Anchor::Under(points), .. } if points > 0)
+        });
+        assert!(under);
+    }
+
+    #[test]
     fn every_level_of_the_sample_draws() {
         let project = crate::sample::house();
         for level in project.levels() {
-            let drawing = drawing(level);
+            let drawing = drawing(level, Symbols::French);
             assert!(drawing.bounds().is_some());
             for item in &drawing.items {
                 if let Primitive::Fill { triangles, .. } = &item.primitive {

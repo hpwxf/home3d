@@ -18,7 +18,8 @@ const POINT: f64 = 0.035_28;
 /// The level as an SVG document, `title` written in its corner. Underlay pictures are embedded from the bundle.
 #[must_use]
 pub fn level(bundle: &Bundle, level: &Level, title: &str) -> String {
-    let drawing = plan::drawing(level);
+    // LH3D's look: this drawing is compared with LH3D's plan.
+    let drawing = plan::drawing(level, plan::Symbols::Lh3d);
     let Some((min, max)) = drawing.bounds() else {
         return format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"60\"><text x=\"10\" y=\"30\">{}: empty</text></svg>",
@@ -65,6 +66,7 @@ fn style(layer: Layer) -> (&'static str, f64, &'static str) {
         Layer::Objects => ("#b4a7d6", 0.4, "#674ea7"),
         Layer::Roofs => ("none", 0.0, "#6aa84f"),
         Layer::Dimensions => ("none", 0.0, "#cc0099"),
+        Layer::Identifiers => ("none", 0.0, "#0b8043"),
     }
 }
 
@@ -206,6 +208,7 @@ fn text_of(
     let first = match anchor {
         Anchor::Centre => -below / 2.0 + size * 0.35,
         Anchor::Bottom => -below - size * 0.2,
+        Anchor::Under(points) => f64::from(points) * POINT + size * 0.8,
     };
     let _ = write!(
         svg,

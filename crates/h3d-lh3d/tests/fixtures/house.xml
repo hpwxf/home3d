@@ -88,6 +88,11 @@
 									<openingFillings count="1">
 										<_0 class="Door" GUID="{00000000-0000-4000-8000-000000000070}" customName="Front door">
 											<place location="2.45,0,0" direction="0,0,0,1" />
+											<representations count="1">
+												<_0 viewType="4" scale="0.02" flags="0">
+													<items count="1"><_0 itemType="5" flags="16" image2Dname="shared_door_1.svg" rect="-0.45,-0.075,0.9,0.975" /></items>
+												</_0>
+											</representations>
 										</_0>
 									</openingFillings>
 								</_4>
@@ -96,6 +101,11 @@
 									<openingFillings count="1">
 										<_0 class="Window" GUID="{00000000-0000-4000-8000-000000000071}" customName="Window">
 											<place location="8,2.6,0.9" direction="0,0,0.70710677,0.70710677" />
+											<representations count="1">
+												<_0 viewType="4" scale="0.02" flags="0">
+													<items count="1"><_0 itemType="5" flags="16" image2Dname="shared_win_2.svg" rect="-0.6,-0.05,1.2,0.1" /></items>
+												</_0>
+											</representations>
 										</_0>
 									</openingFillings>
 								</_5>
@@ -105,6 +115,11 @@
 									<openingFillings count="1">
 										<_0 class="Door" GUID="{00000000-0000-4000-8000-000000000072}" customName="Back door">
 											<place location="4.6,6,0" direction="0,0,1,1.9470718e-07" />
+											<representations count="1">
+												<_0 viewType="4" scale="0.02" flags="0">
+													<items count="1"><_0 itemType="5" flags="16" image2Dname="shared_door_1.svg" rect="-0.4,-0.875,0.8,0.875" /></items>
+												</_0>
+											</representations>
 										</_0>
 									</openingFillings>
 								</_9>

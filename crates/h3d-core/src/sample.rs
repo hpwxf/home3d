@@ -6,8 +6,8 @@ use glam::{DVec2, DVec3};
 use crate::geometry::Polygon;
 use crate::id::Id;
 use crate::model::{
-    Binding, Filling, FillingKind, FloorSlab, Level, Measurement, Object, Opening, Project, Roof,
-    RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
+    Binding, Filling, FillingKind, FloorSlab, Leaf, Level, Measurement, Object, Opening, Project,
+    Roof, RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
 };
 use crate::units::{Angle, Length};
 
@@ -61,6 +61,9 @@ fn opening(
                 FillingKind::None => String::new(),
             },
             asset: None,
+            leaf: Leaf::default(),
+            leaves: 1,
+            sliding: false,
         },
     }
 }
