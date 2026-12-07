@@ -31,7 +31,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 |---|---|---|
 | **0** — foundation (2026-12-07) | ✅ rules and journal, workspace and CI, egui chosen by spike (D-002), app skeleton native and web, Blender asset pipeline (D-004) | [etape-0](docs/plan/avancement/etape-0.md) |
 | **1** — model and import (2026-12-07) | ✅ domain model (D-005) and `.h3d` bundle, LH3D importer and `home3d import`: structure, measurements, underlays, objects with their meshes | [etape-1](docs/plan/avancement/etape-1.md) |
-| **2** — plan view | the imported house drawn per storey, pan, zoom, touch, underlays | — |
+| **2** — plan view | the house opened in the app, each storey's plan as LH3D shows it, on desktop and iPad | ⏳ |
 | **3** — 3D view | walls with openings, slabs, roofs, furniture meshes; orbit and walk cameras | — |
 | **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | — |
 | **5** — asset library | Blender sources and export scripts, a first catalogue | — |
@@ -49,4 +49,8 @@ None.
 
 ## Pending lots
 
-Step 2 is done on the `step-2` branch and lands through its pull request, with its progress file.
+### Step 2 — the plan view in the app
+
+Plan: [etape-2-plan-view.md](docs/plan/etape-2-plan-view.md). Pending: 2a (ADR D-007, plan geometry and drawing),
+2b (wall joins), 2c (plan geometry), 2d (doors and windows), 2e (opening a project in the app), 2f (drawing the plan),
+2g (on the iPad), 2h (optional: the house's mass in 3D).

@@ -8,7 +8,7 @@ reviews, under the step that will treat them (`AGENTS.md`). A step gets its own 
 
 | Step | Expected content | Depends on |
 |---|---|---|
-| 2 — plan view | per-storey plan from the model in the app: wall outlines with joins (derived, D-005; checked against LH3D's `wallConnect` corners), openings with swing symbols, room labels and areas, measurements, underlays; opening a `.h3d`, and importing a `.lhzd` in the app (native and web); the sign of north checked against LH3D's compass | 1, D-002 |
+| 2 — plan view | opened: [etape-2-plan-view.md](etape-2-plan-view.md) | 1, D-002 |
 | 3 — 3D view | wall meshing with openings cut, slabs, roofs (LH3D's imported faces first, our generator next); door and window meshes from LH3D converted like the objects'; roof windows (openings in roofs); materials approximated from HLMS JSON | 1, D-002 |
 | 4 — editing | tools for walls, rooms, openings, furniture; snapping; undo/redo as model commands; save/open; tablet storage (OPFS or a wrapped build) | 2, 3 |
 | 5 — asset library | `assets/src/<name>/{<name>.blend, build.py}` → `assets/<name>.glb` by `cargo xtask assets`; first catalogue (doors, windows, sockets, switches, sanitary) | 0e |
