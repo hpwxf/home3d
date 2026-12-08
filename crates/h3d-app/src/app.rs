@@ -2,6 +2,7 @@
 //! (stacked when the window is taller than wide, as an iPad held upright).
 
 mod editing;
+mod elements;
 mod loading;
 mod menus;
 mod openings;
@@ -129,7 +130,11 @@ pub struct App {
     /// What the element list searches for.
     element_query: String,
     /// The element list's order (lot 4o).
-    element_order: ElementOrder,
+    element_order: elements::ElementOrder,
+    /// The element the list last scrolled to, to scroll again only when the selection changes.
+    elements_scrolled: Option<Id>,
+    /// The element whose deletion the list asks to confirm, its bin tapped once.
+    elements_confirm: Option<Id>,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
     backend: Option<String>,
     /// The 3D view's camera; `None` until the view fits it to the project, at its next frame, knowing its shape.
@@ -145,13 +150,6 @@ pub struct App {
     last_frame_ms: Option<f64>,
     /// Redraw every frame, to measure frame times; otherwise egui redraws on input only.
     continuous: bool,
-}
-
-/// The element list's order: by category, as the model holds them, or the hidden ones first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ElementOrder {
-    ByCategory,
-    HiddenFirst,
 }
 
 /// Whether an element is hidden, and how (journal/D-005, R-new-hidden).
@@ -229,7 +227,9 @@ impl App {
             selected: None,
             selected_in: View::Plan,
             element_query: String::new(),
-            element_order: ElementOrder::ByCategory,
+            element_order: elements::ElementOrder::ByCategory,
+            elements_scrolled: None,
+            elements_confirm: None,
             backend,
             orbit: None,
             walk: None,
@@ -478,96 +478,6 @@ impl App {
                 },
             );
         });
-    }
-
-    /// The elements of the level shown, found by identifier or name, by category or the hidden first: a click
-    /// selects one (journal/D-008); a row's box, ticked while its element is shown, hides or shows it (an opening or
-    /// a roof window hidden with its host has none to tick). In a window of the View menu.
-    fn elements_ui(&mut self, ui: &mut egui::Ui) {
-        /// The most rows listed at once: the search narrows the rest.
-        const ROWS: usize = 200;
-        let Some(opened) = &self.opened else {
-            ui.label("No project.");
-            return;
-        };
-        let marked = &opened.shown().hidden;
-        let hidden = opened.shown().hidden_ids();
-        let (query, selected, order) = (
-            &mut self.element_query,
-            &mut self.selected,
-            &mut self.element_order,
-        );
-        ui.horizontal(|ui| {
-            let label = ui.label("Find");
-            ui.add(
-                egui::TextEdit::singleline(query)
-                    .hint_text("identifier or name")
-                    .desired_width(180.0),
-            )
-            .labelled_by(label.id);
-        });
-        ui.horizontal(|ui| {
-            ui.radio_value(order, ElementOrder::ByCategory, "By category");
-            ui.radio_value(order, ElementOrder::HiddenFirst, "Hidden first");
-        });
-        let mut found: Vec<_> = opened
-            .elements()
-            .into_iter()
-            .filter(|e| e.matches(query))
-            .collect();
-        if *order == ElementOrder::HiddenFirst {
-            // Stable: by category within each.
-            found.sort_by_key(|element| !hidden.contains(&element.id));
-        }
-        let mut toggled = None;
-        egui::ScrollArea::vertical()
-            .max_height(360.0)
-            .id_salt("elements")
-            .show(ui, |ui| {
-                for element in found.iter().take(ROWS) {
-                    let is_hidden = hidden.contains(&element.id);
-                    let with_host = is_hidden && !marked.contains(&element.id);
-                    ui.horizontal(|ui| {
-                        // A box per row: ticked, shown; named after the element for accessibility.
-                        let mut shown = !is_hidden;
-                        let short = element.id.short();
-                        let kind = element.kind.name();
-                        let tick =
-                            ui.add_enabled(!with_host, egui::Checkbox::without_text(&mut shown));
-                        tick.widget_info(|| {
-                            egui::WidgetInfo::selected(
-                                egui::Role::CheckBox,
-                                !with_host,
-                                shown,
-                                format!("Shown: {kind} {short}"),
-                            )
-                        });
-                        if tick.changed() {
-                            toggled = Some((element.id, !shown));
-                        }
-                        let mark = if with_host {
-                            " (hidden with its host)"
-                        } else if is_hidden {
-                            " (hidden)"
-                        } else {
-                            ""
-                        };
-                        let text = format!("{kind} {} {short}{mark}", element.name);
-                        if ui
-                            .selectable_label(*selected == Some(element.id), text)
-                            .clicked()
-                        {
-                            *selected = Some(element.id);
-                        }
-                    });
-                }
-                if found.len() > ROWS {
-                    ui.label(format!("{} more: narrow the search", found.len() - ROWS));
-                }
-            });
-        if let Some((id, hide)) = toggled {
-            self.set_hidden(id, hide, ui.ctx());
-        }
     }
 
     fn selection_panel(&mut self, ui: &mut egui::Ui) {
@@ -820,7 +730,14 @@ impl App {
 
     /// Removes the element selected, with what goes with it (a wall's openings), as an edit.
     fn delete(&mut self, ctx: &egui::Context) {
-        let (Some(opened), Some(id)) = (&mut self.opened, self.selected) else {
+        if let Some(id) = self.selected {
+            self.remove(id, ctx);
+        }
+    }
+
+    /// Removes the element `id`, with what goes with it, as an edit; or says why not.
+    fn remove(&mut self, id: Id, ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
             return;
         };
         let Some(level) = h3d_core::edit::LevelRef::holding(&opened.bundle.project, id) else {

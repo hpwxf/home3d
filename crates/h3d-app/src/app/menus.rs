@@ -170,6 +170,8 @@ impl App {
         ui.separator();
         if ui.button("Elements…").clicked() {
             self.windows.open(Window::Elements);
+            // Opened, it scrolls to the selection.
+            self.elements_scrolled = None;
         }
         if ui.button("Diagnostics…").clicked() {
             self.windows.open(Window::Diagnostics);
@@ -216,6 +218,8 @@ impl App {
         let mut open = self.windows.is_open(Window::Elements);
         egui::Window::new("Elements")
             .open(&mut open)
+            // Long names cut short rather than the window pushed off the screen.
+            .max_width(440.0)
             .pivot(egui::Align2::RIGHT_TOP)
             .default_pos(corner)
             .default_width(320.0)
