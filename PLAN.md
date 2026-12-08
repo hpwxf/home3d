@@ -33,7 +33,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | **1** — model and import (2026-12-07) | ✅ domain model (D-005) and `.h3d` bundle, LH3D importer and `home3d import`: structure, measurements, underlays, objects with their meshes | [etape-1](docs/plan/avancement/etape-1.md) |
 | **2** — plan view (2026-12-07) | ✅ plan geometry derived in the core (D-007): wall joins as LH3D makes them, door and window symbols, labels, dimensions, underlays; the app opens a `.h3d` or `.lhzd`, draws and selects, 60 fps on the iPad | [etape-2](docs/plan/avancement/etape-2.md) |
 | **3** — 3D view (2026-12-08) | ✅ meshes derived in the core (D-008): walls cut by their openings, slabs, roofs with their windows, panels, LH3D's meshes; materials, glass and textures; orbit and walk cameras, selection in 3D, 60 fps on the iPad | [etape-3](docs/plan/avancement/etape-3.md) |
-| **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | — |
+| **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | in progress, branch `step-4` |
 | **5** — asset library | Blender sources and export scripts, a first catalogue | — |
 | **6** — drawings | plans to scale with dimensions, elevations, sections; PDF, SVG and DXF export | — |
 | **7** — technical networks | electricity, water, telecom, drainage as graphs of runs and fixtures, in plan and 3D | — |
@@ -43,4 +43,4 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ## Pending lots
 
-Step 4 is not opened yet: its plan (`docs/plan/etape-4-*.md`) comes first, from `docs/plan/roadmap.md`.
+Step 4 is in progress on the branch `step-4`: its plan and its pending lots are there.
