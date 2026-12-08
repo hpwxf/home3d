@@ -125,6 +125,42 @@ pub(crate) struct Joined {
     pub(crate) standing: Vec<(usize, Which)>,
 }
 
+/// A place where walls join, by the rules that join footprints: the wall ends meeting there, their centre, and the
+/// walls running through it (a T, an X).
+#[derive(Debug)]
+pub(crate) struct Joint {
+    pub(crate) ends: Vec<(usize, Which)>,
+    pub(crate) centre: DVec2,
+    pub(crate) through: Vec<usize>,
+}
+
+/// Every joint of `walls`, a wall end alone included (with what it stands on, if anything).
+pub(crate) fn joints(walls: &[Wall]) -> Vec<Joint> {
+    groups(walls)
+        .into_iter()
+        .map(|group| {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "a joint holds a handful of wall ends"
+            )]
+            let count = group.len() as f64;
+            let centre = group.iter().map(|&(_, _, point)| point).sum::<DVec2>() / count;
+            let through = (0..walls.len())
+                .filter(|&index| group.iter().all(|&(other, _, _)| other != index))
+                .filter(|&index| through(&walls[index], centre).is_some())
+                .collect();
+            Joint {
+                ends: group
+                    .iter()
+                    .map(|&(index, which, _)| (index, which))
+                    .collect(),
+                centre,
+                through,
+            }
+        })
+        .collect()
+}
+
 /// What is joined to the wall `walls[wall]` (journal/D-new-editing: an edit moving its ends carries them).
 pub(crate) fn joined(walls: &[Wall], wall: usize) -> Joined {
     let mut joined = Joined::default();

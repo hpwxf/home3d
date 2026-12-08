@@ -318,6 +318,9 @@ pub struct Filling {
     pub sliding: bool,
 }
 
+/// How far an opening may reach past its wall's ends, metres: LH3D places some on the joined corner.
+pub const OPENING_SLACK: f64 = 0.01;
+
 /// The most leaves a door or window has, side by side.
 pub const MAX_LEAVES: u8 = 3;
 
@@ -781,8 +784,7 @@ impl Level {
 
     /// The walls' and the openings' issues.
     fn validate_walls(&self, issues: &mut Vec<Issue>) {
-        /// An opening may reach this far past its wall's ends: LH3D places some on the joined corner.
-        const SLACK: f64 = 0.01;
+        const SLACK: f64 = OPENING_SLACK;
         for wall in &self.walls {
             let numbers = [wall.thickness, wall.height_start, wall.height_end];
             if !finite(&[wall.start, wall.end])

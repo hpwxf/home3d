@@ -27,7 +27,7 @@ pub(super) struct State {
     pub(super) kept_projects: Vec<String>,
     /// The project kept whose removal the user is asked to confirm.
     pub(super) forgetting: Option<String>,
-    /// What the last save did, for the user.
+    /// What the last save or cleanup of the walls did, for the user.
     pub(super) notice: Option<String>,
 }
 

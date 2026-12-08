@@ -2066,3 +2066,35 @@ fn an_undo_during_a_drag_takes_it_back() {
     assert_eq!(ground_walls(&harness), before);
     assert!(!harness.get_by_label("Redo").accesskit_node().is_disabled());
 }
+
+#[test]
+fn cleaning_up_the_walls_reports_and_undoes_at_once() {
+    // The sample's south wall overshooting its corner by a centimetre, as LH3D leaves walls.
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[0].level.walls[0].end.x += 0.01;
+    let jittered = bundle.project.clone();
+    let file = PickedFile {
+        name: "jittered.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    harness.get_by_label("Cleaned up: 1 wall end joined");
+    assert_eq!(ground_walls(&harness)[0].end, glam::DVec2::new(9.0, 0.0));
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(harness.state().project().unwrap(), &jittered);
+    // Clean, it says so and records nothing.
+    harness.get_by_label("Redo").click();
+    harness.run();
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    harness.get_by_label("The walls are clean already");
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0].level.walls[0].end,
+        glam::DVec2::new(9.0, 0.0)
+    );
+}

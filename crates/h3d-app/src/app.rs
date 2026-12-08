@@ -53,6 +53,22 @@ struct Plans {
     site: Option<Drawing>,
 }
 
+/// What a cleanup of the walls changed, in a sentence: each count with its noun, those of nothing left out.
+fn cleaned(report: h3d_core::cleanup::CleanUp) -> String {
+    let parts: Vec<String> = [
+        (report.joined, "wall end joined", "wall ends joined"),
+        (report.aligned, "joint put in line", "joints put in line"),
+        (report.merged, "wall merged", "walls merged"),
+        (report.removed, "stub removed", "stubs removed"),
+        (report.slid, "opening slid back", "openings slid back"),
+    ]
+    .into_iter()
+    .filter(|&(count, ..)| count > 0)
+    .map(|(count, one, many)| format!("{count} {}", if count == 1 { one } else { many }))
+    .collect();
+    format!("Cleaned up: {}", parts.join(", "))
+}
+
 /// The view a selection was made in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum View {
@@ -376,6 +392,9 @@ impl App {
         ui.strong(opened.bundle.project.name.clone());
         self.saving_panel(ui);
         self.history_buttons(ui);
+        if ui.button("Clean up walls").clicked() {
+            self.clean_up(ui.ctx());
+        }
         let Some(opened) = &mut self.opened else {
             return;
         };
@@ -652,6 +671,37 @@ impl App {
         }
         if refused.is_some() {
             self.error = refused;
+        }
+    }
+
+    /// Cleans up the walls of every level, as one edit (journal/D-new-editing): what it changed said first, from a
+    /// copy; nothing recorded when they are clean.
+    fn clean_up(&mut self, ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let project = &opened.bundle.project;
+        let levels: Vec<_> = (0..=project.storeys.len())
+            .filter_map(|index| h3d_core::edit::LevelRef::at(project, index))
+            .collect();
+        let mut copy = project.clone();
+        let report = std::iter::once(&mut copy.site)
+            .chain(copy.storeys.iter_mut().map(|storey| &mut storey.level))
+            .map(h3d_core::cleanup::clean_up)
+            .fold(
+                h3d_core::cleanup::CleanUp::default(),
+                h3d_core::cleanup::CleanUp::and,
+            );
+        if report.is_empty() {
+            self.saving.notice = Some("The walls are clean already".to_owned());
+            return;
+        }
+        match opened.apply(&h3d_core::edit::Edit::CleanUpWalls { levels }) {
+            Ok(levels) => {
+                self.changed(ctx, &levels);
+                self.saving.notice = Some(cleaned(report));
+            }
+            Err(error) => self.error = Some(error.to_string()),
         }
     }
 

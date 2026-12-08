@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-08 (last revision, [R2](#r2)) |
+| **Date** | 2026-12-08 (last revision, [R3](#r3)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -208,9 +208,51 @@ What editing must handle:
 * **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
   not counting as gaps; a tap in a region not closed makes nothing and says so; a tap in a room makes it again,
   keeping its identifier, its name and its floor's material.
-* **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`): ends a hair apart joined,
-  duplicate walls merged with their openings kept, walls nearly in line put in line, on every level, one entry of
-  the history, with a report of what changed. Its tolerances are measured on the user's project in its lot.
+* **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
+  level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
+  anything:
+  * a wall drawn over another (parallel within 1°, axes within a centimetre, overlapping it by more than both
+    walls' thickness and half the shorter) merged into the longer, its openings moved onto it where they lie in
+    plan; a door or window with a mesh on a wall running the other way leaves the pair alone (its mesh would turn
+    round);
+  * a stub removed: a jog shorter than its thickness, without opening, joined at both ends and running along a wall
+    at each (within 15°), its neighbours joined across it (the user's choice);
+  * the ends of each joint brought to one point: a T's stem slid along its own axis onto the axis of the wall it
+    stands on, other joints where their axes cross (pairs the joins take as parallel left out, and crossings farther
+    than half the thickest wall there), else their centre; never turning a wall round nor shrinking it to nothing;
+  * each run of walls meeting nearly straight (within 2°) put in line at once, its two far ends kept, unless that
+    would move a joint farther than its thickest wall;
+  * every opening kept where it lies in plan along its wall, or slid back within a wall shortened past it.
+
+  Afterwards each wall's footprint is a plain shape: a simple polygon overlapping none of its neighbours' (one at a
+  node of three walls may be concave, by its centre point).
+* **The selection is the app's**, not the model's: an edit or an undo that removes the selected element clears it.
+* **Snapping in the core** (`h3d_core::snap`), within a reach: points first (walls' ends and footprint corners,
+  rooms', slabs' and floors' corners), the nearest within reach; else lines (walls' axes and faces), the nearest;
+  else, or along a line found, steps from the point drawn or dragged from (the wall's other end for a dragged end,
+  the last point for a chain being drawn): a direction by 15° from the plan's `x` axis, a length by the centimetre.
+  An opening snaps along its wall to its wall's ends and its neighbours' sides; an object's box to walls' faces.
+  The element dragged is no target for itself, nor are the walls it carries ([R2](#r2)): their old places are no
+  longer theirs. The snap returns what it snapped to, which the app draws as a
+  guide. The reach is the tap's tolerance (8 points with a mouse, 12 under a finger), converted to metres by the
+  plan's scale.
+* **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
+  not counting as gaps; a tap in a region not closed makes nothing and says so; a tap in a room makes it again,
+  keeping its identifier, its name and its floor's material.
+* **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
+  level, one entry of the history, with a report of what changed ([R3](#r3)):
+  * a wall drawn over another (parallel within 1°, axes within a centimetre, overlapping) merged into the longer,
+    its openings moved onto it where they lie in plan;
+  * a stub (a wall shorter than its thickness, joined at both ends, without opening) removed, its neighbours joined
+    at its middle (the user's choice);
+  * the ends of each joint brought to one point: onto the axis of a wall the joint stands on (a T), else where the
+    axes cross (pairs the joins take as parallel left out, and crossings farther than the thickest wall there),
+    else their mean;
+  * two walls meeting nearly straight (within 2°) at a joint of their own put in line, their far ends kept;
+  * every opening kept where it lies in plan along its wall.
+
+  Afterwards each wall's footprint is a plain shape: a simple polygon overlapping none of its neighbours' (one at a
+  node of three walls may be concave, by its centre point).
 
 ## 4. Why
 
@@ -291,3 +333,15 @@ Lot 4e, after review. Snapping leaves out the walls an edit carries with the one
 its node, those standing on it): their old places held a dragged corner still. A value typed in the selection panel
 applies once, on Enter or when the field is left, not at each key, which made a wall a millimetre thick on the way to
 0.3 m; a value shown is never edited, where a range would have clamped a wall it does not hold.
+
+<a id="r3"></a>
+### R3 — 2026-12-08
+
+Lot 4f: the cleanup's rules, after measuring the user's project and review. As imported, 12 pairs of its walls'
+footprints overlapped; ends a hair apart, joints bending by about a degree, and on two storeys a jog thicker than
+long in a run of walls nearly in line caused them. The user chose to remove such jogs. A crossing of axes nearly
+parallel is no corner, nor one far from its joint; a T's stem slides along itself; a run of walls is put in line at
+once and the steps run again until they settle, so that a second cleanup finds nothing; merging asks a real overlap,
+so that a wall overshooting its neighbour in line is joined, not swallowed; an opening a shortened wall no longer
+holds slides back within it rather than refusing the whole cleanup. Afterwards no footprint overlaps another;
+convexity is not asked, a node of three walls giving a concave footprint by right.

@@ -138,6 +138,13 @@ pub enum Edit {
         /// How far, in plan.
         by: DVec2,
     },
+    /// Cleans up the walls of `levels` (journal/D-new-editing, [`crate::cleanup`]): walls drawn twice merged, jogs
+    /// shorter than their thickness removed, ends a hair apart joined, runs nearly straight put in line; openings kept
+    /// where they are in plan, or slid back within a wall shortened past them.
+    CleanUpWalls {
+        /// The levels, every one the user asked for at once.
+        levels: Vec<LevelRef>,
+    },
     /// Sets the floor slab of the storey `storey`, or removes it (`None`).
     SetFloor {
         /// The storey.
@@ -177,6 +184,7 @@ impl Edit {
             | Self::MoveWallEnd { level, .. }
             | Self::Move { level, .. } => vec![*level],
             Self::SetFloor { storey, .. } => vec![LevelRef::Storey(*storey)],
+            Self::CleanUpWalls { levels } => levels.clone(),
         }
     }
 }
@@ -264,8 +272,15 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         };
         return Ok(name.to_owned());
     }
+    if let Edit::CleanUpWalls { levels } = edit {
+        for &level in levels {
+            let level = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
+            crate::cleanup::clean_up(level);
+        }
+        return Ok("clean up the walls".to_owned());
+    }
     let [level] = edit.levels()[..] else {
-        unreachable!("every edit but the floor's names one level")
+        unreachable!("every edit but the floor's and the cleanup's names one level")
     };
     let level = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
     match edit {
@@ -290,7 +305,7 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
             Ok("move a wall's end".to_owned())
         }
         Edit::Move { id, by, .. } => moved(level, *id, *by),
-        Edit::SetFloor { .. } => unreachable!("handled above"),
+        Edit::SetFloor { .. } | Edit::CleanUpWalls { .. } => unreachable!("handled above"),
     }
 }
 
@@ -1328,7 +1343,7 @@ mod tests {
             level: level_ref,
             element,
         };
-        Some(match what % 9 {
+        Some(match what % 10 {
             0 => Edit::Move {
                 level: level_ref,
                 id: level.walls[pick(level.walls.len())?].id,
@@ -1411,6 +1426,9 @@ mod tests {
                 }
                 put(Element::Object(object))
             }
+            9 => Edit::CleanUpWalls {
+                levels: vec![level_ref],
+            },
             _ => floor_edit(project, level_ref, flag, by)?,
         })
     }
