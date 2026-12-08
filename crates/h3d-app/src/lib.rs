@@ -4,6 +4,7 @@
 
 mod app;
 pub mod camera;
+pub(crate) mod mipmaps;
 mod painting;
 pub mod platform;
 pub mod project;

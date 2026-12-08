@@ -1579,6 +1579,7 @@ dependencies = [
  "h3d-core",
  "h3d-lh3d",
  "image",
+ "proptest",
  "rfd",
  "toml",
  "wasm-bindgen",

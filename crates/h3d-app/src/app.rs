@@ -117,7 +117,7 @@ impl App {
             plans: None,
             scene: None,
             all_storeys: false,
-            textures: Textures::default(),
+            textures: Textures::new(cc.wgpu_render_state.clone()),
             // Identifiers shown on demand: they crowd the plan.
             layers: Layer::ALL
                 .into_iter()
@@ -507,8 +507,11 @@ impl App {
                     ui.label(format!("  {}: cannot be decoded", decoded.file));
                     continue;
                 };
+                let mipmaps = decoded
+                    .mipmaps_milliseconds
+                    .map_or_else(String::new, |ms| format!(", mipmaps {ms:.0} ms"));
                 ui.label(format!(
-                    "  {w}×{h} px, on the GPU {uw}×{uh}, {:.0} ms",
+                    "  {w}×{h} px, on the GPU {uw}×{uh}, decoded {:.0} ms{mipmaps}",
                     decoded.milliseconds
                 ));
             }
