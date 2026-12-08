@@ -6,7 +6,7 @@
 | **Date** | 2026-12-09 (last revision, [R12](#r12)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x ([R12](#r12)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -245,17 +245,25 @@ What editing must handle:
   lengths overlap, joins them, a hole no wider than that (where the wall turns between them) is filled, and the floor
   then runs under the wall, which stays, its footprint counted in the room's area ([R10](#r10)); what lies in a strip
   (another room, no wall at all) is not looked at. A wider hole is refused. A seam's corner one room has and the other
-  lacks is put in both. With a wall selected ([R12](#r12)), a tap on another wall shown merges it in: in line within a
-  degree and a centimetre, end to end within a centimetre, of one thickness within a millimetre, or refused saying
-  which; one wall from the far end of each, the first's identifier kept, its heights at those ends; the openings of
-  both where they are in plan, the other's turned when it ran the other way; a dimension's end bound to the other
-  bound to it. Either tool goes back to Select once it has cut or merged, when
+  lacks is put in both. With a wall selected ([R12](#r12)), a tap on another wall shown (one running its way first, near
+  a joint) merges it in: in line within a degree and a centimetre, measured from either, end to end within a
+  centimetre, of one thickness within a millimetre, their tops meeting within a centimetre; one wall from the outer
+  end of one to the other's, the first's identifier, thickness and materials kept, the heights at those ends, running
+  the first's way unless only the other holds doors or windows drawn by meshes (turned with a wall, a mesh would turn
+  round in 3D; both holding some, running opposite ways, is refused); the openings of both where they are in plan,
+  turned where their wall changed way; a dimension's end bound to the other unbound, as when a wall is removed.
+  Walls out of line, apart, unlike or stepped are merged only once the user confirms: the status bar says why, and
+  Merge with… becomes Force merge, in the warning's colour, offered only if forcing would merge them: a forced merge
+  runs straight from the far end of one to the far end of the other, refused beyond 1 m between their nearest ends
+  or 45° between them; a tap elsewhere, another tool, Escape or another selection forgets it. Either tool goes back to Select once it has cut or merged, when
   the selection no longer fits it, or on Escape (a cut under way ended first); a refused tap keeps it, saying why.
 * **Furniture** ([R11](#r11)): with Select, a drag on an object moves it in plan, its height kept, a side of its box
   within the tap's reach of a wall's face, parallel within a degree and facing it, standing on that face (along each
-  of the box's axes, the nearest; into a corner, on both: `h3d_core::snap::against_walls`); selected, its turning
-  handle stands ahead of it, 0.4 m past its front along its own `y`, a drag of it turning it about its middle by
-  15° steps, one edit. The selection panel types its angle (degrees) and its height above the floor (metres);
+  of the box's axes, on each side the face it would meet first, so that walls in line of two thicknesses take it
+  into neither, then the nearer side; into a corner, on both; outside a wall too: `h3d_core::snap::against_walls`);
+  selected, its turning handle stands ahead of it, 0.4 m past its front along its own `y`, a drag of it (not on the
+  object itself, which a drag moves however far out the plan is zoomed) turning it about its middle by 15° steps, its
+  angle from -180° to 180°, one edit. The selection panel types its angle (degrees) and its height above the floor (metres);
   Duplicate puts its copy beside it along its width, 10 cm apart, with its mesh, size, angle and height.
 * **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
   level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
@@ -433,4 +441,5 @@ copy beside it.
 <a id="r12"></a>
 ### R12 — 2026-12-09
 
-Lot 4x, at the user's request: Merge with… on a wall, the inverse of Split's cut (`Edit::MergeWalls`).
+Lots 4x and 4y, at the user's requests: Merge with… on a wall, the inverse of Split's cut (`Edit::MergeWalls`); walls
+out of line, apart or unlike merged once confirmed by Force merge, within 1 m and 45°.

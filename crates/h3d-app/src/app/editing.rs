@@ -493,6 +493,18 @@ impl App {
         for line in lines(ui, &SELECTING, room, 0.0) {
             row(ui, |ui| {
                 for &(tool, name, enabled) in &selecting[line] {
+                    // A merge of walls waiting to be confirmed: Merge with… asks to be tapped again, in the warning's
+                    // colour.
+                    if tool == Tool::Merge && self.editing.splits.forcing.is_some() {
+                        let text =
+                            egui::RichText::new("Force merge").color(ui.visuals().warn_fg_color);
+                        let button = egui::Button::selectable(true, text)
+                            .wrap_mode(egui::TextWrapMode::Extend);
+                        if ui.add(button).clicked() {
+                            self.force_merge(ui.ctx());
+                        }
+                        continue;
+                    }
                     let response = self.tool_button(ui, tool, name, enabled);
                     if tool != Tool::Select {
                         response.on_disabled_hover_text("Select a wall or a room first");
@@ -549,6 +561,14 @@ impl App {
             Tool::Split | Tool::Merge => self.cuttable().is_some(),
             _ => true,
         };
+        if self
+            .editing
+            .splits
+            .forcing
+            .is_some_and(|(keep, _)| Some(keep) != self.selected)
+        {
+            self.editing.splits.forcing = None;
+        }
         if !fits {
             self.editing.back_to_select();
         } else if self
@@ -968,7 +988,7 @@ impl App {
                         targets: targets(moving),
                     };
                 }
-                if let Some(grab) = turn_grab(level, level_ref, id) {
+                if let Some(grab) = turn_grab(level, level_ref, id, point) {
                     return grab;
                 }
                 let targets = targets(vec![id]);
@@ -1280,9 +1300,16 @@ fn floor_polygons(opened: &crate::project::Opened) -> Vec<(Id, &[DVec2])> {
         .collect()
 }
 
-/// Grabbing the turning handle of the object `id` of `level`, if it is one.
-fn turn_grab(level: &Level, level_ref: LevelRef, id: Id) -> Option<Grab> {
+/// Grabbing the turning handle of the object `id` of `level`, if it is one, unless `point` is on the object itself:
+/// zoomed out, the handle's reach covers part of the object, which a drag there moves.
+fn turn_grab(level: &Level, level_ref: LevelRef, id: Id, point: DVec2) -> Option<Grab> {
     let object = level.objects.iter().find(|object| object.id == id)?;
+    let local =
+        DVec2::from_angle(-object.rotation.in_radians()).rotate(point - object.position.truncate());
+    let half = object.size.truncate() / 2.0;
+    if local.x.abs() <= half.x && local.y.abs() <= half.y {
+        return None;
+    }
     Some(Grab::Turn {
         level: level_ref,
         object: object.clone(),

@@ -541,7 +541,7 @@ fn fit_openings(level: &mut Level) -> usize {
 }
 
 /// Measurements' ends bound to the wall `gone` unbound, their points kept, as when a wall is removed.
-fn unbind(level: &mut Level, gone: Id) {
+pub(crate) fn unbind(level: &mut Level, gone: Id) {
     for binding in level.measurements.iter_mut().flat_map(|m| &mut m.bindings) {
         if binding.is_some_and(|b| b.element == gone) {
             *binding = None;

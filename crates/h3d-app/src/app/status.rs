@@ -122,6 +122,9 @@ impl App {
                     .to_owned(),
                 _ => "Split: tap the room's edge where the cut begins; Select or Escape to stop".to_owned(),
             },
+            Tool::Merge if self.editing.splits.forcing.is_some() => "Force merge: tap it to merge the walls \
+                anyway, straight from the far end of one to the other's; a tap in the plan tries another wall"
+                .to_owned(),
             Tool::Merge if cuttable == Some(Cuttable::Wall) => "Merge with…: tap a wall in line with the selected one, \
                 end to end, to merge it in; Select or Escape to stop"
                 .to_owned(),
@@ -146,7 +149,8 @@ impl App {
 
     /// Whether the selection is an object of the level shown.
     fn object_selected(&self) -> bool {
-        let (Some(opened), Some(id)) = (&self.opened, self.selected) else {
+        // Shown on a layer the plan shows: only then has it a handle.
+        let (Some(opened), Some(id)) = (&self.opened, self.shown_selection()) else {
             return false;
         };
         opened.shown().objects.iter().any(|object| object.id == id)

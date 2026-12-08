@@ -5,7 +5,7 @@
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
 use h3d_core::Id;
-use h3d_core::edit::{Edit, LevelRef};
+use h3d_core::edit::{Edit, EditError, LevelRef};
 use h3d_core::snap::{LENGTH_STEP, Snapped, Target};
 use h3d_core::units::Length;
 
@@ -19,6 +19,9 @@ pub(super) struct Splits {
     /// Where the cut's next point would go, or where the selected wall would be cut, as the pointer hovers or a
     /// finger aims.
     pub(super) preview: Option<Snapped>,
+    /// A merge of walls refused as out of line, apart or unlike, waiting for Force merge (lot 4y): the wall kept, the
+    /// wall tapped.
+    pub(super) forcing: Option<(Id, Id)>,
 }
 
 /// A cut through a room, being drawn: its first point on the room's outline, then those inside.
@@ -44,6 +47,7 @@ impl Splits {
     pub(super) fn end(&mut self) {
         self.cut = None;
         self.preview = None;
+        self.forcing = None;
     }
 }
 
@@ -235,7 +239,9 @@ impl App {
         };
         let shown = opened.shown();
         let hidden = shown.hidden_ids();
-        if shown.wall(keep).is_some() {
+        if let Some(kept) = shown.wall(keep) {
+            // Near a joint, a wall running the kept one's way first.
+            let way = kept.direction();
             let other = shown
                 .walls
                 .iter()
@@ -245,13 +251,54 @@ impl App {
                     let off = (point - wall.start - wall.direction() * along).length();
                     let inside = (0.0..=wall.length().in_metres()).contains(&along)
                         && off <= wall.thickness.in_metres() / 2.0 + reach;
-                    inside.then_some((off, wall.id))
+                    let askew = way.perp_dot(wall.direction()).abs() > 1f64.to_radians().sin();
+                    inside.then_some(((askew, off), wall.id))
                 })
-                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .min_by(|a, b| a.0.0.cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)))
                 .map(|(_, id)| id);
-            match other {
-                Some(other) => self.apply_split(&Edit::MergeWalls { level, keep, other }, ctx),
-                None => self.error = Some("no other wall there".to_owned()),
+            self.editing.splits.forcing = None;
+            let Some(other) = other else {
+                self.error = Some("no other wall there".to_owned());
+                return;
+            };
+            let edit = Edit::MergeWalls {
+                level,
+                keep,
+                other,
+                force: false,
+            };
+            let Some(opened) = &mut self.opened else {
+                return;
+            };
+            match opened.apply(&edit) {
+                Ok(levels) => {
+                    self.changed(ctx, &levels);
+                    self.editing.back_to_select();
+                }
+                // Out of line, apart or unlike: merged only once confirmed, if forcing would merge them (tried on a
+                // copy: too far or too askew, it says so at once).
+                Err(
+                    error @ (EditError::WallsNotInLine
+                    | EditError::ThicknessDiffers
+                    | EditError::TopsDiffer),
+                ) => {
+                    let forced = Edit::MergeWalls {
+                        level,
+                        keep,
+                        other,
+                        force: true,
+                    };
+                    let mut trial = opened.bundle.project.clone();
+                    match h3d_core::edit::History::default().apply(&mut trial, &forced) {
+                        Ok(_) => {
+                            self.editing.splits.forcing = Some((keep, other));
+                            self.error =
+                                Some(format!("{error}: tap Force merge to merge them anyway"));
+                        }
+                        Err(refused) => self.error = Some(refused.to_string()),
+                    }
+                }
+                Err(error) => self.error = Some(error.to_string()),
             }
             return;
         }
@@ -265,6 +312,25 @@ impl App {
             Some(other) => self.apply_split(&Edit::MergeRooms { level, keep, other }, ctx),
             None => self.error = Some("no other room there".to_owned()),
         }
+    }
+
+    /// Force merge tapped: the walls waiting for it merged anyway, straight from the far end of one to the other's.
+    pub(super) fn force_merge(&mut self, ctx: &egui::Context) {
+        let (Some((keep, other)), Some(opened)) =
+            (self.editing.splits.forcing.take(), &self.opened)
+        else {
+            return;
+        };
+        let Some(level) = LevelRef::holding(&opened.bundle.project, keep) else {
+            return;
+        };
+        let edit = Edit::MergeWalls {
+            level,
+            keep,
+            other,
+            force: true,
+        };
+        self.apply_split(&edit, ctx);
     }
 
     /// Applies a cut or a merge, the selection then the element kept, the tool done: back to Select. Or says why it

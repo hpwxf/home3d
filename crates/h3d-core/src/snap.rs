@@ -358,7 +358,9 @@ pub fn against_walls(
     let axes = [(along, half.x), (along.perp(), half.y)];
     let mut shift = DVec2::ZERO;
     for &(axis, extent) in &axes {
-        let mut nearest: Option<f64> = None;
+        // On each side of the box along `axis`, the face within reach it would meet first: of walls in line but of
+        // two thicknesses, the one standing out, so that the box goes into neither.
+        let mut tightest = [None::<f64>; 2];
         for wall in level.walls.iter().filter(|wall| !except.contains(&wall.id)) {
             let direction = wall.direction();
             // A face facing a side of the box along `axis` runs across it.
@@ -375,7 +377,7 @@ pub fn against_walls(
             if middle + spread <= 0.0 || middle - spread >= length {
                 continue;
             }
-            for side in [1.0, -1.0] {
+            for (slot, side) in [(0, 1.0), (1, -1.0)] {
                 let outward = axis * side;
                 // The face looking back at the box's side.
                 let normal = direction.perp();
@@ -386,11 +388,17 @@ pub fn against_walls(
                 };
                 let face = wall.start + face_normal * (wall.thickness.in_metres() / 2.0);
                 let gap = (face - centre).dot(outward) - extent;
-                if gap.abs() <= reach && nearest.is_none_or(|best: f64| gap.abs() < best.abs()) {
-                    nearest = Some(gap * side);
+                if gap.abs() <= reach {
+                    tightest[slot] = Some(tightest[slot].map_or(gap, |other: f64| other.min(gap)));
                 }
             }
         }
+        // Of both sides, the nearer.
+        let nearest = [(tightest[0], 1.0), (tightest[1], -1.0)]
+            .into_iter()
+            .filter_map(|(gap, side)| gap.map(|gap| (gap, side)))
+            .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+            .map(|(gap, side)| gap * side);
         if let Some(by) = nearest {
             shift += axis * by;
         }
@@ -627,6 +635,23 @@ mod tests {
             (shift - DVec2::new(-0.025, -0.025)).length() < 1e-12,
             "{shift}"
         );
+        // Outside the house, 3 cm from the west wall's outer face (x = -0.125): slid onto it.
+        let shift = against_walls(level, DVec2::new(-0.955, 3.0), half, Angle::ZERO, 0.1, &[]);
+        assert!((shift - DVec2::new(0.03, 0.0)).length() < 1e-12, "{shift}");
+        // 4 cm into the wall: pushed back out, onto its face.
+        let shift = against_walls(level, DVec2::new(0.885, 3.0), half, Angle::ZERO, 0.1, &[]);
+        assert!((shift - DVec2::new(0.04, 0.0)).length() < 1e-12, "{shift}");
+        // The west wall left out (hidden): nowhere to go.
+        let west = level.walls[3].id;
+        let shift = against_walls(
+            level,
+            DVec2::new(0.975, 3.0),
+            half,
+            Angle::ZERO,
+            0.1,
+            &[west],
+        );
+        assert_eq!(shift, DVec2::ZERO);
         // Turned 10°: no face parallel to it.
         let shift = against_walls(
             level,
@@ -637,5 +662,29 @@ mod tests {
             &[],
         );
         assert_eq!(shift, DVec2::ZERO);
+    }
+
+    #[test]
+    fn a_box_against_walls_in_line_of_two_thicknesses_goes_into_neither() {
+        use crate::model::{Wall, WallMaterials};
+        use crate::units::Angle;
+        let wall = |n: u128, start: [f64; 2], end: [f64; 2], thickness: f64| Wall {
+            id: crate::id::Id::from_u128(n),
+            start: DVec2::from(start),
+            end: DVec2::from(end),
+            thickness: crate::units::Length::metres(thickness),
+            height_start: crate::units::Length::metres(2.5),
+            height_end: crate::units::Length::metres(2.5),
+            materials: WallMaterials::default(),
+        };
+        let mut level = sample::house().storeys[0].level.clone();
+        level.walls = vec![
+            wall(1, [0.0, 0.0], [2.0, 0.0], 0.2),
+            wall(2, [2.0, 0.0], [5.0, 0.0], 0.3),
+        ];
+        // Straddling x = 2, its south side at y = 0.12: on the thicker wall's face (y = 0.15), not the thinner's.
+        let half = DVec2::new(0.5, 0.3);
+        let shift = against_walls(&level, DVec2::new(2.0, 0.42), half, Angle::ZERO, 0.1, &[]);
+        assert!((shift - DVec2::new(0.0, 0.03)).length() < 1e-12, "{shift}");
     }
 }

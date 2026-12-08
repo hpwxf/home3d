@@ -175,6 +175,8 @@ pub enum Edit {
     },
     /// Merges the wall `other` of `level` into `keep` (lot 4x): two walls in line, end to end, of one thickness,
     /// made one from the far end of each, `keep`'s identifier kept, `other`'s openings and bindings moved onto it.
+    /// Forced (lot 4y), walls out of line or of two thicknesses are merged too, straight from far end to far end,
+    /// `keep`'s thickness kept, within [`FORCED_MERGE_REACH`] and [`FORCED_MERGE_TURN`].
     MergeWalls {
         /// The level.
         level: LevelRef,
@@ -182,6 +184,8 @@ pub enum Edit {
         keep: Id,
         /// The wall merged into it.
         other: Id,
+        /// Whether walls out of line, apart or of two thicknesses are merged anyway, the user having confirmed it.
+        force: bool,
     },
     /// Marks the element `id` of `level` hidden, or shown again (journal/D-005, R-new-hidden): an edit, undone as
     /// any other.
@@ -279,6 +283,17 @@ pub enum EditError {
     /// Two walls to merge of different thicknesses.
     #[error("the walls must be the same thickness to be merged")]
     ThicknessDiffers,
+    /// Two walls to merge whose tops do not run on in one line at their joint.
+    #[error("the walls' tops differ where they meet")]
+    TopsDiffer,
+    /// Two walls to merge running opposite ways, each with a door or a window drawn by a mesh, which would turn round.
+    #[error(
+        "each wall holds a door or a window drawn by a mesh, and they run opposite ways: one would turn round"
+    )]
+    MeshWouldTurn,
+    /// Two walls to merge, even forced, too far apart or turned too far from each other.
+    #[error("the walls are too far apart or too askew to be merged, even forced")]
+    TooFarToMerge,
     /// A wall merged with itself.
     #[error("a wall cannot be merged with itself")]
     SameWall,
@@ -402,7 +417,9 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         Edit::SplitWall { wall, at, new, .. } => split_wall(level, *wall, *at, *new),
         Edit::SplitRoom { room, cut, new, .. } => split_room(level, *room, cut, *new),
         Edit::MergeRooms { keep, other, .. } => merge_rooms(level, *keep, *other),
-        Edit::MergeWalls { keep, other, .. } => merge_walls(level, *keep, *other),
+        Edit::MergeWalls {
+            keep, other, force, ..
+        } => merge_walls(level, *keep, *other, *force),
         Edit::SetHidden { id, hidden, .. } => {
             if !level.ids().any(|held| held == *id) {
                 return Err(EditError::NoElement(*id));
@@ -891,9 +908,56 @@ fn with_corners_on(outline: &[DVec2], others: &[DVec2]) -> Vec<DVec2> {
     points
 }
 
-/// Merges the wall `other` of `level` into `keep` ([`Edit::MergeWalls`]).
-fn merge_walls(level: &mut Level, keep: Id, other: Id) -> Result<String, EditError> {
-    // In line and end to end, within a centimetre; one thickness, within a millimetre.
+/// The openings of the walls `were`, as they were, moved onto `merged`, where they are in plan, turned where their
+/// wall changed way.
+fn rehome(level: &mut Level, were: &[Wall], merged: &Wall) {
+    let along = merged.direction();
+    for opening in &mut level.openings {
+        let Some(was) = were.iter().find(|wall| wall.id == opening.wall) else {
+            continue;
+        };
+        opening.wall = merged.id;
+        // Unmoved where its wall's start and way did not change: no rounding of what stays.
+        if was.start == merged.start && was.direction() == along {
+            continue;
+        }
+        let at = was.start + was.direction() * opening.position.in_metres();
+        opening.position = Length::metres((at - merged.start).dot(along));
+        if was.direction().dot(along) < 0.0 {
+            crate::cleanup::turn(opening);
+        }
+    }
+}
+
+/// How far apart the nearest ends of two walls may be for a forced merge to join them (metres).
+pub const FORCED_MERGE_REACH: f64 = 1.0;
+
+/// How far two walls may turn from each other for a forced merge to join them, in degrees.
+pub const FORCED_MERGE_TURN: f64 = 45.0;
+
+/// Whether `second` goes on from `first` in line, end to end, within `slack` (metres) across and along, and a degree.
+fn runs_on(first: &Wall, second: &Wall, slack: f64) -> bool {
+    let direction = first.direction();
+    let across = |point: DVec2| (point - first.start).perp_dot(direction).abs();
+    let along = |point: DVec2| (point - first.start).dot(direction);
+    let (low, high) = (
+        along(second.start).min(along(second.end)),
+        along(second.start).max(along(second.end)),
+    );
+    direction.perp_dot(second.direction()).abs() <= 1f64.to_radians().sin()
+        && across(second.start) <= slack
+        && across(second.end) <= slack
+        && ((low - first.length().in_metres()).abs() <= slack || high.abs() <= slack)
+}
+
+/// Merges the wall `other` of `level` into `keep` ([`Edit::MergeWalls`]): checked unless `force`d. The merged wall
+/// runs from the outer end of one to the outer end of the other, `keep`'s way unless only `other` holds doors or
+/// windows drawn by meshes (turned round with a wall, they would turn round in 3D); each opening of both where it was
+/// in plan, turned when its wall changed way; a dimension's end bound to `other` unbound, as when a wall is removed;
+/// `keep`'s thickness and materials.
+fn merge_walls(level: &mut Level, keep: Id, other: Id, force: bool) -> Result<String, EditError> {
+    // In line and end to end, within a centimetre; one thickness, within a millimetre; tops meeting within a
+    // centimetre.
     const IN_LINE: f64 = 0.01;
     const SAME_THICKNESS: f64 = 1e-3;
     let find = |id: Id| {
@@ -909,68 +973,74 @@ fn merge_walls(level: &mut Level, keep: Id, other: Id) -> Result<String, EditErr
     }
     let (first, second) = (level.walls[kept].clone(), level.walls[merged].clone());
     let direction = first.direction();
-    let across = |point: DVec2| (point - first.start).perp_dot(direction).abs();
-    if direction.perp_dot(second.direction()).abs() > 1f64.to_radians().sin()
-        || across(second.start) > IN_LINE
-        || across(second.end) > IN_LINE
-    {
-        return Err(EditError::WallsNotInLine);
-    }
-    let along = |point: DVec2| (point - first.start).dot(direction);
-    let (low, high) = (
-        along(second.start).min(along(second.end)),
-        along(second.start).max(along(second.end)),
-    );
-    // The second goes on past the first's end, or comes before its start.
-    let past_end = (low - first.length().in_metres()).abs() <= IN_LINE;
-    let before_start = high.abs() <= IN_LINE;
-    if !(past_end || before_start) {
-        return Err(EditError::WallsNotInLine);
-    }
-    if (first.thickness - second.thickness).in_metres().abs() > SAME_THICKNESS {
-        return Err(EditError::ThicknessDiffers);
-    }
-    // The second's end away from the joint, and its height there.
-    let start_is_far = if past_end {
-        along(second.start) > along(second.end)
-    } else {
-        along(second.start) < along(second.end)
-    };
-    let (far, far_height) = if start_is_far {
-        (second.start, second.height_start)
-    } else {
-        (second.end, second.height_end)
-    };
-    let wall = &mut level.walls[kept];
-    if past_end {
-        wall.end = far;
-        wall.height_end = far_height;
-    } else {
-        wall.start = far;
-        wall.height_start = far_height;
-    }
-    let start = wall.start;
-    // The kept wall's openings stay where they are in plan: along it, as far again as its start went back.
-    let back = Length::metres(first.start.distance(start));
-    for opening in level.openings.iter_mut().filter(|o| o.wall == keep) {
-        opening.position = opening.position + back;
-    }
-    let reversed = second.direction().dot(direction) < 0.0;
-    for opening in level.openings.iter_mut().filter(|o| o.wall == other) {
-        let at = second.start + second.direction() * opening.position.in_metres();
-        opening.wall = keep;
-        opening.position = Length::metres((at - start).dot(direction));
-        if reversed {
-            crate::cleanup::turn(opening);
+    // In line whichever is measured from: a short wall's own line, slightly turned, says little.
+    let in_line = runs_on(&first, &second, IN_LINE) || runs_on(&second, &first, IN_LINE);
+    // The joint: the nearest of their ends.
+    let ends = |wall: &Wall| [(wall.start, wall.height_start), (wall.end, wall.height_end)];
+    let (near_first, near_second) = [(0, 0), (0, 1), (1, 0), (1, 1)]
+        .into_iter()
+        .min_by(|&(a, i), &(b, j)| {
+            let gap = |k: usize, l: usize| ends(&first)[k].0.distance(ends(&second)[l].0);
+            gap(a, i).total_cmp(&gap(b, j))
+        })
+        .expect("four pairs of ends");
+    let (joint_first, joint_second) = (ends(&first)[near_first], ends(&second)[near_second]);
+    if !force {
+        if !in_line {
+            return Err(EditError::WallsNotInLine);
         }
+        if (first.thickness - second.thickness).in_metres().abs() > SAME_THICKNESS {
+            return Err(EditError::ThicknessDiffers);
+        }
+        if (joint_first.1 - joint_second.1).in_metres().abs() > IN_LINE {
+            return Err(EditError::TopsDiffer);
+        }
+    } else if joint_first.0.distance(joint_second.0) > FORCED_MERGE_REACH
+        || direction.perp_dot(second.direction()).abs() > FORCED_MERGE_TURN.to_radians().sin()
+    {
+        return Err(EditError::TooFarToMerge);
     }
-    for measurement in &mut level.measurements {
-        for binding in measurement.bindings.iter_mut().flatten() {
-            if binding.element == other {
-                binding.element = keep;
+    let meshed = |wall: Id| {
+        level
+            .openings
+            .iter()
+            .any(|o| o.wall == wall && o.filling.asset.is_some())
+    };
+    let reversed = second.direction().dot(direction) < 0.0;
+    if reversed && meshed(keep) && meshed(other) {
+        return Err(EditError::MeshWouldTurn);
+    }
+    // The outer ends: in line, the extremes along the kept wall (a wall within the other lengthens nothing); forced,
+    // the other's far end for the kept wall's end at the joint.
+    let (mut start, mut end) = (ends(&first)[0], ends(&first)[1]);
+    let along = |point: DVec2| (point - first.start).dot(direction);
+    if in_line {
+        for end_of_second in ends(&second) {
+            let at = along(end_of_second.0);
+            if at > along(end.0) {
+                end = end_of_second;
+            } else if at < along(start.0) {
+                start = end_of_second;
             }
         }
+    } else {
+        let far = ends(&second)[1 - near_second];
+        if near_first == 1 {
+            end = far;
+        } else {
+            start = far;
+        }
     }
+    // `keep`'s way, unless only the other wall has meshes and runs the other way.
+    if reversed && meshed(other) {
+        (start, end) = (end, start);
+    }
+    let wall = &mut level.walls[kept];
+    (wall.start, wall.height_start) = start;
+    (wall.end, wall.height_end) = end;
+    let merged_wall = wall.clone();
+    rehome(level, &[first, second], &merged_wall);
+    crate::cleanup::unbind(level, other);
     level.walls.remove(merged);
     Ok("merge walls".to_owned())
 }
@@ -1719,6 +1789,7 @@ mod tests {
                     level,
                     keep: north,
                     other: new,
+                    force: false,
                 },
             )
             .unwrap();
@@ -1734,6 +1805,7 @@ mod tests {
                     level,
                     keep: new,
                     other: north,
+                    force: false,
                 },
             )
             .unwrap();
@@ -1808,6 +1880,7 @@ mod tests {
                     level,
                     keep: south,
                     other: new,
+                    force: false,
                 },
             )
             .unwrap();
@@ -1830,12 +1903,319 @@ mod tests {
     }
 
     #[test]
+    fn a_merge_keeps_every_opening_where_it_is_in_plan() {
+        use crate::model::Opening;
+        // The south wall, from (0, 0) to (9, 0), with its door, cut at 4 m; the eastern part kept, the western one
+        // merged into it: the kept wall's start goes back 4 m, the door stays where it was in plan.
+        let mut house = sample::house();
+        let level = ground(&house);
+        let before = house.storeys[0].level.clone();
+        let south = before.walls[0].id;
+        let new = Id::from_u128(0xd1_0005);
+        let mut history = History::default();
+        let cut = Edit::SplitWall {
+            level,
+            wall: south,
+            at: Length::metres(4.0),
+            new,
+        };
+        history.apply(&mut house, &cut).unwrap();
+        history
+            .apply(
+                &mut house,
+                &Edit::MergeWalls {
+                    level,
+                    keep: new,
+                    other: south,
+                    force: false,
+                },
+            )
+            .unwrap();
+        let after = &house.storeys[0].level;
+        let place = |level: &crate::model::Level, opening: &Opening| {
+            let wall = level.wall(opening.wall).unwrap();
+            wall.start + wall.direction() * opening.position.in_metres()
+        };
+        let doors: Vec<&Opening> = before.openings.iter().filter(|o| o.wall == south).collect();
+        assert!(!doors.is_empty(), "the south wall holds the door");
+        for opening in doors {
+            let moved = after.openings.iter().find(|o| o.id == opening.id).unwrap();
+            assert_eq!(moved.wall, new);
+            assert!(place(after, moved).distance(place(&before, opening)) < 1e-9);
+            assert_eq!(moved.filling, opening.filling, "not turned");
+        }
+    }
+
+    #[test]
+    fn a_door_with_a_mesh_keeps_its_way_when_its_wall_is_merged() {
+        use crate::model::{AssetRef, FillingKind, Opening};
+        // As `a_wall_running_the_other_way_merges_with_its_doors_turned`, the door drawn by a mesh: the merged wall
+        // runs the door's wall's way, the door not turned; the kept wall's door, meshless, turned instead.
+        let mut house = sample::house();
+        let level = ground(&house);
+        let south = house.storeys[0].level.walls[0].id;
+        let (new, door) = (Id::from_u128(0xd1_0006), Id::from_u128(0xd1_0007));
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: south,
+                    at: Length::metres(4.0),
+                    new,
+                },
+            )
+            .unwrap();
+        let mut back = house.storeys[0].level.wall(new).unwrap().clone();
+        (back.start, back.end) = (back.end, back.start);
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Wall(back.clone()),
+                },
+            )
+            .unwrap();
+        let mut placed = Opening::new(door, &back, FillingKind::Door, Length::metres(1.5));
+        placed.filling.asset = Some(AssetRef::Library("door".to_owned()));
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Opening(placed.clone()),
+                },
+            )
+            .unwrap();
+        history
+            .apply(
+                &mut house,
+                &Edit::MergeWalls {
+                    level,
+                    keep: south,
+                    other: new,
+                    force: false,
+                },
+            )
+            .unwrap();
+        let after = &house.storeys[0].level;
+        let merged = after.wall(south).unwrap();
+        assert!(
+            merged.start.distance(glam::DVec2::new(9.0, 0.0)) < 1e-9,
+            "{merged:?}"
+        );
+        let moved = after.openings.iter().find(|o| o.id == door).unwrap();
+        assert_eq!(moved.filling, placed.filling, "the meshed door not turned");
+    }
+
+    #[test]
+    fn walls_with_meshes_running_opposite_ways_are_not_merged() {
+        use crate::model::{AssetRef, FillingKind, Opening};
+        // The south wall cut at 4 m, its eastern part drawn back, a door with a mesh on each part.
+        let mut house = sample::house();
+        let level = ground(&house);
+        let south = house.storeys[0].level.walls[0].id;
+        let (new, door) = (Id::from_u128(0xd1_0006), Id::from_u128(0xd1_0007));
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: south,
+                    at: Length::metres(4.0),
+                    new,
+                },
+            )
+            .unwrap();
+        let mut back = house.storeys[0].level.wall(new).unwrap().clone();
+        (back.start, back.end) = (back.end, back.start);
+        let mut placed = Opening::new(door, &back, FillingKind::Door, Length::metres(1.5));
+        placed.filling.asset = Some(AssetRef::Library("door".to_owned()));
+        let mut house = sample::house();
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: south,
+                    at: Length::metres(4.0),
+                    new,
+                },
+            )
+            .unwrap();
+        for opening in &mut house.storeys[0].level.openings {
+            if opening.wall == south {
+                opening.filling.asset = Some(AssetRef::Library("door".to_owned()));
+            }
+        }
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Wall(back.clone()),
+                },
+            )
+            .unwrap();
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Opening(placed.clone()),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            history.apply(
+                &mut house,
+                &Edit::MergeWalls {
+                    level,
+                    keep: south,
+                    other: new,
+                    force: true
+                }
+            ),
+            Err(EditError::MeshWouldTurn)
+        );
+    }
+
+    #[test]
+    fn walls_out_of_line_merge_only_when_forced() {
+        use crate::model::Wall;
+        let mut house = sample::house();
+        let level = ground(&house);
+        let north = house.storeys[0].level.walls[2].id;
+        let new = Id::from_u128(0xd1_0008);
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: north,
+                    at: Length::metres(5.0),
+                    new,
+                },
+            )
+            .unwrap();
+        // The western part's far end 5 cm off the line.
+        let part = house.storeys[0].level.wall(new).unwrap().clone();
+        let skewed = Wall {
+            end: part.end + glam::DVec2::new(0.0, 0.05),
+            ..part.clone()
+        };
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Wall(skewed.clone()),
+                },
+            )
+            .unwrap();
+        let merge = |house: &mut Project, keep: Id, other: Id, force: bool| {
+            History::default().apply(
+                house,
+                &Edit::MergeWalls {
+                    level,
+                    keep,
+                    other,
+                    force,
+                },
+            )
+        };
+        assert_eq!(
+            merge(&mut house.clone(), north, new, false),
+            Err(EditError::WallsNotInLine)
+        );
+        let mut forced = house.clone();
+        merge(&mut forced, north, new, true).unwrap();
+        let merged = forced.storeys[0].level.wall(north).unwrap();
+        assert!(merged.end.distance(skewed.end) < 1e-9, "{merged:?}");
+        // In line, but its top lower where they meet: refused, unless forced.
+        let low = Wall {
+            height_start: Length::metres(2.0),
+            ..part
+        };
+        let mut stepped = house.clone();
+        History::default()
+            .apply(
+                &mut stepped,
+                &Edit::Put {
+                    level,
+                    element: Element::Wall(low),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            merge(&mut stepped.clone(), north, new, false),
+            Err(EditError::TopsDiffer)
+        );
+        merge(&mut stepped, north, new, true).unwrap();
+        // Forced or not, the south wall with the north one (7 m apart), or with the east one (a quarter turn): no.
+        let walls: Vec<Id> = house.storeys[0].level.walls.iter().map(|w| w.id).collect();
+        assert_eq!(
+            merge(&mut house.clone(), walls[0], north, true),
+            Err(EditError::TooFarToMerge)
+        );
+        assert_eq!(
+            merge(&mut house.clone(), walls[0], walls[1], true),
+            Err(EditError::TooFarToMerge)
+        );
+    }
+
+    #[test]
+    fn walls_in_line_merge_whichever_is_kept() {
+        use crate::model::{Wall, WallMaterials};
+        // A short wall turned half a degree, then a long one on from it along its end's line: in line measured from
+        // the long one, though not from the short one's.
+        let wall = |n: u128, start: [f64; 2], end: [f64; 2]| Wall {
+            id: Id::from_u128(n),
+            start: DVec2::from(start),
+            end: DVec2::from(end),
+            thickness: Length::metres(0.1),
+            height_start: Length::metres(2.5),
+            height_end: Length::metres(2.5),
+            materials: WallMaterials::default(),
+        };
+        let tilt = 0.5 * 0.5f64.to_radians().tan();
+        let (short, long) = (0xd2_0001, 0xd2_0002);
+        for (keep, other) in [(short, long), (long, short)] {
+            let mut house = sample::house();
+            let level = ground(&house);
+            let walls = &mut house.storeys[0].level.walls;
+            walls.push(wall(short, [2.0, -2.0], [2.5, -2.0 + tilt]));
+            walls.push(wall(long, [2.5, -2.0 + tilt], [12.5, -2.0 + tilt]));
+            let edit = Edit::MergeWalls {
+                level,
+                keep: Id::from_u128(keep),
+                other: Id::from_u128(other),
+                force: false,
+            };
+            History::default().apply(&mut house, &edit).unwrap();
+        }
+    }
+
+    #[test]
     fn walls_not_in_line_end_to_end_or_alike_are_not_merged() {
         let mut house = sample::house();
         let level = ground(&house);
         let walls: Vec<Id> = house.storeys[0].level.walls.iter().map(|w| w.id).collect();
         let merge = |house: &mut Project, keep: Id, other: Id| {
-            History::default().apply(house, &Edit::MergeWalls { level, keep, other })
+            History::default().apply(
+                house,
+                &Edit::MergeWalls {
+                    level,
+                    keep,
+                    other,
+                    force: false,
+                },
+            )
         };
         // The south and east walls meet at a corner; the south and north ones are parallel, 7 m apart.
         assert_eq!(

@@ -4895,6 +4895,49 @@ fn an_object_dragged_keeps_its_height() {
     harness.get_by_label("Undo").click();
     harness.run();
     assert_eq!(ground_object(&harness, table().id), table());
+    // Selected and zoomed out, the turning handle's reach covering its front: a drag on it still moves it.
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    let scale = |harness: &Harness<'static, App>| {
+        harness.state().plan_to_screen([1.0, 0.0]).unwrap().x
+            - harness.state().plan_to_screen([0.0, 0.0]).unwrap().x
+    };
+    for _ in 0..20 {
+        if 8.0 / scale(&harness) >= 0.45 {
+            break;
+        }
+        let over = harness.state().plan_to_screen([3.0, 3.0]).unwrap();
+        harness.hover_at(over);
+        harness.run();
+        harness.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -200.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+    assert!(
+        8.0 / scale(&harness) >= 0.45,
+        "zoomed out enough: {}",
+        scale(&harness)
+    );
+    drag_in_plan(&mut harness, [3.0, 3.4], [4.0, 3.9]);
+    let moved = ground_object(&harness, table().id);
+    assert_eq!(moved.rotation, table().rotation);
+    assert!(
+        moved
+            .position
+            .truncate()
+            .distance(glam::DVec2::new(4.0, 3.5))
+            < 0.1,
+        "{moved:?}"
+    );
+    // Deleted, as any element.
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    assert_eq!(ground_level(&harness).objects, Vec::new());
 }
 
 #[test]
@@ -4986,9 +5029,9 @@ fn merge_with_joins_a_wall_in_line() {
     harness.get_by_label("Merge with…").click();
     harness.run();
     harness.get_by_label_contains("tap a wall in line with the selected one");
-    // The south wall, parallel and far: refused, saying why, the tool kept.
+    // The south wall, parallel and 7 m away: refused even forced, saying why, the tool kept.
     tap_model(&mut harness, [4.5, 0.0]);
-    harness.get_by_label_contains("must be in line and end to end");
+    harness.get_by_label_contains("too far apart or too askew");
     assert_eq!(ground_walls(&harness).len(), walls);
     tap_model(&mut harness, [2.0, 7.0]);
     let after = ground_walls(&harness);
@@ -5003,4 +5046,56 @@ fn merge_with_joins_a_wall_in_line() {
     harness.get_by_label("Undo").click();
     harness.run();
     assert_eq!(ground_walls(&harness).len(), walls);
+}
+
+#[test]
+fn a_merge_of_walls_out_of_line_asks_to_be_forced() {
+    // The sample's north wall, from (9, 7) to (0, 7), drawn as two walls: to (4, 7), then on to (0, 7.05), 5 cm off.
+    let mut bundle = h3d_core::sample::bundle();
+    let walls = &mut bundle.project.storeys[0].level.walls;
+    let north = walls[2].id;
+    let mut west = walls[2].clone();
+    west.id = h3d_core::Id::from_u128(0xd3_0001);
+    (west.start, west.end) = (glam::DVec2::new(4.0, 7.0), glam::DVec2::new(0.0, 7.05));
+    walls[2].end = glam::DVec2::new(4.0, 7.0);
+    walls.push(west.clone());
+    let picked = PickedFile {
+        name: "skewed.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    let count = ground_walls(&harness).len();
+    harness.state_mut().select(Some(north));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 7.03]);
+    // Not merged: why, and Merge with… now Force merge.
+    assert_eq!(ground_walls(&harness).len(), count);
+    harness.get_by_label_contains("tap Force merge to merge them anyway");
+    harness.get_by_label("Force merge").click();
+    harness.run();
+    let after = ground_walls(&harness);
+    assert_eq!(after.len(), count - 1);
+    let merged = after.iter().find(|wall| wall.id == north).unwrap();
+    assert!(merged.end.distance(west.end) < 1e-9, "{merged:?}");
+    assert!(harness.query_by_label("Force merge").is_none());
+    // Asked again, then another tap in the plan: the confirmation forgotten.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    harness.state_mut().select(Some(north));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 7.03]);
+    harness.get_by_label("Force merge");
+    tap_model(&mut harness, [4.5, 0.0]);
+    assert!(harness.query_by_label("Force merge").is_none());
+    // The south wall, 7 m away, is not offered: too far even forced.
+    harness.get_by_label_contains("too far apart or too askew");
 }

@@ -37,11 +37,22 @@ fn holding(project: &h3d_core::model::Project, id: Id) -> Option<(LevelRef, Obje
 pub(super) fn turned(level: LevelRef, object: &Object, point: DVec2) -> Edit {
     let towards = point - object.position.truncate();
     let step = h3d_core::snap::ANGLE_STEP.in_radians();
-    let turned = towards.y.atan2(towards.x) - std::f64::consts::FRAC_PI_2;
+    // On the object's middle, no direction: as it was.
+    let rotation = if towards.length() < 1e-6 {
+        object.rotation
+    } else {
+        let turned = towards.y.atan2(towards.x) - std::f64::consts::FRAC_PI_2;
+        // From -180° to 180°, as the field shows it.
+        let snapped = (turned / step).round() * step;
+        Angle::radians(
+            (snapped + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+                - std::f64::consts::PI,
+        )
+    };
     Edit::Put {
         level,
         element: Element::Object(Object {
-            rotation: Angle::radians((turned / step).round() * step),
+            rotation,
             ..object.clone()
         }),
     }
@@ -86,15 +97,19 @@ impl App {
         egui::Grid::new(("object angle", id)).show(ui, |ui| {
             let label = ui.label("Angle (°)");
             let mut value = degrees;
+            // One field per object, whatever the lines above it.
             let response = ui
-                .add(
-                    egui::DragValue::new(&mut value)
-                        .speed(1.0)
-                        .range(-360.0..=360.0)
-                        .clamp_existing_to_range(false)
-                        .update_while_editing(false)
-                        .max_decimals(1),
-                )
+                .push_id(("object angle", id), |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut value)
+                            .speed(1.0)
+                            .range(-360.0..=360.0)
+                            .clamp_existing_to_range(false)
+                            .update_while_editing(false)
+                            .max_decimals(1),
+                    )
+                })
+                .inner
                 .labelled_by(label.id);
             if (value - degrees).abs() > 1e-9 || response.drag_stopped() {
                 turned = Some(Touched {
