@@ -299,7 +299,7 @@ fn add_label(ui: &egui::Ui) -> f32 {
 
 /// The width of the edit mode's header, its triangle with it (points).
 fn header_width(ui: &egui::Ui) -> f32 {
-    text_width(ui, "Edit mode", &egui::TextStyle::Button) + 22.0
+    text_width(ui, "Edit mode", &egui::TextStyle::Body) + 22.0
 }
 
 /// The band along the top of a plan view `width` points wide that the edit mode's panel takes unfolded, its offset
@@ -311,7 +311,7 @@ pub(super) fn tools_band(ui: &egui::Ui, width: f32) -> f32 {
     let room = if stacked {
         inner
     } else {
-        inner - header_width(ui) - HEADER_GAP
+        inner - header_width(ui) - HEADER_GAP - ui.spacing().item_spacing.x
     };
     let adding = ADDING.map(|(_, name)| name);
     let rows = lines(ui, &SELECTING, room, 0.0).len()
@@ -349,7 +349,7 @@ fn lines(ui: &egui::Ui, names: &[&str], room: f32, first: f32) -> Vec<std::ops::
     let mut lines = Vec::new();
     let (mut start, mut used) = (0, first);
     for (index, name) in names.iter().enumerate() {
-        let width = text_width(ui, name, &egui::TextStyle::Button) + padding;
+        let width = text_width(ui, name, &egui::TextStyle::Body) + padding;
         if index > start && used + width > room {
             lines.push(start..index);
             (start, used) = (index, first);
@@ -414,7 +414,8 @@ impl App {
                         if self.editing.on {
                             // A separator in a row would run down the whole view, and the panel with it.
                             ui.add_space(HEADER_GAP);
-                            let room = inner - header.width() - HEADER_GAP;
+                            let room =
+                                inner - header.width() - HEADER_GAP - ui.spacing().item_spacing.x;
                             column(ui, |ui| self.tool_rows(ui, cuttable, room));
                         }
                     });
@@ -429,7 +430,7 @@ impl App {
         let on = self.editing.on;
         let galley = ui.painter().layout_no_wrap(
             "Edit mode".to_owned(),
-            egui::TextStyle::Button.resolve(ui.style()),
+            egui::TextStyle::Body.resolve(ui.style()),
             // Coloured as the header is hovered, pressed or focused, when painted.
             Color32::PLACEHOLDER,
         );
@@ -1157,7 +1158,7 @@ impl App {
     }
 
     /// Records the drag under way, if any, as one edit.
-    fn end_gesture(&mut self, ctx: &egui::Context) {
+    pub(super) fn end_gesture(&mut self, ctx: &egui::Context) {
         self.editing.grab = None;
         self.editing.snapped = None;
         let Some(opened) = &mut self.opened else {

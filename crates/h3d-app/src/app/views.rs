@@ -40,10 +40,19 @@ impl Default for Views {
 /// The least share of the room either view keeps when both are shown.
 const LEAST: f32 = 0.15;
 
+/// The least width, or height, either view keeps when both are shown and the room allows: the plan's edit mode's
+/// tools on their narrowest lines (points).
+const LEAST_POINTS: f32 = 200.0;
+
 /// The divider's width, which a finger can take (points).
 const DIVIDER: f32 = 10.0;
 
 impl App {
+    /// Whether the plan is shown.
+    pub(super) fn plan_shown(&self) -> bool {
+        self.views.shown != Shown::ThreeD
+    }
+
     /// Where the 3D view and the plan were drawn last, if they were shown: for the tests, as the user sees them.
     #[must_use]
     pub fn view_rects(&self) -> [Option<Rect>; 2] {
@@ -66,18 +75,25 @@ impl App {
     /// The views chosen, in `area`; with both, the divider between them, dragged to share the room.
     pub(super) fn show_views(&mut self, ui: &mut egui::Ui, area: Rect) {
         let across = area.width() >= area.height();
+        let length = if across { area.width() } else { area.height() };
+        let split = clamp_share(self.views.split, length);
         let (three_d, plan) = match self.views.shown {
             Shown::ThreeD => (Some(area), None),
             Shown::Plan => (None, Some(area)),
             Shown::Both if across => {
-                let (first, second) = area.split_left_right_at_fraction(self.views.split);
+                let (first, second) = area.split_left_right_at_fraction(split);
                 (Some(first), Some(second))
             }
             Shown::Both => {
-                let (first, second) = area.split_top_bottom_at_fraction(self.views.split);
+                let (first, second) = area.split_top_bottom_at_fraction(split);
                 (Some(first), Some(second))
             }
         };
+        // The plan hidden, a gesture in it ends: its keys (Escape, Backspace) are read there alone.
+        if plan.is_none() && self.views.rects[1].is_some() {
+            self.end_gesture(ui.ctx());
+            self.editing.forget_gesture();
+        }
         self.views.rects = [three_d, plan];
         if let Some(rect) = three_d {
             self.view_3d(ui, rect);
@@ -114,15 +130,18 @@ impl App {
                 egui::CursorIcon::ResizeVertical
             });
         }
+        // A press that closed a menu moves nothing; nor does a tap, which only a drag's motion tells from a drag.
         if response.dragged()
+            && !self.taken.press
+            && response.drag_delta() != egui::Vec2::ZERO
             && let Some(pointer) = response.interact_pointer_pos()
         {
-            let share = if across {
-                (pointer.x - area.left()) / area.width()
+            let (share, length) = if across {
+                ((pointer.x - area.left()) / area.width(), area.width())
             } else {
-                (pointer.y - area.top()) / area.height()
+                ((pointer.y - area.top()) / area.height(), area.height())
             };
-            self.views.split = share.clamp(LEAST, 1.0 - LEAST);
+            self.views.split = clamp_share(share, length);
         }
         let visuals = ui.style().interact(&response);
         let line = if across {
@@ -138,6 +157,13 @@ impl App {
         ui.painter()
             .line_segment(line, Stroke::new(width, visuals.fg_stroke.color));
     }
+}
+
+/// `share` of a room `length` points long, each view keeping [`LEAST`] of it, and [`LEAST_POINTS`] where the room
+/// allows.
+fn clamp_share(share: f32, length: f32) -> f32 {
+    let least = LEAST.max(LEAST_POINTS / length.max(1.0)).min(0.5);
+    share.clamp(least, 1.0 - least)
 }
 
 /// An icon button of the menu bar, chosen when `selected`, named `label` for accessibility and on hover.

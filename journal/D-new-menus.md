@@ -87,14 +87,17 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
   pointing the way the tools open, turns the mode on and unfolds the tools to its right, or off and folds them; the
   panel takes the taps between its tools. The tools in two rows beside the header: **Select**, Split and Merge with…;
   under them **Add**, Wall, Door, Window, Opening, Room, Slab opening, Floor; each row going on to more lines, a name
-  never cut, where the plan is narrow, and the header over them where it is narrower than 360 points. The plan, when
+  never cut, where the plan is narrow, and the header over them in a plan narrower than about 390 points. The plan, when
   fitted, keeps the house clear of a band along its top as high as the panel unfolded at that width, folded or not:
   it never moves for the panel. The Edit menu keeps the name Edit.
 * **The views** ([R3](#r3)), chosen by three icons on the menu bar after Undo and Redo, drawn by hand (a cube, a
   floor plan, both halves), named for accessibility and on hover: the 3D view alone, the plan alone, or both, the 3D
   view first (left, or above in a window higher than wide), a divider between them dragged to share the room, each
-  keeping 15 % at least (`app/views.rs`). The plan hidden, its edit mode's panel goes with it; the choice holds for
-  the session.
+  keeping 15 % at least, and 200 points where the room allows (the edit mode's tools on their narrowest lines); a
+  tap on the divider, or a press that closes a menu, moves nothing (`app/views.rs`). The plan hidden, its edit mode's
+  panel goes with it, and a gesture under way in it ends (its keys are read there alone); the status bar then speaks
+  of the 3D view. The choice holds for the session. A plan too short to leave a third of its height under the
+  panel's band is fitted whole, under the panel or not.
 * **A status bar** along the window's bottom, under the side panel too ([R1](#r1)), one line of a fixed height: first
   the news of the last action ([R2](#r2)): a report (the cleanup's, a save's) and why an edit or an opening was refused,
   in the error's colour, until the next edit, another project, or (a refusal) another tool; at most three fifths of
@@ -129,7 +132,7 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
 * **A panel floating and opening sideways rather than a column beside the plan** ([R1](#r1)). The user's choice, at 4u,
   having tried the column: the plan keeps its width and does not move when the mode is turned on; opening sideways,
   the panel is a strip of the plan's top rather than its west side, and the plan pans from under it.
-* **Two rows beside the header rather than groups side by side** ([R1](#r1)). The user's request at 4w: four rows left
+* **Two rows beside the header rather than groups side by side** ([R1](#r1)). The user's request at 4u: four rows left
   the space under the header empty; two rows make the panel as low as the tools allow, and lines are cut by measure
   rather than by egui's wrapping layout, which stretches to the view's height and would take its taps.
 * **The house fitted clear of the panel rather than under it** ([R1](#r1)). Fitted, a house fills the plan up to its
@@ -145,11 +148,14 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
 
 ## 5. What would change our mind
 
+* The divider (10 points) or the view icons (26 by 18) too fine for a finger on the iPad: wider ones.
+* The iPad's narrowest split view (a third of the screen, the side panel leaving the plan some 80 points): the tools
+  run past it; the plan alone, or a side panel that folds.
 * Switching menus by touch proving slow: egui closes an open menu on a tap elsewhere without opening the one tapped,
   so two taps go from one menu to another.
 * The level shown needing to change often enough that two taps are too many: a selector of its own would come back.
 * Windows piling up on the iPad's screen: they would become panels or tabs.
-* The tools over a narrow plan (the iPad's split view) hiding too much of it: icons rather than names.
+* The tools over a narrow plan hiding too much of it: icons rather than names.
 
 ## Revisions
 
@@ -161,7 +167,7 @@ state, the tool's settings and the selection; the settings in a modal window; th
 the import's report in windows.
 
 <a id="r1"></a>
-### R1 — 2026-12-08
+### R1 — 2026-12-09
 
 Lots 4r, 4u and 4w, at the user's requests: the edit mode a panel whose header unfolds its tools, in two groups
 (Select, Split and Merge with…; Add), floating over the plan and opening sideways in two rows, the house fitted clear

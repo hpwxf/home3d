@@ -87,6 +87,10 @@ impl App {
         if self.opened.is_none() {
             return "Open a project from the File menu, or the sample house".to_owned();
         }
+        if !self.plan_shown() {
+            return "3D view: drag to turn, two fingers or a right drag to pan, pinch or scroll to zoom; tap to select"
+                .to_owned();
+        }
         if !self.editing.on {
             return "In the plan, tap to select, drag to pan, pinch or scroll to zoom; Edit mode to change it"
                 .to_owned();

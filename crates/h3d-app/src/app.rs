@@ -1099,6 +1099,8 @@ impl App {
 
     fn view_plan(&mut self, ui: &mut egui::Ui, rect: Rect) {
         if rect.width() < 50.0 {
+            // Not drawn: no point of the model is found on screen.
+            self.plan_rect = None;
             return;
         }
         let bounds = self.plans().and_then(|plans| plans.level.bounds());

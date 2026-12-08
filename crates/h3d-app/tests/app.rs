@@ -4545,7 +4545,7 @@ fn split_stays_greyed_for_a_wall_the_plan_does_not_show() {
 
 #[test]
 fn a_narrow_plan_keeps_the_tools_over_it() {
-    // The views stacked, the plan 180 points wide, narrower than the iPad's split view: every tool within the plan, its name
+    // The views stacked, the plan 180 points wide: every tool within the plan, its name
     // on one line, Add's tools on two lines.
     let mut harness = editing_the_sample();
     harness.set_size(egui::vec2(420.0, 900.0));
@@ -4752,7 +4752,7 @@ fn the_divider_between_the_views_moves_and_stops_short() {
         (narrower.width() - (plan.width() - 200.0)).abs() < 2.0,
         "{narrower:?}"
     );
-    // Far past the plan: the plan keeps a sixth of the room at least.
+    // Far past the plan: the plan keeps 15 % of the room at least.
     drag(&mut harness, 2000.0);
     let [_, least] = harness.state().view_rects().map(Option::unwrap);
     let room = three_d.width() + plan.width();
@@ -4760,4 +4760,80 @@ fn the_divider_between_the_views_moves_and_stops_short() {
         least.width() >= room * 0.15 - 1.0 && least.width() < room * 0.2,
         "{least:?}"
     );
+}
+
+#[test]
+fn hiding_the_plan_ends_its_gesture() {
+    // A chain of walls under way, then the plan hidden: the keys are no longer the chain's, Delete deletes.
+    let mut harness = drawing_walls();
+    let walls = ground_walls(&harness).len();
+    tap_model(&mut harness, [1.0, 2.0]);
+    harness.get_by_label("3D view").click();
+    harness.run();
+    harness.state_mut().select(Some(ground_wall(1)));
+    harness.run();
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), walls - 1);
+    // With the 3D view alone, the status bar speaks of it.
+    harness.get_by_label_contains("3D view: drag to turn");
+}
+
+#[test]
+fn the_plan_keeps_room_for_its_tools_and_the_divider_stacks() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.set_size(egui::vec2(1000.0, 700.0));
+    harness.run();
+    let drag = |harness: &mut Harness<'static, App>, by: egui::Vec2| {
+        let [three_d, plan] = harness.state().view_rects().map(Option::unwrap);
+        let start = if plan.left() > three_d.right() - 1.0 {
+            three_d.right_center()
+        } else {
+            three_d.center_bottom()
+        };
+        harness.hover_at(start);
+        harness.run();
+        harness.drag_at(start);
+        harness.run();
+        for step in [0.25, 0.5, 0.75, 1.0] {
+            harness.hover_at(start + by * step);
+            harness.run();
+        }
+        harness.drop_at(start + by);
+        harness.run();
+    };
+    // Far right: the plan keeps 200 points, room for the edit mode's tools.
+    drag(&mut harness, egui::vec2(2000.0, 0.0));
+    let [_, plan] = harness.state().view_rects().map(Option::unwrap);
+    assert!(plan.width() >= 200.0 - 1.0, "{plan:?}");
+    // A tap on the divider moves nothing.
+    let [three_d, _] = harness.state().view_rects().map(Option::unwrap);
+    tap(&mut harness, three_d.right_center() + egui::vec2(3.0, 0.0));
+    assert_eq!(harness.state().view_rects()[0], Some(three_d));
+    // Stacked, the divider moves up and down, and the plan, short under its tools' band, still shows the house.
+    harness.set_size(egui::vec2(800.0, 900.0));
+    harness.run();
+    drag(&mut harness, egui::vec2(0.0, -2000.0));
+    let [above, _] = harness.state().view_rects().map(Option::unwrap);
+    assert!(
+        above.height() >= 200.0 - 1.0 && above.height() < 260.0,
+        "{above:?}"
+    );
+    drag(&mut harness, egui::vec2(0.0, 2000.0));
+    let [lower, plan] = harness.state().view_rects().map(Option::unwrap);
+    assert!(
+        lower.height() > above.height() + 100.0,
+        "{above:?} {lower:?}"
+    );
+    assert!(plan.height() >= 200.0 - 1.0, "{plan:?}");
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Reset views").click();
+    harness.run();
+    for corner in [[0.0, 0.0], [9.0, 7.0]] {
+        let at = harness.state().plan_to_screen(corner).unwrap();
+        assert!(plan.contains(at), "{corner:?} at {at:?} in {plan:?}");
+    }
 }

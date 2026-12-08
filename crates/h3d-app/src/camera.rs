@@ -209,6 +209,10 @@ impl PlanView {
     /// mode's panel floats.
     #[must_use]
     pub fn fitting_below(low: Vec2, high: Vec2, size: Vec2, top: f32) -> Self {
+        // A view too short to leave a third of its height below the band: the box whole in it, under the band or not.
+        if size.y - top < (size.y / 3.0).max(60.0) {
+            return Self::fitting(low, high, size);
+        }
         let mut view = Self::fitting(low, high, Vec2::new(size.x, (size.y - top).max(1.0)));
         // The box's centre half the band below the view's: the view's centre that much above it, the model's `y` up.
         view.centre.y += top / 2.0 / view.scale;
@@ -266,6 +270,16 @@ mod tests {
         let top = view.to_screen(Vec2::new(10.0, 10.0)).y;
         let bottom = view.to_screen(Vec2::new(10.0, 0.0)).y;
         assert!(top > -50.0 && bottom < 150.0, "{top} {bottom}");
+    }
+
+    #[test]
+    fn a_plan_shorter_than_its_band_fits_its_box_whole() {
+        let (low, high) = (Vec2::new(0.0, 0.0), Vec2::new(20.0, 10.0));
+        let view = PlanView::fitting_below(low, high, Vec2::new(400.0, 100.0), 120.0);
+        for corner in [low, high] {
+            let at = view.to_screen(corner);
+            assert!(at.x.abs() <= 200.0 && at.y.abs() <= 50.0, "{at}");
+        }
     }
 
     #[test]
