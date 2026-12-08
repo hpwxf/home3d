@@ -340,12 +340,70 @@ pub fn along_wall(level: &Level, id: Id, wanted: Length, reach: f64) -> Option<S
     Some(Slide { start, snapped })
 }
 
+/// How far to slide a box (an object's footprint: its middle `centre`, its half sizes `half` along its own axes, turned
+/// by `rotation`) so that a side of it within `reach` of a wall's face, parallel within a degree and facing it, stands
+/// on that face: along each of the box's axes, the nearest such face; nothing along an axis without one. The walls
+/// `except` (hidden, say) have no faces.
+#[must_use]
+pub fn against_walls(
+    level: &Level,
+    centre: DVec2,
+    half: DVec2,
+    rotation: Angle,
+    reach: f64,
+    except: &[Id],
+) -> DVec2 {
+    let across = 1f64.to_radians().sin();
+    let along = DVec2::from_angle(rotation.in_radians());
+    let axes = [(along, half.x), (along.perp(), half.y)];
+    let mut shift = DVec2::ZERO;
+    for &(axis, extent) in &axes {
+        let mut nearest: Option<f64> = None;
+        for wall in level.walls.iter().filter(|wall| !except.contains(&wall.id)) {
+            let direction = wall.direction();
+            // A face facing a side of the box along `axis` runs across it.
+            if direction.dot(axis).abs() > across {
+                continue;
+            }
+            let length = wall.length().in_metres();
+            // The box's reach along the wall, from its middle: overlapping the wall, or no face of it is near.
+            let middle = (centre - wall.start).dot(direction);
+            let spread: f64 = axes
+                .iter()
+                .map(|&(other, half)| (other.dot(direction) * half).abs())
+                .sum();
+            if middle + spread <= 0.0 || middle - spread >= length {
+                continue;
+            }
+            for side in [1.0, -1.0] {
+                let outward = axis * side;
+                // The face looking back at the box's side.
+                let normal = direction.perp();
+                let face_normal = if normal.dot(outward) < 0.0 {
+                    normal
+                } else {
+                    -normal
+                };
+                let face = wall.start + face_normal * (wall.thickness.in_metres() / 2.0);
+                let gap = (face - centre).dot(outward) - extent;
+                if gap.abs() <= reach && nearest.is_none_or(|best: f64| gap.abs() < best.abs()) {
+                    nearest = Some(gap * side);
+                }
+            }
+        }
+        if let Some(by) = nearest {
+            shift += axis * by;
+        }
+    }
+    shift
+}
+
 #[cfg(test)]
 mod tests {
     use glam::DVec2;
     use proptest::prelude::*;
 
-    use super::{Target, Targets};
+    use super::{Target, Targets, against_walls};
     use crate::sample;
 
     /// The targets of the sample's ground floor: four outer walls from (0, 0) to (9, 7), 0.25 m thick, and a
@@ -539,5 +597,45 @@ mod tests {
             let snapped = ground().snap(point, reach, from.map(|(x, y)| DVec2::new(x, y)));
             prop_assert!(snapped.point.distance(point) <= reach + 1e-9, "{snapped:?}");
         }
+    }
+
+    #[test]
+    fn a_box_near_a_wall_s_face_stands_on_it() {
+        use crate::units::Angle;
+        let house = sample::house();
+        let level = &house.storeys[0].level;
+        let half = DVec2::new(0.8, 0.45);
+        // 5 cm from the west wall's inner face (x = 0.125): slid onto it.
+        let shift = against_walls(level, DVec2::new(0.975, 3.0), half, Angle::ZERO, 0.1, &[]);
+        assert!((shift - DVec2::new(-0.05, 0.0)).length() < 1e-12, "{shift}");
+        // In the middle of the room: nowhere to go.
+        let shift = against_walls(level, DVec2::new(3.0, 3.0), half, Angle::ZERO, 0.1, &[]);
+        assert_eq!(shift, DVec2::ZERO);
+        // Turned a quarter, its long side across the south wall's inner face (y = 0.125), 3 cm short of it.
+        let shift = against_walls(
+            level,
+            DVec2::new(3.0, 0.955),
+            half,
+            Angle::degrees(90.0),
+            0.1,
+            &[],
+        );
+        assert!((shift - DVec2::new(0.0, -0.03)).length() < 1e-12, "{shift}");
+        // In the south-west corner, near both faces: on both.
+        let shift = against_walls(level, DVec2::new(0.95, 0.6), half, Angle::ZERO, 0.1, &[]);
+        assert!(
+            (shift - DVec2::new(-0.025, -0.025)).length() < 1e-12,
+            "{shift}"
+        );
+        // Turned 10°: no face parallel to it.
+        let shift = against_walls(
+            level,
+            DVec2::new(0.975, 3.0),
+            half,
+            Angle::degrees(10.0),
+            0.1,
+            &[],
+        );
+        assert_eq!(shift, DVec2::ZERO);
     }
 }

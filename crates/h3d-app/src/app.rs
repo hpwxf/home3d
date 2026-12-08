@@ -5,6 +5,7 @@ mod editing;
 mod elements;
 mod loading;
 mod menus;
+mod objects;
 mod openings;
 mod regions;
 mod saving;
@@ -507,6 +508,7 @@ impl App {
         }
         self.wall_values(ui, id);
         self.opening_values(ui, id);
+        self.object_values(ui, id);
         ui.horizontal(|ui| {
             if ui.button("Delete").clicked() {
                 self.delete(ui.ctx());

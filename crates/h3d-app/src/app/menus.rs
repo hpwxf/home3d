@@ -113,13 +113,13 @@ impl App {
     /// The edits that act on the project or the selection rather than through a tool.
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
         let selected = self.selected;
+        // Doors, windows, openings and objects have a copy beside them.
         let opening = selected.is_some_and(|id| {
             self.opened.as_ref().is_some_and(|opened| {
-                opened
-                    .bundle
-                    .project
-                    .levels()
-                    .any(|level| level.openings.iter().any(|o| o.id == id))
+                opened.bundle.project.levels().any(|level| {
+                    level.openings.iter().any(|o| o.id == id)
+                        || level.objects.iter().any(|o| o.id == id)
+                })
             })
         });
         if ui

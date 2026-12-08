@@ -4837,3 +4837,137 @@ fn the_plan_keeps_room_for_its_tools_and_the_divider_stacks() {
         assert!(plan.contains(at), "{corner:?} at {at:?} in {plan:?}");
     }
 }
+
+/// The table added to the sample's ground floor for the furniture's tests: 1.6 by 0.9 m, its middle at (3, 3), 0.4 m
+/// above the floor, turned by nothing, drawn by a mesh of the library.
+fn table() -> h3d_core::model::Object {
+    h3d_core::model::Object {
+        id: h3d_core::Id::from_u128(0xf0_0001),
+        name: "Table".to_owned(),
+        asset: Some(h3d_core::model::AssetRef::Library("door".to_owned())),
+        position: glam::DVec3::new(3.0, 3.0, 0.4),
+        rotation: h3d_core::units::Angle::ZERO,
+        size: glam::DVec3::new(1.6, 0.9, 0.75),
+    }
+}
+
+/// The sample with [`table`] on its ground floor, open, in the edit mode.
+fn furnished() -> Harness<'static, App> {
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[0].level.objects.push(table());
+    let picked = PickedFile {
+        name: "furnished.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness
+}
+
+/// The ground floor's object `id`.
+fn ground_object(harness: &Harness<'static, App>, id: h3d_core::Id) -> h3d_core::model::Object {
+    ground_level(harness)
+        .objects
+        .into_iter()
+        .find(|object| object.id == id)
+        .unwrap()
+}
+
+#[test]
+fn an_object_dragged_keeps_its_height() {
+    let mut harness = furnished();
+    drag_in_plan(&mut harness, [3.0, 3.0], [4.0, 3.5]);
+    let moved = ground_object(&harness, table().id);
+    assert!(
+        moved
+            .position
+            .truncate()
+            .distance(glam::DVec2::new(4.0, 3.5))
+            < 0.03,
+        "{moved:?}"
+    );
+    assert_eq!(moved.position.z, 0.4);
+    assert_eq!(harness.state().selected(), Some(table().id));
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_object(&harness, table().id), table());
+}
+
+#[test]
+fn an_object_turned_by_its_handle_snaps_to_fifteen_degrees() {
+    let mut harness = furnished();
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    harness.get_by_label_contains("drag the object's handle to turn it");
+    // The handle stands ahead of the table, 0.4 m past its front edge (y = 3.45): at (3, 3.85). Turned 37°
+    // counter-clockwise about the table's middle, it snaps to 30°.
+    let turned = 37f64.to_radians();
+    let to = glam::DVec2::new(3.0, 3.0) + 1.2 * glam::DVec2::new(-turned.sin(), turned.cos());
+    drag_in_plan(&mut harness, [3.0, 3.85], to.into());
+    let object = ground_object(&harness, table().id);
+    assert!(
+        (object.rotation.in_radians() - 30f64.to_radians()).abs() < 1e-9,
+        "{object:?}"
+    );
+    assert_eq!(object.position, table().position, "turned about its middle");
+    // One edit, undone at once.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_object(&harness, table().id), table());
+}
+
+#[test]
+fn an_object_s_angle_and_height_are_typed() {
+    let mut harness = furnished();
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    type_into(&mut harness, "Angle (°)", "100");
+    type_into(&mut harness, "Height above the floor (m)", "0.75");
+    let object = ground_object(&harness, table().id);
+    assert!((object.rotation.in_radians() - 100f64.to_radians()).abs() < 1e-9);
+    assert!((object.position.z - 0.75).abs() < 1e-9);
+    assert_eq!(object.position.truncate(), table().position.truncate());
+}
+
+#[test]
+fn a_duplicated_object_keeps_its_mesh() {
+    let mut harness = furnished();
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Duplicate the selection").click();
+    harness.run();
+    let objects = ground_level(&harness).objects;
+    assert_eq!(objects.len(), 2);
+    let copy = objects.iter().find(|o| o.id != table().id).unwrap();
+    assert_eq!(
+        (&copy.asset, copy.size, copy.rotation, &copy.name),
+        (
+            &table().asset,
+            table().size,
+            table().rotation,
+            &table().name
+        )
+    );
+    // Beside it, along its width, 10 cm apart, at its height.
+    assert!(
+        (copy.position - glam::DVec3::new(4.7, 3.0, 0.4)).length() < 1e-9,
+        "{copy:?}"
+    );
+    assert_eq!(harness.state().selected(), Some(copy.id));
+}
+
+#[test]
+fn an_object_pushed_against_a_wall_stands_on_its_face() {
+    // The west wall's inner face at x = 0.125: the table dragged to 5 cm from it stands on it, its middle at
+    // 0.125 + 0.8.
+    let mut harness = furnished();
+    drag_in_plan(&mut harness, [3.0, 3.0], [0.975, 3.0]);
+    let object = ground_object(&harness, table().id);
+    assert!((object.position.x - 0.925).abs() < 1e-9, "{object:?}");
+    assert_eq!(object.position.z, 0.4);
+}

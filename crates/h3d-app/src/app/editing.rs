@@ -184,11 +184,16 @@ enum Grab {
         first: f64,
         direction: DVec2,
     },
-    /// An object: by the drag.
+    /// An object, as it was: by the drag, a side standing on a wall's face within reach.
     Element {
         level: LevelRef,
-        id: Id,
+        object: h3d_core::model::Object,
         start: DVec2,
+    },
+    /// An object, as it was, turned about its middle by its handle (lot 4j).
+    Turn {
+        level: LevelRef,
+        object: h3d_core::model::Object,
     },
     /// A corner of a room, a slab opening or a storey's floor slab, by its index, from the corner before it.
     Corner {
@@ -360,10 +365,14 @@ fn lines(ui: &egui::Ui, names: &[&str], room: f32, first: f32) -> Vec<std::ops::
     lines
 }
 
-/// The handles of an element of `level`, as the edit mode draws them: a wall's ends, a polygon's corners.
+/// The handles of an element of `level`, as the edit mode draws them: a wall's ends, a polygon's corners, an object's
+/// turning handle.
 fn handles(level: &Level, id: Id) -> Vec<DVec2> {
     if let Some(wall) = level.wall(id) {
         return vec![wall.start, wall.end];
+    }
+    if let Some(object) = level.objects.iter().find(|object| object.id == id) {
+        return vec![super::objects::turn_handle(object)];
     }
     level
         .rooms
@@ -965,6 +974,9 @@ impl App {
                         targets: targets(moving),
                     };
                 }
+                if let Some(grab) = turn_grab(level, level_ref, id) {
+                    return grab;
+                }
                 let targets = targets(vec![id]);
                 let polygon = level
                     .rooms
@@ -1020,10 +1032,10 @@ impl App {
                 direction: wall.direction(),
             };
         }
-        if level.objects.iter().any(|o| o.id == id) {
+        if let Some(object) = level.objects.iter().find(|o| o.id == id) {
             return Grab::Element {
                 level: level_ref,
-                id,
+                object: object.clone(),
                 start: point,
             };
         }
@@ -1031,7 +1043,7 @@ impl App {
     }
 
     /// The elements the plan does not draw, being hidden and set to be gone from it: nothing to snap to.
-    fn hidden_out(&self) -> Vec<Id> {
+    pub(super) fn hidden_out(&self) -> Vec<Id> {
         let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
         match &self.opened {
             Some(opened) if gone => opened.shown().hidden_ids().into_iter().collect(),
@@ -1126,14 +1138,15 @@ impl App {
                 };
                 (edit, slide.map(|slide| slide.snapped))
             }
-            Grab::Element { level, id, start } => {
-                let edit = Edit::Move {
-                    level: *level,
-                    id: *id,
-                    by: point - *start,
-                };
-                (edit, None)
-            }
+            Grab::Element {
+                level,
+                object,
+                start,
+            } => (
+                self.object_moved(*level, object, point - *start, reach),
+                None,
+            ),
+            Grab::Turn { level, object } => (super::objects::turned(*level, object, point), None),
             Grab::Corner {
                 level,
                 polygon,
@@ -1192,6 +1205,15 @@ impl App {
         };
         let orange = Color32::from_rgb(230, 120, 20);
         if let (Some(opened), Some(id)) = (&self.opened, self.shown_selection()) {
+            if let Some(object) = opened.shown().objects.iter().find(|o| o.id == id) {
+                painter.line_segment(
+                    [
+                        to_pos(object.position.truncate()),
+                        to_pos(super::objects::turn_handle(object)),
+                    ],
+                    Stroke::new(1.5, orange),
+                );
+            }
             for handle in handles(opened.shown(), id) {
                 let square = Rect::from_center_size(to_pos(handle), egui::vec2(9.0, 9.0));
                 painter.rect_filled(square, 1.0, Color32::WHITE);
@@ -1264,11 +1286,21 @@ fn floor_polygons(opened: &crate::project::Opened) -> Vec<(Id, &[DVec2])> {
         .collect()
 }
 
+/// Grabbing the turning handle of the object `id` of `level`, if it is one.
+fn turn_grab(level: &Level, level_ref: LevelRef, id: Id) -> Option<Grab> {
+    let object = level.objects.iter().find(|object| object.id == id)?;
+    Some(Grab::Turn {
+        level: level_ref,
+        object: object.clone(),
+    })
+}
+
 /// The element a grab holds, to select it.
 fn grab_element(grab: &Grab) -> Option<Id> {
     match grab {
         Grab::WallEnd { wall, .. } | Grab::Wall { wall, .. } => Some(*wall),
-        Grab::Opening { id, .. } | Grab::Element { id, .. } => Some(*id),
+        Grab::Opening { id, .. } => Some(*id),
+        Grab::Element { object, .. } | Grab::Turn { object, .. } => Some(object.id),
         Grab::Corner { polygon, .. } if !matches!(polygon, Movable::Floor(..)) => {
             Some(polygon.id())
         }

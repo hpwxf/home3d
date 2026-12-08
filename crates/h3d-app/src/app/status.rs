@@ -105,6 +105,9 @@ impl App {
                     Some(Cuttable::Room) => {
                         format!("{base}; Split and Merge with… act on the room selected")
                     }
+                    None if self.object_selected() => {
+                        format!("{base}; drag the object's handle to turn it, by 15°")
+                    }
                     None => format!("{base}; select a wall or a room to Split it"),
                 }
             }
@@ -134,6 +137,14 @@ impl App {
             }
             Tool::Region(region) => self.region_status(region),
         }
+    }
+
+    /// Whether the selection is an object of the level shown.
+    fn object_selected(&self) -> bool {
+        let (Some(opened), Some(id)) = (&self.opened, self.selected) else {
+            return false;
+        };
+        opened.shown().objects.iter().any(|object| object.id == id)
     }
 
     /// What a region tool does: fill from the walls, or draw corner by corner.

@@ -70,7 +70,7 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
 * **A menu bar** over the views (`app/menus.rs`):
   * **File**: Open…, Open the sample house, In this browser (the projects kept, each opened or removed), Save and
     Save as… where projects are files, else Export…, Import report… after an LH3D import, Settings…;
-  * **Edit**: Delete the selection, Duplicate the selection (a door, a window, an opening), Clean up walls;
+  * **Edit**: Delete the selection, Duplicate the selection (a door, a window, an opening, an object), Clean up walls;
   * **View**: Reset views, Orbit or Walk, Every storey in 3D, Layers (a submenu that stays open for several), Elements…,
     Diagnostics…;
   * **Level: <name>**: the site or a storey, the one shown named in the menu's title;

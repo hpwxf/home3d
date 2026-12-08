@@ -121,8 +121,11 @@ impl App {
     }
 
     /// A copy of the opening `id` beside it on its wall, with its mesh and its leaves, selected once placed; or why
-    /// not. Nothing for an element that is no opening.
+    /// not. An object's copy beside it ([`App::duplicate_object`]); nothing for another element.
     pub(super) fn duplicate(&mut self, id: Id, ctx: &egui::Context) {
+        if self.duplicate_object(id, ctx) {
+            return;
+        }
         let Some(opened) = &self.opened else { return };
         let project = &opened.bundle.project;
         let Some((level, holding, opening)) = holding(project, id) else {
