@@ -4634,3 +4634,83 @@ fn the_status_bar_carries_the_news() {
             .is_none()
     );
 }
+
+/// Whether the view button labelled `label`, on the menu bar, is the one chosen.
+fn views_chosen(harness: &Harness<'_, App>, label: &str) -> bool {
+    harness.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True)
+}
+
+#[test]
+fn the_views_are_chosen_from_the_menu_bar() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    let [three_d, plan] = harness.state().view_rects();
+    let (three_d, plan) = (three_d.unwrap(), plan.unwrap());
+    assert!(views_chosen(&harness, "3D and plan"));
+    // The plan alone: the whole width the 3D view had too.
+    harness.get_by_label("Plan view").click();
+    harness.run();
+    assert!(views_chosen(&harness, "Plan view") && !views_chosen(&harness, "3D and plan"));
+    let [none, whole] = harness.state().view_rects();
+    assert!(none.is_none());
+    let whole = whole.unwrap();
+    assert!(
+        (whole.width() - (three_d.width() + plan.width())).abs() < 2.0,
+        "{whole:?}"
+    );
+    harness.get_by_label("Edit mode");
+    // The 3D view alone: no plan, nor its edit mode's panel.
+    harness.get_by_label("3D view").click();
+    harness.run();
+    let [alone, none] = harness.state().view_rects();
+    assert!(none.is_none() && harness.state().plan_to_screen([0.0, 0.0]).is_none());
+    assert!((alone.unwrap().width() - whole.width()).abs() < 1.0);
+    assert!(harness.query_by_label("Edit mode").is_none());
+    // Both again, as they were.
+    harness.get_by_label("3D and plan").click();
+    harness.run();
+    assert_eq!(harness.state().view_rects(), [Some(three_d), Some(plan)]);
+}
+
+#[test]
+fn the_divider_between_the_views_moves_and_stops_short() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    let drag = |harness: &mut Harness<'static, App>, by: f32| {
+        let [three_d, _] = harness.state().view_rects();
+        let start = three_d.unwrap().right_center();
+        harness.hover_at(start);
+        harness.run();
+        harness.drag_at(start);
+        harness.run();
+        for step in [0.25, 0.5, 0.75, 1.0] {
+            harness.hover_at(start + egui::vec2(by * step, 0.0));
+            harness.run();
+        }
+        harness.drop_at(start + egui::vec2(by, 0.0));
+        harness.run();
+    };
+    let [three_d, plan] = harness.state().view_rects().map(Option::unwrap);
+    drag(&mut harness, 200.0);
+    let [wider, narrower] = harness.state().view_rects().map(Option::unwrap);
+    assert!(
+        (wider.width() - (three_d.width() + 200.0)).abs() < 2.0,
+        "{wider:?}"
+    );
+    assert!(
+        (narrower.width() - (plan.width() - 200.0)).abs() < 2.0,
+        "{narrower:?}"
+    );
+    // Far past the plan: the plan keeps a sixth of the room at least.
+    drag(&mut harness, 2000.0);
+    let [_, least] = harness.state().view_rects().map(Option::unwrap);
+    let room = three_d.width() + plan.width();
+    assert!(
+        least.width() >= room * 0.15 - 1.0 && least.width() < room * 0.2,
+        "{least:?}"
+    );
+}

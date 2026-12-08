@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-menus |
-| **Date** | 2026-12-08 (last revision, [R2](#r2)) |
+| **Date** | 2026-12-09 (last revision, [R3](#r3)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r and 4u ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r and 4u ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-new-editing (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -20,7 +20,8 @@ app is used by touch on the iPad as much as with a mouse.
 At 4r ([R1](#r1)) the user read the edit mode's toggle as one tool among the others, and asked for a panel that
 unfolds, and for a status bar saying what to do with the tool chosen; at 4u, having seen the tools in a column beside
 the plan, for a panel floating over the drawing and opening sideways. At 4s ([R2](#r2)) the user asked that the bar
-also say what the last action did, the cleanup's report for one.
+also say what the last action did, the cleanup's report for one. At 4v ([R3](#r3)) the user asked to choose the 3D
+view alone, the plan alone, or both with a divider to drag, by three icons on the menu bar.
 
 ## 2. Options considered
 
@@ -56,6 +57,8 @@ also say what the last action did, the cleanup's report for one.
   always but one line.
 * **The bar's height** ([R2](#r2)): growing with the news, which then reads whole but shrinks the views each time a
   message comes and goes; **one line of a fixed height**, the news cut short where long and read whole on a tap.
+* **Which views** ([R3](#r3)): both, half and half, as before; **a choice of the 3D view, the plan or both**, both
+  sharing the room by a divider; chosen in the View menu (two taps), or **by three icons on the menu bar** (one).
 * **A tap that closes a menu**, by touch the only way to close one:
   * it also acts where it lands, as egui lets it: selects, starts a wall, places a door;
   * it closes the menu alone, the views ignoring a press that began while a menu was open.
@@ -83,6 +86,11 @@ also say what the last action did, the cleanup's report for one.
   panel takes the taps between its tools; the plan never moves for it. The tools in two groups side by side, going
   under one another where the plan is narrow: **Select**, with Split and Merge with… under it, and **Add**, in two
   columns (Wall, Door, Window, Opening; Room, Slab opening, Floor). The Edit menu keeps the name Edit.
+* **The views** ([R3](#r3)), chosen by three icons on the menu bar after Undo and Redo, drawn by hand (a cube, a
+  floor plan, both halves), named for accessibility and on hover: the 3D view alone, the plan alone, or both, the 3D
+  view first (left, or above in a window higher than wide), a divider between them dragged to share the room, each
+  keeping 15 % at least (`app/views.rs`). The plan hidden, its edit mode's panel goes with it; the choice holds for
+  the session.
 * **A status bar** along the window's bottom, under the side panel too ([R1](#r1)), one line of a fixed height: first
   the news of the last action ([R2](#r2)): a report (the cleanup's, a save's) and why an edit or an opening was refused,
   in the error's colour, until the next edit, another project, or (a refusal) another tool; at most three fifths of
@@ -104,6 +112,9 @@ also say what the last action did, the cleanup's report for one.
   says the level shown, and the side panel stays short.
 * **Windows rather than side-panel sections for the elements, diagnostics and report.** They are looked at now and
   then, at length; a window holds them without pushing the selection out of view.
+* **Icons on the bar rather than the View menu** ([R3](#r3)). The user's choice: one tap, as Undo and Redo, for what
+  changes as often as the task (drawing in plan, looking in 3D); a divider rather than fixed halves, the room going to
+  the view at work.
 * **A tap closing a menu alone rather than acting too.** On the iPad a tap elsewhere is the only way to close a
   menu: acting as well, it selected, started a wall or placed a door the user never meant.
 * **"Edit mode" rather than "Edit" for the plan's toggle.** Two controls named alike would be one too many for the
@@ -152,3 +163,9 @@ saying what to do with the tool chosen.
 
 Lot 4s, at the user's request: the news of the last action, a report or a refusal, in the status bar, before what to
 do, rather than in the side panel; the bar one line of a fixed height.
+
+<a id="r3"></a>
+### R3 — 2026-12-09
+
+Lot 4v, at the user's request: the 3D view alone, the plan alone, or both with a divider to drag, chosen by three icons
+on the menu bar.

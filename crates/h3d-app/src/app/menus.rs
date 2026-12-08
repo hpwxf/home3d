@@ -61,6 +61,8 @@ impl App {
             self.level_menu(ui);
             ui.separator();
             self.history_buttons(ui);
+            ui.separator();
+            self.view_buttons(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(backend) = &self.backend {
                     ui.label(backend);

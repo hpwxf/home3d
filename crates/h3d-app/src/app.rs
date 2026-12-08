@@ -10,6 +10,7 @@ mod regions;
 mod saving;
 mod splits;
 mod status;
+mod views;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -108,6 +109,8 @@ pub struct App {
     taken: MenuInput,
     /// Where the plan view was drawn last, for a point of the model to be found on screen.
     plan_rect: Option<Rect>,
+    /// Which views are shown, and how they share the room (lot 4v).
+    views: views::Views,
     /// Why the last file could not be opened.
     error: Option<String>,
     /// Counts the projects opened and their changes, so that cached drawings know theirs.
@@ -214,6 +217,7 @@ impl App {
             windows: menus::Windows::default(),
             taken: MenuInput::default(),
             plan_rect: None,
+            views: views::Views::default(),
             error: None,
             generation: 0,
             opened_at: 0,
@@ -1427,13 +1431,7 @@ impl eframe::App for App {
             .resizable(false)
             .show(ui, |ui| self.side_panel(ui));
         let area = ui.available_rect_before_wrap();
-        let (first, second) = if area.width() >= area.height() {
-            area.split_left_right_at_fraction(0.5)
-        } else {
-            area.split_top_bottom_at_fraction(0.5)
-        };
-        self.view_3d(ui, first);
-        self.view_plan(ui, second);
+        self.show_views(ui, area);
         self.windows(&ui.ctx().clone());
         self.news_window(&ui.ctx().clone());
         self.ask(&ui.ctx().clone());

@@ -77,6 +77,7 @@ translation always gives the same word. A new term goes here when an entry first
 | history, undo, redo | historique, annuler, rétablir | the edits applied, taken back and applied again in order (D-new-editing) |
 | edit mode, tool | mode édition, outil | the plan's state where gestures change the model; what a gesture does in it: select, draw a wall… (D-new-editing); the tools that are not Select grouped under Add (Ajouter) |
 | status bar | barre d'état | the line along the window's bottom saying what the last action did and what to do with the tool chosen (D-new-menus) |
+| views, divider | vues, séparateur | the 3D view and the plan, shown alone or both; the bar between both, dragged to share the room (D-new-menus) |
 | menu bar, settings window | barre de menus, fenêtre des réglages | the menus over the views (File, Edit, View, Level); the modal window holding what holds across projects (D-new-menus) |
 | hidden (element) | masqué (élément) | marked by the user to be drawn in no 3D view, and greyed or not drawn in the plan as set (D-005) |
 | cut, merge; the Split tool | couper, fusionner ; l'outil Split | the wall selected cut in two where tapped, the room selected cut along a line from edge to edge (the Split tool); a room touching the one selected merged into it (Merge with…), D-new-editing |
