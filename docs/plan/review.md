@@ -11,8 +11,8 @@ lot (journal/D-001, R3). Self-contained: read this, then the inputs, nothing els
 
 ## What to check
 
-Skip what the tools already check (formatting, lints, `cargo xtask arch`, `cargo xtask adr check`): `cargo xtask ci`
-has passed.
+Skip what the tools already check (formatting, unused dependencies, lints, `cargo xtask arch`,
+`cargo xtask adr check`): `cargo xtask ci` has passed.
 
 1. **The lot does what its row says, and no more.** Every "Done when" criterion has its test, or its check recorded
    in the progress file. Each test would fail without the change: it asserts the behaviour, not that the code
@@ -31,7 +31,8 @@ has passed.
      term list catches; LH3D library content never committed.
 4. **Decisions and records.** An architectural choice made in the lot has its journal entry or revision, first file
    of the change. `PLAN.md`, the progress file, the layout table of `AGENTS.md` and the glossary follow what the
-   lot changed.
+   lot changed. A claim, a document or an earlier result the lot corrected is said under "Corrected" in the progress
+   file, or in the message for work outside a step.
 5. **Tests that will last.** Property tests where an invariant exists; snapshots that show only what home3d
    decides (no sizes from a compressor, no platform noise), read as a diff, not accepted blind.
 

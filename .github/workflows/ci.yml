@@ -23,7 +23,8 @@ env:
 # wasm32 target come from rust-toolchain.toml. xtask's tests fail when these
 # steps and CI_STEPS differ, and hold this file to a plain form: no other cargo
 # command, no `if`, `continue-on-error`, `working-directory`, `shell`,
-# `defaults`, no `env` but CARGO_TERM_COLOR (journal/D-006, R2).
+# `defaults`, no `env` but CARGO_TERM_COLOR, no write to $GITHUB_ENV or
+# $GITHUB_PATH (journal/D-006, R2, R-new-workflow).
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -37,14 +38,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-machete@0.9
       - name: rustfmt
         run: cargo fmt --all -- --check
+      - name: unused dependencies
+        run: cargo machete
       - name: clippy
-        run: cargo clippy --all-targets --all-features --no-deps -- -D warnings
+        run: cargo clippy --locked --all-targets --all-features --no-deps -- -D warnings
       - name: test
-        run: cargo test --all-features
+        run: cargo test --locked --all-features
       - name: clippy for the browser
-        run: cargo clippy --package h3d-core --package h3d-app --package h3d-lh3d --target wasm32-unknown-unknown --no-deps -- -D warnings
+        run: cargo clippy --locked --package h3d-core --package h3d-app --package h3d-lh3d --target wasm32-unknown-unknown --no-deps -- -D warnings
       # No term list on CI: the personal-data check skips; the others run.
       - name: architecture rules
         run: cargo xtask arch

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-001 |
-| **Date** | 2026-12-08 ([R-new-lines](#r-new-lines)) |
+| **Date** | 2026-12-08 ([R-new-lines](#r-new-lines), [R-new-deviations](#r-new-deviations)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work; R3: the change adding acceptance tests and reviews; R4: the last review fix of that series; R5: the change freeing lines from where they are worked; [R-new-lines](#r-new-lines): the change numbering ADRs on landing |
+| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work; R3: the change adding acceptance tests and reviews; R4: the last review fix of that series; R5: the change freeing lines from where they are worked; [R-new-lines](#r-new-lines): the change numbering ADRs on landing; [R-new-deviations](#r-new-deviations): the change hardening the definition of done |
 | **Relations** | follows `../Alambic` journal/D-001, with the deviations listed in field 4; D-006 (the checks the definition of done gained, `cargo xtask adr`) |
 
 ## 1. Context
@@ -28,6 +28,10 @@ The record of lines on `master` went stale as soon as a line lived on another ma
 made an experimental line announce itself by a commit on `master`, and declared by hand what the line's diff
 already tells. What it protected, ADR numbers, two lines can also take through revisions of one entry
 ([R-new-lines](#r-new-lines)).
+
+A lot that finds the plan, a document, an earlier claim or an earlier lot's result wrong corrects it; steps 1 and 2
+said so in a "Corrected" section of their progress files, by habit, not by rule. `../slidekit`, which adopted these
+rules, made it one ([R-new-deviations](#r-new-deviations)).
 
 A lot's "Done when" was prose that the agent who wrote the code checked and reported; nothing replayed it, and no
 one else read the lot before it closed ([R3](#r3)).
@@ -84,6 +88,12 @@ one else read the lot before it closed ([R3](#r3)).
 * its author, then the user at the end of the step;
 * someone with no part in it (a fresh agent session or a person), on every lot, with a written brief.
 
+**What a lot does with a claim it finds wrong** ([R-new-deviations](#r-new-deviations)):
+
+* corrects it in passing, the history holding the trace;
+* corrects it in the same change and says so: a "Corrected" section in the progress file, or the change's message
+  for work outside a step; the same for a defect found in an earlier lot's result.
+
 **The user's real project file:**
 
 * committed under `projects/` as a test fixture;
@@ -97,7 +107,9 @@ one else read the lot before it closed ([R3](#r3)).
   Code notes only.
 * `PLAN.md` is the entry point: a map, one short line per step, the pending lots of the step in progress.
 * `docs/plan/roadmap.md` holds the steps to come and the open questions.
-* `docs/plan/avancement/etape-N.md` records each step: lots done, measurements, reserves. A step's own plan
+* `docs/plan/avancement/etape-N.md` records each step: lots done, measurements, reserves, and what a lot found
+  wrong (a claim, a document, an earlier result) and corrected ("Corrected",
+  [R-new-deviations](#r-new-deviations)); work outside a step says it in its change's message. A step's own plan
   (`docs/plan/etape-N-*.md`) lives only while the step is open.
 * `journal/` holds the ADRs; its `README.md` gives the format and the index, the one list of decisions in force.
 
@@ -131,10 +143,9 @@ are written first and seen failing. Before a lot closes, someone with no part in
 its review in the message of its last change; a reserve still open also goes in `docs/plan/roadmap.md` ([R4](#r4)).
 
 **Definition of done:** a lot is done when its acceptance tests pass, it has been reviewed ([R3](#r3)), and
-`cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features --no-deps -- -D warnings`,
-`cargo test --all-features`, `cargo xtask arch` ([R1](#r1)), `cargo xtask adr check`
-([R-new-lines](#r-new-lines)) and the commands each step adds pass locally; CI
-replays exactly these commands.
+the commands of `CI_STEPS` pass locally (D-006): formatting, unused dependencies, lints, tests, `cargo xtask arch`
+([R1](#r1)), `cargo xtask adr check` ([R-new-lines](#r-new-lines)) and those each step adds. CI replays exactly
+these commands.
 
 ## 4. Why
 
@@ -167,6 +178,9 @@ replays exactly these commands.
 * **A fresh reviewer on every lot rather than the author and the user at the end of the step** ([R3](#r3)). The
   author reads what it meant to write; a defect found at the step's end has been built on for several lots. A
   written brief makes the review the same whoever does it, agent or person.
+* **Corrections said rather than left to the history** ([R-new-deviations](#r-new-deviations)). A plan or a
+  document read later says only what it says now; a lot that relied on a wrong claim, and the reader who wonders
+  why a measurement or a plan changed, find the correction where they look, not in a diff.
 * **A checked term list rather than vigilance alone** ([R1](#r1)). Ignoring `projects/` keeps the file out, not
   what a session copies from it into a fixture, a doc or a commit message.
 
@@ -187,6 +201,8 @@ replays exactly these commands.
 * Reviews that find nothing over several lots, or findings the author always rejects: narrow the brief, or review
   per step rather than per lot.
 * Acceptance tests rewritten in most lots that follow theirs: they test the implementation, not the criterion.
+* "Corrected" sections that list typos and rewordings rather than claims found wrong: keep them for what a reader
+  could have relied on ([R-new-deviations](#r-new-deviations)).
 
 ## Revisions
 
@@ -240,3 +256,11 @@ made experimental lines announce themselves. Open lines are read from branches, 
 numbers, what the table protected, are given on landing: a line writes provisional identifiers, and
 `cargo xtask adr land` numbers them and rewrites every citation; `cargo xtask adr check` joins the definition of
 done (journal/D-006).
+
+<a id="r-new-deviations"></a>
+### R-new-deviations — 2026-12-08
+
+After `../slidekit`, which adopted these rules, the habit of steps 1 and 2 becomes a rule: a lot that finds the plan,
+a document, an earlier claim or an earlier lot's result wrong corrects it in the same change and says so, in a
+"Corrected" section of the progress file, or in the change's message for work outside a step. Field 3 names the
+definition of done by `CI_STEPS` rather than copying its commands.

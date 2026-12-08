@@ -46,6 +46,9 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
 * **Language**: everything in the repository is in **English** (code, comments, commit messages, `PLAN.md`,
   `docs/`, `journal/`), with the terms of `docs/GLOSSARY.md`. Conversation with the user is in French; the
   glossary's French column keeps the translation stable (journal/D-001).
+* **Deviations are recorded, not silently corrected** (journal/D-001, R-new-deviations): when a lot finds the plan,
+  a document or an earlier claim wrong, it corrects it in the same change and says so, in the progress file's
+  "Corrected" section, or for work outside a step in its change's message.
 * **Measurements** (wasm size, frame times, import timings) go in `docs/plan/avancement/`, never here.
 * **Version control is `jj`, colocated with git** (`jj git init --colocate`): the repository stays a plain git
   repository for GitHub and for contributors who use git only. One `jj` change per lot, described in English.
@@ -62,17 +65,20 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --all-targets --all-features --no-deps -- -D warnings
-cargo test --all-features
-cargo clippy --package h3d-core --package h3d-app --package h3d-lh3d --target wasm32-unknown-unknown --no-deps -- -D warnings
+cargo machete
+cargo clippy --locked --all-targets --all-features --no-deps -- -D warnings
+cargo test --locked --all-features
+cargo clippy --locked --package h3d-core --package h3d-app --package h3d-lh3d --target wasm32-unknown-unknown --no-deps -- -D warnings
 cargo xtask arch
 cargo xtask adr check
 ```
 
   `cargo xtask ci` runs exactly these (`xtask/src/main.rs`, `CI_STEPS`), and `.github/workflows/ci.yml` replays
   them one per step, in the same order; a change to one changes all three, and `xtask`'s tests fail until it
-  does. The workflow keeps the plain form those tests read: no other `cargo` command, nothing that skips a step or
-  changes what it runs (journal/D-006, R2).
+  does. The workflow keeps the plain form those tests read: no other `cargo` command, none of the keys or
+  `$GITHUB_ENV`/`$GITHUB_PATH` writes that skip a step or change what it runs (journal/D-006, R2, R-new-workflow).
+  `cargo machete` is `cargo-machete` 0.9 or later (0.7 chokes on `resolver = "3"`):
+  `cargo install cargo-machete --locked`.
 * **A lot is reviewed by a fresh context before it closes** (journal/D-001, R3). Once the commands pass, someone
   with no part in the lot reviews its diff against its row of the step plan and `AGENTS.md`, following
   `docs/plan/review.md`: a new session of any agent given that brief, or a person. A command that follows its own
