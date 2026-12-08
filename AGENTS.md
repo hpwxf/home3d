@@ -40,8 +40,9 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
   the code they describe, as the first file of that change. If the implementation diverges from a recorded
   decision, *revise* the entry (status `adopted, revised`, a dated `Rn` under `## Revisions`, fields 1–5 updated)
   rather than opening a new one. A line names its new entries and revisions provisionally, and they get their
-  numbers when it lands (see "Parallel work"); a number on `master` is final and never reassigned. Keep the index
-  in `journal/README.md` current.
+  numbers when it lands (see "Parallel work"); a number on `master` is final and never reassigned. A line's
+  revisions of one entry that go back and forth on the same points are merged into one before it lands; distinct
+  points stay apart (journal/D-001, R6). Keep the index in `journal/README.md` current.
   An assistant plan that carries an architectural decision must be tracked.
 * **Language**: everything in the repository is in **English** (code, comments, commit messages, `PLAN.md`,
   `docs/`, `journal/`), with the terms of `docs/GLOSSARY.md`. Conversation with the user is in French; the

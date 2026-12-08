@@ -52,7 +52,8 @@ identifier `D-new-<slug>`; a new revision of an entry already on `master` is `R-
 `<a id="r-new-<word>"></a>`, the word unique in the tree; a slug or a word is lowercase ASCII letters, digits and
 `-`. `cargo xtask adr land` numbers them on the rebased line, before it lands: entries after the last on `master`,
 in the order of this index; revisions after their entry's last. Numbers on `master` run from D-001 without gap,
-and are never reassigned.
+and are never reassigned. A line's revisions of one entry that go back and forth on the same points are merged into
+one before it lands; distinct points stay apart.
 
 ## Index
 

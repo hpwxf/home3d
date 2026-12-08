@@ -78,6 +78,12 @@ one else read the lot before it closed ([R3](#r3)).
 * dates or slugs in place of numbers;
 * a provisional identifier on the line, numbered by a tool when the line lands.
 
+**A line's revisions of one entry** ([R6](#r6)):
+
+* one per change that touched the entry, as written;
+* merged into one where they go back and forth on the same points, before the line lands; distinct points stay
+  apart.
+
 **How a lot proves it is done** ([R3](#r3)):
 
 * its author checks the criteria and reports them;
@@ -127,7 +133,8 @@ progress ([R6](#r6)). On another machine, `master` is what was last pushed: a li
 On a line, a new entry is `D-new-<slug>` and a new revision of an entry on `master` is `R-new-<word>`, unique in
 the tree; once rebased, the line runs `cargo xtask adr land`, which numbers them after `master`'s and rewrites
 every citation, and `cargo xtask adr check` refuses them bound for `master` (journal/D-006)
-([R6](#r6)). Decisions shared between agents go in the repository.
+([R6](#r6)). A line's revisions of one entry that go back and forth on the same points are merged into one before
+it lands ([R6](#r6)). Decisions shared between agents go in the repository.
 
 **Personal data:** `projects/` is ignored. Tests needing the real project skip when it is absent. `cargo xtask arch`
 fails on any term of the user's ignored list `projects/private-terms.txt` found in a file that would be committed
@@ -173,6 +180,9 @@ these commands.
   Dates or slugs would need no step, but lose the short identifiers the code and documents cite.
 * **Numbers settled on landing rather than reserved in advance.** A reservation needs a commit on `master` for
   each entry a line may write.
+* **A line's back and forth merged rather than kept** ([R6](#r6)). `## Revisions` tells what `master` held and
+  why it changed; drafts of a line that `master` never saw would read as decisions taken then undone, and the
+  pull request keeps them.
 * **Tests written first rather than criteria reported** ([R3](#r3)). A report holds for the session that wrote it;
   a test holds for every later change. Seeing it fail first shows that it tests the lot, not that the code runs.
 * **A fresh reviewer on every lot rather than the author and the user at the end of the step** ([R3](#r3)). The
@@ -255,7 +265,8 @@ The table of lines in `PLAN.md` on `master` is dropped: it went stale with lines
 and made experimental lines announce themselves. Open lines are read from branches, pull requests and diffs. ADR
 numbers, what the table protected, are given on landing: a line writes provisional identifiers, and
 `cargo xtask adr land` numbers them and rewrites every citation; `cargo xtask adr check` joins the definition of
-done (journal/D-006).
+done (journal/D-006). A line's revisions of one entry that go back and forth on the same points are merged before it
+lands.
 
 <a id="r7"></a>
 ### R7 — 2026-12-08
