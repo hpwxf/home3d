@@ -1,8 +1,9 @@
-//! The application's frame: a top bar, a side panel, and the 3D and plan views side by side (stacked when the
-//! window is taller than wide, as an iPad held upright).
+//! The application's frame: a menu bar (journal/D-new-menus), a side panel, and the 3D and plan views side by side
+//! (stacked when the window is taller than wide, as an iPad held upright).
 
 mod editing;
 mod loading;
+mod menus;
 mod openings;
 mod regions;
 mod saving;
@@ -95,6 +96,10 @@ pub struct App {
     editing: editing::Editing,
     /// A project being opened, shown step by step (lot 4m).
     loading: Option<loading::Loading>,
+    /// The windows the menu bar opens (lot 4n).
+    windows: menus::Windows,
+    /// What the menus take of the input (journal/D-new-menus).
+    taken: MenuInput,
     /// Where the plan view was drawn last, for a point of the model to be found on screen.
     plan_rect: Option<Rect>,
     /// Why the last file could not be opened.
@@ -140,6 +145,17 @@ pub struct App {
     continuous: bool,
 }
 
+/// What the menus take of the input, seen as each frame begins (journal/D-new-menus).
+#[derive(Debug, Default, Clone, Copy)]
+struct MenuInput {
+    /// Whether the press under way began while a menu was open: it closes the menu, and does nothing in the views (a
+    /// tap elsewhere being the only way to close a menu by touch).
+    press: bool,
+    /// Whether a menu or the settings window was open as the frame began: the keys are theirs, not the views' nor the
+    /// tools'.
+    keys: bool,
+}
+
 impl App {
     /// Builds the app on `platform`, installing the 3D renderer when eframe runs on `wgpu`, with the settings eframe
     /// kept from the last session.
@@ -171,6 +187,8 @@ impl App {
             saving: saving::State::default(),
             editing: editing::Editing::default(),
             loading: None,
+            windows: menus::Windows::default(),
+            taken: MenuInput::default(),
             plan_rect: None,
             error: None,
             generation: 0,
@@ -257,19 +275,6 @@ impl App {
             self.stats.push((now - last) as f32);
         }
         self.last_frame_ms = Some(now);
-    }
-
-    fn top_bar(&self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.strong("home3d");
-            ui.label(format!("v{}", h3d_core::version()));
-            ui.separator();
-            ui.label(self.platform.name());
-            if let Some(backend) = &self.backend {
-                ui.separator();
-                ui.label(backend);
-            }
-        });
     }
 
     fn open(&mut self, opened: Opened) {
@@ -389,59 +394,43 @@ impl App {
         self.plans.as_ref()
     }
 
+    /// The project's state at the top of the side panel: its name, whether it is kept or saved, an error's message;
+    /// without one, how to open one.
     fn project_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Project");
-        ui.horizontal(|ui| {
-            if ui.button("Open…").clicked() {
-                self.platform.pick_file(&self.inbox, ui.ctx());
-            }
-            if ui.button("Sample house").clicked() {
-                self.request_open(Opened::sample(), ui.ctx());
-            }
-        });
+        if let Some(opened) = &self.opened {
+            ui.heading(opened.bundle.project.name.clone());
+        } else {
+            ui.label(
+                "No project yet: open a .h3d or a Live Home 3D .lhzd from File, or drop one here.",
+            );
+        }
+        self.saving_status(ui);
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
-        let Some(opened) = &mut self.opened else {
-            ui.label("No project yet: open a .h3d or a Live Home 3D .lhzd, or drop one here.");
-            self.kept_panel(ui);
-            return;
-        };
-        ui.strong(opened.bundle.project.name.clone());
-        self.saving_panel(ui);
-        self.history_buttons(ui);
-        if ui.button("Clean up walls").clicked() {
-            self.clean_up(ui.ctx());
-        }
-        let Some(opened) = &mut self.opened else {
-            return;
-        };
-        let before = opened.level;
-        for (index, name) in opened.level_names().into_iter().enumerate() {
-            ui.selectable_value(&mut opened.level, index, name);
-        }
-        if opened.level != before {
-            self.selected = None;
-            // A gesture or a chain of walls belongs to the level it started on.
-            self.editing.forget_gesture();
-            self.refit();
-            // Walking, onto the chosen storey's floor, where it stood in plan.
-            let floor = self.walk_floor();
-            if let Some(walk) = &mut self.walk {
-                walk.eye.z = floor + Walk::EYE_HEIGHT;
-            }
-        }
-        let Some(opened) = &self.opened else { return };
-        if let Some(report) = &opened.report {
-            egui::CollapsingHeader::new("Import report").show(ui, |ui| {
-                for line in report {
-                    ui.label(line);
-                }
-            });
-        }
-        self.kept_panel(ui);
     }
 
+    /// Shows the level `index`: the selection and any gesture forgotten, the plan fitted to it; walking, onto its
+    /// floor, where the walk stood in plan.
+    fn show_level(&mut self, index: usize) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        if opened.level == index {
+            return;
+        }
+        opened.level = index;
+        self.selected = None;
+        // A gesture or a chain of walls belongs to the level it started on.
+        self.editing.forget_gesture();
+        self.refit();
+        let floor = self.walk_floor();
+        if let Some(walk) = &mut self.walk {
+            walk.eye.z = floor + Walk::EYE_HEIGHT;
+        }
+    }
+
+    /// The side panel: the project's state, the tool's settings, the selection (journal/D-new-menus).
     fn side_panel(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             self.project_panel(ui);
@@ -454,63 +443,55 @@ impl App {
                     self.selection_panel(ui);
                 },
             );
-            ui.separator();
-            self.elements_panel(ui);
-            self.layers_panel(ui);
-            ui.separator();
-            self.view_panel(ui);
-            ui.separator();
-            egui::CollapsingHeader::new("Settings").show(ui, |ui| self.settings.ui(ui));
         });
     }
 
     /// The elements of the level shown, found by identifier or name: a click selects one (journal/D-008), for finding
-    /// an element and, later, giving elements properties.
-    fn elements_panel(&mut self, ui: &mut egui::Ui) {
+    /// an element and, later, giving elements properties. In a window of the View menu.
+    fn elements_ui(&mut self, ui: &mut egui::Ui) {
         /// The most rows listed at once: the search narrows the rest.
         const ROWS: usize = 200;
-        let Some(opened) = &self.opened else { return };
+        let Some(opened) = &self.opened else {
+            ui.label("No project.");
+            return;
+        };
         let (query, selected) = (&mut self.element_query, &mut self.selected);
-        egui::CollapsingHeader::new("Elements").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let label = ui.label("Find");
-                ui.add(
-                    egui::TextEdit::singleline(query)
-                        .hint_text("identifier or name")
-                        .desired_width(140.0),
-                )
-                .labelled_by(label.id);
-            });
-            // Built only while the list is open.
-            let found: Vec<_> = opened
-                .elements()
-                .into_iter()
-                .filter(|e| e.matches(query))
-                .collect();
-            egui::ScrollArea::vertical()
-                .max_height(240.0)
-                .id_salt("elements")
-                .show(ui, |ui| {
-                    for element in found.iter().take(ROWS) {
-                        let text = format!(
-                            "{} {} {}",
-                            element.kind.name(),
-                            element.name,
-                            element.id.short()
-                        );
-                        if ui
-                            .selectable_label(*selected == Some(element.id), text)
-                            .clicked()
-                        {
-                            *selected = Some(element.id);
-                        }
-                    }
-                    if found.len() > ROWS {
-                        ui.label(format!("{} more: narrow the search", found.len() - ROWS));
-                    }
-                });
+        ui.horizontal(|ui| {
+            let label = ui.label("Find");
+            ui.add(
+                egui::TextEdit::singleline(query)
+                    .hint_text("identifier or name")
+                    .desired_width(180.0),
+            )
+            .labelled_by(label.id);
         });
-        ui.separator();
+        let found: Vec<_> = opened
+            .elements()
+            .into_iter()
+            .filter(|e| e.matches(query))
+            .collect();
+        egui::ScrollArea::vertical()
+            .max_height(360.0)
+            .id_salt("elements")
+            .show(ui, |ui| {
+                for element in found.iter().take(ROWS) {
+                    let text = format!(
+                        "{} {} {}",
+                        element.kind.name(),
+                        element.name,
+                        element.id.short()
+                    );
+                    if ui
+                        .selectable_label(*selected == Some(element.id), text)
+                        .clicked()
+                    {
+                        *selected = Some(element.id);
+                    }
+                }
+                if found.len() > ROWS {
+                    ui.label(format!("{} more: narrow the search", found.len() - ROWS));
+                }
+            });
     }
 
     fn selection_panel(&mut self, ui: &mut egui::Ui) {
@@ -776,6 +757,16 @@ impl App {
         });
     }
 
+    /// What the menus take of this frame's input, seen as it begins, before the menus close: the keys while one is
+    /// open or the settings window is, and a press that begins then, which only closes it.
+    fn take_menu_input(&mut self, ctx: &egui::Context) {
+        let menu = egui::Popup::is_any_open(ctx);
+        self.taken.keys = menu || self.settings_open();
+        if ctx.input(|input| input.pointer.any_pressed()) {
+            self.taken.press = menu;
+        }
+    }
+
     /// The keyboard's undo (⌘Z or Ctrl+Z) and redo (⇧⌘Z or Ctrl+Shift+Z, Ctrl+Y), unless a text field has the keys:
     /// its own undo is then the one meant.
     fn history_keys(&mut self, ctx: &egui::Context) {
@@ -788,6 +779,9 @@ impl App {
             KeyboardShortcut::new(Modifiers::CTRL, Key::Y),
         ];
         let undo = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+        if self.taken.keys {
+            return;
+        }
         if !self.editing.has_the_keys()
             && ctx
                 .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace))
@@ -834,23 +828,20 @@ impl App {
         self.plans().map(|plans| &plans.level)
     }
 
-    fn layers_panel(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new("Layers")
-            .default_open(true)
-            .show(ui, |ui| {
-                for layer in Layer::ALL {
-                    let mut shown = self.layers.contains(&layer);
-                    if ui.checkbox(&mut shown, layer.name()).changed() {
-                        if shown {
-                            self.layers.insert(layer);
-                        } else {
-                            self.layers.remove(&layer);
-                            self.forget_hidden_selection();
-                        }
-                    }
+    /// The plan's layers, each shown or hidden; the site under the storeys. In the View menu's Layers.
+    pub(super) fn layers_ui(&mut self, ui: &mut egui::Ui) {
+        for layer in Layer::ALL {
+            let mut shown = self.layers.contains(&layer);
+            if ui.checkbox(&mut shown, layer.name()).changed() {
+                if shown {
+                    self.layers.insert(layer);
+                } else {
+                    self.layers.remove(&layer);
+                    self.forget_hidden_selection();
                 }
-                ui.checkbox(&mut self.site_under, "Site under storeys");
-            });
+            }
+        }
+        ui.checkbox(&mut self.site_under, "Site under storeys");
     }
 
     /// Forgets a selection made in the plan when the level shown drew it and draws nothing of it any more: its layer
@@ -875,103 +866,84 @@ impl App {
         }
     }
 
-    fn view_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("View");
-        if ui.button("Reset views").clicked() {
-            self.orbit = None;
-            self.walk = None;
-            self.refit();
+    /// The diagnostics: frame times, the 3D scene, the underlays on the GPU, the platform's capabilities. In a window
+    /// of the View menu.
+    pub(super) fn diagnostics_ui(&mut self, ui: &mut egui::Ui) {
+        if let Some(first) = self.first_frame_ms {
+            ui.label(format!("First frame: {first:.0} ms"));
         }
-        ui.horizontal(|ui| {
-            if ui.radio(self.walk.is_none(), "Orbit").clicked() {
-                self.walk = None;
-            }
-            if ui.radio(self.walk.is_some(), "Walk").clicked() && self.walk.is_none() {
-                self.walk = Some(self.walk_in());
-            }
-        });
-        ui.add_enabled(
-            self.walk.is_none(),
-            egui::Checkbox::new(&mut self.all_storeys, "Every storey in 3D"),
-        );
-        ui.separator();
-        egui::CollapsingHeader::new("Diagnostics").show(ui, |ui| {
-            if let Some(first) = self.first_frame_ms {
-                ui.label(format!("First frame: {first:.0} ms"));
-            }
-            let mean = self.stats.mean();
+        let mean = self.stats.mean();
+        ui.label(format!(
+            "Frame: {mean:.1} ms mean, {:.1} ms p95 ({:.0} fps)",
+            self.stats.p95(),
+            if mean > 0.0 { 1000.0 / mean } else { 0.0 }
+        ));
+        // Frame times mean something only while redrawing continuously: start them afresh on each switch.
+        if ui
+            .checkbox(&mut self.continuous, "Redraw continuously")
+            .changed()
+        {
+            self.stats = FrameStats::default();
+            self.last_frame_ms = None;
+        }
+        // The 3D scene (lot 3i): how long it took to build, what it holds, its memory.
+        if let Some(scene) = self.scene() {
+            let report = scene.report;
+            #[expect(clippy::cast_precision_loss, reason = "megabytes for a person to read")]
+            let megabytes = |bytes: usize| bytes as f64 / 1e6;
+            let textures = if report.textures_kept {
+                "textures kept".to_owned()
+            } else {
+                format!("textures {:.0}", report.textures_ms)
+            };
             ui.label(format!(
-                "Frame: {mean:.1} ms mean, {:.1} ms p95 ({:.0} fps)",
-                self.stats.p95(),
-                if mean > 0.0 { 1000.0 / mean } else { 0.0 }
-            ));
-            // Frame times mean something only while redrawing continuously: start them afresh on each switch.
-            if ui
-                .checkbox(&mut self.continuous, "Redraw continuously")
-                .changed()
-            {
-                self.stats = FrameStats::default();
-                self.last_frame_ms = None;
-            }
-            // The 3D scene (lot 3i): how long it took to build, what it holds, its memory.
-            if let Some(scene) = self.scene() {
-                let report = scene.report;
-                #[expect(clippy::cast_precision_loss, reason = "megabytes for a person to read")]
-                let megabytes = |bytes: usize| bytes as f64 / 1e6;
-                let textures = if report.textures_kept {
-                    "textures kept".to_owned()
-                } else {
-                    format!("textures {:.0}", report.textures_ms)
-                };
-                ui.label(format!(
-                    "3D scene: built in {:.0} ms (solids {:.0}, {textures}, packing {:.0}), {} triangles",
-                    report.solids_ms + report.textures_ms + report.packing_ms,
-                    report.solids_ms,
-                    report.packing_ms,
-                    report.triangles
-                ));
-                ui.label(format!(
-                    "  GPU {:.1} MB (buffers {:.1}, textures {:.1}); CPU {:.1} MB (solids {:.1}, buffers {:.1}, textures {:.1})",
-                    megabytes(report.gpu_bytes()),
-                    megabytes(report.buffer_bytes),
-                    megabytes(report.gpu_texture_bytes),
-                    megabytes(report.cpu_bytes()),
-                    megabytes(report.solids_bytes),
-                    megabytes(report.buffer_bytes),
-                    megabytes(report.texture_bytes),
-                ));
-            }
-            // The underlays as the GPU holds them (lot 2g): their size, the GPU's limit, how long each took.
-            let limit = ui.input(|input| input.max_texture_side);
-            ui.label(format!(
-                "Underlays: {} read, GPU limit {limit} px",
-                self.textures.report.len()
-            ));
-            for decoded in &self.textures.report {
-                let Some(([w, h], [uw, uh])) = decoded.sizes else {
-                    ui.label(format!("  {}: cannot be decoded", decoded.file));
-                    continue;
-                };
-                let mipmaps = decoded
-                    .mipmaps_milliseconds
-                    .map_or_else(String::new, |ms| format!(", mipmaps {ms:.0} ms"));
-                ui.label(format!(
-                    "  {w}×{h} px, on the GPU {uw}×{uh}, decoded {:.0} ms{mipmaps}",
-                    decoded.milliseconds
-                ));
-            }
-            let capabilities = self.platform.capabilities();
-            let yes_no = |value: bool| if value { "yes" } else { "no" };
-            ui.label(format!("Files: {}", yes_no(capabilities.file_system)));
-            ui.label(format!(
-                "External tools: {}",
-                yes_no(capabilities.external_tools)
+                "3D scene: built in {:.0} ms (solids {:.0}, {textures}, packing {:.0}), {} triangles",
+                report.solids_ms + report.textures_ms + report.packing_ms,
+                report.solids_ms,
+                report.packing_ms,
+                report.triangles
             ));
             ui.label(format!(
-                "Several windows: {}",
-                yes_no(capabilities.multiple_windows)
+                "  GPU {:.1} MB (buffers {:.1}, textures {:.1}); CPU {:.1} MB (solids {:.1}, buffers {:.1}, textures {:.1})",
+                megabytes(report.gpu_bytes()),
+                megabytes(report.buffer_bytes),
+                megabytes(report.gpu_texture_bytes),
+                megabytes(report.cpu_bytes()),
+                megabytes(report.solids_bytes),
+                megabytes(report.buffer_bytes),
+                megabytes(report.texture_bytes),
             ));
-        });
+        }
+        // The underlays as the GPU holds them (lot 2g): their size, the GPU's limit, how long each took.
+        let limit = ui.input(|input| input.max_texture_side);
+        ui.label(format!(
+            "Underlays: {} read, GPU limit {limit} px",
+            self.textures.report.len()
+        ));
+        for decoded in &self.textures.report {
+            let Some(([w, h], [uw, uh])) = decoded.sizes else {
+                ui.label(format!("  {}: cannot be decoded", decoded.file));
+                continue;
+            };
+            let mipmaps = decoded
+                .mipmaps_milliseconds
+                .map_or_else(String::new, |ms| format!(", mipmaps {ms:.0} ms"));
+            ui.label(format!(
+                "  {w}×{h} px, on the GPU {uw}×{uh}, decoded {:.0} ms{mipmaps}",
+                decoded.milliseconds
+            ));
+        }
+        let capabilities = self.platform.capabilities();
+        let yes_no = |value: bool| if value { "yes" } else { "no" };
+        ui.label(format!("Files: {}", yes_no(capabilities.file_system)));
+        ui.label(format!(
+            "External tools: {}",
+            yes_no(capabilities.external_tools)
+        ));
+        ui.label(format!(
+            "Several windows: {}",
+            yes_no(capabilities.multiple_windows)
+        ));
     }
 
     /// The chosen level's floor, metres: its storey's elevation, zero for the site.
@@ -1022,13 +994,16 @@ impl App {
         });
         let response = ui.interact(rect, ui.scope_id().with("3d"), Sense::click_and_drag());
         let view_projection = if let Some(walk) = &mut self.walk {
-            walk_about(ui, &response, walk, self.settings.keyboard);
+            if !self.taken.keys {
+                walk_about(ui, &response, walk, self.settings.keyboard);
+            }
             walk.view_projection(aspect)
         } else {
             orbit_about(ui, &response, rect, orbit);
             orbit.view_projection(aspect)
         };
         if response.clicked()
+            && !self.taken.press
             && let Some(pos) = response.interact_pointer_pos()
         {
             let offset = pos - rect.center();
@@ -1099,6 +1074,7 @@ impl App {
             self.plan_fit = None;
         }
         if response.clicked()
+            && !self.taken.press
             && let Some(pos) = response.interact_pointer_pos()
         {
             let point = plan.to_model(to_glam(pos - rect.center())).as_dvec2();
@@ -1382,11 +1358,12 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.time_frame();
         let settings = self.settings;
+        self.take_menu_input(ui.ctx());
         self.receive(&ui.ctx().clone());
         self.advance_loading(&ui.ctx().clone());
         self.history_keys(&ui.ctx().clone());
         drop_veil(ui.ctx());
-        egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        egui::Panel::top("top").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::left("side")
             .exact_size(240.0)
             .resizable(false)
@@ -1399,6 +1376,7 @@ impl eframe::App for App {
         };
         self.view_3d(ui, first);
         self.view_plan(ui, second);
+        self.windows(&ui.ctx().clone());
         self.ask(&ui.ctx().clone());
         self.loading_overlay(&ui.ctx().clone());
         if self.settings != settings
@@ -1408,6 +1386,9 @@ impl eframe::App for App {
         }
         if self.continuous {
             ui.ctx().request_repaint();
+        }
+        if !ui.ctx().input(|input| input.pointer.any_down()) {
+            self.taken.press = false;
         }
     }
 

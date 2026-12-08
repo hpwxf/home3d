@@ -45,4 +45,4 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ### Step 4 — editing
 
-Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending, in this order: 4n (a menu bar and a settings window), 4o (hidden elements), 4p (splitting walls and rooms, merging rooms), 4j (furniture), 4k (LH3D's per-element texture transforms), 4l (on the iPad, last).
+Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending, in this order: 4o (hidden elements), 4p (splitting walls and rooms, merging rooms), 4j (furniture), 4k (LH3D's per-element texture transforms), 4l (on the iPad, last).

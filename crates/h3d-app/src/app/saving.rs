@@ -265,10 +265,9 @@ impl App {
         }
     }
 
-    /// The project panel's saving: Save and Save as where projects are files, else Export; what is kept, in a
-    /// browser, and Keep again after a failure.
-    pub(super) fn saving_panel(&mut self, ui: &mut egui::Ui) {
-        let files = self.platform.capabilities().file_system;
+    /// The project's saving state, under its name: whether it is kept in the browser or saved; Keep again after a
+    /// keeping failed. Saving and exporting are in the File menu.
+    pub(super) fn saving_status(&mut self, ui: &mut egui::Ui) {
         let store = self.platform.store().is_some();
         let Some(opened) = &self.opened else { return };
         let status = if store {
@@ -287,53 +286,43 @@ impl App {
         } else {
             String::new()
         };
-        let (unsaved, failed) = (opened.unsaved, opened.failed);
-        let (mut save, mut save_as, mut keep) = (false, false, false);
-        ui.horizontal(|ui| {
-            if files {
-                save = ui.add_enabled(unsaved, egui::Button::new("Save")).clicked();
-                save_as = ui.button("Save as…").clicked();
-            } else {
-                save_as = ui.button("Export…").clicked();
-            }
-            if store && failed {
-                keep = ui.button("Keep again").clicked();
-            }
-        });
+        let failed = opened.failed;
         if !status.is_empty() {
             ui.label(status);
         }
         if let Some(notice) = &self.saving.notice {
             ui.label(notice.as_str());
         }
-        if save || save_as {
-            self.save(save, ui.ctx());
-        }
-        if keep {
+        if store && failed && ui.button("Keep again").clicked() {
             self.keep(ui.ctx());
         }
     }
 
-    /// The projects the browser keeps: a click opens one; Remove asks first.
-    pub(super) fn kept_panel(&mut self, ui: &mut egui::Ui) {
+    /// The projects the browser keeps, a submenu of File: a click opens one; Remove asks first.
+    pub(super) fn kept_menu(&mut self, ui: &mut egui::Ui) {
         if self.platform.store().is_none() {
             return;
         }
         let (mut chosen, mut removed) = (None, None);
-        egui::CollapsingHeader::new("In this browser").show(ui, |ui| {
+        ui.menu_button("In this browser", |ui| {
             if self.saving.kept_projects.is_empty() {
                 ui.label("No project kept yet.");
             }
-            for name in &self.saving.kept_projects {
-                ui.horizontal(|ui| {
-                    if ui.button(name).clicked() {
-                        chosen = Some(name.clone());
-                    }
-                    if ui.small_button("Remove…").clicked() {
-                        removed = Some(name.clone());
+            // Many projects scroll rather than run past the screen.
+            egui::ScrollArea::vertical()
+                .max_height(320.0)
+                .show(ui, |ui| {
+                    for name in &self.saving.kept_projects {
+                        ui.horizontal(|ui| {
+                            if ui.button(name).clicked() {
+                                chosen = Some(name.clone());
+                            }
+                            if ui.small_button("Remove…").clicked() {
+                                removed = Some(name.clone());
+                            }
+                        });
                     }
                 });
-            }
         });
         if removed.is_some() {
             self.saving.forgetting = removed;

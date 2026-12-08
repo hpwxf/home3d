@@ -155,7 +155,7 @@ impl App {
             self.editing.regions.preview =
                 Some(self.snap_from(point, reach, self.editing.regions.last()));
         }
-        if ui.ctx().text_edit_focused() {
+        if ui.ctx().text_edit_focused() || self.taken.keys {
             return;
         }
         let (escape, backspace) = ui.input(|input| {

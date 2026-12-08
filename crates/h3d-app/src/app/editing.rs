@@ -257,7 +257,7 @@ impl App {
         );
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(bar));
         ui.horizontal_wrapped(|ui| {
-            if ui.selectable_label(self.editing.on, "Edit").clicked() {
+            if ui.selectable_label(self.editing.on, "Edit mode").clicked() {
                 self.editing.on = !self.editing.on;
                 self.end_gesture(ui.ctx());
                 self.editing.forget_gesture();
@@ -510,7 +510,7 @@ impl App {
             }
             self.editing.preview = Some(snapped);
         }
-        if ui.ctx().text_edit_focused() {
+        if ui.ctx().text_edit_focused() || self.taken.keys {
             return;
         }
         let (escape, enter, backspace, text) = ui.input(|input| {
@@ -583,7 +583,10 @@ impl App {
         };
         let touch = ui.input(egui::InputState::any_touches);
         let reach = f64::from(super::tap_tolerance(touch) / plan.scale);
-        if response.drag_started()
+        if response.drag_started() && self.taken.press {
+            // A press that closed a menu moves nothing: it pans.
+            self.editing.grab = Some(Grab::Pan);
+        } else if response.drag_started()
             && let Some(origin) = ui.input(|input| input.pointer.press_origin())
         {
             // The Floor tool grabs the floor's corners alone.
@@ -597,8 +600,10 @@ impl App {
             }
             self.editing.grab = Some(grab);
         }
-        let cancelled =
-            ui.input(|input| input.key_pressed(egui::Key::Escape) || input.multi_touch().is_some());
+        let cancelled = ui.input(|input| {
+            !self.taken.keys && input.key_pressed(egui::Key::Escape)
+                || input.multi_touch().is_some()
+        });
         if cancelled {
             self.cancel_gesture();
             return true;
