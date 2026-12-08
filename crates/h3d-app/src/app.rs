@@ -503,6 +503,30 @@ impl App {
                 self.stats = FrameStats::default();
                 self.last_frame_ms = None;
             }
+            // The 3D scene (lot 3i): how long it took to build, what it holds, its memory.
+            if let Some(scene) = self.scene() {
+                let report = scene.report;
+                #[expect(clippy::cast_precision_loss, reason = "megabytes for a person to read")]
+                let megabytes = |bytes: usize| bytes as f64 / 1e6;
+                ui.label(format!(
+                    "3D scene: built in {:.0} ms (solids {:.0}, textures {:.0}, packing {:.0}), {} triangles",
+                    report.solids_ms + report.textures_ms + report.packing_ms,
+                    report.solids_ms,
+                    report.textures_ms,
+                    report.packing_ms,
+                    report.triangles
+                ));
+                ui.label(format!(
+                    "  GPU {:.1} MB (buffers {:.1}, textures {:.1}); CPU {:.1} MB (solids {:.1}, buffers {:.1}, textures {:.1})",
+                    megabytes(report.gpu_bytes()),
+                    megabytes(report.buffer_bytes),
+                    megabytes(report.gpu_texture_bytes),
+                    megabytes(report.cpu_bytes()),
+                    megabytes(report.solids_bytes),
+                    megabytes(report.buffer_bytes),
+                    megabytes(report.texture_bytes),
+                ));
+            }
             // The underlays as the GPU holds them (lot 2g): their size, the GPU's limit, how long each took.
             let limit = ui.input(|input| input.max_texture_side);
             ui.label(format!(

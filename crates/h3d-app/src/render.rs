@@ -514,7 +514,7 @@ fn scene_bind_group(
 /// six. wgpu's GL backend (WebGL2) chooses a texture's kind by its shape: a square one of a single layer becomes a
 /// plain 2D texture, and one of 6n layers a cube map array, neither of which samples as an array (everything
 /// textured then black). The layers past the pictures are white.
-fn array_layers(pictures: usize) -> usize {
+pub(crate) fn array_layers(pictures: usize) -> usize {
     let layers = pictures.max(2);
     if layers.is_multiple_of(6) {
         layers + 1

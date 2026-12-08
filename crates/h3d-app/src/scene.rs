@@ -181,7 +181,7 @@ impl LevelMesh {
 }
 
 /// A project's levels in 3D, in [`Project::levels`]' order, as the renderer uploads them.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(crate) struct Scene {
     /// The project's generation it was built for: the renderer uploads it again when it changes.
     pub(crate) generation: u64,
@@ -192,13 +192,52 @@ pub(crate) struct Scene {
     pub(crate) textures: Vec<Vec<RgbaImage>>,
     /// The corners of the box around every level, metres, or `None` for a project with nothing to show.
     pub(crate) bounds: Option<(Vec3, Vec3)>,
+    /// What building it took and what it holds, for the diagnostics (lot 3i).
+    pub(crate) report: SceneReport,
+}
+
+/// What building a scene took and what it holds, for the diagnostics: times in milliseconds, sizes in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct SceneReport {
+    /// Deriving every level's solids in the core.
+    pub(crate) solids_ms: f64,
+    /// Decoding the textures' pictures and making their mipmaps.
+    pub(crate) textures_ms: f64,
+    /// Packing the solids for the GPU.
+    pub(crate) packing_ms: f64,
+    /// Every level's triangles.
+    pub(crate) triangles: usize,
+    /// The vertex and index buffers, every level's.
+    pub(crate) buffer_bytes: usize,
+    /// The texture array's pictures and mipmaps, as the scene keeps them on the CPU.
+    pub(crate) texture_bytes: usize,
+    /// The texture array on the GPU: the pictures, and the white layers padding it (`render::array_layers`).
+    pub(crate) gpu_texture_bytes: usize,
+    /// The core's solids kept for picking (positions, normals, texture coordinates, indices).
+    pub(crate) solids_bytes: usize,
+}
+
+impl SceneReport {
+    /// What the GPU holds for the scene: its buffers and its texture array.
+    pub(crate) fn gpu_bytes(&self) -> usize {
+        self.buffer_bytes + self.gpu_texture_bytes
+    }
+
+    /// What the scene keeps on the CPU while the project is open: the solids, the packed buffers and the pictures
+    /// (lengths, not the vectors' capacities).
+    pub(crate) fn cpu_bytes(&self) -> usize {
+        self.solids_bytes + self.buffer_bytes + self.texture_bytes
+    }
 }
 
 impl Scene {
     /// The solids of every level of `bundle`'s project, derived by the core, meshes read from its files.
     pub(crate) fn of(bundle: &Bundle, generation: u64) -> Self {
+        let begun = crate::stats::since_start_ms();
         let all = solid::project(&bundle.project, &bundle.files);
+        let solids_done = crate::stats::since_start_ms();
         let (textures, layers) = textures(bundle);
+        let textures_done = crate::stats::since_start_ms();
         let tints: BTreeMap<Id, Colour> = bundle
             .project
             .materials
@@ -210,15 +249,47 @@ impl Scene {
             .filter_map(Solids::bounds)
             .reduce(|(low, high), (l, h)| (low.min(l), high.max(h)))
             .map(|(low, high)| (low.as_vec3(), high.as_vec3()));
+        let levels: Vec<LevelMesh> = all
+            .iter()
+            .map(|solids| LevelMesh::of(solids, &layers, &tints))
+            .collect();
+        let packed = crate::stats::since_start_ms();
+        let report = SceneReport {
+            solids_ms: solids_done - begun,
+            textures_ms: textures_done - solids_done,
+            packing_ms: packed - textures_done,
+            triangles: levels.iter().map(LevelMesh::triangles).sum(),
+            buffer_bytes: levels
+                .iter()
+                .map(|level| {
+                    level.vertices.len() * std::mem::size_of::<Vertex>()
+                        + (level.indices.len() + level.see_through.len()) * 4
+                })
+                .sum(),
+            texture_bytes: textures
+                .iter()
+                .flatten()
+                .map(|level| level.as_raw().len())
+                .sum(),
+            gpu_texture_bytes: gpu_texture_bytes(&textures),
+            solids_bytes: all
+                .iter()
+                .flat_map(|solids| &solids.parts)
+                .map(|part| {
+                    let mesh = &part.mesh;
+                    (mesh.positions.len() + mesh.normals.len()) * 24
+                        + mesh.uvs.len() * 16
+                        + mesh.indices.len() * 4
+                })
+                .sum(),
+        };
         Self {
             generation,
-            levels: all
-                .iter()
-                .map(|solids| LevelMesh::of(solids, &layers, &tints))
-                .collect(),
+            levels,
             solids: all,
             textures,
             bounds,
+            report,
         }
     }
 
@@ -310,6 +381,15 @@ fn textures(bundle: &Bundle) -> (Vec<Vec<RgbaImage>>, Layers) {
         }
     }
     (pictures, layers)
+}
+
+/// The texture array's size on the GPU for `layers`: as many layers as `render::array_layers` makes, each a chain
+/// of [`LAYER_SIDE`] square, or of one pixel without any picture.
+fn gpu_texture_bytes(layers: &[Vec<RgbaImage>]) -> usize {
+    let chain: usize = layers.first().map_or(4, |chain| {
+        chain.iter().map(|level| level.as_raw().len()).sum()
+    });
+    crate::render::array_layers(layers.len()) * chain
 }
 
 /// The levels the 3D view shows when `chosen` is the one chosen (journal/D-008): the site, then the storeys up to
@@ -569,6 +649,31 @@ mod tests {
         let (layers, map) = super::textures(&bundle);
         assert_eq!(layers.len(), super::MAX_PICTURES);
         assert_eq!(map.len(), super::MAX_PICTURES);
+    }
+
+    #[test]
+    fn the_report_counts_what_the_gpu_and_the_cpu_hold() {
+        let (bundle, _) = textured_sample();
+        let scene = Scene::of(&bundle, 1);
+        let report = scene.report;
+        // One picture, its chain of 256 px down to 1: the GPU holds it padded to two layers (`render::array_layers`),
+        // the CPU the picture's alone.
+        let chain: usize = scene.textures[0]
+            .iter()
+            .map(|level| level.as_raw().len())
+            .sum();
+        assert_eq!(report.texture_bytes, chain);
+        assert_eq!(report.gpu_texture_bytes, 2 * chain);
+        let buffers: usize = scene
+            .levels
+            .iter()
+            .map(|level| {
+                level.vertices.len() * 40 + (level.indices.len() + level.see_through.len()) * 4
+            })
+            .sum();
+        assert_eq!(report.buffer_bytes, buffers);
+        assert_eq!(report.gpu_bytes(), buffers + 2 * chain);
+        assert_eq!(report.cpu_bytes(), report.solids_bytes + buffers + chain);
     }
 
     #[test]

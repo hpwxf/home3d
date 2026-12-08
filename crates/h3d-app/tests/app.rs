@@ -113,6 +113,25 @@ fn diagnostics_list_the_platform_capabilities() {
 }
 
 #[test]
+fn diagnostics_measure_the_3d_scene() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    harness.get_by_label("Diagnostics").click();
+    harness.run();
+    // How long the scene took to build, what it holds, and its memory, for the iPad's measurements (lot 3i).
+    let bundle = h3d_core::sample::bundle();
+    let triangles: usize = h3d_core::solid::project(&bundle.project, &bundle.files)
+        .iter()
+        .map(h3d_core::solid::Solids::triangles)
+        .sum();
+    harness.get_by_label_contains("3D scene: built in ");
+    harness.get_by_label_contains(&format!(", {triangles} triangles"));
+    harness.get_by_label_contains("MB (buffers ");
+    harness.get_by_label_contains("CPU ");
+}
+
+#[test]
 fn diagnostics_show_the_underlays_decoded() {
     let mut harness = harness(Capabilities::default());
     harness.get_by_label("Sample house").click();
