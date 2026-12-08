@@ -1656,3 +1656,413 @@ fn hiding_a_layer_keeps_a_selection_made_in_3d() {
     harness.run();
     assert!(harness.query_by_label(&id).is_none());
 }
+
+/// A drag in the plan from the model's point `from` to `to`, through a few steps, as a mouse makes it.
+fn drag_in_plan(harness: &mut Harness<'static, App>, from: [f64; 2], to: [f64; 2]) {
+    let start = harness.state().plan_to_screen(from).unwrap();
+    let end = harness.state().plan_to_screen(to).unwrap();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    for step in [0.25, 0.5, 0.75, 1.0] {
+        harness.hover_at(start + (end - start) * step);
+        harness.run();
+    }
+    harness.drop_at(end);
+    harness.run();
+}
+
+/// The ground floor's walls of the project open.
+fn ground_walls(harness: &Harness<'static, App>) -> Vec<h3d_core::model::Wall> {
+    harness.state().project().unwrap().storeys[0]
+        .level
+        .walls
+        .clone()
+}
+
+/// The sample open on its ground floor, in the edit mode.
+fn editing_the_sample() -> Harness<'static, App> {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    harness.get_by_label("Edit").click();
+    harness.run();
+    harness
+}
+
+#[test]
+fn dragging_a_wall_end_moves_it_and_its_join_follows() {
+    // Outside the edit mode, a drag pans: nothing moves.
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let before = ground_walls(&harness);
+    let south = before[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    let corner = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    drag_in_plan(&mut harness, [9.0, 0.0], [9.4, 0.5]);
+    assert_eq!(ground_walls(&harness), before);
+    let panned = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    assert!(
+        (panned - corner).length() > 10.0,
+        "the plan panned: {corner:?} {panned:?}"
+    );
+    // In the edit mode, the south wall selected: its end's handle drags its end, the east wall's start with it.
+    let mut harness = editing_the_sample();
+    harness.state_mut().select(Some(south));
+    harness.run();
+    drag_in_plan(&mut harness, [9.0, 0.0], [9.4, 0.5]);
+    let after = ground_walls(&harness);
+    assert!(
+        (after[0].end - glam::DVec2::new(9.4, 0.5)).length() < 0.01,
+        "{:?}",
+        after[0].end
+    );
+    assert_eq!(after[0].start, before[0].start);
+    assert_eq!(after[1].start, after[0].end, "the corner holds");
+    assert_eq!(after[1].end, before[1].end);
+}
+
+#[test]
+fn a_dragged_end_snaps_to_a_neighbour_s_end() {
+    let mut harness = editing_the_sample();
+    let partition = ground_walls(&harness)[4].clone();
+    harness.state_mut().select(Some(partition.id));
+    harness.run();
+    // Dropped a few centimetres from the north-east corner: on it exactly.
+    drag_in_plan(&mut harness, [5.7, 7.0], [8.96, 6.97]);
+    assert_eq!(ground_walls(&harness)[4].end, glam::DVec2::new(9.0, 7.0));
+}
+
+#[test]
+fn a_drag_is_one_step_of_history() {
+    let mut harness = editing_the_sample();
+    let before = ground_walls(&harness);
+    harness.state_mut().select(Some(before[0].id));
+    harness.run();
+    drag_in_plan(&mut harness, [9.0, 0.0], [9.4, 0.5]);
+    assert_ne!(ground_walls(&harness), before);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness), before);
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+}
+
+#[test]
+fn typing_a_wall_s_thickness_sets_it() {
+    let mut harness = editing_the_sample();
+    // Tall enough for the selection panel's values to be on screen.
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    let south = ground_walls(&harness)[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    // Focused, as a tap on it or the keyboard focuses it: it becomes a text field (still a spin button to
+    // accessibility), its value selected.
+    harness.get_by_label("Thickness (m)").focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    // Key by key, as a person types: the value applies once, on Enter.
+    for key in ["0", ".", "3"] {
+        harness.get_by_label("Thickness (m)").type_text(key);
+        harness.run();
+    }
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert!((ground_walls(&harness)[0].thickness.in_metres() - 0.3).abs() < 1e-9);
+    // One edit: one undo gives the thickness back.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!((ground_walls(&harness)[0].thickness.in_metres() - 0.25).abs() < 1e-9);
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+}
+
+#[test]
+fn deleting_a_wall_takes_its_openings() {
+    let mut harness = editing_the_sample();
+    let south = ground_walls(&harness)[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    harness.get_by_label("Delete").click();
+    harness.run();
+    let level = &harness.state().project().unwrap().storeys[0].level;
+    assert!(level.wall(south).is_none());
+    assert!(level.openings.iter().all(|opening| opening.wall != south));
+    // The selection gone with it; one undo gives both back.
+    assert!(
+        harness
+            .query_by_label(&format!("Id: {}", south.short()))
+            .is_none()
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(
+        harness.state().project().unwrap(),
+        &h3d_core::sample::house()
+    );
+}
+
+#[test]
+fn showing_a_wall_never_edits_it() {
+    // A wall far longer than a value's range shows as it is: selecting it records nothing.
+    let mut bundle = h3d_core::sample::bundle();
+    let mut long = bundle.project.site.walls[0].clone();
+    long.id = h3d_core::Id::from_u128(0x10a6);
+    long.start = glam::DVec2::new(-20.0, -20.0);
+    long.end = glam::DVec2::new(100.0, -20.0);
+    bundle.project.site.walls.push(long.clone());
+    let file = PickedFile {
+        name: "long.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.state_mut().select_in_3d(Some(long.id));
+    harness.run();
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+    assert_eq!(
+        harness.state().project().unwrap().site.walls.last(),
+        Some(&long)
+    );
+}
+
+#[test]
+fn a_value_dragged_is_one_edit_recorded_even_when_a_step_is_refused() {
+    let mut harness = editing_the_sample();
+    // Room below the field: a value drags down as it drags left.
+    harness.set_size(egui::vec2(1280.0, 2000.0));
+    let before = ground_walls(&harness);
+    harness.state_mut().select(Some(before[0].id));
+    harness.run();
+    // The south wall's length dragged far down (left and down both lower it, 5 mm a point): below its door's end,
+    // refused; the last length that held stays, recorded.
+    let field = harness.get_by_label("Length (m)").rect().center();
+    let far = egui::pos2(4.0, field.y + 1550.0);
+    harness.hover_at(field);
+    harness.run();
+    harness.drag_at(field);
+    harness.run();
+    for step in [0.25, 0.5, 0.75, 1.0] {
+        harness.hover_at(field + (far - field) * step);
+        harness.run();
+    }
+    // The last step refused (its message shown above, in the project panel); the drag goes on to its end.
+    harness.drop_at(far);
+    harness.run();
+    let after = ground_walls(&harness);
+    assert_ne!(after[0], before[0]);
+    assert!(
+        after[0].length().in_metres() >= 1.93 - 0.01,
+        "the door still fits: {:?}",
+        after[0]
+    );
+    assert!(!harness.state().dragging(), "the drag ended");
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness), before);
+}
+
+#[test]
+fn escape_cancels_a_drag() {
+    let mut harness = editing_the_sample();
+    let before = ground_walls(&harness);
+    harness.state_mut().select(Some(before[0].id));
+    harness.run();
+    let start = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    let end = harness.state().plan_to_screen([9.4, 0.5]).unwrap();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    harness.hover_at(end);
+    harness.run();
+    assert_ne!(ground_walls(&harness), before);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.drop_at(end);
+    harness.run();
+    assert_eq!(ground_walls(&harness), before);
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+}
+
+#[test]
+fn a_second_finger_cancels_a_drag() {
+    let mut harness = editing_the_sample();
+    let before = ground_walls(&harness);
+    harness.state_mut().select(Some(before[0].id));
+    harness.run();
+    let start = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    let end = harness.state().plan_to_screen([9.4, 0.5]).unwrap();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    harness.hover_at(end);
+    harness.run();
+    assert_ne!(ground_walls(&harness), before);
+    // Two fingers down: a pinch, which pans and zooms; the drag is dropped.
+    for (finger, at) in [(0, end), (1, end + egui::vec2(60.0, 0.0))] {
+        harness.input_mut().events.push(egui::Event::Touch {
+            device_id: egui::TouchDeviceId(1),
+            id: egui::TouchId(finger),
+            phase: egui::TouchPhase::Start,
+            pos: at,
+            force: None,
+        });
+    }
+    harness.run();
+    assert_eq!(ground_walls(&harness), before);
+}
+
+#[test]
+fn a_room_s_inside_pans_in_the_edit_mode() {
+    let mut harness = editing_the_sample();
+    let before = harness.state().project().unwrap().clone();
+    let inside = harness.state().plan_to_screen([2.5, 3.5]).unwrap();
+    drag_in_plan(&mut harness, [2.5, 3.5], [3.5, 4.5]);
+    assert_eq!(harness.state().project().unwrap(), &before);
+    assert!((harness.state().plan_to_screen([2.5, 3.5]).unwrap() - inside).length() > 10.0);
+}
+
+#[test]
+fn walls_openings_and_objects_are_dragged_whole() {
+    let mut harness = editing_the_sample();
+    // The partition by its middle: moved whole, along the south wall's axis it stands on.
+    drag_in_plan(&mut harness, [5.7, 3.5], [6.0, 3.5]);
+    let partition = &ground_walls(&harness)[4];
+    assert!(
+        (partition.start - glam::DVec2::new(6.0, 0.0)).length() < 0.01,
+        "{partition:?}"
+    );
+    assert!((partition.end.x - 6.0).abs() < 0.01, "{partition:?}");
+    // The door by its leaf (open at right angles from its hinge at 1 m, into the living room), along its wall, the
+    // drag across it ignored.
+    let door = harness.state().project().unwrap().storeys[0].level.openings[0].position;
+    drag_in_plan(&mut harness, [1.0, 0.6], [2.0, 0.9]);
+    let moved = harness.state().project().unwrap().storeys[0].level.openings[0].position;
+    assert!(
+        (moved - door - h3d_core::Length::metres(1.0))
+            .in_metres()
+            .abs()
+            < 0.01,
+        "{moved:?}"
+    );
+    // The car, on the site.
+    harness.get_by_label("Site").click();
+    harness.run();
+    let car = harness.state().project().unwrap().site.objects[0].position;
+    drag_in_plan(&mut harness, [car.x, car.y], [car.x + 1.0, car.y + 0.5]);
+    let moved = harness.state().project().unwrap().site.objects[0].position;
+    assert!(
+        (moved - car - glam::DVec3::new(1.0, 0.5, 0.0)).length() < 0.01,
+        "{moved:?}"
+    );
+}
+
+#[test]
+fn the_3d_view_waits_for_the_drag_to_end() {
+    let mut harness = editing_the_sample();
+    let walls = ground_walls(&harness);
+    harness.state_mut().select(Some(walls[0].id));
+    harness.run();
+    let built = harness.state_mut().scene_generation();
+    let start = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    let end = harness.state().plan_to_screen([9.4, 0.5]).unwrap();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    harness.hover_at(end);
+    harness.run();
+    assert_ne!(ground_walls(&harness), walls, "the plan follows");
+    assert_eq!(
+        harness.state_mut().scene_generation(),
+        built,
+        "the 3D view waits"
+    );
+    harness.drop_at(end);
+    harness.run();
+    assert_ne!(
+        harness.state_mut().scene_generation(),
+        built,
+        "built again once the drag ends"
+    );
+}
+
+#[test]
+fn the_delete_keys_remove_the_selection_but_not_while_typing() {
+    let mut harness = editing_the_sample();
+    // Tall enough for the element list's search to be on screen below the selection.
+    harness.set_size(egui::vec2(1280.0, 1600.0));
+    let south = ground_walls(&harness)[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .wall(south)
+            .is_none()
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    harness.state_mut().select(Some(south));
+    harness.run();
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .wall(south)
+            .is_none()
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    // In the element list's search, Backspace is the text's.
+    harness.state_mut().select(Some(south));
+    harness.run();
+    harness.get_by_label("Elements").click();
+    harness.run();
+    harness
+        .get_by_role(egui::accesskit::Role::TextInput)
+        .click();
+    harness.run();
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .wall(south)
+            .is_some()
+    );
+}
+
+#[test]
+fn an_undo_during_a_drag_takes_it_back() {
+    let mut harness = editing_the_sample();
+    let before = ground_walls(&harness);
+    harness.state_mut().select(Some(before[0].id));
+    harness.run();
+    let start = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    let end = harness.state().plan_to_screen([9.4, 0.5]).unwrap();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    harness.hover_at(end);
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    // The pointer still down and moving: nothing is dragged again.
+    harness.hover_at(end + egui::vec2(20.0, 20.0));
+    harness.run();
+    harness.drop_at(end + egui::vec2(20.0, 20.0));
+    harness.run();
+    assert_eq!(ground_walls(&harness), before);
+    assert!(!harness.get_by_label("Redo").accesskit_node().is_disabled());
+}

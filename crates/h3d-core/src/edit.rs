@@ -294,6 +294,30 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     }
 }
 
+/// The walls an edit moving the wall `wall` of `level` moves: itself, and what is joined to the end `end` that moves,
+/// or to both when it moves whole (`None`): the walls' ends at those nodes, and those standing on it. Snapping leaves
+/// them all out, as they move with it (journal/D-new-editing).
+#[must_use]
+pub fn carried(level: &Level, wall: Id, end: Option<AxisEnd>) -> Vec<Id> {
+    let Some(index) = level.walls.iter().position(|w| w.id == wall) else {
+        return Vec::new();
+    };
+    let joined = joins::joined(&level.walls, index);
+    let at = |which: Option<AxisEnd>| match which {
+        None => [&joined.at_start[..], &joined.at_end[..]].concat(),
+        Some(AxisEnd::Start) => joined.at_start.clone(),
+        Some(AxisEnd::End) => joined.at_end.clone(),
+    };
+    let mut ids: Vec<Id> = std::iter::once(index)
+        .chain(at(end).into_iter().map(|(other, _)| other))
+        .chain(joined.standing.iter().map(|&(other, _)| other))
+        .map(|index| level.walls[index].id)
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 /// Moves the wall `level.walls[index]`'s start by `start` and its end by `end`, carrying what is joined to it: the
 /// other walls' ends at each of its ends' nodes by as much as that end, those standing on it as the point of its
 /// axis they stand at. Every wall moved keeps its openings' distances from the end that does not move.

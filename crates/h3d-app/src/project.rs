@@ -420,7 +420,7 @@ impl Opened {
     /// # Errors
     ///
     /// The edit refused, the project left as it was (journal/D-new-editing).
-    pub fn put_opening(&mut self, opening: Opening) -> Result<(), EditError> {
+    pub fn put_opening(&mut self, opening: Opening) -> Result<Vec<LevelRef>, EditError> {
         let level = LevelRef::holding(&self.bundle.project, opening.id)
             .ok_or(EditError::NoElement(opening.id))?;
         self.apply(&Edit::Put {
@@ -429,23 +429,38 @@ impl Opened {
         })
     }
 
-    /// Applies `edit` and records it in the history.
+    /// Applies `edit` and records it in the history; the levels it changed.
     ///
     /// # Errors
     ///
     /// The edit refused, the project left as it was (journal/D-new-editing).
-    pub fn apply(&mut self, edit: &Edit) -> Result<(), EditError> {
-        self.history.apply(&mut self.bundle.project, edit).map(drop)
+    pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
+        self.history.apply(&mut self.bundle.project, edit)
     }
 
-    /// Takes back the last edit; whether there was one.
-    pub fn undo(&mut self) -> bool {
-        self.history.undo(&mut self.bundle.project).is_some()
+    /// Takes back the last edit; the levels it changed, or `None` when there was none.
+    pub fn undo(&mut self) -> Option<Vec<LevelRef>> {
+        self.history.undo(&mut self.bundle.project)
     }
 
-    /// Applies again the last edit taken back; whether there was one.
-    pub fn redo(&mut self) -> bool {
-        self.history.redo(&mut self.bundle.project).is_some()
+    /// Applies again the last edit taken back; the levels it changed, or `None` when there was none.
+    pub fn redo(&mut self) -> Option<Vec<LevelRef>> {
+        self.history.redo(&mut self.bundle.project)
+    }
+
+    /// The index of `level` among the project's levels (0 the site), if it is there.
+    #[must_use]
+    pub fn index_of(&self, level: LevelRef) -> Option<usize> {
+        match level {
+            LevelRef::Site => Some(0),
+            LevelRef::Storey(id) => self
+                .bundle
+                .project
+                .storeys
+                .iter()
+                .position(|storey| storey.id == id)
+                .map(|index| index + 1),
+        }
     }
 
     /// The name its file takes when saved: the project's name with the bundle's extension.

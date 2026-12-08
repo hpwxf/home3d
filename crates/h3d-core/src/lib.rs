@@ -9,6 +9,7 @@ pub mod id;
 pub mod model;
 pub mod plan;
 pub mod sample;
+pub mod snap;
 pub mod solid;
 pub mod units;
 

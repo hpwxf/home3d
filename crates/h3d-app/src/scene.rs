@@ -218,6 +218,8 @@ impl SceneTextures {
 pub(crate) struct Scene {
     /// The project's generation it was built for: the renderer uploads it again when it changes.
     pub(crate) generation: u64,
+    /// Each level's version it was built for (the app's counters): the levels whose version moved are built again.
+    pub(crate) versions: Vec<u64>,
     pub(crate) levels: Vec<LevelMesh>,
     /// The core's solids of every level, which a tap searches (journal/D-008).
     pub(crate) solids: Vec<Solids>,
@@ -281,10 +283,50 @@ impl Scene {
         kept: Option<Arc<SceneTextures>>,
         opened: u64,
     ) -> Self {
-        let begun = crate::stats::since_start_ms();
-        let all = solid::project(&bundle.project, &bundle.files);
-        let solids_done = crate::stats::since_start_ms();
         let kept = kept.filter(|textures| textures.opened == opened);
+        Self::built(bundle, generation, kept, opened, None)
+    }
+
+    /// The scene again after an edit: the levels `changed` (indices) derived and packed again, the others kept, for
+    /// `versions`.
+    pub(crate) fn rebuilt(
+        &self,
+        bundle: &Bundle,
+        generation: u64,
+        changed: &[usize],
+        versions: Vec<u64>,
+    ) -> Self {
+        let textures = Some(Arc::clone(&self.textures));
+        let opened = self.textures.opened;
+        let mut scene = Self::built(bundle, generation, textures, opened, Some((self, changed)));
+        scene.versions = versions;
+        scene
+    }
+
+    /// The scene of `bundle`: each level's solids derived and packed, or kept from `previous` but for its `changed`
+    /// levels; the textures `kept`, else built for the project opened `opened`.
+    fn built(
+        bundle: &Bundle,
+        generation: u64,
+        kept: Option<Arc<SceneTextures>>,
+        opened: u64,
+        previous: Option<(&Scene, &[usize])>,
+    ) -> Self {
+        let begun = crate::stats::since_start_ms();
+        let project = &bundle.project;
+        let count = project.levels().count();
+        let reused = |index: usize| {
+            previous
+                .filter(|(scene, changed)| scene.solids.len() == count && !changed.contains(&index))
+                .map(|(scene, _)| scene)
+        };
+        let all: Vec<Solids> = (0..count)
+            .map(|index| match reused(index) {
+                Some(scene) => scene.solids[index].clone(),
+                None => level_solids(bundle, index),
+            })
+            .collect();
+        let solids_done = crate::stats::since_start_ms();
         let textures_kept = kept.is_some();
         let textures = kept.unwrap_or_else(|| Arc::new(SceneTextures::of(bundle, opened)));
         let textures_done = crate::stats::since_start_ms();
@@ -296,7 +338,11 @@ impl Scene {
             .map(|(low, high)| (low.as_vec3(), high.as_vec3()));
         let levels: Vec<LevelMesh> = all
             .iter()
-            .map(|solids| LevelMesh::of(solids, layers, tints))
+            .enumerate()
+            .map(|(index, solids)| match reused(index) {
+                Some(scene) => scene.levels[index].clone(),
+                None => LevelMesh::of(solids, layers, tints),
+            })
             .collect();
         let packed = crate::stats::since_start_ms();
         let report = SceneReport {
@@ -332,6 +378,7 @@ impl Scene {
         };
         Self {
             generation,
+            versions: vec![0; count],
             levels,
             solids: all,
             textures,
@@ -389,6 +436,30 @@ impl Scene {
             .filter_map(|&level| self.levels.get(level))
             .map(LevelMesh::triangles)
             .sum()
+    }
+}
+
+/// The solids of the level at `index` among `bundle`'s project's levels (0 the site).
+fn level_solids(bundle: &Bundle, index: usize) -> Solids {
+    let project = &bundle.project;
+    match index
+        .checked_sub(1)
+        .and_then(|storey| project.storeys.get(storey))
+    {
+        Some(storey) => solid::level(
+            &storey.level,
+            storey.elevation,
+            storey.floor.as_ref(),
+            &bundle.files,
+            &project.materials,
+        ),
+        None => solid::level(
+            &project.site,
+            h3d_core::Length::ZERO,
+            None,
+            &bundle.files,
+            &project.materials,
+        ),
     }
 }
 

@@ -1,6 +1,7 @@
 //! The application's frame: a top bar, a side panel, and the 3D and plan views side by side (stacked when the
 //! window is taller than wide, as an iPad held upright).
 
+mod editing;
 mod saving;
 
 use std::collections::BTreeSet;
@@ -44,8 +45,9 @@ const SITE_UNDER: f32 = 0.35;
 /// The drawings of the level shown and of the site under it, kept until either changes.
 #[derive(Debug)]
 struct Plans {
-    /// The project's generation, the level and the symbols' convention they were drawn for.
-    key: (u64, usize, Symbols),
+    /// The project opened, the level's and the site's versions, the level and the symbols' convention they were drawn
+    /// for.
+    key: ((u64, u64, u64), usize, Symbols),
     level: Drawing,
     /// The site, when a storey is shown.
     site: Option<Drawing>,
@@ -70,12 +72,18 @@ pub struct App {
     opened: Option<Opened>,
     /// Saving and opening: the question asked before changes are lost, the projects a browser keeps.
     saving: saving::State,
+    /// The edit mode in the plan, and the drag under way in it (journal/D-new-editing).
+    editing: editing::Editing,
+    /// Where the plan view was drawn last, for a point of the model to be found on screen.
+    plan_rect: Option<Rect>,
     /// Why the last file could not be opened.
     error: Option<String>,
     /// Counts the projects opened and their changes, so that cached drawings know theirs.
     generation: u64,
     /// The generation at which the project open was opened: its textures last until another opens.
     opened_at: u64,
+    /// Each level's version, in the project's levels' order: what an edit changed is derived again, the rest kept.
+    versions: Vec<u64>,
     /// What holds across projects: how doors and windows are drawn, which keys walk.
     settings: Settings,
     plans: Option<Plans>,
@@ -140,9 +148,12 @@ impl App {
             inbox: Inbox::default(),
             opened: None,
             saving: saving::State::default(),
+            editing: editing::Editing::default(),
+            plan_rect: None,
             error: None,
             generation: 0,
             opened_at: 0,
+            versions: Vec::new(),
             settings: Settings::default(),
             plans: None,
             scene: None,
@@ -185,6 +196,25 @@ impl App {
         self
     }
 
+    /// The project open, if any.
+    #[must_use]
+    pub fn project(&self) -> Option<&h3d_core::Project> {
+        self.opened.as_ref().map(|opened| &opened.bundle.project)
+    }
+
+    /// Where the model's point `point` (plan metres) lies on screen in the plan view as last drawn: for tests to
+    /// tap and drag on what the model holds.
+    #[must_use]
+    pub fn plan_to_screen(&self, point: [f64; 2]) -> Option<egui::Pos2> {
+        let (plan, rect) = (self.plan.as_ref()?, self.plan_rect?);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "plan coordinates of a house, far inside f32"
+        )]
+        let offset = plan.to_screen(Vec2::new(point[0] as f32, point[1] as f32));
+        Some(rect.center() + egui::vec2(offset.x, offset.y))
+    }
+
     /// The settings, as the settings panel shows them.
     #[must_use]
     pub fn settings(&self) -> Settings {
@@ -221,6 +251,8 @@ impl App {
     }
 
     fn open(&mut self, opened: Opened) {
+        self.editing.forget_gesture();
+        self.versions = vec![0; opened.bundle.project.levels().count()];
         self.opened = Some(opened);
         self.error = None;
         self.generation += 1;
@@ -233,22 +265,33 @@ impl App {
         self.walk = None;
     }
 
-    /// The project in 3D, derived again when the project changed.
+    /// The project in 3D: built when a project opens, its changed levels built again after an edit, kept as it was
+    /// while a drag goes on, which the plan follows alone (journal/D-new-editing).
     fn scene(&mut self) -> Option<&Arc<Scene>> {
         let opened = self.opened.as_ref()?;
-        if self
-            .scene
-            .as_ref()
-            .is_none_or(|scene| scene.generation != self.generation)
-        {
-            // The textures depend on the materials alone, which no edit changes (journal/D-new-editing).
-            let kept = self.scene.take().map(|scene| Arc::clone(&scene.textures));
-            self.scene = Some(Arc::new(Scene::with(
-                &opened.bundle,
-                self.generation,
-                kept,
-                self.opened_at,
-            )));
+        let dragging = opened.history.dragging();
+        let fresh = |scene: &Scene| scene.textures.opened == self.opened_at;
+        match &self.scene {
+            Some(scene) if fresh(scene) && (scene.versions == self.versions || dragging) => {}
+            Some(scene) if fresh(scene) && scene.versions.len() == self.versions.len() => {
+                let changed: Vec<usize> = (0..self.versions.len())
+                    .filter(|&index| scene.versions[index] != self.versions[index])
+                    .collect();
+                let rebuilt = scene.rebuilt(
+                    &opened.bundle,
+                    self.generation,
+                    &changed,
+                    self.versions.clone(),
+                );
+                self.scene = Some(Arc::new(rebuilt));
+            }
+            _ => {
+                // The textures depend on the materials alone, which no edit changes.
+                let kept = self.scene.take().map(|scene| Arc::clone(&scene.textures));
+                let mut scene = Scene::with(&opened.bundle, self.generation, kept, self.opened_at);
+                scene.versions.clone_from(&self.versions);
+                self.scene = Some(Arc::new(scene));
+            }
         }
         self.scene.as_ref()
     }
@@ -271,6 +314,20 @@ impl App {
         self.scene().map(|scene| scene.triangles(&shown))
     }
 
+    /// Whether a drag is under way: an edit not recorded yet.
+    #[must_use]
+    pub fn dragging(&self) -> bool {
+        self.opened
+            .as_ref()
+            .is_some_and(|opened| opened.history.dragging())
+    }
+
+    /// The project's generation the 3D scene was built for, building it if need be (`None` without a project): it
+    /// stays while a drag goes on, the plan alone following (journal/D-new-editing).
+    pub fn scene_generation(&mut self) -> Option<u64> {
+        self.scene().map(|scene| scene.generation)
+    }
+
     /// Fits the plan to what it shows at the next frame, and until the user moves it.
     fn refit(&mut self) {
         self.plan = None;
@@ -280,7 +337,12 @@ impl App {
     /// The drawings of the level shown, drawn again when the project or the level changed.
     fn plans(&mut self) -> Option<&Plans> {
         let opened = self.opened.as_ref()?;
-        let key = (self.generation, opened.level, self.settings.symbols);
+        let version = |index: usize| self.versions.get(index).copied().unwrap_or_default();
+        let key = (
+            (self.opened_at, version(opened.level), version(0)),
+            opened.level,
+            self.settings.symbols,
+        );
         if self.plans.as_ref().is_none_or(|plans| plans.key != key) {
             self.plans = Some(Plans {
                 key,
@@ -344,7 +406,12 @@ impl App {
     fn side_panel(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             self.project_panel(ui);
-            self.selection_panel(ui);
+            // An id of its own, explicit: a message added in the project panel above must not move its fields from
+            // under the finger (a field's id otherwise follows the widgets before it, `push_id`'s too).
+            ui.scope_builder(
+                egui::UiBuilder::new().scope_id(egui::Id::unique("selection panel")),
+                |ui| self.selection_panel(ui),
+            );
             ui.separator();
             self.elements_panel(ui);
             self.layers_panel(ui);
@@ -423,6 +490,13 @@ impl App {
         for line in lines {
             ui.label(line);
         }
+        self.wall_values(ui, id);
+        if ui.button("Delete").clicked() {
+            self.delete(ui.ctx());
+        }
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
         // A door's or window's leaves, read from LH3D's symbol where it shows them (journal/D-005, R2): corrected by
         // hand, as an edit (journal/D-new-editing).
         if let Some(opening) = opened.door_or_window(id) {
@@ -451,17 +525,17 @@ impl App {
             });
             if (filling.leaf, filling.leaves, filling.sliding) != before {
                 match opened.put_opening(opening) {
-                    Ok(()) => self.changed(ui.ctx()),
+                    Ok(levels) => self.changed(ui.ctx(), &levels),
                     Err(error) => self.error = Some(error.to_string()),
                 }
             }
         }
     }
 
-    /// After an edit, an undo or a redo: the project drawn again and described again at once; a selection whose
-    /// element is gone forgotten, an earlier refusal's message cleared.
-    fn changed(&mut self, ctx: &egui::Context) {
-        self.generation += 1;
+    /// After an edit, an undo or a redo of `levels`: those levels drawn and built in 3D again, described again at
+    /// once; a selection whose element is gone forgotten, an earlier refusal's message cleared.
+    fn changed(&mut self, ctx: &egui::Context, levels: &[h3d_core::edit::LevelRef]) {
+        self.redraw(levels);
         // An edit refused before is no longer the news.
         self.error = None;
         self.saving.notice = None;
@@ -478,17 +552,151 @@ impl App {
         ctx.request_repaint();
     }
 
-    /// Takes back the last edit, if any.
+    /// A wall's thickness, heights and length, typed or dragged (metres, as the panel shows them): each an edit, a
+    /// drag one edit; a length moves the wall's end.
+    fn wall_values(&mut self, ui: &mut egui::Ui, id: Id) {
+        use h3d_core::edit::{AxisEnd, Edit, Element, LevelRef};
+        use h3d_core::units::Length;
+        let Some(opened) = &self.opened else { return };
+        let project = &opened.bundle.project;
+        let (Some(level), Some(wall)) = (
+            LevelRef::holding(project, id),
+            project.levels().find_map(|level| level.wall(id)).cloned(),
+        ) else {
+            return;
+        };
+        let names = [
+            "Thickness (m)",
+            "Start height (m)",
+            "End height (m)",
+            "Length (m)",
+        ];
+        let mut values = [
+            wall.thickness,
+            wall.height_start,
+            wall.height_end,
+            wall.length(),
+        ]
+        .map(Length::in_metres);
+        let shown = values;
+        let mut touched = None;
+        egui::Grid::new("wall values").show(ui, |ui| {
+            for (index, name) in names.into_iter().enumerate() {
+                let label = ui.label(name);
+                // One field per value and wall, whatever the line it is drawn on.
+                let response = ui
+                    .push_id(("wall value", id, index), |ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut values[index])
+                                .speed(0.005)
+                                .range(0.001..=100.0)
+                                // Shown, a wall is never edited: only what the user types or drags.
+                                .clamp_existing_to_range(false)
+                                // Typed, the value applies once, on Enter or when the field is left.
+                                .update_while_editing(false)
+                                .max_decimals(3),
+                        )
+                    })
+                    .inner
+                    .labelled_by(label.id);
+                let moved = (values[index] - shown[index]).abs() > 1e-9;
+                if moved || response.drag_stopped() {
+                    touched = Some((index, response.dragged(), response.drag_stopped()));
+                }
+                ui.end_row();
+            }
+        });
+        let Some((index, dragging, stopped)) = touched else {
+            return;
+        };
+        let metres = Length::metres(values[index]);
+        let edit = if index == 3 {
+            Edit::MoveWallEnd {
+                level,
+                wall: id,
+                end: AxisEnd::End,
+                to: wall.start + wall.direction() * metres.in_metres(),
+            }
+        } else {
+            let mut changed = wall.clone();
+            match index {
+                0 => changed.thickness = metres,
+                1 => changed.height_start = metres,
+                _ => changed.height_end = metres,
+            }
+            Edit::Put {
+                level,
+                element: Element::Wall(changed),
+            }
+        };
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        if !(dragging || stopped) {
+            match opened.apply(&edit) {
+                Ok(levels) => self.changed(ui.ctx(), &levels),
+                Err(error) => self.error = Some(error.to_string()),
+            }
+            return;
+        }
+        // A drag of the value: one edit. A step refused keeps the last that held; the drag ends recorded all the same.
+        let step = opened.history.drag(&mut opened.bundle.project, &edit);
+        let refused = step.as_ref().err().map(ToString::to_string);
+        let ended = stopped
+            .then(|| opened.history.end_drag(&opened.bundle.project))
+            .flatten();
+        match (ended, step) {
+            (Some(levels), _) => self.changed(ui.ctx(), &levels),
+            (None, Ok(levels)) => self.redraw(&levels),
+            (None, Err(_)) => {}
+        }
+        if refused.is_some() {
+            self.error = refused;
+        }
+    }
+
+    /// Removes the element selected, with what goes with it (a wall's openings), as an edit.
+    fn delete(&mut self, ctx: &egui::Context) {
+        let (Some(opened), Some(id)) = (&mut self.opened, self.selected) else {
+            return;
+        };
+        let Some(level) = h3d_core::edit::LevelRef::holding(&opened.bundle.project, id) else {
+            return;
+        };
+        match opened.apply(&h3d_core::edit::Edit::Remove { level, id }) {
+            Ok(levels) => self.changed(ctx, &levels),
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    /// Marks `levels` changed: their plan and their solids are derived again, the other levels' kept
+    /// (journal/D-new-editing).
+    fn redraw(&mut self, levels: &[h3d_core::edit::LevelRef]) {
+        self.generation += 1;
+        let Some(opened) = &self.opened else { return };
+        for &level in levels {
+            if let Some(version) = opened
+                .index_of(level)
+                .and_then(|index| self.versions.get_mut(index))
+            {
+                *version += 1;
+            }
+        }
+    }
+
+    /// Takes back the last edit, if any: a drag under way is recorded first, and so taken back.
     fn undo(&mut self, ctx: &egui::Context) {
-        if self.opened.as_mut().is_some_and(Opened::undo) {
-            self.changed(ctx);
+        self.editing.forget_gesture();
+        if let Some(levels) = self.opened.as_mut().and_then(Opened::undo) {
+            self.changed(ctx, &levels);
         }
     }
 
     /// Applies again the last edit taken back, if any.
     fn redo(&mut self, ctx: &egui::Context) {
-        if self.opened.as_mut().is_some_and(Opened::redo) {
-            self.changed(ctx);
+        self.editing.forget_gesture();
+        if let Some(levels) = self.opened.as_mut().and_then(Opened::redo) {
+            self.changed(ctx, &levels);
         }
     }
 
@@ -527,6 +735,10 @@ impl App {
             KeyboardShortcut::new(Modifiers::CTRL, Key::Y),
         ];
         let undo = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+        if ctx.input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace)) {
+            self.delete(ctx);
+            return;
+        }
         // The longer shortcut first: ⇧⌘Z would also match ⌘Z.
         if ctx.input_mut(|input| redo.iter().any(|shortcut| input.consume_shortcut(shortcut))) {
             self.redo(ctx);
@@ -789,7 +1001,7 @@ impl App {
         view_title(&painter, rect, "3D");
     }
 
-    fn view_plan(&mut self, ui: &egui::Ui, rect: Rect) {
+    fn view_plan(&mut self, ui: &mut egui::Ui, rect: Rect) {
         if rect.width() < 50.0 {
             return;
         }
@@ -812,7 +1024,8 @@ impl App {
             .unwrap_or_else(|| PlanView::new(HOME, rect.width()));
         let before = plan.clone();
         let response = ui.interact(rect, ui.scope_id().with("plan"), Sense::click_and_drag());
-        navigate(ui, &response, rect, &mut plan);
+        let drag_pans = self.edit_drag(ui, &response, rect, &plan);
+        navigate(ui, &response, rect, &mut plan, drag_pans);
         if plan != before {
             self.plan_fit = None;
         }
@@ -836,6 +1049,8 @@ impl App {
             });
         }
 
+        // Drawn again after the drag's step of this frame: the plan under the handles, not one step behind.
+        self.plans();
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_rgb(250, 250, 246));
         grid(&painter, rect, &plan);
@@ -864,8 +1079,11 @@ impl App {
             Stroke::new(1.0, Color32::GRAY),
             StrokeKind::Inside,
         );
+        self.paint_edit(&painter, rect, &plan);
         view_title(&painter, rect, "Plan");
         self.plan = Some(plan);
+        self.plan_rect = Some(rect);
+        self.edit_bar(ui, rect);
     }
 }
 
@@ -946,8 +1164,15 @@ fn walk_about(ui: &egui::Ui, response: &egui::Response, walk: &mut Walk, keyboar
     }
 }
 
-/// Pans and zooms the plan with a drag, a pinch, a wheel.
-fn navigate(ui: &egui::Ui, response: &egui::Response, rect: Rect, plan: &mut PlanView) {
+/// Pans and zooms the plan with a pinch, a wheel, and a drag when `drag_pans` (not one the edit mode moves an element
+/// by).
+fn navigate(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    rect: Rect,
+    plan: &mut PlanView,
+    drag_pans: bool,
+) {
     if !(response.hovered() || response.dragged()) {
         return;
     }
@@ -964,7 +1189,7 @@ fn navigate(ui: &egui::Ui, response: &egui::Response, rect: Rect, plan: &mut Pla
         plan.pan(to_glam(touch.translation_delta));
         plan.zoom_at(offset(touch.center_pos), touch.zoom_delta);
     } else {
-        if response.dragged() {
+        if drag_pans && response.dragged() {
             plan.pan(to_glam(response.drag_delta()));
         }
         plan.zoom_at(

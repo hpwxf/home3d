@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-08 (last revision, [R1](#r1)) |
+| **Date** | 2026-12-08 (last revision, [R2](#r2)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -191,7 +191,8 @@ What editing must handle:
   * two fingers pan and zoom, in every tool.
 
   The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not: values typed
-  (lengths in metres, angles in degrees, converted once), a door's leaves, Delete and Duplicate; so do the keys
+  (lengths in metres, angles in degrees, converted once), applied once when typed (on Enter or when the field is
+  left), a drag of a value one edit, a value shown never edited ([R2](#r2)), a door's leaves, Delete and Duplicate; so do the keys
   (Delete, Backspace, the usual Duplicate). Undo and Redo are buttons, with the usual shortcuts on a keyboard. The
   cleanup is a button of the project. The 3D view's gestures only select and look.
 * **The selection is the app's**, not the model's: an edit or an undo that removes the selected element clears it.
@@ -200,7 +201,8 @@ What editing must handle:
   else, or along a line found, steps from the point drawn or dragged from (the wall's other end for a dragged end,
   the last point for a chain being drawn): a direction by 15° from the plan's `x` axis, a length by the centimetre.
   An opening snaps along its wall to its wall's ends and its neighbours' sides; an object's box to walls' faces.
-  The element dragged is no target for itself. The snap returns what it snapped to, which the app draws as a
+  The element dragged is no target for itself, nor are the walls it carries ([R2](#r2)): their old places are no
+  longer theirs. The snap returns what it snapped to, which the app draws as a
   guide. The reach is the tap's tolerance (8 points with a mouse, 12 under a finger), converted to metres by the
   plan's scale.
 * **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
@@ -281,3 +283,11 @@ Lot 4b, after review. A drag goes on only with edits of the same gesture (one el
 step of another element on the same level would have been applied from the first drag's state before, losing it. A
 drag whose every step was refused records nothing. A wall put in place of itself keeps its openings from its start
 and carries nothing, which field 3 did not say; lengths typed at 4e go through a wall's end.
+
+<a id="r2"></a>
+### R2 — 2026-12-08
+
+Lot 4e, after review. Snapping leaves out the walls an edit carries with the one dragged (the other walls' ends at
+its node, those standing on it): their old places held a dragged corner still. A value typed in the selection panel
+applies once, on Enter or when the field is left, not at each key, which made a wall a millimetre thick on the way to
+0.3 m; a value shown is never edited, where a range would have clamped a wall it does not hold.
