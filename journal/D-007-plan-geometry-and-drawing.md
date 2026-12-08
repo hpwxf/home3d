@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-08 (last revision, [R8](#r8)) |
+| **Date** | 2026-12-08 (last revision, [R-new-roof-windows](#r-new-roof-windows)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R-new-roof-windows](#r-new-roof-windows)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -97,7 +97,7 @@ What the drawing must handle:
   UI on screen. It is not a pixel: the core knows no screen (D-002).
 
   Each primitive carries its **layer** (underlays, rooms, slab openings, walls, openings, objects, roofs with their
-  panels' solid outlines ([R8](#r8)), dimensions,
+  panels' and windows' solid outlines ([R8](#r8), [R-new-roof-windows](#r-new-roof-windows)), dimensions,
   bottom first) and the
   `Id` of its element, for the layers panel and for selection. Colours are chosen by the front end from the layer;
   widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6
@@ -277,3 +277,11 @@ version uploaded straight alpha, which egui would have drawn too bright at a pic
 
 Lot 3l: a level's panels (D-005, R7) are drawn in plan by their outer face's outline seen from above, on the roofs'
 layer (solar panels lie on roofs), selectable as their element.
+
+<a id="r-new-roof-windows"></a>
+### R-new-roof-windows — 2026-12-08
+
+Lot 4d, a reserve from 3j: a roof's windows (D-005, R5) are drawn in plan as the panels are, by their outline seen
+from above, solid, on the roofs' layer, selectable as their element. Drawn over their roof, they take a tap near
+an edge they share with it, as the topmost item does: on the user's project, a window nearly filling its roof leaves
+the roof's outline to a tap only once zoomed in; the element list reaches the roof too.

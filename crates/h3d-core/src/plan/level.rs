@@ -64,6 +64,20 @@ pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {
             dashed(roof.outline.points().to_vec()),
         );
     }
+    // Roof windows by their outline seen from above, solid, over their roof's dashed line, as panels are (journal/
+    // D-007, R-new-roof-windows).
+    for window in level.roofs.iter().flat_map(|roof| &roof.windows) {
+        drawing.push(
+            Layer::Roofs,
+            Some(window.id),
+            Primitive::Line {
+                points: window.outline.iter().map(|p| p.truncate()).collect(),
+                closed: true,
+                width: HAIRLINE,
+                dashed: false,
+            },
+        );
+    }
     // Panels (solar panels) by their face's outline seen from above, solid, over the roofs' dashed lines (journal/
     // D-007, R8).
     for panel in &level.panels {
@@ -465,6 +479,44 @@ mod tests {
         assert!(*closed);
         assert_eq!(points[2], DVec2::new(2.5, 1.7));
         assert_eq!(drawing.hit(DVec2::new(1.0, 1.35), 0.05, |_| true), Some(id));
+    }
+
+    #[test]
+    fn a_roof_window_is_drawn_in_the_plan_and_selected_by_it() {
+        // The sample's roof, given a window on its slope: drawn by its outline seen from above, on the roofs' layer.
+        let mut project = crate::sample::house();
+        let level = project
+            .storeys
+            .iter_mut()
+            .map(|storey| &mut storey.level)
+            .find(|level| !level.roofs.is_empty())
+            .expect("the sample's roof");
+        let id = Id::from_u128(0x5c1);
+        level.roofs[0].windows.push(crate::model::RoofWindow {
+            id,
+            name: String::new(),
+            outline: vec![
+                DVec3::new(2.0, 2.0, 3.0),
+                DVec3::new(3.0, 2.0, 3.0),
+                DVec3::new(3.0, 3.2, 3.6),
+                DVec3::new(2.0, 3.2, 3.6),
+            ],
+            asset: None,
+        });
+        let drawing = drawing(level, Symbols::French);
+        let lines: Vec<_> = drawing
+            .items
+            .iter()
+            .filter(|item| item.element == Some(id) && item.layer == Layer::Roofs)
+            .collect();
+        assert_eq!(lines.len(), 1);
+        let Primitive::Line { points, closed, .. } = &lines[0].primitive else {
+            panic!("a line");
+        };
+        assert!(*closed);
+        assert_eq!(points[2], DVec2::new(3.0, 3.2));
+        // Its edge is the roof window's, inside the roof's outline: a tap on it selects the window.
+        assert_eq!(drawing.hit(DVec2::new(2.5, 2.0), 0.02, |_| true), Some(id));
     }
 
     #[test]

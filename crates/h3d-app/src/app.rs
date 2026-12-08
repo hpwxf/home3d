@@ -51,6 +51,15 @@ struct Plans {
     site: Option<Drawing>,
 }
 
+/// The view a selection was made in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum View {
+    /// The plan, or the element list.
+    Plan,
+    /// The 3D view.
+    ThreeD,
+}
+
 /// The home3d application, one value for the native and the web build (journal/D-002).
 #[derive(Debug)]
 pub struct App {
@@ -81,6 +90,8 @@ pub struct App {
     site_under: bool,
     /// The element tapped last.
     selected: Option<Id>,
+    /// Where it was tapped: in 3D, hiding a plan layer leaves it, as the 3D view still shows it.
+    selected_in: View,
     /// What the element list searches for.
     element_query: String,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
@@ -144,6 +155,7 @@ impl App {
                 .collect(),
             site_under: true,
             selected: None,
+            selected_in: View::Plan,
             element_query: String::new(),
             backend,
             orbit: None,
@@ -523,9 +535,17 @@ impl App {
         }
     }
 
-    /// Selects the element `id`, of any level, as a tap on it in the plan or in 3D does; `None` clears the selection.
+    /// Selects the element `id`, of any level, as a tap on it in the plan does (or a click in the element list);
+    /// `None` clears the selection.
     pub fn select(&mut self, id: Option<Id>) {
         self.selected = id;
+        self.selected_in = View::Plan;
+    }
+
+    /// Selects the element `id` as a tap on it in the 3D view does: hiding a plan layer then leaves it selected.
+    pub fn select_in_3d(&mut self, id: Option<Id>) {
+        self.selected = id;
+        self.selected_in = View::ThreeD;
     }
 
     /// The drawing of the level shown, as it is painted; `None` without a project.
@@ -552,22 +572,24 @@ impl App {
             });
     }
 
-    /// Forgets the selection when nothing of it is drawn any more: its layer was hidden.
+    /// Forgets a selection made in the plan when the level shown drew it and draws nothing of it any more: its layer
+    /// was hidden. A selection made in 3D stays, the 3D view showing it still; so does one the level shown does not
+    /// draw (the site under a storey does not count: only the 3D view selects there).
     fn forget_hidden_selection(&mut self) {
         let (Some(id), Some(plans)) = (self.selected, &self.plans) else {
             return;
         };
-        let drawn = plans
+        if self.selected_in == View::ThreeD {
+            return;
+        }
+        // An identifier is no way to see or tap its element.
+        let mut drawn = plans
             .level
             .items
             .iter()
-            // An identifier is no way to see or tap its element.
-            .any(|item| {
-                item.element == Some(id)
-                    && item.layer != Layer::Identifiers
-                    && self.layers.contains(&item.layer)
-            });
-        if !drawn {
+            .filter(|item| item.element == Some(id) && item.layer != Layer::Identifiers)
+            .peekable();
+        if drawn.peek().is_some() && !drawn.any(|item| self.layers.contains(&item.layer)) {
             self.selected = None;
         }
     }
@@ -735,9 +757,10 @@ impl App {
             );
             let (origin, direction) = crate::camera::ray(view_projection, ndc);
             let shown = self.shown_levels();
-            self.selected = self
+            let picked = self
                 .scene()
                 .and_then(|scene| scene.pick(&shown, origin.as_dvec3(), direction.as_dvec3()));
+            self.select_in_3d(picked);
         }
         let painter = ui.painter_at(rect);
         // Under the scene, which covers it, for a view without a GPU.

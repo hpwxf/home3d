@@ -1607,3 +1607,52 @@ fn the_settings_are_kept_between_sessions() {
         h3d_app::settings::Keyboard::Qwerty
     );
 }
+
+#[test]
+fn a_door_selected_in_3d_on_another_storey_flips_its_hinges() {
+    // The first floor shown; the ground floor's door selected, as a tap in 3D on the storey below selects it.
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    harness.get_by_label("First floor").click();
+    harness.run();
+    harness.state_mut().select_in_3d(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Hinges: start side");
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    // An edit of the ground floor, undone as any other.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    harness.get_by_label("Hinges: start side");
+}
+
+#[test]
+fn hiding_a_layer_keeps_a_selection_made_in_3d() {
+    // Made in 3D, the selection stays when its layer is hidden in plan, the 3D view showing it still: on the storey
+    // shown, or on another.
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let id = format!("Id: {}", sample_door().short());
+    for storey in ["Ground floor", "First floor"] {
+        harness.get_by_label(storey).click();
+        harness.run();
+        harness.state_mut().select_in_3d(Some(sample_door()));
+        harness.run();
+        harness.get_by_label("Doors and windows").click();
+        harness.run();
+        harness.get_by_label(&id);
+        harness.get_by_label("Doors and windows").click();
+        harness.run();
+    }
+    // Made in the plan, it goes with its layer.
+    harness.get_by_label("Ground floor").click();
+    harness.run();
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Doors and windows").click();
+    harness.run();
+    assert!(harness.query_by_label(&id).is_none());
+}

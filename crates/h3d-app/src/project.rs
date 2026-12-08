@@ -404,23 +404,25 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
 }
 
 impl Opened {
-    /// The door or window `id` on the level shown, to change its leaves through an edit; `None` for any other
-    /// element.
+    /// The door or window `id`, on whichever level holds it (a tap in 3D may select one of a storey below the one
+    /// shown), to change its leaves through an edit; `None` for any other element.
     #[must_use]
     pub fn door_or_window(&self, id: Id) -> Option<&Opening> {
-        self.shown()
-            .openings
-            .iter()
+        self.bundle
+            .project
+            .levels()
+            .flat_map(|level| &level.openings)
             .find(|o| o.id == id && o.filling.kind != FillingKind::None)
     }
 
-    /// Puts `opening` in place of the one with its identifier on the level shown, as an edit of the history.
+    /// Puts `opening` in place of the one with its identifier, on the level holding it, as an edit of the history.
     ///
     /// # Errors
     ///
     /// The edit refused, the project left as it was (journal/D-new-editing).
     pub fn put_opening(&mut self, opening: Opening) -> Result<(), EditError> {
-        let level = LevelRef::at(&self.bundle.project, self.level).ok_or(EditError::NoLevel)?;
+        let level = LevelRef::holding(&self.bundle.project, opening.id)
+            .ok_or(EditError::NoElement(opening.id))?;
         self.apply(&Edit::Put {
             level,
             element: Edited::Opening(opening),

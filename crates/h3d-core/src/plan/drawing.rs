@@ -41,7 +41,7 @@ pub enum Layer {
     Openings,
     /// Furniture and reference objects.
     Objects,
-    /// Roof outlines.
+    /// Roof outlines, and the outlines of the roofs' windows and of panels (journal/D-007, R8, R-new-roof-windows).
     Roofs,
     /// Dimension lines.
     Dimensions,
