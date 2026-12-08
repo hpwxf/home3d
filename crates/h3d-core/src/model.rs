@@ -583,6 +583,29 @@ pub struct Issue {
 }
 
 impl Project {
+    /// An identifier no element, storey or material of the project has: one past the greatest it holds, or, should
+    /// that be the last there is, the first free one. New elements drawn by the user take it (journal/D-005,
+    /// R-new-ids); imported ones keep LH3D's.
+    #[must_use]
+    pub fn fresh_id(&self) -> Id {
+        let taken: HashSet<u128> = self
+            .levels()
+            .flat_map(Level::ids)
+            .chain(self.storeys.iter().map(|storey| storey.id))
+            .chain(self.materials.iter().map(|material| material.id))
+            .map(Id::as_u128)
+            .collect();
+        let greatest = taken.iter().copied().max().unwrap_or(0);
+        let fresh = greatest.checked_add(1).unwrap_or_else(|| {
+            // Among as many numbers as identifiers taken, and one more, one is free.
+            let candidates = u128::try_from(taken.len()).map_or(u128::MAX, |n| n.saturating_add(1));
+            (1..=candidates)
+                .find(|n| !taken.contains(n))
+                .unwrap_or_default()
+        });
+        Id::from_u128(fresh)
+    }
+
     /// The levels, the site first, then the storeys upwards.
     pub fn levels(&self) -> impl Iterator<Item = &Level> {
         std::iter::once(&self.site).chain(self.storeys.iter().map(|storey| &storey.level))
@@ -1008,6 +1031,27 @@ mod tests {
         let issues = house.validate();
         assert_eq!(issues.len(), 2, "{issues:?}");
         assert!(issues.iter().all(|i| i.element == house.materials[0].id));
+    }
+
+    #[test]
+    fn a_fresh_identifier_is_no_one_else_s() {
+        let mut house = sample::house();
+        let fresh = house.fresh_id();
+        assert!(house.levels().flat_map(Level::ids).all(|id| id != fresh));
+        assert!(house.materials.iter().all(|m| m.id != fresh));
+        assert!(house.storeys.iter().all(|s| s.id != fresh));
+        // Taken by a new wall, the next is another.
+        let mut wall = house.storeys[0].level.walls[0].clone();
+        wall.id = fresh;
+        house.storeys[0].level.walls.push(wall);
+        assert_ne!(house.fresh_id(), fresh);
+        // The greatest identifier there is taken: the first free one.
+        house.materials[0].id = Id::from_u128(u128::MAX);
+        let fresh = house.fresh_id();
+        assert!(
+            house.levels().flat_map(Level::ids).all(|id| id != fresh)
+                && fresh != Id::from_u128(u128::MAX)
+        );
     }
 
     #[test]

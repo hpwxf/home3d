@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-08 (last revision, [R-new-panels](#r-new-panels)) |
+| **Date** | 2026-12-08 (last revision, [R-new-ids](#r-new-ids)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R-new-panels](#r-new-panels)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R-new-panels](#r-new-panels)); new elements' identifiers, at 4g ([R-new-ids](#r-new-ids)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
 
 ## 1. Context
@@ -76,7 +76,8 @@ GUIDs.
   North is a project property (the compass), not a rotation of the data. Lengths and angles are newtypes
   (`Length`, `Angle`); points are `glam::DVec2` / `DVec3`.
 * **Identifiers**: `Id`, 128 bits, written as a UUID; the importer keeps LH3D's GUIDs, so re-importing finds the same
-  elements.
+  elements. An element the user draws takes one past the greatest identifier the project holds (`Project::fresh_id`),
+  unique within the project ([R-new-ids](#r-new-ids)).
 * **Panels** ([R7](#r7)): a level holds flat panels (LH3D's `WallPanel`s: solar panels on a roof's slope), each
   its outer face (a polygon in space, in the level's frame, counter-clockwise seen from outside), its thickness, set
   back from that face, and its materials: its face's, and the rest's (its back and its edges). Imported as they are
@@ -135,7 +136,9 @@ GUIDs.
 * **The binding and the position for measurements.** The position draws the dimension without solving anything; the
   binding lets an edit move it later.
 * **UUIDs, kept from LH3D.** No allocator to share between importer and editor, and a second import of the same file
-  maps onto the same elements.
+  maps onto the same elements. A new element takes one past the greatest identifier of its project rather than a
+  random one ([R-new-ids](#r-new-ids)): no randomness to bring into the core on both targets, and the project is
+  where an identifier must be unique.
 * **`f64` in the model.** Areas and sums of lengths across a site of tens of metres keep millimetre precision; the
   renderer converts to `f32` at its edge.
 * **The importer on bytes, in its own crate.** The web build imports a `.lhzd` too (D-002: native extras are never
@@ -228,3 +231,12 @@ are not read yet (roadmap).
 
 Lot 4a. Step 4 edits walls, openings, rooms, slab openings, floor slabs and objects (D-new-editing); a panel is
 only removed whole. Parametric panels, said to come with step 4, are left to the roadmap: field 3 corrected.
+
+<a id="r-new-ids"></a>
+### R-new-ids — 2026-12-08
+
+Lot 4g: the user draws walls, whose identifiers no import gives. A new element takes one past the greatest identifier
+of the project, still 128 bits written as a UUID. Random UUIDs would need a source of randomness in the core on both
+targets (a dependency, and the browser's own in wasm); uniqueness within the project is what the model asks, and
+identity across imports concerns imported elements only, which keep LH3D's. The integer identifiers set aside at 1a
+were another type, allocated for every element; this one serves new elements only, from the identifiers there are.

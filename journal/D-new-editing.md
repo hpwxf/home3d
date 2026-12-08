@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-08 (last revision, [R3](#r3)) |
+| **Date** | 2026-12-08 (last revision, [R4](#r4)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -187,7 +187,12 @@ What editing must handle:
   * Select: a drag moves what it starts on: a handle of the selection (a wall's end, a polygon's corner, an
     object's turning handle), else a wall, an opening or an object under the finger, which it selects; a room's,
     a slab opening's or the floor's inside is no handle, and a drag there pans;
-  * Wall, Door, Window, Opening, Room, Slab opening, Floor: each draws its element;
+  * Wall, Door, Window, Opening, Room, Slab opening, Floor: each draws its element; while one is being drawn, a
+    one-finger drag aims the next point (a finger has no hover), and pans otherwise ([R4](#r4)). The Wall tool: a
+    tap starts a chain, each next tap ends a wall and starts the next, a tap on the last point ends the chain, on the
+    first closes it from two walls on; a length typed on the keyboard with the pointer over the plan, or in the side
+    panel with an angle, draws the next wall along the aim; any other edit, another level, tool or project, an undo
+    or Escape ends the chain;
   * two fingers pan and zoom, in every tool.
 
   The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not: values typed
@@ -223,33 +228,6 @@ What editing must handle:
   * each run of walls meeting nearly straight (within 2°) put in line at once, its two far ends kept, unless that
     would move a joint farther than its thickest wall;
   * every opening kept where it lies in plan along its wall, or slid back within a wall shortened past it.
-
-  Afterwards each wall's footprint is a plain shape: a simple polygon overlapping none of its neighbours' (one at a
-  node of three walls may be concave, by its centre point).
-* **The selection is the app's**, not the model's: an edit or an undo that removes the selected element clears it.
-* **Snapping in the core** (`h3d_core::snap`), within a reach: points first (walls' ends and footprint corners,
-  rooms', slabs' and floors' corners), the nearest within reach; else lines (walls' axes and faces), the nearest;
-  else, or along a line found, steps from the point drawn or dragged from (the wall's other end for a dragged end,
-  the last point for a chain being drawn): a direction by 15° from the plan's `x` axis, a length by the centimetre.
-  An opening snaps along its wall to its wall's ends and its neighbours' sides; an object's box to walls' faces.
-  The element dragged is no target for itself, nor are the walls it carries ([R2](#r2)): their old places are no
-  longer theirs. The snap returns what it snapped to, which the app draws as a
-  guide. The reach is the tap's tolerance (8 points with a mouse, 12 under a finger), converted to metres by the
-  plan's scale.
-* **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
-  not counting as gaps; a tap in a region not closed makes nothing and says so; a tap in a room makes it again,
-  keeping its identifier, its name and its floor's material.
-* **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
-  level, one entry of the history, with a report of what changed ([R3](#r3)):
-  * a wall drawn over another (parallel within 1°, axes within a centimetre, overlapping) merged into the longer,
-    its openings moved onto it where they lie in plan;
-  * a stub (a wall shorter than its thickness, joined at both ends, without opening) removed, its neighbours joined
-    at its middle (the user's choice);
-  * the ends of each joint brought to one point: onto the axis of a wall the joint stands on (a T), else where the
-    axes cross (pairs the joins take as parallel left out, and crossings farther than the thickest wall there),
-    else their mean;
-  * two walls meeting nearly straight (within 2°) at a joint of their own put in line, their far ends kept;
-  * every opening kept where it lies in plan along its wall.
 
   Afterwards each wall's footprint is a plain shape: a simple polygon overlapping none of its neighbours' (one at a
   node of three walls may be concave, by its centre point).
@@ -345,3 +323,11 @@ once and the steps run again until they settle, so that a second cleanup finds n
 so that a wall overshooting its neighbour in line is joined, not swallowed; an opening a shortened wall no longer
 holds slides back within it rather than refusing the whole cleanup. Afterwards no footprint overlaps another;
 convexity is not asked, a node of three walls giving a concave footprint by right.
+
+<a id="r4"></a>
+### R4 — 2026-12-08
+
+Lot 4g, after review. Drawing walls: on the iPad, with no hover, a one-finger drag aims the next wall while a chain
+is under way (a drawing tool's drag aims; without a chain it pans, as in Select on nothing); the next wall's length
+is typed on the keyboard over the plan, the pointer left where it aims, or in the side panel with an angle, the
+pointer having left the plan; any change not the tool's own ends the chain, whose last point is no longer sure.

@@ -9,26 +9,107 @@ use h3d_core::edit::{AxisEnd, Edit, Element, LevelRef, carried};
 use h3d_core::geometry::Polygon;
 use h3d_core::model::Level;
 use h3d_core::snap::{Snapped, Target, Targets};
+use h3d_core::units::Length;
 
 use super::App;
 use crate::camera::PlanView;
 
 /// The edit mode's state.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Editing {
     /// Whether the plan is in the edit mode.
     pub(super) on: bool,
+    /// The tool a tap or a drag in the plan uses.
+    tool: Tool,
     /// What the drag under way moves, if any.
     grab: Option<Grab>,
     /// Where the drag's point snapped last, for its guide.
     snapped: Option<Snapped>,
+    /// The walls being drawn: their level and their last point; `None` until the first tap.
+    chain: Option<Chain>,
+    /// Where the next wall would end, snapped, as the pointer hovers or a finger aims.
+    preview: Option<Snapped>,
+    /// The thickness of the walls the Wall tool draws.
+    wall_thickness: Length,
+    /// The height of the walls the Wall tool draws.
+    wall_height: Length,
+    /// A length typed on the keyboard with the pointer over the plan, as it is being typed (metres).
+    typed: String,
+    /// The side panel's fields for the next wall, as their text stands while they are edited.
+    length_field: String,
+    angle_field: String,
+    /// Whether the change under way is the Wall tool's own: any other ends the chain, its last point no longer sure.
+    drawing: bool,
+}
+
+impl Default for Editing {
+    fn default() -> Self {
+        Self {
+            on: false,
+            tool: Tool::Select,
+            grab: None,
+            snapped: None,
+            chain: None,
+            preview: None,
+            wall_thickness: Length::metres(0.2),
+            wall_height: Length::metres(2.5),
+            typed: String::new(),
+            length_field: String::new(),
+            angle_field: String::new(),
+            drawing: false,
+        }
+    }
+}
+
+/// The tools of the edit mode (journal/D-new-editing).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    /// A drag moves what it starts on; a tap selects.
+    Select,
+    /// Each tap ends a wall and starts the next.
+    Wall,
+}
+
+/// Walls being drawn one after another, each from the last point.
+#[derive(Debug, Clone, Copy)]
+struct Chain {
+    level: LevelRef,
+    first: DVec2,
+    last: DVec2,
+    /// How many walls were drawn: a tap on the first point closes the chain from two on.
+    walls: usize,
+    /// Which way the next wall goes when only its length is given: where the pointer or a finger last aimed in the
+    /// plan, else on from the last wall; a unit vector.
+    aim: Option<DVec2>,
 }
 
 impl Editing {
-    /// Forgets the drag under way, which the history ended or another project replaced: later pointer moves pan.
+    /// Forgets the drag under way and the walls being drawn, which the history ended or another project replaced:
+    /// later pointer moves pan, the next tap starts afresh.
     pub(super) fn forget_gesture(&mut self) {
         self.grab = self.grab.as_ref().map(|_| Grab::Pan);
         self.snapped = None;
+        self.end_chain();
+    }
+
+    /// Ends the walls being drawn.
+    pub(super) fn end_chain(&mut self) {
+        self.chain = None;
+        self.preview = None;
+        self.typed.clear();
+    }
+
+    /// Whether the keyboard's keys are the Wall tool's: a length being typed in the plan (Backspace its own, Escape
+    /// clearing it), or a chain under way (Escape ending it).
+    pub(super) fn has_the_keys(&self) -> bool {
+        self.on && self.tool == Tool::Wall && self.chain.is_some()
+    }
+
+    /// After an edit: one not the Wall tool's own ends the chain, the walls it would join having moved maybe.
+    pub(super) fn after_edit(&mut self) {
+        if !self.drawing {
+            self.end_chain();
+        }
     }
 }
 
@@ -139,12 +220,265 @@ impl App {
             if ui.selectable_label(self.editing.on, "Edit").clicked() {
                 self.editing.on = !self.editing.on;
                 self.end_gesture(ui.ctx());
+                self.editing.forget_gesture();
             }
             if self.editing.on {
-                // The tools to come (walls, openings, rooms) join Select here, lot by lot.
-                let _ = ui.selectable_label(true, "Select");
+                // The tools to come (openings, rooms) join these, lot by lot.
+                for (tool, name) in [(Tool::Select, "Select"), (Tool::Wall, "Wall")] {
+                    if ui
+                        .selectable_label(self.editing.tool == tool, name)
+                        .clicked()
+                    {
+                        self.editing.tool = tool;
+                        self.editing.forget_gesture();
+                    }
+                }
             }
         });
+    }
+
+    /// The tool's own settings in the side panel: the Wall tool's thickness and height; and, while a chain is under
+    /// way, the next wall's length and angle (degrees, counter-clockwise from the plan's `x` axis), typed: Enter on a
+    /// length draws the wall that way, on an angle aims it.
+    pub(super) fn tool_panel(&mut self, ui: &mut egui::Ui) {
+        if !self.editing.on || self.editing.tool != Tool::Wall {
+            return;
+        }
+        ui.separator();
+        ui.heading("Wall tool");
+        let mut drawn = None;
+        egui::Grid::new("wall tool").show(ui, |ui| {
+            for (name, value) in [
+                ("Wall thickness (m)", &mut self.editing.wall_thickness),
+                ("Wall height (m)", &mut self.editing.wall_height),
+            ] {
+                let label = ui.label(name);
+                let mut metres = value.in_metres();
+                ui.add(
+                    egui::DragValue::new(&mut metres)
+                        .speed(0.005)
+                        .range(0.01..=5.0)
+                        .clamp_existing_to_range(false)
+                        .max_decimals(3),
+                )
+                .labelled_by(label.id);
+                *value = Length::metres(metres);
+                ui.end_row();
+            }
+            let Some(chain) = self.editing.chain else {
+                return;
+            };
+            let aimed = self
+                .editing
+                .preview
+                .map(|p| p.point)
+                .filter(|p| p.distance(chain.last) > 1e-9);
+            let length = aimed.map_or(0.0, |point| point.distance(chain.last));
+            let angle = chain.aim.map_or(0.0, |aim| aim.y.atan2(aim.x).to_degrees());
+            for (name, field, shown) in [
+                (
+                    "Length (m)",
+                    &mut self.editing.length_field,
+                    format!("{length:.3}"),
+                ),
+                (
+                    "Angle (°)",
+                    &mut self.editing.angle_field,
+                    format!("{angle:.1}"),
+                ),
+            ] {
+                let label = ui.label(name);
+                let id = egui::Id::unique(name);
+                if !ui.memory(|memory| memory.has_focus(id)) {
+                    *field = shown;
+                }
+                let response = ui
+                    .add(egui::TextEdit::singleline(field).id(id).desired_width(80.0))
+                    .labelled_by(label.id);
+                let entered =
+                    response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                if let (true, Ok(value)) = (entered, field.trim().replace(',', ".").parse::<f64>())
+                {
+                    drawn = Some((name, value));
+                }
+                ui.end_row();
+            }
+        });
+        match drawn {
+            Some(("Length (m)", length)) => self.draw_length(length, ui.ctx()),
+            Some((_, degrees)) => {
+                if let Some(chain) = &mut self.editing.chain {
+                    chain.aim = Some(DVec2::from_angle(degrees.to_radians()));
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Draws the next wall `length` metres long along the chain's aim, if it has one.
+    fn draw_length(&mut self, length: f64, ctx: &egui::Context) {
+        let Some(chain) = self.editing.chain else {
+            return;
+        };
+        match chain.aim {
+            Some(aim) if length > 0.0 => self.draw_to(chain.last + aim * length, ctx),
+            _ => self.error = Some("aim the wall first: point or drag where it goes".to_owned()),
+        }
+    }
+
+    /// With the Wall tool, a tap at `point`: the first starts a chain; each next ends a wall there, snapped, and starts
+    /// the next; a tap on the last point ends the chain, on its first point closes it. Whether the tap was the tool's.
+    pub(super) fn edit_tap(&mut self, point: DVec2, reach: f64, ctx: &egui::Context) -> bool {
+        if !self.editing.on || self.editing.tool != Tool::Wall {
+            return false;
+        }
+        let snapped = self.snap_for_walls(point, reach);
+        match self.editing.chain {
+            None => {
+                let Some(opened) = &self.opened else {
+                    return true;
+                };
+                if let Some(level) = LevelRef::at(&opened.bundle.project, opened.level) {
+                    self.editing.chain = Some(Chain {
+                        level,
+                        first: snapped.point,
+                        last: snapped.point,
+                        walls: 0,
+                        aim: None,
+                    });
+                }
+            }
+            Some(chain) if snapped.point.distance(chain.last) <= reach => self.editing.end_chain(),
+            // On the first point: closing from two walls on; after one, going back over it would only double it.
+            Some(chain) if snapped.point.distance(chain.first) <= reach => {
+                if chain.walls >= 2 {
+                    self.draw_to(chain.first, ctx);
+                }
+                self.editing.end_chain();
+            }
+            Some(_) => self.draw_to(snapped.point, ctx),
+        }
+        true
+    }
+
+    /// The pointer's point snapped as the Wall tool snaps it: to the level's points and lines (the storey's floor's
+    /// corners included), steps from the chain's last point.
+    fn snap_for_walls(&self, point: DVec2, reach: f64) -> Snapped {
+        let Some(opened) = &self.opened else {
+            return Snapped {
+                point,
+                target: Target::Free,
+            };
+        };
+        let floor = opened
+            .level
+            .checked_sub(1)
+            .and_then(|index| opened.bundle.project.storeys.get(index))
+            .and_then(|storey| Some((storey.id, storey.floor.as_ref()?.outline.points())));
+        let polygons: Vec<(Id, &[DVec2])> = floor.into_iter().collect();
+        Targets::of(opened.shown(), &polygons, &[]).snap(
+            point,
+            reach,
+            self.editing.chain.map(|chain| chain.last),
+        )
+    }
+
+    /// Draws a wall from the chain's last point to `to`, with the tool's thickness and height, as an edit; the chain
+    /// goes on from `to`.
+    fn draw_to(&mut self, to: DVec2, ctx: &egui::Context) {
+        let (Some(chain), Some(opened)) = (self.editing.chain, &mut self.opened) else {
+            return;
+        };
+        let wall = h3d_core::model::Wall {
+            id: opened.bundle.project.fresh_id(),
+            start: chain.last,
+            end: to,
+            thickness: self.editing.wall_thickness,
+            height_start: self.editing.wall_height,
+            height_end: self.editing.wall_height,
+            materials: h3d_core::model::WallMaterials::default(),
+        };
+        match opened.apply(&Edit::Put {
+            level: chain.level,
+            element: Element::Wall(wall),
+        }) {
+            Ok(levels) => {
+                self.editing.chain = Some(Chain {
+                    last: to,
+                    walls: chain.walls + 1,
+                    aim: Some((to - chain.last).normalize_or_zero())
+                        .filter(|aim| *aim != DVec2::ZERO),
+                    ..chain
+                });
+                self.editing.preview = None;
+                self.editing.typed.clear();
+                self.editing.drawing = true;
+                self.changed(ctx, &levels);
+                self.editing.drawing = false;
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    /// With the Wall tool, while a chain is under way: where the next wall would end as the pointer hovers or a
+    /// finger aims at `point`, which way it goes; a length typed on the keyboard with the pointer over the plan,
+    /// drawn on Enter; Escape clearing what is typed, else ending the chain. Keys a text field has are its own.
+    pub(super) fn edit_hover(&mut self, ui: &egui::Ui, point: Option<DVec2>, reach: f64) {
+        if !self.editing.has_the_keys() {
+            return;
+        }
+        if let Some(point) = point {
+            let snapped = self.snap_for_walls(point, reach);
+            if let Some(chain) = &mut self.editing.chain
+                && snapped.point.distance(chain.last) > 1e-9
+            {
+                chain.aim = Some((snapped.point - chain.last).normalize());
+            }
+            self.editing.preview = Some(snapped);
+        }
+        if ui.ctx().text_edit_focused() {
+            return;
+        }
+        let (escape, enter, backspace, text) = ui.input(|input| {
+            let text: String = input
+                .events
+                .iter()
+                .filter_map(|event| match event {
+                    egui::Event::Text(text) => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            (
+                input.key_pressed(egui::Key::Escape),
+                input.key_pressed(egui::Key::Enter),
+                input.key_pressed(egui::Key::Backspace),
+                text,
+            )
+        });
+        if escape {
+            if self.editing.typed.is_empty() {
+                self.editing.end_chain();
+            } else {
+                self.editing.typed.clear();
+            }
+            return;
+        }
+        if point.is_some() {
+            self.editing.typed.extend(
+                text.chars()
+                    .filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',')),
+            );
+        }
+        if backspace {
+            self.editing.typed.pop();
+        }
+        if enter && !self.editing.typed.is_empty() {
+            let typed = std::mem::take(&mut self.editing.typed).replace(',', ".");
+            match typed.parse::<f64>() {
+                Ok(length) => self.draw_length(length, ui.ctx()),
+                Err(_) => self.error = Some(format!("not a length: {typed}")),
+            }
+        }
     }
 
     /// In the edit mode, a drag of the plan: what it starts on is grabbed, moved as the pointer goes, recorded when
@@ -158,6 +492,10 @@ impl App {
     ) -> bool {
         if !self.editing.on {
             return true;
+        }
+        if self.editing.tool == Tool::Wall {
+            // Drawing walls, a drag aims the next one (a finger has no hover); without a chain under way, it pans.
+            return self.editing.chain.is_none();
         }
         let model = |pos: Pos2| {
             plan.to_model(super::to_glam(pos - rect.center()))
@@ -421,10 +759,27 @@ impl App {
                 );
             }
         }
-        let Some(snapped) = self.editing.snapped else {
+        let guide = Stroke::new(1.0, Color32::from_rgb(40, 150, 220));
+        // The wall being drawn: from the chain's last point to where it would end, its length beside it.
+        if let (Some(chain), Some(preview)) = (self.editing.chain, self.editing.preview) {
+            let (from, to) = (to_pos(chain.last), to_pos(preview.point));
+            painter.line_segment([from, to], Stroke::new(2.0, orange));
+            let label = if self.editing.typed.is_empty() {
+                format!("{:.2} m", chain.last.distance(preview.point))
+            } else {
+                format!("{}_ m", self.editing.typed)
+            };
+            painter.text(
+                to + egui::vec2(8.0, -8.0),
+                egui::Align2::LEFT_BOTTOM,
+                label,
+                egui::FontId::proportional(12.0),
+                orange,
+            );
+        }
+        let Some(snapped) = self.editing.snapped.or(self.editing.preview) else {
             return;
         };
-        let guide = Stroke::new(1.0, Color32::from_rgb(40, 150, 220));
         match snapped.target {
             Target::Point { .. } => {
                 painter.circle_stroke(to_pos(snapped.point), 7.0, guide);

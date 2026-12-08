@@ -404,6 +404,8 @@ impl App {
         }
         if opened.level != before {
             self.selected = None;
+            // A gesture or a chain of walls belongs to the level it started on.
+            self.editing.forget_gesture();
             self.refit();
             // Walking, onto the chosen storey's floor, where it stood in plan.
             let floor = self.walk_floor();
@@ -429,7 +431,10 @@ impl App {
             // under the finger (a field's id otherwise follows the widgets before it, `push_id`'s too).
             ui.scope_builder(
                 egui::UiBuilder::new().scope_id(egui::Id::unique("selection panel")),
-                |ui| self.selection_panel(ui),
+                |ui| {
+                    self.tool_panel(ui);
+                    self.selection_panel(ui);
+                },
             );
             ui.separator();
             self.elements_panel(ui);
@@ -555,6 +560,7 @@ impl App {
     /// once; a selection whose element is gone forgotten, an earlier refusal's message cleared.
     fn changed(&mut self, ctx: &egui::Context, levels: &[h3d_core::edit::LevelRef]) {
         self.redraw(levels);
+        self.editing.after_edit();
         // An edit refused before is no longer the news.
         self.error = None;
         self.saving.notice = None;
@@ -785,7 +791,10 @@ impl App {
             KeyboardShortcut::new(Modifiers::CTRL, Key::Y),
         ];
         let undo = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
-        if ctx.input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace)) {
+        if !self.editing.has_the_keys()
+            && ctx
+                .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace))
+        {
             self.delete(ctx);
             return;
         }
@@ -1091,13 +1100,20 @@ impl App {
                         .any(|event| matches!(event, egui::Event::Touch { .. }))
             });
             let tolerance = f64::from(tap_tolerance(touch) / plan.scale);
-            let layers = &self.layers;
-            self.selected = self.plans.as_ref().and_then(|plans| {
-                plans
-                    .level
-                    .hit(point, tolerance, |layer| layers.contains(&layer))
-            });
+            if !self.edit_tap(point, tolerance, ui.ctx()) {
+                let layers = &self.layers;
+                self.selected = self.plans.as_ref().and_then(|plans| {
+                    plans
+                        .level
+                        .hit(point, tolerance, |layer| layers.contains(&layer))
+                });
+            }
         }
+        let hovered = response
+            .hover_pos()
+            .map(|pos| plan.to_model(to_glam(pos - rect.center())).as_dvec2());
+        let reach = f64::from(tap_tolerance(ui.input(egui::InputState::any_touches)) / plan.scale);
+        self.edit_hover(ui, hovered, reach);
 
         // Drawn again after the drag's step of this frame: the plan under the handles, not one step behind.
         self.plans();
