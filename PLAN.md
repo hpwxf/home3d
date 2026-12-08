@@ -33,7 +33,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | **1** — model and import (2026-12-07) | ✅ domain model (D-005) and `.h3d` bundle, LH3D importer and `home3d import`: structure, measurements, underlays, objects with their meshes | [etape-1](docs/plan/avancement/etape-1.md) |
 | **2** — plan view (2026-12-07) | ✅ plan geometry derived in the core (D-007): wall joins as LH3D makes them, door and window symbols, labels, dimensions, underlays; the app opens a `.h3d` or `.lhzd`, draws and selects, 60 fps on the iPad | [etape-2](docs/plan/avancement/etape-2.md) |
 | **3** — 3D view (2026-12-08) | ✅ meshes derived in the core (D-008): walls cut by their openings, slabs, roofs with their windows, panels, LH3D's meshes; materials, glass and textures; orbit and walk cameras, selection in 3D, 60 fps on the iPad | [etape-3](docs/plan/avancement/etape-3.md) |
-| **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | in progress |
+| **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | in progress, [etape-4](docs/plan/avancement/etape-4.md) |
 | **5** — asset library | Blender sources and export scripts, a first catalogue | — |
 | **6** — drawings | plans to scale with dimensions, elevations, sections; PDF, SVG and DXF export | — |
 | **7** — technical networks | electricity, water, telecom, drainage as graphs of runs and fixtures, in plan and 3D | — |
@@ -45,7 +45,7 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ### Step 4 — editing
 
-Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending: 4a (a new ADR, editing the model), 4b (edits and
-their history), 4c (save and open; D-002 and D-003 revised), 4d (step 3's reserves on selection and roof
-windows), 4e (select, move and snap), 4f (imported walls cleaned up), 4g (draw walls), 4h (doors and windows), 4i
-(rooms, floors and slab openings), 4j (furniture), 4k (LH3D's per-element texture transforms), 4l (on the iPad).
+Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending: 4b (edits and their history), 4c (save and open;
+D-002 and D-003 revised), 4d (step 3's reserves on selection and roof windows), 4e (select, move and snap), 4f
+(imported walls cleaned up), 4g (draw walls), 4h (doors and windows), 4i (rooms, floors and slab openings), 4j
+(furniture), 4k (LH3D's per-element texture transforms), 4l (on the iPad).

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-08 (last revision, [R7](#r7)) |
+| **Date** | 2026-12-08 (last revision, [R-new-panels](#r-new-panels)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R-new-panels](#r-new-panels)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
 
 ## 1. Context
@@ -80,7 +80,7 @@ GUIDs.
 * **Panels** ([R7](#r7)): a level holds flat panels (LH3D's `WallPanel`s: solar panels on a roof's slope), each
   its outer face (a polygon in space, in the level's frame, counter-clockwise seen from outside), its thickness, set
   back from that face, and its materials: its face's, and the rest's (its back and its edges). Imported as they are
-  placed, as roof windows are; parametric panels come with step 4.
+  placed, as roof windows are; parametric panels come later ([R-new-panels](#r-new-panels)).
 * **Materials** ([R4](#r4)): the project holds a table of materials, each an identifier (LH3D's datablock GUID, so
   a re-import finds the same), a name, a colour (linear RGBA, its alpha the opacity, below 1 for glass), and possibly
   a texture ([R6](#r6)): a picture of the bundle (`textures/…`), its tint, the size one copy covers on a derived
@@ -222,3 +222,9 @@ panels and 3k's textures, which a reader of schema 2 would drop without a word (
 bundles of schema 2 are refused with a request to import their LH3D project again, reading older bundles not being
 a goal. LH3D's per-element `materialTransforms` (a slot's own scale and turn: the solar panels' cells turned 90°)
 are not read yet (roadmap).
+
+<a id="r-new-panels"></a>
+### R-new-panels — 2026-12-08
+
+Lot 4a. Step 4 edits walls, openings, rooms, slab openings, floor slabs and objects (D-new-editing); a panel is
+only removed whole. Parametric panels, said to come with step 4, are left to the roadmap: field 3 corrected.

@@ -73,3 +73,9 @@ translation always gives the same word. A new term goes here when an entry first
 | texture, tile size | texture, taille du motif | a picture repeated over a surface; the size one copy of it covers, metres (D-005, R6) |
 | surface (of a solid) | surface | what a part of a solid is (a wall's face, a reveal, a slab, a room's floor, a roof…), for its colour (D-008) |
 | orbit camera, walk camera | caméra orbitale, caméra de visite | turning round the house from outside; walking at eye height through it (D-008) |
+| edit | modification | a change of the model, a value the core applies with its consequences, undone as one step (D-new-editing) |
+| history, undo, redo | historique, annuler, rétablir | the edits applied, taken back and applied again in order (D-new-editing) |
+| edit mode, tool | mode édition, outil | the plan's state where gestures change the model; what a gesture does in it: select, draw a wall… (D-new-editing) |
+| handle | poignée | a part of the selection a drag moves or turns: a wall's end, a polygon's corner, an object's turning handle (D-new-editing) |
+| snapping, reach | magnétisme, portée | a point drawn or dragged put on a nearby target (an end, a face, a step of angle or length); how far it looks (D-new-editing) |
+| cleanup (of walls) | nettoyage (des murs) | an edit putting imported walls right: ends joined, duplicates merged, walls nearly in line aligned (D-new-editing) |
