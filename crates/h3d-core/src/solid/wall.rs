@@ -54,6 +54,10 @@ pub(super) fn walls(level: &Level, elevation: Length, colours: Colours<'_>) -> V
         .filter_map(|opening| {
             let extent = opening.extent()?;
             let wall = level.wall(opening.wall)?;
+            // Wholly past its wall's ends, it is in no wall (`validate` says so), and cuts none.
+            if !opening.lies_along(wall) {
+                return None;
+            }
             let plan = cut(wall, opening)?;
             let flush = flush(wall, opening)?;
             let bounds = plan

@@ -211,7 +211,7 @@ fn walls(drawing: &mut Drawing, level: &Level) {
         let own: Vec<Vec<DVec2>> = level
             .openings
             .iter()
-            .filter(|opening| opening.wall == wall.id)
+            .filter(|opening| opening.wall == wall.id && opening.lies_along(wall))
             .filter_map(|opening| cut(wall, opening))
             .collect();
         // A neighbour's opening cuts this wall too, between that neighbour's faces (a long mitre in front of it), as
@@ -220,7 +220,10 @@ fn walls(drawing: &mut Drawing, level: &Level) {
             .openings
             .iter()
             .filter(|opening| opening.wall != wall.id)
-            .filter_map(|opening| flush(level.wall(opening.wall)?, opening));
+            .filter_map(|opening| {
+                let owner = level.wall(opening.wall)?;
+                flush(owner, opening).filter(|_| opening.lies_along(owner))
+            });
         let cuts_here: Vec<Vec<DVec2>> = own.iter().cloned().chain(theirs).collect();
         for shape in difference(std::slice::from_ref(&region), &cuts_here) {
             drawing.push(Layer::Walls, Some(wall.id), Primitive::fill(shape));

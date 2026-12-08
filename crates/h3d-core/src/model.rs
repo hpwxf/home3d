@@ -391,6 +391,19 @@ impl Opening {
             && up.in_metres() > OPENING_SLACK
     }
 
+    /// Whether it lies along `wall`, its own, overlapping it or within the slack of its ends: only then does it cut
+    /// walls, in plan and in 3D (journal/D-008, R-new-past). One wholly past them is in no wall, as `validate` says.
+    #[must_use]
+    pub fn lies_along(&self, wall: &Wall) -> bool {
+        self.extent().is_some_and(|extent| {
+            let (first, last) = (
+                extent.start.in_metres(),
+                (extent.start + extent.width).in_metres(),
+            );
+            last > -OPENING_SLACK && first < wall.length().in_metres() + OPENING_SLACK
+        })
+    }
+
     /// The width along the wall, the height of the sill and of the head, from the outline's bounds.
     #[must_use]
     pub fn extent(&self) -> Option<OpeningExtent> {

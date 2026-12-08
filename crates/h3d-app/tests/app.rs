@@ -3990,3 +3990,236 @@ fn element_rows_with(harness: &Harness<'_, App>, kinds: &[&str]) -> Vec<(String,
     rows.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
     rows
 }
+
+#[test]
+fn the_split_tool_cuts_a_wall_where_tapped() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Split").click();
+    harness.run();
+    let before = ground_walls(&harness).len();
+    // On the north wall, which runs west from (9, 7): cut 5 m along it, at x = 4, the tap 3 mm off taken to the
+    // centimetre.
+    tap_model(&mut harness, [4.003, 7.02]);
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    let north = walls.iter().find(|wall| wall.id == ground_wall(2)).unwrap();
+    assert!(
+        north.end.distance(glam::DVec2::new(4.0, 7.0)) < 1e-6,
+        "{north:?}"
+    );
+    let new = walls
+        .iter()
+        .find(|wall| wall.start.distance(glam::DVec2::new(4.0, 7.0)) < 1e-6)
+        .unwrap();
+    assert!(new.end.distance(glam::DVec2::new(0.0, 7.0)) < 1e-9);
+    // One undo puts it back whole.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), before);
+}
+
+#[test]
+fn a_room_is_cut_from_a_wall_s_end_to_the_opposite_wall() {
+    let mut harness = drawing_walls();
+    // A wall stopping short, from the west wall 2 m into the living room, then the room filled around it.
+    for at in [[0.0, 4.0], [2.0, 4.0], [2.0, 4.0]] {
+        tap_model(&mut harness, at);
+    }
+    harness.get_by_label("Room").click();
+    harness.run();
+    tap_model(&mut harness, [1.0, 1.0]);
+    let rooms = ground_level(&harness).rooms.len();
+    // From the wall's end to the partition, across: two rooms.
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [2.15, 4.0]);
+    assert_eq!(
+        ground_level(&harness).rooms.len(),
+        rooms,
+        "a cut begun, nothing cut yet"
+    );
+    tap_model(&mut harness, [5.6, 4.0]);
+    let level = ground_level(&harness);
+    assert_eq!(level.rooms.len(), rooms + 1);
+    let living = level
+        .rooms
+        .iter()
+        .find(|room| room.name == "Living room")
+        .unwrap();
+    let other = level
+        .rooms
+        .iter()
+        .find(|room| room.name.is_empty())
+        .unwrap();
+    // Split along y = 4: the living room keeps the larger part.
+    assert!(living.outline.area() > other.outline.area());
+    assert!(
+        other.outline.points().iter().all(|p| p.y >= 4.0 - 1e-6)
+            || other.outline.points().iter().all(|p| p.y <= 4.0 + 1e-6)
+    );
+}
+
+#[test]
+fn merge_with_joins_the_room_tapped() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let living = ground_level(&harness).rooms[0].clone();
+    // The living room cut in two, across.
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.2, 4.0]);
+    tap_model(&mut harness, [5.6, 4.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), 3);
+    // Selected, Merge with…, then the other part tapped.
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(Some(living.id));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    harness.get_by_label("Tap the room to merge with it");
+    let other = ground_level(&harness)
+        .rooms
+        .iter()
+        .find(|r| r.name.is_empty())
+        .unwrap()
+        .outline
+        .clone();
+    let inside = other
+        .points()
+        .iter()
+        .fold(glam::DVec2::ZERO, |sum, p| sum + *p)
+        / 4.0;
+    tap_model(&mut harness, inside.into());
+    let level = ground_level(&harness);
+    assert_eq!(level.rooms.len(), 2);
+    let merged = level
+        .rooms
+        .iter()
+        .find(|room| room.id == living.id)
+        .unwrap();
+    assert!(
+        (merged.outline.area() - living.outline.area()).abs() < 1e-6,
+        "{:?}",
+        merged.outline
+    );
+    // The kitchen, across the partition, does not touch it: refused, saying why.
+    harness.state_mut().select(Some(living.id));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [7.0, 3.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), 2);
+    harness.get_by_label_contains("must share an edge");
+    // Asked, then Escape: the next tap selects, merges nothing.
+    harness.state_mut().select(Some(living.id));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    tap_model(&mut harness, [7.0, 3.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), 2);
+    assert_ne!(harness.state().selected(), Some(living.id));
+}
+
+#[test]
+fn a_tap_near_a_room_s_edge_begins_its_cut_and_a_hidden_wall_is_not_cut() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    let (walls, rooms) = (
+        ground_walls(&harness).len(),
+        ground_level(&harness).rooms.len(),
+    );
+    // A centimetre into the west wall, by the living room's edge (x = 0.125): the room's cut begins.
+    tap_model(&mut harness, [0.115, 3.0]);
+    assert_eq!(ground_walls(&harness).len(), walls, "no wall cut");
+    tap_model(&mut harness, [5.6, 3.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), rooms + 1);
+    // Hidden, the north wall is not cut, and the tap says why.
+    harness.get_by_label("Select").click();
+    harness.run();
+    toggle_hidden(&mut harness, ground_wall(2), "Hide");
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_eq!(ground_walls(&harness).len(), walls);
+    harness.get_by_label_contains("a hidden wall is not cut");
+}
+
+#[test]
+fn a_merge_asked_for_goes_with_its_selection() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let living = ground_level(&harness).rooms[0].id;
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.2, 4.0]);
+    tap_model(&mut harness, [5.6, 4.0]);
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(Some(living));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    // Another element selected: the merge forgotten; a tap on the other part selects it.
+    harness.state_mut().select(Some(ground_wall(0)));
+    harness.run();
+    tap_model(&mut harness, [3.0, 5.5]);
+    assert_eq!(ground_level(&harness).rooms.len(), 3);
+}
+
+#[test]
+fn hidden_rooms_are_neither_cut_nor_merged() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let living = ground_level(&harness).rooms[0].id;
+    // The living room cut in two, then its new part hidden: Merge with… finds no room there.
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.2, 4.0]);
+    tap_model(&mut harness, [5.6, 4.0]);
+    let part = ground_level(&harness)
+        .rooms
+        .iter()
+        .find(|r| r.name.is_empty())
+        .unwrap()
+        .id;
+    harness.get_by_label("Select").click();
+    harness.run();
+    toggle_hidden(&mut harness, part, "Hide");
+    harness.state_mut().select(Some(living));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [3.0, 5.5]);
+    assert_eq!(ground_level(&harness).rooms.len(), 3);
+    harness.get_by_label_contains("no other room there");
+    // Hidden, the living room takes no cut: its edge is not one.
+    toggle_hidden(&mut harness, living, "Hide");
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.2, 2.0]);
+    tap_model(&mut harness, [5.6, 2.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), 3);
+}
+
+#[test]
+fn a_tap_on_a_wall_s_far_half_cuts_the_wall_not_the_room_beyond() {
+    // A small window: the plan small, the tap's reach wide (a quarter of a metre and more).
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(520.0, 420.0));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    let walls = ground_walls(&harness).len();
+    // On the west wall's outer half (its axis at x = 0, the living room's edge at 0.125 the other side).
+    tap_model(&mut harness, [-0.08, 3.0]);
+    assert_eq!(ground_walls(&harness).len(), walls + 1, "the wall cut");
+}

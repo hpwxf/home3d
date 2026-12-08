@@ -13,6 +13,7 @@ use h3d_core::units::Length;
 
 use super::App;
 use super::regions::{Region, Regions};
+use super::splits::Splits;
 use crate::camera::PlanView;
 
 /// The edit mode's state.
@@ -44,6 +45,8 @@ pub(super) struct Editing {
     pub(super) drawing: bool,
     /// The Room, Slab opening and Floor tools' state (lot 4i).
     pub(super) regions: Regions,
+    /// The Split tool's state, and a merge asked for (lot 4p).
+    pub(super) splits: Splits,
 }
 
 impl Default for Editing {
@@ -62,6 +65,7 @@ impl Default for Editing {
             angle_field: String::new(),
             drawing: false,
             regions: Regions::default(),
+            splits: Splits::default(),
         }
     }
 }
@@ -77,6 +81,8 @@ enum Tool {
     Opening(FillingKind),
     /// A tap fills a room or a floor from the walls, or draws a corner of a room, a slab opening or a floor (lot 4i).
     Region(Region),
+    /// A tap cuts a wall, or a line cuts a room (lot 4p).
+    Split,
 }
 
 /// Walls being drawn one after another, each from the last point.
@@ -100,6 +106,8 @@ impl Editing {
         self.snapped = None;
         self.end_chain();
         self.regions.end();
+        self.splits.end();
+        self.splits.merging = None;
     }
 
     /// Ends the walls being drawn.
@@ -113,7 +121,10 @@ impl Editing {
     /// own, Escape clearing it) or chain under way (Escape ending it); a region being drawn (Backspace taking back a
     /// corner, Escape ending it). Delete and Backspace then delete no selection.
     pub(super) fn has_the_keys(&self) -> bool {
-        self.on && (self.tool == Tool::Wall && self.chain.is_some() || self.regions.drawing())
+        self.on
+            && (self.tool == Tool::Wall && self.chain.is_some()
+                || self.regions.drawing()
+                || self.splits.cutting())
     }
 
     /// After an edit: one not a drawing tool's own ends the chain of walls and the region being drawn, what they would
@@ -122,6 +133,7 @@ impl Editing {
         if !self.drawing {
             self.end_chain();
             self.regions.end();
+            self.splits.end();
         }
     }
 }
@@ -273,6 +285,7 @@ impl App {
                     (Tool::Region(Region::Room), "Room"),
                     (Tool::Region(Region::SlabOpening), "Slab opening"),
                     (Tool::Region(Region::Floor), "Floor"),
+                    (Tool::Split, "Split"),
                 ] {
                     if ui
                         .selectable_label(self.editing.tool == tool, name)
@@ -397,6 +410,10 @@ impl App {
                 self.region_tap(region, point, reach, ctx);
                 return true;
             }
+            Tool::Split => {
+                self.split_tap(point, reach, ctx);
+                return true;
+            }
             Tool::Wall => {}
         }
         let snapped = self.snap_for_walls(point, reach);
@@ -489,9 +506,16 @@ impl App {
     /// keyboard with the pointer over the plan, drawn on Enter; Escape clearing what is typed, else ending the chain.
     /// Keys a text field has are its own.
     pub(super) fn edit_hover(&mut self, ui: &egui::Ui, point: Option<DVec2>, reach: f64) {
-        if let Tool::Region(_) = self.editing.tool {
-            self.region_hover(ui, point, reach);
-            return;
+        match self.editing.tool {
+            Tool::Region(_) => {
+                self.region_hover(ui, point, reach);
+                return;
+            }
+            Tool::Split => {
+                self.split_hover(ui, point, reach);
+                return;
+            }
+            _ => {}
         }
         if !self.editing.has_the_keys() {
             return;
@@ -570,6 +594,8 @@ impl App {
             // The Floor tool drags the floor's corners; drawing a region, a drag aims its next corner.
             Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
             Tool::Region(_) => return !self.editing.regions.drawing(),
+            // A cut being drawn, a drag aims its next point; else it pans.
+            Tool::Split => return !self.editing.splits.cutting(),
             Tool::Select => {}
         }
         let model = |pos: Pos2| {
@@ -934,11 +960,13 @@ impl App {
             &to_pos,
             self.editing.tool == Tool::Region(Region::Floor),
         );
+        self.paint_splits(painter, &to_pos);
         let Some(snapped) = self
             .editing
             .snapped
             .or(self.editing.preview)
             .or(self.editing.regions.preview)
+            .or(self.editing.splits.preview)
         else {
             return;
         };

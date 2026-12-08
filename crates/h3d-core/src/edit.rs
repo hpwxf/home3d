@@ -138,6 +138,41 @@ pub enum Edit {
         /// How far, in plan.
         by: DVec2,
     },
+    /// Cuts the wall `wall` of `level` in two at `at` along its axis from its start (lot 4p): it keeps its identifier
+    /// from its start to the cut, the new wall `new` runs from the cut to its end, each with its openings; a cut through
+    /// an opening is refused.
+    SplitWall {
+        /// The level.
+        level: LevelRef,
+        /// The wall.
+        wall: Id,
+        /// Where it is cut, along its axis from its start.
+        at: Length,
+        /// The new wall's identifier.
+        new: Id,
+    },
+    /// Cuts the room `room` of `level` in two along `cut`, a line from its outline to its outline through its inside
+    /// (lot 4p): the larger part keeps its identifier and name, the other becomes the room `new`, with the same floor.
+    SplitRoom {
+        /// The level.
+        level: LevelRef,
+        /// The room.
+        room: Id,
+        /// The cut's points, the first and the last on the room's outline.
+        cut: Vec<DVec2>,
+        /// The new room's identifier.
+        new: Id,
+    },
+    /// Merges the room `other` of `level` into `keep` (lot 4p): one room over both, which must touch or overlap,
+    /// `keep`'s identifier, name and floor kept.
+    MergeRooms {
+        /// The level.
+        level: LevelRef,
+        /// The room that stays.
+        keep: Id,
+        /// The room merged into it.
+        other: Id,
+    },
     /// Marks the element `id` of `level` hidden, or shown again (journal/D-005, R-new-hidden): an edit, undone as
     /// any other.
     SetHidden {
@@ -193,7 +228,10 @@ impl Edit {
             | Self::Remove { level, .. }
             | Self::MoveWallEnd { level, .. }
             | Self::Move { level, .. }
-            | Self::SetHidden { level, .. } => vec![*level],
+            | Self::SetHidden { level, .. }
+            | Self::SplitWall { level, .. }
+            | Self::SplitRoom { level, .. }
+            | Self::MergeRooms { level, .. } => vec![*level],
             Self::SetFloor { storey, .. } => vec![LevelRef::Storey(*storey)],
             Self::CleanUpWalls { levels } => levels.clone(),
         }
@@ -209,6 +247,24 @@ pub enum EditError {
     /// The element the edit names is not in its level, or not of a kind it acts on.
     #[error("no element {0} the edit can act on in this level")]
     NoElement(Id),
+    /// A wall's cut would go through one of its openings.
+    #[error("the cut goes through an opening")]
+    CutThroughOpening(Id),
+    /// A wall's cut lies at one of its ends, or past it.
+    #[error("a cut must be inside the wall, away from its ends")]
+    CutAtEnd,
+    /// A room's cut does not run from its outline to its outline through its inside.
+    #[error("a cut must run from the room's edge to its edge, through its inside")]
+    NotACut,
+    /// Two rooms to merge share no edge.
+    #[error("the rooms must share an edge to be merged")]
+    NotTouching,
+    /// Merged, two rooms would enclose a hole between them.
+    #[error("merged, the rooms would leave a hole between them")]
+    MergeLeavesHole,
+    /// A room merged with itself.
+    #[error("a room cannot be merged with itself")]
+    SameRoom,
     /// Applied, the edit would add these issues to [`Project::validate`]'s.
     #[error("the edit would break the model: {}", describe(.0))]
     Refused(Vec<Issue>),
@@ -323,6 +379,9 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
             Ok("move a wall's end".to_owned())
         }
         Edit::Move { id, by, .. } => moved(level, *id, *by),
+        Edit::SplitWall { wall, at, new, .. } => split_wall(level, *wall, *at, *new),
+        Edit::SplitRoom { room, cut, new, .. } => split_room(level, *room, cut, *new),
+        Edit::MergeRooms { keep, other, .. } => merge_rooms(level, *keep, *other),
         Edit::SetHidden { id, hidden, .. } => {
             if !level.ids().any(|held| held == *id) {
                 return Err(EditError::NoElement(*id));
@@ -512,6 +571,179 @@ fn slid(opening: &Opening, wall: &Wall, along: f64) -> Length {
     let last = (wall.length() - extent.width).in_metres();
     let wanted = (start + along).min(last.max(start)).max(start.min(0.0));
     Length::metres(wanted - start)
+}
+
+/// Cuts the wall `wall` of `level` at `at` along its axis: it runs from its start to the cut, the new wall `new` from
+/// the cut to its end, with the same thickness and materials, their heights taken along the top between its ends;
+/// each opening goes with the part it lies in, a dimension bound to the end with the second, a hidden mark to both.
+fn split_wall(level: &mut Level, wall: Id, at: Length, new: Id) -> Result<String, EditError> {
+    const SLACK: f64 = 1e-9;
+    let index = level
+        .walls
+        .iter()
+        .position(|w| w.id == wall)
+        .ok_or(EditError::NoElement(wall))?;
+    let first = level.walls[index].clone();
+    let length = first.length().in_metres();
+    // A cut within a millimetre of an opening's side is taken onto it: a joint a hair from a side would leave the
+    // wall's solid open (the bands' booleans), or refuse a tap meant at the side.
+    let sides: Vec<f64> = level
+        .openings
+        .iter()
+        .filter(|o| o.wall == wall)
+        .filter_map(Opening::extent)
+        .flat_map(|extent| {
+            [
+                extent.start.in_metres(),
+                (extent.start + extent.width).in_metres(),
+            ]
+        })
+        .collect();
+    let cut = sides
+        .iter()
+        .copied()
+        .filter(|side| (side - at.in_metres()).abs() < 1e-3)
+        .min_by(|a, b| {
+            (a - at.in_metres())
+                .abs()
+                .total_cmp(&(b - at.in_metres()).abs())
+        })
+        .unwrap_or(at.in_metres());
+    let at = Length::metres(cut);
+    let tolerance = crate::plan::joins::NODE_TOLERANCE;
+    if !(tolerance..=length - tolerance).contains(&cut) {
+        return Err(EditError::CutAtEnd);
+    }
+    for opening in level.openings.iter().filter(|o| o.wall == wall) {
+        let Some(extent) = opening.extent() else {
+            continue;
+        };
+        let (start, end) = (
+            extent.start.in_metres(),
+            (extent.start + extent.width).in_metres(),
+        );
+        if start < cut - SLACK && end > cut + SLACK {
+            return Err(EditError::CutThroughOpening(opening.id));
+        }
+    }
+    let point = first.start + first.direction() * cut;
+    let t = if length > 0.0 { cut / length } else { 0.0 };
+    let height = Length::metres(
+        first.height_start.in_metres()
+            + (first.height_end.in_metres() - first.height_start.in_metres()) * t,
+    );
+    let second = Wall {
+        id: new,
+        start: point,
+        end: first.end,
+        height_start: height,
+        ..first.clone()
+    };
+    level.walls[index].end = point;
+    level.walls[index].height_end = height;
+    level.walls.insert(index + 1, second);
+    for opening in level.openings.iter_mut().filter(|o| o.wall == wall) {
+        let after = opening
+            .extent()
+            .is_some_and(|extent| extent.start.in_metres() >= cut - SLACK);
+        if after {
+            opening.wall = new;
+            opening.position = opening.position - at;
+        }
+    }
+    // A dimension's end bound to the wall goes with the part it lies on: LH3D's point index says nothing sure of where.
+    for measurement in &mut level.measurements {
+        let ends = [measurement.start, measurement.end];
+        for (end, binding) in ends.iter().zip(measurement.bindings.iter_mut()) {
+            if let Some(binding) = binding
+                && binding.element == wall
+                && (end.truncate() - first.start).dot(first.direction()) > cut
+            {
+                binding.element = new;
+            }
+        }
+    }
+    if level.hidden.contains(&wall) {
+        level.hidden.insert(new);
+    }
+    Ok("cut a wall".to_owned())
+}
+
+/// Cuts the room `room` of `level` along `cut`: the larger part keeps it, the other becomes the room `new`, nameless,
+/// with the same floor.
+fn split_room(level: &mut Level, room: Id, cut: &[DVec2], new: Id) -> Result<String, EditError> {
+    let index = level
+        .rooms
+        .iter()
+        .position(|r| r.id == room)
+        .ok_or(EditError::NoElement(room))?;
+    let (one, other) = level.rooms[index]
+        .outline
+        .split(cut)
+        .ok_or(EditError::NotACut)?;
+    let (larger, smaller) = if one.area() >= other.area() {
+        (one, other)
+    } else {
+        (other, one)
+    };
+    if level.hidden.contains(&room) {
+        level.hidden.insert(new);
+    }
+    let kept = &mut level.rooms[index];
+    kept.outline = larger.counter_clockwise();
+    let part = Room {
+        id: new,
+        name: String::new(),
+        outline: smaller.counter_clockwise(),
+        floor: kept.floor,
+    };
+    level.rooms.insert(index + 1, part);
+    Ok("cut a room".to_owned())
+}
+
+/// Merges the room `other` of `level` into `keep`: one outline over both, its corners theirs again where the union
+/// rounded them, none left in line along the seam.
+fn merge_rooms(level: &mut Level, keep: Id, other: Id) -> Result<String, EditError> {
+    const SAME: f64 = 1e-5;
+    let find = |id: Id| {
+        level
+            .rooms
+            .iter()
+            .position(|r| r.id == id)
+            .ok_or(EditError::NoElement(id))
+    };
+    let (kept, merged) = (find(keep)?, find(other)?);
+    if kept == merged {
+        return Err(EditError::SameRoom);
+    }
+    let outlines = [
+        level.rooms[kept].outline.points().to_vec(),
+        level.rooms[merged].outline.points().to_vec(),
+    ];
+    let corners: Vec<DVec2> = outlines.iter().flatten().copied().collect();
+    let shapes = crate::plan::shapes::union(&outlines);
+    let [shape] = &shapes[..] else {
+        return Err(EditError::NotTouching);
+    };
+    if !shape.holes.is_empty() {
+        return Err(EditError::MergeLeavesHole);
+    }
+    let outline: Vec<DVec2> = shape
+        .outline
+        .iter()
+        .map(|point| {
+            corners
+                .iter()
+                .copied()
+                .find(|corner| corner.distance(*point) < SAME)
+                .unwrap_or(*point)
+        })
+        .collect();
+    level.rooms[kept].outline = crate::geometry::Polygon::new(outline)
+        .simplified()
+        .counter_clockwise();
+    level.rooms.remove(merged);
+    Ok("merge rooms".to_owned())
 }
 
 /// Moves the element `id` of `level` by `by`, in plan; names what it did.
@@ -989,6 +1221,366 @@ mod tests {
             .unwrap();
         assert!(house.storeys[0].level.hidden.is_empty());
         assert_eq!(house.validate(), Vec::new());
+    }
+
+    #[test]
+    fn a_wall_split_keeps_its_openings_on_their_sides() {
+        // The south wall, 9 m, its door from 1.0 to 1.93; cut at 4 m.
+        let mut house = sample::house();
+        let level = ground(&house);
+        let south = house.storeys[0].level.walls[0].clone();
+        let door = house.storeys[0].level.openings[0].id;
+        let new = Id::from_u128(0xc0_0001);
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: south.id,
+                    at: Length::metres(4.0),
+                    new,
+                },
+            )
+            .unwrap();
+        let ground_level = &house.storeys[0].level;
+        let first = ground_level.wall(south.id).unwrap();
+        let second = ground_level.wall(new).unwrap();
+        assert_eq!(
+            (first.start, first.end),
+            (south.start, DVec2::new(4.0, 0.0))
+        );
+        assert_eq!(
+            (second.start, second.end),
+            (DVec2::new(4.0, 0.0), south.end)
+        );
+        assert_eq!(
+            (second.thickness, second.materials),
+            (south.thickness, south.materials)
+        );
+        // The door on the first, where it was; a window after the cut goes to the second, from its start.
+        let held = ground_level.openings.iter().find(|o| o.id == door).unwrap();
+        assert_eq!(held.wall, south.id);
+        let mut house = sample::house();
+        let mut window = house.storeys[0].level.openings[1].clone();
+        window.id = Id::from_u128(0xc0_0002);
+        window.wall = south.id;
+        window.position = Length::metres(6.0);
+        house.storeys[0].level.openings.push(window.clone());
+        History::default()
+            .apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: south.id,
+                    at: Length::metres(4.0),
+                    new,
+                },
+            )
+            .unwrap();
+        let moved = house.storeys[0]
+            .level
+            .openings
+            .iter()
+            .find(|o| o.id == window.id)
+            .unwrap();
+        assert_eq!((moved.wall, moved.position), (new, Length::metres(2.0)));
+        // Its end's dimension binding follows the end, onto the second wall.
+        let bound = &house.storeys[0].level.measurements[0].bindings;
+        assert_eq!(bound[1].map(|b| (b.element, b.point)), Some((new, 1)));
+        assert_eq!(house.validate(), Vec::new());
+        // Undone whole.
+        let mut house = sample::house();
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: south.id,
+                    at: Length::metres(4.0),
+                    new,
+                },
+            )
+            .unwrap();
+        history.undo(&mut house);
+        assert_eq!(house, sample::house());
+    }
+
+    #[test]
+    fn a_wall_split_takes_its_heights_along_a_slope_and_keeps_its_marks() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        let south = house.storeys[0].level.walls[0].id;
+        let new = Id::from_u128(0xc0_0001);
+        // A top sloping from 2.0 m to 2.9 m over its 9 m; hidden.
+        let wall = &mut house.storeys[0].level.walls[0];
+        (wall.height_start, wall.height_end) = (Length::metres(2.0), Length::metres(2.9));
+        house.storeys[0].level.hidden.insert(south);
+        // An opening ending exactly at the cut stays on the first part.
+        let door = house.storeys[0].level.openings[0].extent().unwrap();
+        let at = door.start + door.width;
+        History::default()
+            .apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: south,
+                    at,
+                    new,
+                },
+            )
+            .unwrap();
+        let ground_level = &house.storeys[0].level;
+        let (first, second) = (
+            ground_level.wall(south).unwrap(),
+            ground_level.wall(new).unwrap(),
+        );
+        let height = 2.0 + 0.9 * at.in_metres() / 9.0;
+        assert!((first.height_end.in_metres() - height).abs() < 1e-12);
+        assert!((second.height_start.in_metres() - height).abs() < 1e-12);
+        assert_eq!(second.height_end, Length::metres(2.9));
+        assert!(ground_level.hidden.contains(&new), "hidden as the wall was");
+        assert_eq!(ground_level.openings[0].wall, south);
+        // An opening beginning exactly at the cut goes to the second part, from its start.
+        let mut house = sample::house();
+        let door = house.storeys[0].level.openings[0].extent().unwrap();
+        History::default()
+            .apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: south,
+                    at: door.start,
+                    new,
+                },
+            )
+            .unwrap();
+        let moved = &house.storeys[0].level.openings[0];
+        assert_eq!(moved.wall, new);
+        assert!(moved.extent().unwrap().start.in_metres().abs() < 1e-12);
+        // A cut at an end, or past it: refused.
+        for at in [0.0, 9.0, -0.1, 9.1] {
+            let mut house = sample::house();
+            let edit = Edit::SplitWall {
+                level,
+                wall: south,
+                at: Length::metres(at),
+                new,
+            };
+            assert_eq!(
+                History::default().apply(&mut house, &edit),
+                Err(EditError::CutAtEnd),
+                "at {at}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cut_through_an_opening_is_refused() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        let south = house.storeys[0].level.walls[0].id;
+        let door = house.storeys[0].level.openings[0].id;
+        let new = Id::from_u128(0xc0_0001);
+        assert_eq!(
+            History::default().apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: south,
+                    at: Length::metres(1.5),
+                    new
+                }
+            ),
+            Err(EditError::CutThroughOpening(door))
+        );
+        assert_eq!(house, sample::house());
+    }
+
+    #[test]
+    fn a_room_cut_edge_to_edge_makes_two() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        let living = house.storeys[0].level.rooms[0].clone();
+        let new = Id::from_u128(0xc0_0003);
+        // Across the living room (0.125..5.625 by 0.2..6.8), at y = 4, from edge to edge.
+        let cut = vec![DVec2::new(0.125, 4.0), DVec2::new(5.625, 4.0)];
+        History::default()
+            .apply(
+                &mut house,
+                &Edit::SplitRoom {
+                    level,
+                    room: living.id,
+                    cut,
+                    new,
+                },
+            )
+            .unwrap();
+        let rooms = &house.storeys[0].level.rooms;
+        let kept = rooms.iter().find(|r| r.id == living.id).unwrap();
+        let other = rooms.iter().find(|r| r.id == new).unwrap();
+        assert_eq!(
+            (kept.name.as_str(), other.floor),
+            (living.name.as_str(), living.floor)
+        );
+        // The larger part keeps the name: 5.5 by 3.8 against 5.5 by 2.8.
+        assert!(
+            (kept.outline.area() - 5.5 * 3.8).abs() < 1e-9,
+            "{:?}",
+            kept.outline
+        );
+        assert!(
+            (other.outline.area() - 5.5 * 2.8).abs() < 1e-9,
+            "{:?}",
+            other.outline
+        );
+        // Hidden, its other part hidden too.
+        let mut hidden = sample::house();
+        hidden.storeys[0].level.hidden.insert(living.id);
+        let cut = vec![DVec2::new(0.125, 4.0), DVec2::new(5.625, 4.0)];
+        History::default()
+            .apply(
+                &mut hidden,
+                &Edit::SplitRoom {
+                    level,
+                    room: living.id,
+                    cut,
+                    new,
+                },
+            )
+            .unwrap();
+        assert!(hidden.storeys[0].level.hidden.contains(&new));
+        // A cut that does not reach the edge: refused.
+        let short = vec![DVec2::new(0.125, 2.0), DVec2::new(3.0, 2.0)];
+        assert_eq!(
+            History::default().apply(
+                &mut house,
+                &Edit::SplitRoom {
+                    level,
+                    room: living.id,
+                    cut: short,
+                    new: Id::from_u128(9)
+                }
+            ),
+            Err(EditError::NotACut)
+        );
+    }
+
+    #[test]
+    fn two_rooms_touching_merge_into_one() {
+        // The living room split at y = 4, then merged back: one room, its outline as before.
+        let mut house = sample::house();
+        let level = ground(&house);
+        let living = house.storeys[0].level.rooms[0].clone();
+        let new = Id::from_u128(0xc0_0003);
+        let cut = vec![DVec2::new(0.125, 4.0), DVec2::new(5.625, 4.0)];
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::SplitRoom {
+                    level,
+                    room: living.id,
+                    cut,
+                    new,
+                },
+            )
+            .unwrap();
+        history
+            .apply(
+                &mut house,
+                &Edit::MergeRooms {
+                    level,
+                    keep: living.id,
+                    other: new,
+                },
+            )
+            .unwrap();
+        let rooms = &house.storeys[0].level.rooms;
+        assert_eq!(rooms.len(), 2, "the kitchen and the living room");
+        let merged = rooms.iter().find(|r| r.id == living.id).unwrap();
+        assert!((merged.outline.area() - living.outline.area()).abs() < 1e-9);
+        assert_eq!(
+            merged.outline.points().len(),
+            4,
+            "no point left on the seam: {:?}",
+            merged.outline
+        );
+        assert_eq!(
+            (merged.name.as_str(), merged.floor),
+            (living.name.as_str(), living.floor)
+        );
+        let kitchen = rooms.iter().find(|r| r.id != living.id).unwrap().id;
+        // With itself: refused.
+        assert_eq!(
+            history.apply(
+                &mut house,
+                &Edit::MergeRooms {
+                    level,
+                    keep: living.id,
+                    other: living.id
+                }
+            ),
+            Err(EditError::SameRoom)
+        );
+        // The kitchen does not touch the living room (the partition between): refused.
+        assert_eq!(
+            history.apply(
+                &mut house,
+                &Edit::MergeRooms {
+                    level,
+                    keep: living.id,
+                    other: kitchen
+                }
+            ),
+            Err(EditError::NotTouching)
+        );
+    }
+
+    #[test]
+    fn rooms_merged_round_a_hole_are_refused_and_so_is_a_shared_corner() {
+        use crate::geometry::Polygon;
+        use crate::model::Room;
+        let room = |n: u128, points: &[(f64, f64)]| Room {
+            id: Id::from_u128(n),
+            name: String::new(),
+            outline: Polygon::new(points.iter().map(|&(x, y)| DVec2::new(x, y)).collect()),
+            floor: None,
+        };
+        let mut house = sample::house();
+        let level = ground(&house);
+        // A U and the bar across its mouth: a hole between them.
+        let u = room(
+            1,
+            &[
+                (0.0, 0.0),
+                (3.0, 0.0),
+                (3.0, 3.0),
+                (2.0, 3.0),
+                (2.0, 1.0),
+                (1.0, 1.0),
+                (1.0, 3.0),
+                (0.0, 3.0),
+            ],
+        );
+        let bar = room(2, &[(0.0, 3.0), (3.0, 3.0), (3.0, 4.0), (0.0, 4.0)]);
+        // A square sharing only the bar's corner.
+        let corner = room(3, &[(3.0, 4.0), (4.0, 4.0), (4.0, 5.0), (3.0, 5.0)]);
+        house.storeys[0].level.rooms = vec![u, bar, corner];
+        let merge = |keep: u128, other: u128| Edit::MergeRooms {
+            level,
+            keep: Id::from_u128(keep),
+            other: Id::from_u128(other),
+        };
+        assert_eq!(
+            History::default().apply(&mut house, &merge(1, 2)),
+            Err(EditError::MergeLeavesHole)
+        );
+        assert_eq!(
+            History::default().apply(&mut house, &merge(2, 3)),
+            Err(EditError::NotTouching)
+        );
     }
 
     #[test]

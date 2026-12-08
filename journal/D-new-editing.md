@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-08 (last revision, [R7](#r7)) |
+| **Date** | 2026-12-08 (last revision, [R8](#r8)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -150,7 +150,8 @@ What editing must handle:
   the cleanup, which runs on every level. One function applies it with its consequences; the app builds edits from
   the user's gestures and never changes the model otherwise.
 * **What the edits act on:** walls, openings, rooms, slab openings, objects, storeys' floor slabs, and any
-  element's hidden mark ([R7](#r7)). A removal also takes measurements, underlays, panels and whole roofs, and the
+  element's hidden mark ([R7](#r7)). A wall is cut in two, a room cut along a line or merged with a room it touches
+  ([R8](#r8)). A removal also takes measurements, underlays, panels and whole roofs, and the
   marks of what it takes. Roofs, their windows and panels are not otherwise edited in
   this step; removing a roof window alone is refused, since it would change the roof's imported shape (D-005).
 * **What an edit keeps:**
@@ -229,6 +230,16 @@ What editing must handle:
   opening tool always does: each tap a corner, snapped as a wall's end is; a tap on the first corner closes the
   outline from three corners on, on the last ends it, as Escape does; Backspace takes back a corner; an outline
   whose sides cross is refused and kept, to be corrected. The Floor tool drags the floor's corners ([R6](#r6)).
+* **The Split tool** ([R8](#r8)): a tap in a wall, nearer its axis than its faces, cuts it there, to the centimetre
+  along it, away from its ends: the wall keeps its identifier from its start to the cut, a new wall runs on to its
+  end, each with the openings it holds, a dimension's end bound to it with the part it lies on, its hidden mark on
+  both; a cut through an opening is refused, so is a hidden wall. A tap on a room's edge (a room shown; a tap in a wall
+  nearer its face counts as on the edge the room has there) begins a cut, taps inside add its points, a tap on its
+  edge again ends it and cuts the room: the larger part keeps its identifier and name, the other is a new room with
+  the same floor and hidden mark; a cut closing on its start cuts nothing. Backspace takes back a point, Escape ends
+  it. In a room's panel, Merge with… then a tap on another room shown merges it in: one outline over both, which must
+  share an edge and leave no hole, the first's identifier, name and floor kept; Escape, a tap on no room, or another
+  selection forgets it.
 * **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
   level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
   anything:
@@ -374,3 +385,10 @@ the one overlapping its region most; an outline whose sides cross is kept, Backs
 
 Lot 4o. Hiding an element, or showing it again, is an edit (`Edit::SetHidden`), recorded and undone as any: the mark
 lives in the level's snapshot (D-005, R-new-hidden). An edit that removes an element removes its mark.
+
+<a id="r8"></a>
+### R8 — 2026-12-08
+
+Lot 4p, at the user's request: a wall cut in two where tapped, a room cut along a line drawn edge to edge (from a wall
+that stops short, say), two rooms merged; three edits (`SplitWall`, `SplitRoom`, `MergeRooms`), the Split tool and
+Merge with…, the user's choice of gestures.

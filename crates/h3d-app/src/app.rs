@@ -8,6 +8,7 @@ mod menus;
 mod openings;
 mod regions;
 mod saving;
+mod splits;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -520,6 +521,21 @@ impl App {
                     ui.add_enabled(false, egui::Button::new("Hidden with its host"));
                 }
             }
+            // A room merged with the next one tapped (lot 4p).
+            let room = self.opened.as_ref().is_some_and(|opened| {
+                opened
+                    .bundle
+                    .project
+                    .levels()
+                    .any(|level| level.rooms.iter().any(|r| r.id == id))
+            });
+            let merging = self.editing.splits.merging == Some(id);
+            if room && ui.selectable_label(merging, "Merge with…").clicked() {
+                self.editing.splits.merging = (!merging).then_some(id);
+            }
+            if merging {
+                ui.label("Tap the room to merge with it");
+            }
         });
         let Some(opened) = &mut self.opened else {
             return;
@@ -828,6 +844,13 @@ impl App {
         if self.taken.keys {
             return;
         }
+        // Escape forgets a merge asked for.
+        if self.editing.splits.merging.is_some()
+            && ctx.input(|input| input.key_pressed(Key::Escape))
+        {
+            self.editing.splits.merging = None;
+            return;
+        }
         if !self.editing.has_the_keys()
             && ctx
                 .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace))
@@ -1132,7 +1155,9 @@ impl App {
                         .any(|event| matches!(event, egui::Event::Touch { .. }))
             });
             let tolerance = f64::from(tap_tolerance(touch) / plan.scale);
-            if !self.edit_tap(point, tolerance, ui.ctx()) {
+            if self.merge_tap(point, ui.ctx()) {
+                // The tap was the merge's.
+            } else if !self.edit_tap(point, tolerance, ui.ctx()) {
                 let layers = &self.layers;
                 self.selected = self.plans.as_ref().and_then(|plans| {
                     plans
@@ -1409,6 +1434,10 @@ impl eframe::App for App {
         self.time_frame();
         let settings = self.settings;
         self.take_menu_input(ui.ctx());
+        // A merge asked for goes with the selection it was asked from.
+        if self.editing.splits.merging.is_some() && self.editing.splits.merging != self.selected {
+            self.editing.splits.merging = None;
+        }
         self.receive(&ui.ctx().clone());
         self.advance_loading(&ui.ctx().clone());
         self.history_keys(&ui.ctx().clone());
