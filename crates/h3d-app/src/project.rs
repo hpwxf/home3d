@@ -121,25 +121,30 @@ impl Opened {
     ///
     /// A message for the user when the file is neither, or cannot be read.
     pub fn read(name: &str, bytes: &[u8]) -> Result<Self, String> {
-        let extension = name
-            .rsplit_once('.')
-            .map(|(_, extension)| extension.to_ascii_lowercase());
-        match extension.as_deref() {
-            Some(h3d_core::bundle::EXTENSION) => {
-                let bundle = Bundle::read(bytes).map_err(|error| refused(name, &error))?;
-                Ok(Self::showing_ground(bundle))
-            }
-            Some("lhzd") => {
-                let file = Lh3dFile::read(bytes).map_err(|error| refused(name, &error))?;
-                let mut imported =
-                    h3d_lh3d::import(&file).map_err(|error| refused(name, &error))?;
-                let report = report(&imported);
-                let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-                stem.clone_into(&mut imported.bundle.project.name);
-                let mut opened = Self::showing_ground(imported.bundle);
-                opened.report = Some(report);
-                Ok(opened)
-            }
+        Self::readable(name)?;
+        if extension(name).as_deref() == Some("lhzd") {
+            let file = Lh3dFile::read(bytes).map_err(|error| refused(name, &error))?;
+            let mut imported = h3d_lh3d::import(&file).map_err(|error| refused(name, &error))?;
+            let report = report(&imported);
+            let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+            stem.clone_into(&mut imported.bundle.project.name);
+            let mut opened = Self::showing_ground(imported.bundle);
+            opened.report = Some(report);
+            Ok(opened)
+        } else {
+            let bundle = Bundle::read(bytes).map_err(|error| refused(name, &error))?;
+            Ok(Self::showing_ground(bundle))
+        }
+    }
+
+    /// Whether the file `name` may be a project, by its extension alone: a bundle or an LH3D project.
+    ///
+    /// # Errors
+    ///
+    /// A message for the user when it is neither.
+    pub fn readable(name: &str) -> Result<(), String> {
+        match extension(name).as_deref() {
+            Some(h3d_core::bundle::EXTENSION | "lhzd") => Ok(()),
             _ => Err(format!(
                 "{name}: not a project (a .{} bundle or a Live Home 3D .lhzd)",
                 h3d_core::bundle::EXTENSION
@@ -531,6 +536,12 @@ fn report(imported: &h3d_lh3d::Import) -> Vec<String> {
     ));
     lines.extend(report.notes.iter().cloned());
     lines
+}
+
+/// A file name's extension, lower case.
+fn extension(name: &str) -> Option<String> {
+    name.rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
 }
 
 #[cfg(test)]

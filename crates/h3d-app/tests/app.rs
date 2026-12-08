@@ -179,8 +179,11 @@ impl Store for FakeStore {
     fn fetch(&self, name: &str, inbox: &Inbox, _ctx: &egui::Context) {
         let kept = self.kept.lock().unwrap();
         let (bundle, model) = &kept[name];
-        let bundle = h3d_app::platform::fetched(name, bundle, model).unwrap();
-        inbox.deliver(Delivery::Fetched(name.to_owned(), Box::new(bundle)));
+        inbox.deliver(Delivery::Fetched {
+            name: name.to_owned(),
+            bundle: bundle.clone(),
+            model: model.clone(),
+        });
     }
 
     fn forget(&self, name: &str, inbox: &Inbox, ctx: &egui::Context) {
@@ -198,8 +201,16 @@ impl Platform for FakePlatform {
         self.capabilities
     }
 
+    /// As a browser does: the file's name first, while it is read; then its bytes, or, for an empty file, the
+    /// browser's refusal to read it.
     fn pick_file(&self, inbox: &Inbox, ctx: &egui::Context) {
         if let Some(file) = &self.picked {
+            inbox.deliver(Delivery::Reading(file.name.clone()));
+            if file.bytes.is_empty() {
+                inbox.refuse(&file.name, "NotReadableError");
+                ctx.request_repaint();
+                return;
+            }
             let place = self
                 .capabilities
                 .file_system
@@ -261,8 +272,10 @@ fn harness_on(
     picked: Option<PickedFile>,
     disk: Disk,
 ) -> Harness<'static, App> {
+    // Opening a project takes a frame per step, shown (lot 4m).
     let mut harness = Harness::builder()
         .with_size((1280.0, 800.0))
+        .with_max_steps(16)
         .build_eframe(move |cc| {
             App::new(
                 cc,
@@ -442,8 +455,10 @@ fn the_element_list_finds_an_identifier_and_selects_it() {
 
 #[test]
 fn a_file_named_at_start_opens() {
+    // Opening a project takes a frame per step, shown (lot 4m).
     let mut harness = Harness::builder()
         .with_size((1280.0, 800.0))
+        .with_max_steps(16)
         .build_eframe(|cc| {
             App::new(
                 cc,
@@ -2393,4 +2408,207 @@ fn drawing_a_wall_a_drag_aims_it_rather_than_pans() {
     tap_model(&mut harness, [3.0, 2.0]);
     let walls = ground_walls(&harness);
     assert!((walls.last().unwrap().end - glam::DVec2::new(3.0, 2.0)).length() < 0.01);
+}
+
+#[test]
+fn opening_a_file_shows_where_it_stands() {
+    let mut harness = harness_picking(Capabilities::default(), Some(fixture_lhzd()));
+    harness.get_by_label("Open…").click();
+    // Each step shown before it runs: the file's name, what is being done, how long it has taken.
+    // Each step with what is there when it shows: the project, its 3D scene.
+    let mut seen: Vec<(String, bool, bool)> = Vec::new();
+    for _ in 0..12 {
+        harness.step();
+        if harness.query_by_label("Opening house.lhzd").is_none() {
+            continue;
+        }
+        // A label's text is its node's value.
+        let timed = harness.query_all_by_label_contains(" s").any(|node| {
+            node.accesskit_node()
+                .value()
+                .and_then(|text| text.strip_suffix(" s").map(|n| n.parse::<f64>().is_ok()))
+                .unwrap_or(false)
+        });
+        assert!(timed, "the time taken, in seconds");
+        let open = harness.state().project().is_some();
+        let built = harness.state().scene_built();
+        for doing in ["Importing from Live Home 3D…", "Building the 3D view…"] {
+            if harness.query_by_label(doing).is_some()
+                && seen.last().is_none_or(|(last, ..)| last != doing)
+            {
+                seen.push((doing.to_owned(), open, built));
+            }
+        }
+    }
+    let expected = [
+        ("Importing from Live Home 3D…".to_owned(), false, false),
+        ("Building the 3D view…".to_owned(), true, false),
+    ];
+    assert_eq!(
+        seen, expected,
+        "each step shown in its turn, before its work"
+    );
+    assert!(
+        harness.query_by_label("Opening house.lhzd").is_none(),
+        "gone once open"
+    );
+    assert!(harness.state().scene_built());
+}
+
+#[test]
+fn an_opening_that_asks_first_leaves_the_question_alone() {
+    let mut harness = harness_on(desktop(), Some(fixture_lhzd()), Disk::default());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness.get_by_label("Open…").click();
+    let mut asked = false;
+    for _ in 0..12 {
+        harness.step();
+        let asking = harness.query_by_label("Save the changes?").is_some();
+        let opening = harness.query_by_label("Opening house.lhzd").is_some();
+        assert!(!(asking && opening), "one dialog at a time");
+        assert!(
+            harness.query_by_label("Building the 3D view…").is_none(),
+            "nothing built before the answer"
+        );
+        asked |= asking;
+    }
+    assert!(asked);
+    // The sample still there, its scene too.
+    assert_eq!(harness.state().project().map(|p| p.storeys.len()), Some(2));
+    harness
+        .get_by_label("Open the other project without saving")
+        .click();
+    harness.run();
+    // The invented project has one storey, the sample two.
+    assert_eq!(
+        harness.state().project().map(|p| p.storeys.len()),
+        Some(1),
+        "the import open"
+    );
+    assert!(harness.state().scene_built());
+}
+
+#[test]
+fn an_opened_project_is_framed_in_3d() {
+    let mut harness = harness_picking(Capabilities::default(), Some(fixture_lhzd()));
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Walk").click();
+    harness.run();
+    // The walk starts where the orbit looks: the house's middle, not the frame's origin.
+    let eye = harness.state().walking_eye().unwrap();
+    let project = harness.state().project().unwrap();
+    let points: Vec<glam::DVec2> = project
+        .levels()
+        .flat_map(|level| level.walls.iter())
+        .flat_map(|wall| [wall.start, wall.end])
+        .collect();
+    let low = points.iter().copied().reduce(glam::DVec2::min).unwrap();
+    let high = points.iter().copied().reduce(glam::DVec2::max).unwrap();
+    let middle = (low + high) / 2.0;
+    let eye = glam::DVec2::new(f64::from(eye[0]), f64::from(eye[1]));
+    assert!(
+        (eye - middle).abs().max_element() < 0.25 * (high - low).max_element(),
+        "{eye:?}, the house from {low:?} to {high:?}"
+    );
+}
+
+#[test]
+fn a_file_the_browser_cannot_read_ends_the_opening() {
+    let picked = PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: Vec::new(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    harness.get_by_label("Open…").click();
+    harness.run();
+    assert!(harness.query_by_label("Opening house.h3d").is_none());
+    harness.get_by_label_contains("house.h3d: cannot be read: NotReadableError");
+}
+
+/// A file dropped on the app, read at once.
+#[derive(Debug)]
+struct Dropped(&'static str, Vec<u8>);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        std::path::Path::new(self.0)
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Ok(self.1.clone())
+    }
+}
+
+#[test]
+fn of_files_dropped_together_the_last_project_opens_and_the_others_are_refused() {
+    let mut harness = harness(Capabilities::default());
+    let house = fixture_lhzd();
+    for dropped in [
+        Dropped("house.lhzd", house.bytes),
+        Dropped("notes.txt", b"hello".to_vec()),
+    ] {
+        harness
+            .input_mut()
+            .dropped_files
+            .push(std::sync::Arc::new(dropped));
+    }
+    harness.run();
+    assert_eq!(
+        harness.state().project().map(|p| p.storeys.len()),
+        Some(1),
+        "the import open"
+    );
+    harness.get_by_label_contains("notes.txt: not a project");
+}
+
+#[test]
+fn a_kept_project_chosen_while_changes_would_be_lost_asks_then_opens_shown() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    // Kept once, then not: its changes would be lost.
+    disk.store().fail(Some("QuotaExceededError"));
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    harness.get_by_label("In this browser").click();
+    harness.run();
+    // The kept one, below the button that opens the sample.
+    harness
+        .get_all_by_label("Sample house")
+        .last()
+        .unwrap()
+        .click();
+    let mut asked = false;
+    for _ in 0..12 {
+        harness.step();
+        let asking = harness.query_by_label("Save the changes?").is_some();
+        let opening = harness.query_by_label("Opening Sample house").is_some();
+        assert!(!(asking && opening), "one dialog at a time");
+        assert!(
+            harness.query_by_label("Building the 3D view…").is_none(),
+            "nothing built before the answer"
+        );
+        asked |= asking;
+    }
+    assert!(asked);
+    harness
+        .get_by_label("Open the other project without saving")
+        .click();
+    // The answer opens it, its 3D view built at a step shown.
+    let mut building = false;
+    for _ in 0..12 {
+        harness.step();
+        building |= harness.query_by_label("Building the 3D view…").is_some()
+            && !harness.state().scene_built();
+    }
+    assert!(building);
+    assert!(harness.state().scene_built());
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Hinges: end side");
 }

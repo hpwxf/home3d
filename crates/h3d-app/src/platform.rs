@@ -45,6 +45,8 @@ impl Place {
 /// What the platform hands the app, now or at a later frame: the browser does everything asynchronously.
 #[derive(Debug, Clone)]
 pub enum Delivery {
+    /// A file chosen, its name, being read: a browser reads it after the frame that chose it.
+    Reading(String),
     /// A file picked or dropped, to open, and where it lies when Save may write it there again.
     File(PickedFile, Option<Place>),
     /// A file chosen that could not be read: a message for the user.
@@ -74,8 +76,15 @@ pub enum Delivery {
     NotSaved(String),
     /// The projects the browser keeps, by name.
     Listed(Vec<String>),
-    /// A project the browser kept, read back: its name and its bundle.
-    Fetched(String, Box<h3d_core::Bundle>),
+    /// A project the browser kept, read back as kept: made a project at a step of its opening, once shown (lot 4m).
+    Fetched {
+        /// The name it is kept under.
+        name: String,
+        /// Its whole bundle, for its files.
+        bundle: Vec<u8>,
+        /// Its `model.json`, newer than the bundle's.
+        model: Vec<u8>,
+    },
 }
 
 /// Where the platform's deliveries arrive. On the web the file picker and the browser's storage answer after the
@@ -360,10 +369,18 @@ impl Platform for Web {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         wasm_bindgen_futures::spawn_local(async move {
             if let Some(handle) = rfd::AsyncFileDialog::new().pick_file().await {
-                inbox.push(PickedFile {
-                    name: handle.file_name(),
-                    bytes: handle.read().await,
-                });
+                let name = handle.file_name();
+                inbox.deliver(Delivery::Reading(name.clone()));
+                ctx.request_repaint();
+                // Read by the file's own promise, which fails when the browser cannot read it; rfd's `read` would
+                // then never answer, and the opening would wait for good.
+                match wasm_bindgen_futures::JsFuture::from(handle.inner().array_buffer()).await {
+                    Ok(buffer) => inbox.push(PickedFile {
+                        name,
+                        bytes: js_sys::Uint8Array::new(&buffer).to_vec(),
+                    }),
+                    Err(why) => inbox.refuse(&name, &format!("{why:?}")),
+                }
                 ctx.request_repaint();
             }
         });
@@ -406,6 +423,8 @@ impl Platform for Web {
 
     fn receive_drop(&self, file: egui::DroppedFileHandle, inbox: &Inbox, ctx: &egui::Context) {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
+        inbox.deliver(Delivery::Reading(dropped_name(&file)));
+        ctx.request_repaint();
         wasm_bindgen_futures::spawn_local(async move {
             match file.bytes_async().await {
                 Ok(bytes) => inbox.push(PickedFile {
@@ -612,10 +631,14 @@ impl Store for WebStore {
             let read = async {
                 let bundle = get("bundles", &name).await?;
                 let model = get("models", &name).await?;
-                fetched(&name, &bundle, &model)
+                Ok::<_, String>((bundle, model))
             };
             inbox.deliver(match read.await {
-                Ok(bundle) => Delivery::Fetched(name, Box::new(bundle)),
+                Ok((bundle, model)) => Delivery::Fetched {
+                    name,
+                    bundle,
+                    model,
+                },
                 Err(why) => Delivery::Unreadable(format!("{name}: cannot be read back: {why}")),
             });
             ctx.request_repaint();

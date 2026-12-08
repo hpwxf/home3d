@@ -7,6 +7,7 @@
 use eframe::egui;
 
 use super::App;
+use super::loading::{self, Loading, Source, Stage};
 use crate::platform::{Delivery, Place};
 use crate::project::Opened;
 use crate::settings::Settings;
@@ -50,27 +51,38 @@ pub(super) enum AfterSave {
 }
 
 impl App {
-    /// Handles what the platform delivered since the last frame: files to open (the last of several wins, every
-    /// refusal shown), projects saved, kept, listed or read back.
+    /// Handles what the platform delivered since the last frame: files to open (the last project of several wins,
+    /// every file that is none refused at once), projects saved, kept, listed or read back. A project's bytes are
+    /// made a project at a step of the opening, once it is shown (lot 4m).
     pub(super) fn receive(&mut self, ctx: &egui::Context) {
         for file in ctx.input(|input| input.raw.dropped_files.clone()) {
             self.platform.receive_drop(file, &self.inbox, ctx);
         }
         let mut refusals = Vec::new();
-        let mut last = None;
         for delivery in self.inbox.take() {
             match delivery {
-                Delivery::File(file, place) => match Opened::read(&file.name, &file.bytes) {
-                    Ok(mut opened) => {
-                        opened.place = place;
-                        // In a browser, not kept yet: it is, as soon as it opens.
-                        opened.unsaved = self.platform.store().is_some();
-                        last = Some(opened);
+                Delivery::Reading(name) => self.loading(&name, Stage::Reading),
+                Delivery::File(file, place) => match Opened::readable(&file.name) {
+                    Ok(()) => {
+                        let name = file.name.clone();
+                        self.loading(&name, Stage::Opening(Source::File(file, place)));
                     }
-                    Err(error) => refusals.push(error),
+                    Err(why) => {
+                        self.end_waiting();
+                        refusals.push(why);
+                    }
                 },
-                Delivery::Fetched(name, bundle) => last = Some(Opened::kept(name, *bundle)),
-                Delivery::Unreadable(why) | Delivery::NotSaved(why) => refusals.push(why),
+                Delivery::Fetched {
+                    name,
+                    bundle,
+                    model,
+                } => {
+                    self.loading(&name, Stage::Opening(Source::Kept { bundle, model }));
+                }
+                Delivery::Unreadable(why) | Delivery::NotSaved(why) => {
+                    self.end_waiting();
+                    refusals.push(why);
+                }
                 Delivery::Saved { name, place } => self.saved(&name, place, ctx),
                 Delivery::Kept { ticket, name } => self.kept(ticket, &name, ctx),
                 Delivery::NotKept { ticket, why } => {
@@ -80,11 +92,15 @@ impl App {
                 Delivery::Listed(names) => self.saving.kept_projects = names,
             }
         }
-        if let Some(opened) = last {
-            self.request_open(opened, ctx);
-        }
         if !refusals.is_empty() {
             self.error = Some(refusals.join("\n"));
+        }
+    }
+
+    /// An opening that waited for the platform ended: what it waited for will not come.
+    fn end_waiting(&mut self) {
+        if self.loading.as_ref().is_some_and(Loading::waits) {
+            self.loading = None;
         }
     }
 
@@ -103,14 +119,22 @@ impl App {
     pub(super) fn request_open(&mut self, opened: Opened, ctx: &egui::Context) {
         if self.losing() {
             self.saving.asking = Some(Ask::Open(Box::new(opened)));
+            // The opening waits for the answer, in a dialog of its own.
+            self.loading = None;
             return;
         }
         self.open_and_keep(opened, ctx);
     }
 
-    /// Opens `opened`, and keeps it in a browser when it is not kept yet.
+    /// Opens `opened`, its 3D view built at a step of its own, shown (lot 4m), under the name its opening began
+    /// with; and keeps it in a browser when it is not kept yet.
     fn open_and_keep(&mut self, opened: Opened, ctx: &egui::Context) {
+        let name = self
+            .loading
+            .as_ref()
+            .map_or_else(|| loading::title(&opened), |loading| loading.name.clone());
         self.open(opened);
+        self.loading(&name, Stage::Building);
         if self.opened.as_ref().is_some_and(|opened| opened.unsaved) {
             self.keep(ctx);
         }
@@ -314,8 +338,11 @@ impl App {
         if removed.is_some() {
             self.saving.forgetting = removed;
         }
-        if let (Some(name), Some(store)) = (chosen, self.platform.store()) {
-            store.fetch(&name, &self.inbox, ui.ctx());
+        if let Some(name) = chosen {
+            self.loading(&name, Stage::Fetching);
+            if let Some(store) = self.platform.store() {
+                store.fetch(&name, &self.inbox, ui.ctx());
+            }
         }
     }
 

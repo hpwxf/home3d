@@ -2,6 +2,7 @@
 //! window is taller than wide, as an iPad held upright).
 
 mod editing;
+mod loading;
 mod saving;
 
 use std::collections::BTreeSet;
@@ -90,6 +91,8 @@ pub struct App {
     saving: saving::State,
     /// The edit mode in the plan, and the drag under way in it (journal/D-new-editing).
     editing: editing::Editing,
+    /// A project being opened, shown step by step (lot 4m).
+    loading: Option<loading::Loading>,
     /// Where the plan view was drawn last, for a point of the model to be found on screen.
     plan_rect: Option<Rect>,
     /// Why the last file could not be opened.
@@ -165,6 +168,7 @@ impl App {
             opened: None,
             saving: saving::State::default(),
             editing: editing::Editing::default(),
+            loading: None,
             plan_rect: None,
             error: None,
             generation: 0,
@@ -270,7 +274,6 @@ impl App {
         self.editing.forget_gesture();
         self.versions = vec![0; opened.bundle.project.levels().count()];
         self.opened = Some(opened);
-        self.error = None;
         self.generation += 1;
         self.opened_at = self.generation;
         self.plans = None;
@@ -287,6 +290,10 @@ impl App {
         let opened = self.opened.as_ref()?;
         let dragging = opened.history.dragging();
         let fresh = |scene: &Scene| scene.textures.opened == self.opened_at;
+        if self.loading.is_some() && !self.scene.as_ref().is_some_and(|scene| fresh(scene)) {
+            // Built at the opening's own step, once it is shown (lot 4m), not by whichever view asks first.
+            return None;
+        }
         match &self.scene {
             Some(scene) if fresh(scene) && (scene.versions == self.versions || dragging) => {}
             Some(scene) if fresh(scene) && scene.versions.len() == self.versions.len() => {
@@ -324,10 +331,19 @@ impl App {
         })
     }
 
-    /// The triangles the 3D view hands the GPU for the levels it shows; `None` without a project.
+    /// The triangles the 3D view hands the GPU for the levels it shows; `None` without a project, or while one is
+    /// opening (lot 4m).
     pub fn triangles_in_3d(&mut self) -> Option<usize> {
         let shown = self.shown_levels();
         self.scene().map(|scene| scene.triangles(&shown))
+    }
+
+    /// Whether the 3D scene of the project open is built, without building it.
+    #[must_use]
+    pub fn scene_built(&self) -> bool {
+        self.scene
+            .as_ref()
+            .is_some_and(|scene| scene.textures.opened == self.opened_at)
     }
 
     /// Whether a drag is under way: an edit not recorded yet.
@@ -338,8 +354,8 @@ impl App {
             .is_some_and(|opened| opened.history.dragging())
     }
 
-    /// The project's generation the 3D scene was built for, building it if need be (`None` without a project): it
-    /// stays while a drag goes on, the plan alone following (journal/D-new-editing).
+    /// The project's generation the 3D scene was built for, building it if need be (`None` without a project, or while
+    /// one is opening, lot 4m): it stays while a drag goes on, the plan alone following (journal/D-new-editing).
     pub fn scene_generation(&mut self) -> Option<u64> {
         self.scene().map(|scene| scene.generation)
     }
@@ -1373,6 +1389,7 @@ impl eframe::App for App {
         self.time_frame();
         let settings = self.settings;
         self.receive(&ui.ctx().clone());
+        self.advance_loading(&ui.ctx().clone());
         self.history_keys(&ui.ctx().clone());
         drop_veil(ui.ctx());
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
@@ -1389,6 +1406,7 @@ impl eframe::App for App {
         self.view_3d(ui, first);
         self.view_plan(ui, second);
         self.ask(&ui.ctx().clone());
+        self.loading_overlay(&ui.ctx().clone());
         if self.settings != settings
             && let Some(storage) = frame.storage_mut()
         {
