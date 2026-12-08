@@ -169,10 +169,10 @@ mod tests {
     //! The workflow is read line by line, not parsed: it is held to a plain form, and anything else fails. Every
     //! `cargo` command is a plain `run:` value starting with `cargo`, one per step, in `CI_STEPS`' order; no other
     //! `run` calls `cargo` (a block, `RUSTFLAGS=x cargo …`, `env cargo …`), and a line it cannot read (a value
-    //! continued on the next line, a flow mapping) fails. Nothing the reader sees can skip a step or change what it
-    //! runs: no `if`, `continue-on-error`, `working-directory`, `shell`, `defaults`, no `env` but `CARGO_TERM_COLOR`,
-    //! no write to `$GITHUB_ENV`/`$GITHUB_PATH`. It runs on pushes to `master`. Actions (`uses:`) and other shell
-    //! commands are left to review.
+    //! continued on the next line, a flow mapping anywhere) fails. Nothing the reader sees can skip a step or change
+    //! what it runs: no `if`, `continue-on-error`, `working-directory`, `shell`, `defaults`, no `env` but
+    //! `CARGO_TERM_COLOR`, no write to `$GITHUB_ENV`/`$GITHUB_PATH`. It runs on pushes to `master`. Actions (`uses:`)
+    //! and other shell commands are left to review.
 
     use super::{CI_STEPS, is_package_variable, workspace_root};
     use std::fs;
@@ -233,6 +233,12 @@ mod tests {
     /// Whether a shell line writes GitHub's files that change the environment or `PATH` of every later step.
     fn sets_later_steps(text: &str) -> bool {
         text.contains("GITHUB_ENV") || text.contains("GITHUB_PATH")
+    }
+
+    /// Whether a value is a flow mapping, alone or in a flow sequence (`{run: …}`, `[{run: …}]`), which the reader
+    /// would not look into; GitHub's `${{ … }}` expressions are not one.
+    fn flow_mapping(value: &str) -> bool {
+        value.starts_with('{') || (value.starts_with('[') && value.replace("${{", "").contains('{'))
     }
 
     /// What the workflow runs, and what breaks the plain form.
@@ -298,6 +304,12 @@ mod tests {
                 workflow
                     .problems
                     .push(format!("the key `{key}`: {}", line.trim()));
+            }
+            if flow_mapping(&value) {
+                workflow
+                    .problems
+                    .push(format!("a flow mapping: {}", line.trim()));
+                continue;
             }
             match key.as_str() {
                 "run" if value.starts_with('|') || value.starts_with('>') => {
@@ -449,6 +461,20 @@ mod tests {
             !read_workflow(&folded).problems.is_empty(),
             "accepted:\n{folded}"
         );
+        let flows = [
+            (
+                "  check:\n",
+                "  hidden: {runs-on: x, steps: [{run: cargo test, if: false}]}\n",
+            ),
+            ("  check:\n", "  hidden:\n    steps: [{run: cargo test}]\n"),
+        ];
+        for (after, added) in flows {
+            let yaml = PLAIN.replacen(after, &format!("{added}{after}"), 1);
+            assert!(
+                !read_workflow(&yaml).problems.is_empty(),
+                "accepted:\n{yaml}"
+            );
+        }
         let main = PLAIN.replacen("[master]", "[main]", 1);
         assert!(
             !read_workflow(&main).problems.is_empty(),
@@ -466,6 +492,7 @@ mod tests {
             "      - run: bash -c \"cargo test\"\n",
             "      - run: $HOME/.cargo/bin/cargo test\n",
             "      - {run: cargo test, if: false}\n",
+            "      - name: flow\n        with: {run: cargo test}\n",
         ];
         for step in hidden {
             let yaml = PLAIN.replacen(

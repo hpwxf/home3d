@@ -239,10 +239,14 @@ fn breaches(files: &[File], bound_for_master: bool) -> Vec<String> {
             Some(_) => {
                 let mut revisions = numbered_revisions(&file.text);
                 revisions.sort_unstable();
-                if revisions.is_empty()
-                    || (0..)
-                        .zip(&revisions)
-                        .any(|(expected, found)| expected != *found)
+                if revisions.is_empty() {
+                    breaches.push(format!(
+                        "{}: no revision; an entry starts with `<a id=\"r0\"></a>` under `## Revisions`",
+                        file.path
+                    ));
+                } else if (0..)
+                    .zip(&revisions)
+                    .any(|(expected, found)| expected != *found)
                 {
                     breaches.push(format!(
                         "{}: revisions are anchored r0, r1… with neither gap nor repeat; found {revisions:?} \
@@ -594,7 +598,12 @@ mod tests {
     fn an_entry_without_revisions_is_a_breach() {
         let mut files = journal(1);
         files.push(file("journal/D-002-bare.md", "# D-002\n"));
-        assert_eq!(breaches(&files, false).len(), 1);
+        let found = breaches(&files, false);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].contains("no revision") && !found[0].contains("rebase"),
+            "{found:?}"
+        );
     }
 
     #[test]

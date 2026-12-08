@@ -106,15 +106,15 @@ journal's checks, for their part, are not architecture ([R3](#r3)).
   It renames the files, rewrites every citation in the files git would commit, prints the numbers, then checks
   that none is left; run again, it changes nothing. Its grammar and its tests are in `xtask/src/adr.rs`, the one
   file left out of the journal's scan.
-* **One definition of done** ([R2](#r2)): `CI_STEPS` in `xtask` is the list; `AGENTS.md` and the workflow copy it,
-  in order, and `xtask`'s tests fail when a copy differs. The workflow keeps a plain form: every `cargo` command a
-  plain `run:` value starting with `cargo`, and no other `run` calling `cargo` (in a block, behind a variable or
-  `env`); no key that can skip a step or change what it runs (`if`, `continue-on-error`, `working-directory`,
-  `shell`, `defaults`, an `env` but `CARGO_TERM_COLOR`), no write to `$GITHUB_ENV` or `$GITHUB_PATH`
-  ([R4](#r4)); triggered on `master`. Its actions (`uses:`) and other shell commands are
-  left to review. The commands that build take `--locked`, and `cargo machete` refuses a dependency declared and
-  unused ([R4](#r4)). `cargo xtask ci` runs each step without the variables `cargo run`
-  sets for `xtask`'s own package, as from a shell.
+* **One definition of done** ([R2](#r2)): `CI_STEPS` in `xtask` is the list; `AGENTS.md` and the workflow copy it, in
+  order, and `xtask`'s tests fail when a copy differs. The workflow keeps a plain form: every `cargo` command a plain
+  `run:` value starting with `cargo`, and no other `run` calling `cargo` (in a block, behind a variable, `env` or
+  `bash -c`); no line it cannot read (a value continued on the next line, a flow mapping anywhere); no key that can
+  skip a step or change what it runs (`if`, `continue-on-error`, `working-directory`, `shell`, `defaults`, an `env`
+  but `CARGO_TERM_COLOR`), no write to `$GITHUB_ENV` or `$GITHUB_PATH` ([R4](#r4)); triggered on `master`. Its actions
+  (`uses:`) and other shell commands are left to review. The commands that build take `--locked`, and `cargo machete`
+  refuses a dependency declared and unused ([R4](#r4)). `cargo xtask ci` runs each step without the variables
+  `cargo run` sets for `xtask`'s own package, as from a shell.
 * **Errors**: libraries expose `thiserror` enums and keep the cause chain (`#[from]`, `#[source]`); binaries and
   `xtask` use `anyhow` with context. No `unwrap` in library code outside tests; `expect` only for an invariant,
   its message stating it.
@@ -217,6 +217,7 @@ line's provisional identifiers and rewrites their citations.
 ### R4 — 2026-12-08
 
 The workflow's reader, copied to `../slidekit`, was found there to accept a step writing `$GITHUB_ENV` or
-`$GITHUB_PATH` and `cargo` called behind something; it now refuses both, as slidekit's does. The definition of done
+`$GITHUB_PATH` and `cargo` called behind something; it now refuses both, as slidekit's does, and a line it cannot
+read: a value continued on the next line, a flow mapping anywhere. The definition of done
 gains `cargo machete` and `--locked` on the commands that build; `cargo xtask ci` runs each step without the
 variables `cargo run` sets for `xtask`.
