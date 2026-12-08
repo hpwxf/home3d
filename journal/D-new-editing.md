@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-08 (last revision, [R9](#r9)) |
+| **Date** | 2026-12-08 (last revision, [R10](#r10)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -239,8 +239,13 @@ What editing must handle:
   With a room selected, a tap on its edge begins a cut, taps inside add its points, a tap on its edge again ends it and
   cuts the room: the larger part keeps its identifier and name, the other is a new room with the same floor and hidden
   mark; a cut closing on its start cuts nothing. Backspace takes back a point, Escape ends the cut. Merge with…: a tap
-  on another room shown merges it into the selected one: one outline over both, which must share an edge and leave no
-  hole, the first's identifier, name and floor kept. Either tool goes back to Select once it has cut or merged, when
+  on another room shown merges it into the selected one: one outline over both, the first's identifier, name and floor
+  kept. The rooms must share an edge or face each other across at most the level's thickest wall and 2 cm, edges
+  parallel within a degree and facing along that much at least: the strip between the edges that face, where their
+  lengths overlap, joins them, a hole no wider than that (where the wall turns between them) is filled, and the floor
+  then runs under the wall, which stays, its footprint counted in the room's area ([R10](#r10)); what lies in a strip
+  (another room, no wall at all) is not looked at. A wider hole is refused. A seam's corner one room has and the other
+  lacks is put in both. Either tool goes back to Select once it has cut or merged, when
   the selection no longer fits it, or on Escape (a cut under way ended first); a refused tap keeps it, saying why.
 * **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
   level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
@@ -401,3 +406,10 @@ Merge with…, the user's choice of gestures.
 Lot 4r, at the user's request: Split and Merge with… are tools under Select, greyed until a wall or a room (Split) or
 a room (Merge with…) is selected, then acting on it alone; back to Select once done. A tap no longer chooses between a
 wall and the room beyond it, the selection saying which; Merge with… leaves the room's panel for the tools.
+
+<a id="r10"></a>
+### R10 — 2026-12-08
+
+Lot 4t, at the user's request: Merge with… joins rooms facing each other across a wall, or drawn a little apart or
+askew, the strip between them filled (the floor under the wall, the wall kept); before, rooms had to share an edge,
+and two rooms a wall kept apart never merged (a reserve of 4p's review).

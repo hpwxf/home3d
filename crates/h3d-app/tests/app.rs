@@ -4111,14 +4111,6 @@ fn merge_with_joins_the_room_tapped() {
         "{:?}",
         merged.outline
     );
-    // The kitchen, across the partition, does not touch it: refused, saying why.
-    harness.state_mut().select(Some(living.id));
-    harness.run();
-    harness.get_by_label("Merge with…").click();
-    harness.run();
-    tap_model(&mut harness, [7.0, 3.0]);
-    assert_eq!(ground_level(&harness).rooms.len(), 2);
-    harness.get_by_label_contains("must share an edge");
     // Asked, then Escape: the next tap selects, merges nothing.
     harness.state_mut().select(Some(living.id));
     harness.run();
@@ -4129,6 +4121,37 @@ fn merge_with_joins_the_room_tapped() {
     tap_model(&mut harness, [7.0, 3.0]);
     assert_eq!(ground_level(&harness).rooms.len(), 2);
     assert_ne!(harness.state().selected(), Some(living.id));
+    // The living room cut across at x = 2: its western part, the hall between, too far from the kitchen, refused,
+    // saying why.
+    harness.state_mut().select(Some(living.id));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 0.2]);
+    tap_model(&mut harness, [2.0, 6.8]);
+    let west = ground_level(&harness)
+        .rooms
+        .iter()
+        .find(|r| r.name.is_empty())
+        .unwrap()
+        .id;
+    harness.state_mut().select(Some(west));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [7.0, 3.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), 3);
+    harness.get_by_label_contains("face each other across a wall at most");
+    // The kitchen, across the partition from the living room: merged, the floor under the partition.
+    harness.state_mut().select(Some(living.id));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [7.0, 3.0]);
+    let level = ground_level(&harness);
+    assert_eq!(level.rooms.len(), 2);
+    assert!(level.rooms.iter().any(|r| r.id == living.id));
+    assert!(level.rooms.iter().all(|r| r.name != "Kitchen"));
 }
 
 #[test]
