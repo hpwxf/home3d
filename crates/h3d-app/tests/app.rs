@@ -4122,14 +4122,14 @@ fn merge_with_joins_the_room_tapped() {
     tap_model(&mut harness, [7.0, 3.0]);
     assert_eq!(ground_level(&harness).rooms.len(), 2);
     assert_ne!(harness.state().selected(), Some(living.id));
-    // The living room cut across at x = 2: its western part, the hall between, too far from the kitchen, refused,
-    // saying why.
+    // The living room cut from its south edge at x = 2 to its west edge at y = 4 (clear of the tools over the plan):
+    // its south-western corner, the rest of the living room between, too far from the kitchen, refused, saying why.
     harness.state_mut().select(Some(living.id));
     harness.run();
     harness.get_by_label("Split").click();
     harness.run();
     tap_model(&mut harness, [2.0, 0.2]);
-    tap_model(&mut harness, [2.0, 6.8]);
+    tap_model(&mut harness, [0.125, 4.0]);
     let west = ground_level(&harness)
         .rooms
         .iter()
@@ -4249,9 +4249,9 @@ fn hidden_rooms_are_neither_cut_nor_merged() {
 
 #[test]
 fn a_tap_on_the_selected_wall_s_far_half_cuts_it() {
-    // A low window: the plan small beside the tools, the tap's reach wide (a quarter of a metre and more).
+    // A low window, the plan small, the house clear of the tools floating over its top-left corner.
     let mut harness = editing_the_sample();
-    harness.set_size(egui::vec2(1000.0, 420.0));
+    harness.set_size(egui::vec2(1400.0, 600.0));
     harness.run();
     harness.state_mut().select(Some(ground_wall(3)));
     harness.run();
@@ -4296,7 +4296,9 @@ fn the_edit_mode_unfolds_its_tools_in_two_groups() {
     for tool in ["Select", "Split", "Merge with…", "Add", "Wall", "Floor"] {
         assert!(harness.query_by_label(tool).is_none(), "{tool}");
     }
-    // Unfolded: Select with Split and Merge with… under it, then Add's tools under their title.
+    // Unfolded, sideways, floating over the plan, which does not move: Select with Split and Merge with… under it,
+    // then Add, its tools in two columns.
+    let corner = harness.state().plan_to_screen([0.0, 0.0]).unwrap();
     harness.get_by_label("Edit mode").click();
     harness.run();
     assert_eq!(
@@ -4307,35 +4309,46 @@ fn the_edit_mode_unfolds_its_tools_in_two_groups() {
             .is_expanded(),
         Some(true)
     );
+    assert_eq!(harness.state().plan_to_screen([0.0, 0.0]).unwrap(), corner);
     let rect = |label: &str| harness.get_by_label(label).rect();
-    let column = [
-        "Select",
-        "Split",
-        "Merge with…",
-        "Add",
-        "Wall",
-        "Door",
-        "Window",
-        "Opening",
-        "Room",
-        "Slab opening",
-        "Floor",
-    ];
-    for pair in column.windows(2) {
-        assert!(
-            rect(pair[1]).top() >= rect(pair[0]).bottom() - 0.5,
-            "{pair:?}"
-        );
+    let below = |upper: &str, lower: &str| rect(lower).top() >= rect(upper).bottom() - 0.5;
+    for pair in [
+        ["Select", "Split"],
+        ["Split", "Merge with…"],
+        ["Add", "Wall"],
+        ["Wall", "Door"],
+        ["Door", "Window"],
+        ["Window", "Opening"],
+        ["Room", "Slab opening"],
+        ["Slab opening", "Floor"],
+    ] {
+        assert!(below(pair[0], pair[1]), "{pair:?}");
     }
     assert!(rect("Split").left() > rect("Select").left());
     assert!(rect("Wall").left() > rect("Add").left());
+    assert!(rect("Add").left() > rect("Merge with…").right());
+    assert!(rect("Room").left() > rect("Window").right());
+    assert!((rect("Room").top() - rect("Wall").top()).abs() < 0.5);
+    assert!(rect("Select").left() > rect("Edit mode").right());
+    assert!((rect("Select").top() - rect("Edit mode").top()).abs() < 4.0);
     assert!(chosen_tool(&harness, "Select"));
-    // In a column of their own: the plan, fitted again beside them, has none of the house under them.
-    let tools = rect("Floor").right();
-    for corner in [[0.0, 0.0], [0.0, 7.0]] {
-        let at = harness.state().plan_to_screen(corner).unwrap();
-        assert!(at.x > tools, "{corner:?} at {at:?}, the tools to {tools}");
-    }
+    // A low window: the panel over the north wall. A tap between its tools there selects nothing under it.
+    harness.set_size(egui::vec2(1400.0, 600.0));
+    harness.run();
+    let rect = |label: &str| harness.get_by_label(label).rect();
+    let north = harness.state().plan_to_screen([5.0, 7.0]).unwrap();
+    let gap = egui::pos2(
+        f32::midpoint(rect("Merge with…").right(), rect("Add").left()),
+        north.y,
+    );
+    assert!(
+        gap.y > rect("Add").top() && gap.y < rect("Opening").bottom(),
+        "{gap:?}"
+    );
+    tap(&mut harness, gap);
+    assert_eq!(harness.state().selected(), None);
+    harness.set_size(egui::vec2(1280.0, 800.0));
+    harness.run();
     let walls = ground_walls(&harness).len();
     // Folded again, the edit mode is off: a tap selects.
     harness.get_by_label("Edit mode").click();

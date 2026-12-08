@@ -254,14 +254,22 @@ impl Movable {
     }
 }
 
-/// The edit mode's panel's width, its tools' names in a column (points).
-const PANEL_WIDTH: f32 = 140.0;
+/// `add` laid out left to right in `ui`, as wide and high as what it adds: `ui.horizontal` would take the whole width.
+fn row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.scope_builder(
+        egui::UiBuilder::new().layout(egui::Layout::left_to_right(egui::Align::Min)),
+        add,
+    );
+}
 
-/// The column the edit mode's tools take, unfolded, at the plan view's left: the panel and its margins (points).
-const TOOLS_COLUMN: f32 = PANEL_WIDTH + 32.0;
-
-/// The least width the plan keeps beside the tools' column; a narrower view has the tools over the plan (points).
-const LEAST_PLAN: f32 = 200.0;
+/// `add` laid out top down in `ui`, as wide and high as what it adds: `ui.vertical` in a row would take the whole
+/// height.
+fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.scope_builder(
+        egui::UiBuilder::new().layout(egui::Layout::top_down(egui::Align::Min)),
+        add,
+    );
+}
 
 /// The handles of an element of `level`, as the edit mode draws them: a wall's ends, a polygon's corners.
 fn handles(level: &Level, id: Id) -> Vec<DVec2> {
@@ -284,27 +292,11 @@ fn handles(level: &Level, id: Id) -> Vec<DVec2> {
 }
 
 impl App {
-    /// The plan's place in the plan view `rect`: the whole of it, or right of the edit mode's tools when unfolded and
-    /// the view wide enough to leave the plan room; narrower, the tools lie over the plan.
-    pub(super) fn plan_beside_tools(&self, rect: Rect) -> Rect {
-        if self.editing.on && self.opened.is_some() && rect.width() >= TOOLS_COLUMN + LEAST_PLAN {
-            Rect::from_min_max(rect.min + egui::vec2(TOOLS_COLUMN, 0.0), rect.max)
-        } else {
-            rect
-        }
-    }
-
-    /// The edit mode's panel at the plan view's top-left corner, `rect` the whole view: its header turns the mode on,
-    /// unfolding its tools in a column of their own beside the plan, or off, folding them over the plan
-    /// (journal/D-new-menus).
+    /// The edit mode's panel, floating over the plan's top-left corner: its header turns the mode on, unfolding its
+    /// tools sideways, or off, folding them (journal/D-new-menus).
     pub(super) fn edit_panel(&mut self, ui: &mut egui::Ui, rect: Rect) {
         if self.opened.is_none() {
             return;
-        }
-        if self.plan_beside_tools(rect) != rect {
-            let column = Rect::from_min_size(rect.min, egui::vec2(TOOLS_COLUMN, rect.height()));
-            ui.painter()
-                .rect_filled(column, 0.0, ui.visuals().panel_fill);
         }
         let area = Rect::from_min_max(
             rect.min + egui::vec2(8.0, 24.0),
@@ -317,29 +309,70 @@ impl App {
             egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
             |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_max_width(PANEL_WIDTH);
-                    let header = egui::CollapsingHeader::new("Edit mode")
-                        .open(Some(self.editing.on))
-                        // A short view scrolls the tools rather than run them past its bottom.
-                        .show(ui, |ui| {
-                            egui::ScrollArea::vertical()
-                                .max_height((area.height() - 48.0).max(40.0))
-                                .show(ui, |ui| self.tool_list(ui, cuttable));
-                        });
-                    if header.header_response.clicked() {
-                        self.editing.on = !self.editing.on;
-                        self.end_gesture(ui.ctx());
-                        self.editing.forget_gesture();
-                    }
+                    row(ui, |ui| {
+                        self.edit_header(ui);
+                        if self.editing.on {
+                            // A separator in a row would run down the whole view, and the panel with it.
+                            ui.add_space(12.0);
+                            // Where the plan is narrow, the groups go under one another.
+                            row(ui, |ui| self.tool_groups(ui, cuttable));
+                        }
+                    });
                 });
             },
         );
     }
 
-    /// The edit mode's tools, in a column: Select, with Split and Merge with… under it, greyed until the selection is
-    /// one they act on; then those that add.
-    fn tool_list(&mut self, ui: &mut egui::Ui, cuttable: Option<Cuttable>) {
-        ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+    /// The panel's header, "Edit mode", its triangle pointing the way the tools open: right while folded, back left
+    /// while unfolded. A tap turns the mode on or off.
+    fn edit_header(&mut self, ui: &mut egui::Ui) {
+        let on = self.editing.on;
+        let galley = ui.painter().layout_no_wrap(
+            "Edit mode".to_owned(),
+            egui::TextStyle::Button.resolve(ui.style()),
+            ui.visuals().text_color(),
+        );
+        let size = egui::vec2(
+            galley.size().x + 22.0,
+            ui.spacing().interact_size.y.max(galley.size().y),
+        );
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::accesskit::Role::DisclosureTriangle,
+                ui.is_enabled(),
+                "Edit mode",
+            )
+        });
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_expanded(on));
+        if ui.is_rect_visible(rect) {
+            let visuals = ui.style().interact(&response);
+            let centre = rect.left_center() + egui::vec2(8.0, 0.0);
+            let (tip, back) = if on { (-3.0, 3.0) } else { (3.0, -3.0) };
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![
+                    centre + egui::vec2(back, -5.0),
+                    centre + egui::vec2(tip, 0.0),
+                    centre + egui::vec2(back, 5.0),
+                ],
+                visuals.fg_stroke.color,
+                Stroke::NONE,
+            ));
+            let text = rect.left_center() + egui::vec2(18.0, -galley.size().y / 2.0);
+            ui.painter().galley(text, galley, visuals.text_color());
+        }
+        if response.clicked() {
+            self.editing.on = !on;
+            self.end_gesture(ui.ctx());
+            self.editing.forget_gesture();
+        }
+    }
+
+    /// The edit mode's tools, side by side: Select, with Split and Merge with… under it, greyed until the selection is
+    /// one they act on; then Add, its tools in two columns.
+    fn tool_groups(&mut self, ui: &mut egui::Ui, cuttable: Option<Cuttable>) {
+        column(ui, |ui| {
             self.tool_button(ui, Tool::Select, "Select", true);
             ui.indent("on the selection", |ui| {
                 self.tool_button(ui, Tool::Split, "Split", cuttable.is_some())
@@ -352,20 +385,33 @@ impl App {
                 )
                 .on_disabled_hover_text("Select a room first");
             });
+        });
+        column(ui, |ui| {
             ui.label("Add");
             ui.indent("adding", |ui| {
-                // The tools to come (furniture) join these, lot by lot.
-                for (tool, name) in [
-                    (Tool::Wall, "Wall"),
-                    (Tool::Opening(FillingKind::Door), "Door"),
-                    (Tool::Opening(FillingKind::Window), "Window"),
-                    (Tool::Opening(FillingKind::None), "Opening"),
-                    (Tool::Region(Region::Room), "Room"),
-                    (Tool::Region(Region::SlabOpening), "Slab opening"),
-                    (Tool::Region(Region::Floor), "Floor"),
-                ] {
-                    self.tool_button(ui, tool, name, true);
-                }
+                row(ui, |ui| {
+                    // The tools to come (furniture) join these, lot by lot.
+                    let columns: [&[(Tool, &str)]; 2] = [
+                        &[
+                            (Tool::Wall, "Wall"),
+                            (Tool::Opening(FillingKind::Door), "Door"),
+                            (Tool::Opening(FillingKind::Window), "Window"),
+                            (Tool::Opening(FillingKind::None), "Opening"),
+                        ],
+                        &[
+                            (Tool::Region(Region::Room), "Room"),
+                            (Tool::Region(Region::SlabOpening), "Slab opening"),
+                            (Tool::Region(Region::Floor), "Floor"),
+                        ],
+                    ];
+                    for tools in columns {
+                        column(ui, |ui| {
+                            for &(tool, name) in tools {
+                                self.tool_button(ui, tool, name, true);
+                            }
+                        });
+                    }
+                });
             });
         });
     }

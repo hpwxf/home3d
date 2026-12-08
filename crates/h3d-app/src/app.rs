@@ -1097,10 +1097,6 @@ impl App {
         if rect.width() < 50.0 {
             return;
         }
-        let whole = rect;
-        // The edit mode's tools, unfolded, take a column at the view's left: they hide none of the plan, which fits
-        // again in what is left unless panned or zoomed.
-        let rect = self.plan_beside_tools(rect);
         let bounds = self.plans().and_then(|plans| plans.level.bounds());
         let size = rect.size();
         if let Some(fitted) = self.plan_fit
@@ -1191,7 +1187,7 @@ impl App {
         view_title(&painter, rect, "Plan");
         self.plan = Some(plan);
         self.plan_rect = Some(rect);
-        self.edit_panel(ui, whole);
+        self.edit_panel(ui, rect);
     }
 }
 
