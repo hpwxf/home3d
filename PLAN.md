@@ -54,4 +54,4 @@ Parallel lines (`AGENTS.md`, "Parallel work"): one row per open line, removed wh
 ### Step 3 — the 3D view
 
 Plan: [etape-3-3d-view.md](docs/plan/etape-3-3d-view.md). Pending, in this order:
-3h (underlays with mipmaps), 3k (textures), 3i (on the iPad).
+3k (textures), 3i (on the iPad).

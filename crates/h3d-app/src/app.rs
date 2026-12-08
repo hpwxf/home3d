@@ -11,7 +11,7 @@ use h3d_core::plan::{Drawing, Layer, Symbols};
 
 use crate::camera::{Orbit, PlanView, Walk};
 use crate::painting::{Painting, Textures};
-use crate::platform::{Inbox, Platform};
+use crate::platform::{Inbox, PickedFile, Platform};
 use crate::project::Opened;
 use crate::render::{self, SceneCallback};
 use crate::scene::{Scene, shown_levels};
@@ -136,6 +136,13 @@ impl App {
             last_frame_ms: None,
             continuous: false,
         }
+    }
+
+    /// Opens `file` at the first frame, as if it were picked: the file named on the native app's command line.
+    #[must_use]
+    pub fn with_file(self, file: PickedFile) -> Self {
+        self.inbox.push(file);
+        self
     }
 
     fn time_frame(&mut self) {

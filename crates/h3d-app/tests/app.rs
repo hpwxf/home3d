@@ -201,6 +201,25 @@ fn the_element_list_finds_an_identifier_and_selects_it() {
 }
 
 #[test]
+fn a_file_named_at_start_opens() {
+    let mut harness = Harness::builder()
+        .with_size((1280.0, 800.0))
+        .build_eframe(|cc| {
+            App::new(
+                cc,
+                Box::new(FakePlatform {
+                    capabilities: Capabilities::default(),
+                    picked: None,
+                }),
+            )
+            .with_file(fixture_lhzd())
+        });
+    harness.run();
+    harness.get_by_label("Import report");
+    assert!(harness.query_by_label_contains("No project yet").is_none());
+}
+
+#[test]
 fn a_live_home_3d_project_opens_with_its_report() {
     let mut harness = harness_picking(Capabilities::default(), Some(fixture_lhzd()));
     harness.get_by_label("Open…").click();

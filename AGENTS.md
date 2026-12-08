@@ -118,7 +118,7 @@ in the cloud. They hold the same with git or `jj`; only the commands differ.
 cargo xtask ci                      # the commands of the definition of done, stops at the first failure
 cargo xtask arch                    # the architecture rules alone (journal/D-006)
 cargo test -p h3d-core some_name    # one crate, one test
-cargo run -p h3d-app                # the app, native
+cargo run -p h3d-app [-- <project>]  # the app, native, opening a .h3d or a .lhzd if named
 cargo xtask web                     # the app for the browser, into dist/web/
 cargo xtask serve                   # builds, then serves dist/web/ on port 8642 to the local network (an iPad)
 cargo xtask assets [door …]         # exports assets with Blender, headless, and rewrites assets/MANIFEST
