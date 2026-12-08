@@ -66,7 +66,7 @@ impl Regions {
     }
 
     /// Whether `region`'s tool draws corner by corner: the Slab opening tool always, the others as chosen.
-    fn by_corners(&self, region: Region) -> bool {
+    pub(super) fn by_corners(&self, region: Region) -> bool {
         match region {
             Region::Room => self.room_by_corners,
             Region::Floor => self.floor_by_corners,

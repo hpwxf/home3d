@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Identifier** | D-new-menus |
-| **Date** | 2026-12-08 (initial, [R0](#r0)) |
+| **Date** | 2026-12-08 (last revision, [R1](#r1)) |
 | **Author** | Pascal Havé |
-| **Status** | adopted |
-| **Changes** | lot 4n |
-| **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-new-editing (the edit mode's bar over the plan, the tools' settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
+| **Status** | adopted, revised |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r ([R1](#r1)) |
+| **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-new-editing (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
 
@@ -36,6 +36,12 @@ app is used by touch on the iPad as much as with a mouse.
 * **The element list, the diagnostics, the import's report**:
   * sections of the side panel;
   * windows of their own, opened from the menus, over the views' top right.
+* **The edit mode's toggle and tools** ([R1](#r1)):
+  * a toggle among the tools, on one bar over the plan, as before: it read as one tool more;
+  * a panel whose header turns the mode on and unfolds the tools, over the plan: it hides a corner of the plan;
+  * the same panel, its tools unfolded in a column of their own beside the plan, which fits again in what is left.
+* **Saying what to do** ([R1](#r1)): nothing, the tools' names alone; a word beside a control (Merge with… had one);
+  **a status bar** along the window's bottom, one line for whatever tool and gesture.
 * **A tap that closes a menu**, by touch the only way to close one:
   * it also acts where it lands, as egui lets it: selects, starts a wall, places a door;
   * it closes the menu alone, the views ignoring a press that began while a menu was open.
@@ -58,7 +64,13 @@ app is used by touch on the iPad as much as with a mouse.
 * **A menu open takes the input**: a press that begins while one is open closes it and does nothing in the views;
   the keys, while a menu or the settings window is open, are theirs (Escape closing them ends no gesture, Backspace
   deletes no selection, the walk does not step).
-* The edit mode's toggle over the plan is named **Edit mode**, the Edit menu taking the name Edit.
+* **The edit mode's panel** at the plan view's top-left ([R1](#r1)): its header, **Edit mode**, turns the mode on and
+  unfolds the tools, or off and folds them; unfolded, the tools take a column at the view's left, the plan fitting
+  again beside it unless panned or zoomed; a view too narrow to leave the plan 200 points has them over the plan,
+  scrolled where it is short. The tools in two groups: **Select**, with Split and Merge with… under it,
+  and **Add** (Wall, Door, Window, Opening, Room, Slab opening, Floor). The Edit menu keeps the name Edit.
+* **A status bar** along the window's bottom, under the side panel too ([R1](#r1)): one line saying what a tap or a
+  drag does with the tool chosen, and how a gesture under way goes on (`app/status.rs`).
 
 ## 4. Why
 
@@ -79,6 +91,13 @@ app is used by touch on the iPad as much as with a mouse.
   menu: acting as well, it selected, started a wall or placed a door the user never meant.
 * **"Edit mode" rather than "Edit" for the plan's toggle.** Two controls named alike would be one too many for the
   user and for the tests, which find widgets by label.
+* **A panel that unfolds rather than a toggle among the tools** ([R1](#r1)). The user read the toggle as one more
+  tool; a header that unfolds what it holds says the mode holds the tools. Select and Add as groups say what the
+  user found implicit: a tool other than Select adds.
+* **A column beside the plan rather than a panel over it** ([R1](#r1)). Twelve rows over the plan hid its top-left
+  corner, where a fitted house's west side lies; a column costs the plan its width, which it fits again into.
+* **A status bar rather than words beside controls** ([R1](#r1)). One place to look, whatever the tool, which the
+  side panel's length or a window over it cannot push out of view; one line, cut short where the window is narrow.
 
 ## 5. What would change our mind
 
@@ -86,6 +105,7 @@ app is used by touch on the iPad as much as with a mouse.
   so two taps go from one menu to another.
 * The level shown needing to change often enough that two taps are too many: a selector of its own would come back.
 * Windows piling up on the iPad's screen: they would become panels or tabs.
+* The tools over a narrow plan (the iPad's split view) hiding too much of it: two columns of tools, or icons.
 
 ## Revisions
 
@@ -95,3 +115,10 @@ app is used by touch on the iPad as much as with a mouse.
 Lot 4n: a menu bar (File, Edit, View, Level, Undo and Redo) over the views; the side panel kept for the project's
 state, the tool's settings and the selection; the settings in a modal window; the element list, the diagnostics and
 the import's report in windows.
+
+<a id="r1"></a>
+### R1 — 2026-12-08
+
+Lot 4r, at the user's requests: the edit mode a panel whose header unfolds its tools in a column beside the plan,
+in two groups (Select, with Split and Merge with… under it; Add); a status bar along the window's bottom saying what
+to do with the tool chosen.

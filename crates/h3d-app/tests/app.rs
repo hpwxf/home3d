@@ -2883,7 +2883,7 @@ fn an_opening_placed_cuts_into_no_other_wall() {
     harness.get_by_label("Window").click();
     harness.run();
     // At the north-east corner: on the east wall, up to the north wall's inner face (7 - 0.125).
-    tap_model(&mut harness, [8.98, 6.98]);
+    tap_model(&mut harness, [8.99, 6.97]);
     let window = harness.state().project().unwrap().storeys[0]
         .level
         .openings
@@ -3994,6 +3994,8 @@ fn element_rows_with(harness: &Harness<'_, App>, kinds: &[&str]) -> Vec<(String,
 #[test]
 fn the_split_tool_cuts_a_wall_where_tapped() {
     let mut harness = editing_the_sample();
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
     harness.get_by_label("Split").click();
     harness.run();
     let before = ground_walls(&harness).len();
@@ -4030,6 +4032,7 @@ fn a_room_is_cut_from_a_wall_s_end_to_the_opposite_wall() {
     tap_model(&mut harness, [1.0, 1.0]);
     let rooms = ground_level(&harness).rooms.len();
     // From the wall's end to the partition, across: two rooms.
+    select_room(&mut harness, "Living room");
     harness.get_by_label("Split").click();
     harness.run();
     tap_model(&mut harness, [2.15, 4.0]);
@@ -4041,6 +4044,7 @@ fn a_room_is_cut_from_a_wall_s_end_to_the_opposite_wall() {
     tap_model(&mut harness, [5.6, 4.0]);
     let level = ground_level(&harness);
     assert_eq!(level.rooms.len(), rooms + 1);
+    assert!(chosen_tool(&harness, "Select"), "cut: back to Select");
     let living = level
         .rooms
         .iter()
@@ -4066,6 +4070,8 @@ fn merge_with_joins_the_room_tapped() {
     harness.run();
     let living = ground_level(&harness).rooms[0].clone();
     // The living room cut in two, across.
+    harness.state_mut().select(Some(living.id));
+    harness.run();
     harness.get_by_label("Split").click();
     harness.run();
     tap_model(&mut harness, [0.2, 4.0]);
@@ -4078,7 +4084,7 @@ fn merge_with_joins_the_room_tapped() {
     harness.run();
     harness.get_by_label("Merge with…").click();
     harness.run();
-    harness.get_by_label("Tap the room to merge with it");
+    harness.get_by_label_contains("tap a room touching");
     let other = ground_level(&harness)
         .rooms
         .iter()
@@ -4099,6 +4105,7 @@ fn merge_with_joins_the_room_tapped() {
         .iter()
         .find(|room| room.id == living.id)
         .unwrap();
+    assert!(chosen_tool(&harness, "Select"), "merged: back to Select");
     assert!(
         (merged.outline.area() - living.outline.area()).abs() < 1e-6,
         "{:?}",
@@ -4129,6 +4136,9 @@ fn a_tap_near_a_room_s_edge_begins_its_cut_and_a_hidden_wall_is_not_cut() {
     let mut harness = editing_the_sample();
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
+    let living = ground_level(&harness).rooms[0].id;
+    harness.state_mut().select(Some(living));
+    harness.run();
     harness.get_by_label("Split").click();
     harness.run();
     let (walls, rooms) = (
@@ -4140,15 +4150,10 @@ fn a_tap_near_a_room_s_edge_begins_its_cut_and_a_hidden_wall_is_not_cut() {
     assert_eq!(ground_walls(&harness).len(), walls, "no wall cut");
     tap_model(&mut harness, [5.6, 3.0]);
     assert_eq!(ground_level(&harness).rooms.len(), rooms + 1);
-    // Hidden, the north wall is not cut, and the tap says why.
-    harness.get_by_label("Select").click();
-    harness.run();
+    // Hidden, the north wall selected is not to be cut: Split stays greyed.
     toggle_hidden(&mut harness, ground_wall(2), "Hide");
-    harness.get_by_label("Split").click();
-    harness.run();
-    tap_model(&mut harness, [4.0, 7.0]);
+    assert!(harness.get_by_label("Split").accesskit_node().is_disabled());
     assert_eq!(ground_walls(&harness).len(), walls);
-    harness.get_by_label_contains("a hidden wall is not cut");
 }
 
 #[test]
@@ -4157,6 +4162,8 @@ fn a_merge_asked_for_goes_with_its_selection() {
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
     let living = ground_level(&harness).rooms[0].id;
+    harness.state_mut().select(Some(living));
+    harness.run();
     harness.get_by_label("Split").click();
     harness.run();
     tap_model(&mut harness, [0.2, 4.0]);
@@ -4181,6 +4188,8 @@ fn hidden_rooms_are_neither_cut_nor_merged() {
     harness.run();
     let living = ground_level(&harness).rooms[0].id;
     // The living room cut in two, then its new part hidden: Merge with… finds no room there.
+    harness.state_mut().select(Some(living));
+    harness.run();
     harness.get_by_label("Split").click();
     harness.run();
     tap_model(&mut harness, [0.2, 4.0]);
@@ -4201,20 +4210,26 @@ fn hidden_rooms_are_neither_cut_nor_merged() {
     tap_model(&mut harness, [3.0, 5.5]);
     assert_eq!(ground_level(&harness).rooms.len(), 3);
     harness.get_by_label_contains("no other room there");
-    // Hidden, the living room takes no cut: its edge is not one.
-    toggle_hidden(&mut harness, living, "Hide");
-    harness.get_by_label("Split").click();
+    // Hidden, the living room takes no cut: Split stays greyed.
+    harness.key_press(egui::Key::Escape);
     harness.run();
-    tap_model(&mut harness, [0.2, 2.0]);
-    tap_model(&mut harness, [5.6, 2.0]);
-    assert_eq!(ground_level(&harness).rooms.len(), 3);
+    toggle_hidden(&mut harness, living, "Hide");
+    assert!(harness.get_by_label("Split").accesskit_node().is_disabled());
+    assert!(
+        harness
+            .get_by_label("Merge with…")
+            .accesskit_node()
+            .is_disabled()
+    );
 }
 
 #[test]
-fn a_tap_on_a_wall_s_far_half_cuts_the_wall_not_the_room_beyond() {
-    // A small window: the plan small, the tap's reach wide (a quarter of a metre and more).
+fn a_tap_on_the_selected_wall_s_far_half_cuts_it() {
+    // A low window: the plan small beside the tools, the tap's reach wide (a quarter of a metre and more).
     let mut harness = editing_the_sample();
-    harness.set_size(egui::vec2(520.0, 420.0));
+    harness.set_size(egui::vec2(1000.0, 420.0));
+    harness.run();
+    harness.state_mut().select(Some(ground_wall(3)));
     harness.run();
     harness.get_by_label("Split").click();
     harness.run();
@@ -4222,4 +4237,279 @@ fn a_tap_on_a_wall_s_far_half_cuts_the_wall_not_the_room_beyond() {
     // On the west wall's outer half (its axis at x = 0, the living room's edge at 0.125 the other side).
     tap_model(&mut harness, [-0.08, 3.0]);
     assert_eq!(ground_walls(&harness).len(), walls + 1, "the wall cut");
+}
+
+/// Selects the ground floor's room named `name`.
+fn select_room(harness: &mut Harness<'static, App>, name: &str) {
+    let id = ground_level(harness)
+        .rooms
+        .iter()
+        .find(|room| room.name == name)
+        .unwrap()
+        .id;
+    harness.state_mut().select(Some(id));
+    harness.run();
+}
+
+/// Whether the tool named `label` is the one chosen.
+fn chosen_tool(harness: &Harness<'_, App>, label: &str) -> bool {
+    harness.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True)
+}
+
+#[test]
+fn the_edit_mode_unfolds_its_tools_in_two_groups() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    // Folded, the edit mode's header is no tool among others, and shows none.
+    let header = harness.get_by_label("Edit mode");
+    assert_eq!(
+        header.accesskit_node().role(),
+        egui::accesskit::Role::DisclosureTriangle
+    );
+    assert_eq!(header.accesskit_node().data().is_expanded(), Some(false));
+    for tool in ["Select", "Split", "Merge with…", "Add", "Wall", "Floor"] {
+        assert!(harness.query_by_label(tool).is_none(), "{tool}");
+    }
+    // Unfolded: Select with Split and Merge with… under it, then Add's tools under their title.
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_label("Edit mode")
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(true)
+    );
+    let rect = |label: &str| harness.get_by_label(label).rect();
+    let column = [
+        "Select",
+        "Split",
+        "Merge with…",
+        "Add",
+        "Wall",
+        "Door",
+        "Window",
+        "Opening",
+        "Room",
+        "Slab opening",
+        "Floor",
+    ];
+    for pair in column.windows(2) {
+        assert!(
+            rect(pair[1]).top() >= rect(pair[0]).bottom() - 0.5,
+            "{pair:?}"
+        );
+    }
+    assert!(rect("Split").left() > rect("Select").left());
+    assert!(rect("Wall").left() > rect("Add").left());
+    assert!(chosen_tool(&harness, "Select"));
+    // In a column of their own: the plan, fitted again beside them, has none of the house under them.
+    let tools = rect("Floor").right();
+    for corner in [[0.0, 0.0], [0.0, 7.0]] {
+        let at = harness.state().plan_to_screen(corner).unwrap();
+        assert!(at.x > tools, "{corner:?} at {at:?}, the tools to {tools}");
+    }
+    let walls = ground_walls(&harness).len();
+    // Folded again, the edit mode is off: a tap selects.
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    assert!(harness.query_by_label("Wall").is_none());
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_eq!(ground_walls(&harness).len(), walls);
+    assert_eq!(harness.state().selected(), Some(ground_wall(2)));
+}
+
+#[test]
+fn split_and_merge_wait_for_a_wall_or_a_room_selected() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let greyed = |harness: &Harness<'_, App>, label: &str| {
+        harness.get_by_label(label).accesskit_node().is_disabled()
+    };
+    // Nothing selected, a door selected: both greyed.
+    assert!(greyed(&harness, "Split") && greyed(&harness, "Merge with…"));
+    let door = ground_level(&harness).openings[0].id;
+    harness.state_mut().select(Some(door));
+    harness.run();
+    assert!(greyed(&harness, "Split") && greyed(&harness, "Merge with…"));
+    // A room: both.
+    select_room(&mut harness, "Living room");
+    assert!(!greyed(&harness, "Split") && !greyed(&harness, "Merge with…"));
+    // A wall: Split alone, which then cuts that wall and no other.
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
+    assert!(!greyed(&harness, "Split") && greyed(&harness, "Merge with…"));
+    harness.get_by_label("Split").click();
+    harness.run();
+    let walls = ground_walls(&harness).len();
+    tap_model(&mut harness, [0.0, 3.0]);
+    assert_eq!(
+        ground_walls(&harness).len(),
+        walls,
+        "the west wall, not selected"
+    );
+    harness.get_by_label_contains("not on the selected wall");
+    assert!(chosen_tool(&harness, "Split"));
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_eq!(ground_walls(&harness).len(), walls + 1);
+    // Done, back to Select, the wall still selected.
+    assert!(chosen_tool(&harness, "Select"));
+    assert_eq!(harness.state().selected(), Some(ground_wall(2)));
+    // Chosen, then the selection no longer a wall nor a room: back to Select.
+    harness.get_by_label("Split").click();
+    harness.run();
+    harness.state_mut().select(Some(door));
+    harness.run();
+    assert!(chosen_tool(&harness, "Select"));
+    // Chosen, then Escape: back to Select.
+    select_room(&mut harness, "Living room");
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Merge with…"));
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(chosen_tool(&harness, "Select"));
+}
+
+#[test]
+fn the_status_bar_says_what_the_tool_does() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label_contains("Open a project");
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label_contains("Edit mode to change it");
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness.get_by_label_contains("select a wall or a room to Split it");
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
+    harness.get_by_label_contains("Split acts on the wall selected");
+    harness.get_by_label("Split").click();
+    harness.run();
+    harness.get_by_label_contains("Split: tap the selected wall where to cut it");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    // A room selected: what Split and Merge with… would do with it.
+    select_room(&mut harness, "Living room");
+    harness.get_by_label_contains("Split and Merge with… act on the room");
+    harness.get_by_label("Split").click();
+    harness.run();
+    harness.get_by_label_contains("Split: tap the room's edge where the cut begins");
+    tap_model(&mut harness, [0.2, 4.0]);
+    harness.get_by_label_contains("inside the room to bend the cut");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    harness.get_by_label_contains("Merge with…: tap a room touching");
+    // The Wall tool, before and during a chain; nothing selected, the selection's title no tool's name.
+    harness.state_mut().select(None);
+    harness.run();
+    harness.get_by_label("Wall").click();
+    harness.run();
+    harness.get_by_label_contains("Wall: tap where the wall starts");
+    tap_model(&mut harness, [1.0, 2.0]);
+    harness.get_by_label_contains("Wall: tap where it ends");
+    harness.get_by_label("Door").click();
+    harness.run();
+    harness.get_by_label_contains("Door: tap a wall to place a door there");
+    harness.get_by_label("Room").click();
+    harness.run();
+    harness.get_by_label_contains("Room: tap in a space walls enclose");
+    harness.get_by_label("Slab opening").click();
+    harness.run();
+    harness.get_by_label_contains("Slab opening: tap its corners");
+    tap_model(&mut harness, [1.0, 1.0]);
+    harness.get_by_label_contains("Slab opening: tap the next corner");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    for (tool, says) in [
+        ("Window", "Window: tap a wall to place a window there"),
+        ("Opening", "Opening: tap a wall to place an opening there"),
+        (
+            "Floor",
+            "Floor: tap inside the walls to fill the storey's floor",
+        ),
+    ] {
+        harness.get_by_label(tool).click();
+        harness.run();
+        harness.get_by_label_contains(says);
+    }
+}
+
+#[test]
+fn a_cut_under_way_goes_with_its_room_and_escape_ends_it_first() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let rooms = ground_level(&harness).rooms.len();
+    select_room(&mut harness, "Living room");
+    harness.get_by_label("Split").click();
+    harness.run();
+    // Escape during a cut ends the cut, Split kept; a second, back to Select.
+    tap_model(&mut harness, [0.2, 4.0]);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(chosen_tool(&harness, "Split"));
+    tap_model(&mut harness, [5.6, 4.0]);
+    assert_eq!(
+        ground_level(&harness).rooms.len(),
+        rooms,
+        "a new cut begun, none ended"
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(chosen_tool(&harness, "Select"));
+    // Another room selected while a cut is drawn: the cut ends, and the next tap on the first room's edge begins one.
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.2, 4.0]);
+    select_room(&mut harness, "Kitchen");
+    select_room(&mut harness, "Living room");
+    tap_model(&mut harness, [5.6, 4.0]);
+    assert_eq!(
+        ground_level(&harness).rooms.len(),
+        rooms,
+        "the cut ended with its selection"
+    );
+}
+
+#[test]
+fn split_stays_greyed_for_a_wall_the_plan_does_not_show() {
+    let mut harness = editing_the_sample();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Walls").click();
+    harness.run();
+    close_menus(&mut harness);
+    // Selected as the 3D view selects, the Walls layer off in the plan.
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
+    assert!(harness.get_by_label("Split").accesskit_node().is_disabled());
+}
+
+#[test]
+fn a_narrow_plan_keeps_the_tools_over_it() {
+    // The views stacked, the plan narrower than the tools' column and the least plan beside it.
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(420.0, 900.0));
+    harness.run();
+    harness.get_by_label("Wall");
+    // The plan keeps the view's width: the house across most of it.
+    let (west, east) = (
+        harness.state().plan_to_screen([0.0, 0.0]).unwrap(),
+        harness.state().plan_to_screen([9.0, 0.0]).unwrap(),
+    );
+    assert!(east.x - west.x > 100.0, "{west:?} {east:?}");
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    assert!(harness.query_by_label("Wall").is_none(), "folded");
 }

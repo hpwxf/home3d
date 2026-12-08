@@ -1,6 +1,7 @@
-//! The edit mode in the plan (journal/D-new-editing): a toggle and its tools over the plan; in it, a drag moves what
-//! it starts on (a handle of the selection, else a wall, an opening or an object), as one edit of the history,
-//! snapped in the core; outside it, the plan is only viewed.
+//! The edit mode in the plan (journal/D-new-editing): a panel over the plan, unfolded when the mode is on, holding its
+//! tools (lot 4r): Select, with Split and Merge with… acting on the selection, and the tools that add; with Select, a
+//! drag moves what it starts on (a handle of the selection, else a wall, an opening or an object), as one edit of the
+//! history, snapped in the core; outside the mode, the plan is only viewed.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use glam::DVec2;
@@ -13,7 +14,7 @@ use h3d_core::units::Length;
 
 use super::App;
 use super::regions::{Region, Regions};
-use super::splits::Splits;
+use super::splits::{Cuttable, Splits};
 use crate::camera::PlanView;
 
 /// The edit mode's state.
@@ -45,7 +46,7 @@ pub(super) struct Editing {
     pub(super) drawing: bool,
     /// The Room, Slab opening and Floor tools' state (lot 4i).
     pub(super) regions: Regions,
-    /// The Split tool's state, and a merge asked for (lot 4p).
+    /// The Split tool's state (lot 4p).
     pub(super) splits: Splits,
 }
 
@@ -72,16 +73,18 @@ impl Default for Editing {
 
 /// The tools of the edit mode (journal/D-new-editing).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tool {
+pub(super) enum Tool {
     /// A drag moves what it starts on; a tap selects.
     Select,
+    /// With a room selected, a tap on a room touching it merges that one in (lot 4r).
+    Merge,
     /// Each tap ends a wall and starts the next.
     Wall,
     /// A tap on a wall places a door, a window, or an empty opening there (lot 4h).
     Opening(FillingKind),
     /// A tap fills a room or a floor from the walls, or draws a corner of a room, a slab opening or a floor (lot 4i).
     Region(Region),
-    /// A tap cuts a wall, or a line cuts a room (lot 4p).
+    /// With a wall selected, a tap cuts it; with a room, a line cuts it (lots 4p, 4r).
     Split,
 }
 
@@ -107,7 +110,22 @@ impl Editing {
         self.end_chain();
         self.regions.end();
         self.splits.end();
-        self.splits.merging = None;
+    }
+
+    /// The tool chosen.
+    pub(super) fn tool(&self) -> Tool {
+        self.tool
+    }
+
+    /// Whether the Wall tool's chain is under way.
+    pub(super) fn chaining(&self) -> bool {
+        self.chain.is_some()
+    }
+
+    /// Back to the Select tool: Split or Merge with… done, stopped, or no longer fitting the selection.
+    pub(super) fn back_to_select(&mut self) {
+        self.tool = Tool::Select;
+        self.splits.end();
     }
 
     /// Ends the walls being drawn.
@@ -236,6 +254,15 @@ impl Movable {
     }
 }
 
+/// The edit mode's panel's width, its tools' names in a column (points).
+const PANEL_WIDTH: f32 = 140.0;
+
+/// The column the edit mode's tools take, unfolded, at the plan view's left: the panel and its margins (points).
+const TOOLS_COLUMN: f32 = PANEL_WIDTH + 32.0;
+
+/// The least width the plan keeps beside the tools' column; a narrower view has the tools over the plan (points).
+const LEAST_PLAN: f32 = 200.0;
+
 /// The handles of an element of `level`, as the edit mode draws them: a wall's ends, a polygon's corners.
 fn handles(level: &Level, id: Id) -> Vec<DVec2> {
     if let Some(wall) = level.wall(id) {
@@ -257,27 +284,78 @@ fn handles(level: &Level, id: Id) -> Vec<DVec2> {
 }
 
 impl App {
-    /// The edit mode's toggle, and its tools while it is on, over the plan's top-left corner.
-    pub(super) fn edit_bar(&mut self, ui: &mut egui::Ui, rect: Rect) {
+    /// The plan's place in the plan view `rect`: the whole of it, or right of the edit mode's tools when unfolded and
+    /// the view wide enough to leave the plan room; narrower, the tools lie over the plan.
+    pub(super) fn plan_beside_tools(&self, rect: Rect) -> Rect {
+        if self.editing.on && self.opened.is_some() && rect.width() >= TOOLS_COLUMN + LEAST_PLAN {
+            Rect::from_min_max(rect.min + egui::vec2(TOOLS_COLUMN, 0.0), rect.max)
+        } else {
+            rect
+        }
+    }
+
+    /// The edit mode's panel at the plan view's top-left corner, `rect` the whole view: its header turns the mode on,
+    /// unfolding its tools in a column of their own beside the plan, or off, folding them over the plan
+    /// (journal/D-new-menus).
+    pub(super) fn edit_panel(&mut self, ui: &mut egui::Ui, rect: Rect) {
         if self.opened.is_none() {
             return;
         }
-        // As wide as the plan, its tools on a second line where it is narrow (the iPad's split view).
-        let bar = Rect::from_min_size(
+        if self.plan_beside_tools(rect) != rect {
+            let column = Rect::from_min_size(rect.min, egui::vec2(TOOLS_COLUMN, rect.height()));
+            ui.painter()
+                .rect_filled(column, 0.0, ui.visuals().panel_fill);
+        }
+        let area = Rect::from_min_max(
             rect.min + egui::vec2(8.0, 24.0),
-            egui::vec2((rect.width() - 16.0).max(0.0), 60.0),
+            rect.max - egui::vec2(8.0, 8.0),
         );
-        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(bar));
-        ui.horizontal_wrapped(|ui| {
-            if ui.selectable_label(self.editing.on, "Edit mode").clicked() {
-                self.editing.on = !self.editing.on;
-                self.end_gesture(ui.ctx());
-                self.editing.forget_gesture();
-            }
-            if self.editing.on {
-                // The tools to come (rooms, furniture) join these, lot by lot.
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        let cuttable = self.cuttable();
+        // The panel takes the taps between its tools: none reaches the plan under it.
+        ui.scope_builder(
+            egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
+            |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_max_width(PANEL_WIDTH);
+                    let header = egui::CollapsingHeader::new("Edit mode")
+                        .open(Some(self.editing.on))
+                        // A short view scrolls the tools rather than run them past its bottom.
+                        .show(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .max_height((area.height() - 48.0).max(40.0))
+                                .show(ui, |ui| self.tool_list(ui, cuttable));
+                        });
+                    if header.header_response.clicked() {
+                        self.editing.on = !self.editing.on;
+                        self.end_gesture(ui.ctx());
+                        self.editing.forget_gesture();
+                    }
+                });
+            },
+        );
+    }
+
+    /// The edit mode's tools, in a column: Select, with Split and Merge with… under it, greyed until the selection is
+    /// one they act on; then those that add.
+    fn tool_list(&mut self, ui: &mut egui::Ui, cuttable: Option<Cuttable>) {
+        ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+            self.tool_button(ui, Tool::Select, "Select", true);
+            ui.indent("on the selection", |ui| {
+                self.tool_button(ui, Tool::Split, "Split", cuttable.is_some())
+                    .on_disabled_hover_text("Select a wall or a room first");
+                self.tool_button(
+                    ui,
+                    Tool::Merge,
+                    "Merge with…",
+                    cuttable == Some(Cuttable::Room),
+                )
+                .on_disabled_hover_text("Select a room first");
+            });
+            ui.label("Add");
+            ui.indent("adding", |ui| {
+                // The tools to come (furniture) join these, lot by lot.
                 for (tool, name) in [
-                    (Tool::Select, "Select"),
                     (Tool::Wall, "Wall"),
                     (Tool::Opening(FillingKind::Door), "Door"),
                     (Tool::Opening(FillingKind::Window), "Window"),
@@ -285,18 +363,50 @@ impl App {
                     (Tool::Region(Region::Room), "Room"),
                     (Tool::Region(Region::SlabOpening), "Slab opening"),
                     (Tool::Region(Region::Floor), "Floor"),
-                    (Tool::Split, "Split"),
                 ] {
-                    if ui
-                        .selectable_label(self.editing.tool == tool, name)
-                        .clicked()
-                    {
-                        self.editing.tool = tool;
-                        self.editing.forget_gesture();
-                    }
+                    self.tool_button(ui, tool, name, true);
                 }
-            }
+            });
         });
+    }
+
+    /// A tool's button: chosen when tapped, if `enabled`.
+    fn tool_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        tool: Tool,
+        name: &str,
+        enabled: bool,
+    ) -> egui::Response {
+        let response = ui.add_enabled(
+            enabled,
+            egui::Button::selectable(self.editing.tool == tool, name),
+        );
+        if response.clicked() {
+            self.editing.tool = tool;
+            self.editing.forget_gesture();
+        }
+        response
+    }
+
+    /// Split and Merge with… go back to Select when the selection is no longer one they act on, and a cut being
+    /// drawn ends when its room is no longer the selection.
+    pub(super) fn keep_tool_fitting(&mut self) {
+        let fits = match self.editing.tool {
+            Tool::Split => self.cuttable().is_some(),
+            Tool::Merge => self.cuttable() == Some(Cuttable::Room),
+            _ => true,
+        };
+        if !fits {
+            self.editing.back_to_select();
+        } else if self
+            .editing
+            .splits
+            .cut_room()
+            .is_some_and(|room| Some(room) != self.selected)
+        {
+            self.editing.splits.end();
+        }
     }
 
     /// The tool's own settings in the side panel: the Wall tool's thickness and height; and, while a chain is under
@@ -414,6 +524,10 @@ impl App {
                 self.split_tap(point, reach, ctx);
                 return true;
             }
+            Tool::Merge => {
+                self.merge_tap(point, ctx);
+                return true;
+            }
             Tool::Wall => {}
         }
         let snapped = self.snap_for_walls(point, reach);
@@ -511,8 +625,11 @@ impl App {
                 self.region_hover(ui, point, reach);
                 return;
             }
-            Tool::Split => {
-                self.split_hover(ui, point, reach);
+            // Folded, the tools take no key.
+            Tool::Split | Tool::Merge => {
+                if self.editing.on {
+                    self.split_hover(ui, point, reach);
+                }
                 return;
             }
             _ => {}
@@ -589,8 +706,8 @@ impl App {
         match self.editing.tool {
             // Drawing walls, a drag aims the next one (a finger has no hover); without a chain under way, it pans.
             Tool::Wall => return self.editing.chain.is_none(),
-            // Placing openings, nothing is drawn: a drag pans, a tap that slips moving no wall.
-            Tool::Opening(_) => return true,
+            // Placing openings or merging, nothing is drawn: a drag pans, a tap that slips moving no wall.
+            Tool::Opening(_) | Tool::Merge => return true,
             // The Floor tool drags the floor's corners; drawing a region, a drag aims its next corner.
             Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
             Tool::Region(_) => return !self.editing.regions.drawing(),
@@ -650,7 +767,7 @@ impl App {
     }
 
     /// The selection, if the plan shows it on a visible layer: only then has it handles.
-    fn shown_selection(&self) -> Option<Id> {
+    pub(super) fn shown_selection(&self) -> Option<Id> {
         let (id, plans) = (self.selected?, self.plans.as_ref()?);
         plans
             .level

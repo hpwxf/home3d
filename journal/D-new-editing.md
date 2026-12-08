@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-08 (last revision, [R8](#r8)) |
+| **Date** | 2026-12-08 (last revision, [R9](#r9)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -191,10 +191,11 @@ What editing must handle:
   moves, the plan follows each frame, the 3D view when the drag ends.
 * **An edit mode in the plan** (the user's choice). Outside it, one finger pans and a tap selects, as now. In it,
   tools:
-  * Select: a drag moves what it starts on: a handle of the selection (a wall's end, a polygon's corner, an
+  * Select: a tap selects; a drag moves what it starts on: a handle of the selection (a wall's end, a polygon's corner, an
     object's turning handle), else a wall, an opening or an object under the finger, which it selects; a room's,
-    a slab opening's or the floor's inside is no handle, and a drag there pans;
-  * Wall, Door, Window, Opening, Room, Slab opening, Floor: each draws its element; while one is being drawn, a
+    a slab opening's or the floor's inside is no handle, and a drag there pans. Split and Merge with…, under it, act
+    on the selection (below, [R9](#r9));
+  * Add: Wall, Door, Window, Opening, Room, Slab opening, Floor, each drawing its element; while one is being drawn, a
     one-finger drag aims the next point (a finger has no hover), and pans otherwise ([R4](#r4)). The Wall tool: a
     tap starts a chain, each next tap ends a wall and starts the next, a tap on the last point ends the chain, on the
     first closes it from two walls on; a length typed on the keyboard with the pointer over the plan, or in the side
@@ -230,16 +231,17 @@ What editing must handle:
   opening tool always does: each tap a corner, snapped as a wall's end is; a tap on the first corner closes the
   outline from three corners on, on the last ends it, as Escape does; Backspace takes back a corner; an outline
   whose sides cross is refused and kept, to be corrected. The Floor tool drags the floor's corners ([R6](#r6)).
-* **The Split tool** ([R8](#r8)): a tap in a wall, nearer its axis than its faces, cuts it there, to the centimetre
-  along it, away from its ends: the wall keeps its identifier from its start to the cut, a new wall runs on to its
-  end, each with the openings it holds, a dimension's end bound to it with the part it lies on, its hidden mark on
-  both; a cut through an opening is refused, so is a hidden wall. A tap on a room's edge (a room shown; a tap in a wall
-  nearer its face counts as on the edge the room has there) begins a cut, taps inside add its points, a tap on its
-  edge again ends it and cuts the room: the larger part keeps its identifier and name, the other is a new room with
-  the same floor and hidden mark; a cut closing on its start cuts nothing. Backspace takes back a point, Escape ends
-  it. In a room's panel, Merge with… then a tap on another room shown merges it in: one outline over both, which must
-  share an edge and leave no hole, the first's identifier, name and floor kept; Escape, a tap on no room, or another
-  selection forgets it.
+* **The Split and Merge with… tools act on the selection** ([R8](#r8), [R9](#r9)), greyed until it is one they act
+  on (a wall or a room of the level shown, not hidden, for Split; a room for Merge with…). With a wall selected, a tap
+  on it (within the tap's reach of its faces) cuts it there, to the centimetre along it, away from its ends: the wall
+  keeps its identifier from its start to the cut, a new wall runs on to its end, each with the openings it holds, a
+  dimension's end bound to it with the part it lies on, its hidden mark on both; a cut through an opening is refused.
+  With a room selected, a tap on its edge begins a cut, taps inside add its points, a tap on its edge again ends it and
+  cuts the room: the larger part keeps its identifier and name, the other is a new room with the same floor and hidden
+  mark; a cut closing on its start cuts nothing. Backspace takes back a point, Escape ends the cut. Merge with…: a tap
+  on another room shown merges it into the selected one: one outline over both, which must share an edge and leave no
+  hole, the first's identifier, name and floor kept. Either tool goes back to Select once it has cut or merged, when
+  the selection no longer fits it, or on Escape (a cut under way ended first); a refused tap keeps it, saying why.
 * **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
   level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
   anything:
@@ -392,3 +394,10 @@ lives in the level's snapshot (D-005, R-new-hidden). An edit that removes an ele
 Lot 4p, at the user's request: a wall cut in two where tapped, a room cut along a line drawn edge to edge (from a wall
 that stops short, say), two rooms merged; three edits (`SplitWall`, `SplitRoom`, `MergeRooms`), the Split tool and
 Merge with…, the user's choice of gestures.
+
+<a id="r9"></a>
+### R9 — 2026-12-08
+
+Lot 4r, at the user's request: Split and Merge with… are tools under Select, greyed until a wall or a room (Split) or
+a room (Merge with…) is selected, then acting on it alone; back to Select once done. A tap no longer chooses between a
+wall and the room beyond it, the selection saying which; Merge with… leaves the room's panel for the tools.

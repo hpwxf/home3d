@@ -1,25 +1,24 @@
-//! Walls and rooms cut, rooms merged (lot 4p, journal/D-new-editing): the Split tool cuts a wall where tapped, or a
-//! room along a line drawn from its outline to its outline; Merge with… in a room's panel, then a tap on a room
-//! touching it, makes one of both.
+//! Walls and rooms cut, rooms merged (lots 4p and 4r, journal/D-new-editing): with a wall or a room selected, the Split
+//! tool cuts that wall where tapped, or that room along a line drawn from its outline to its outline; with a room
+//! selected, the Merge with… tool merges into it the room tapped next, touching it.
 
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
 use h3d_core::Id;
 use h3d_core::edit::{Edit, LevelRef};
-use h3d_core::snap::{LENGTH_STEP, Snapped};
+use h3d_core::snap::{LENGTH_STEP, Snapped, Target};
 use h3d_core::units::Length;
 
-use super::App;
+use super::{App, Hidden};
 
-/// The Split tool's state, and a merge asked for.
+/// The Split tool's state.
 #[derive(Debug, Default)]
 pub(super) struct Splits {
     /// The room's cut being drawn.
     cut: Option<Cut>,
-    /// Where the cut's next point would go, as the pointer hovers or a finger aims.
+    /// Where the cut's next point would go, or where the selected wall would be cut, as the pointer hovers or a
+    /// finger aims.
     pub(super) preview: Option<Snapped>,
-    /// The room Merge with… was asked for: the next tap on a room merges it into this one.
-    pub(super) merging: Option<Id>,
 }
 
 /// A cut through a room, being drawn: its first point on the room's outline, then those inside.
@@ -36,6 +35,11 @@ impl Splits {
         self.cut.is_some()
     }
 
+    /// The room the cut being drawn goes through.
+    pub(super) fn cut_room(&self) -> Option<Id> {
+        self.cut.as_ref().map(|cut| cut.room)
+    }
+
     /// Ends the cut being drawn, cutting nothing.
     pub(super) fn end(&mut self) {
         self.cut = None;
@@ -43,16 +47,56 @@ impl Splits {
     }
 }
 
+/// What the selection is to the Split and Merge with… tools: a wall or a room of the level shown, not hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Cuttable {
+    /// A wall: Split cuts it.
+    Wall,
+    /// A room: Split cuts it, Merge with… merges another into it.
+    Room,
+}
+
 impl App {
-    /// A tap at `point` with the Split tool: in a wall (not hidden), a cut of it there, snapped to the centimetre
-    /// along it; else on a room's edge, a cut through the room begun or, begun, ended there, cutting it; inside the
-    /// room, the cut's next point.
+    /// The selection, if the Split tool can cut it (a wall or a room of the level shown, on a layer the plan shows,
+    /// not hidden); Merge with… merges a room alone.
+    pub(super) fn cuttable(&self) -> Option<Cuttable> {
+        let (Some(opened), Some(id)) = (&self.opened, self.shown_selection()) else {
+            return None;
+        };
+        if self.hidden_state(id) != Hidden::Shown {
+            return None;
+        }
+        let shown = opened.shown();
+        if shown.wall(id).is_some() {
+            Some(Cuttable::Wall)
+        } else if shown.rooms.iter().any(|room| room.id == id) {
+            Some(Cuttable::Room)
+        } else {
+            None
+        }
+    }
+
+    /// Where a tap at `point` would cut the selected wall: along its axis, to the centimetre, from its start
+    /// (metres); `None` off the wall, beyond `reach` of its faces or past its ends.
+    fn wall_cut(&self, point: DVec2, reach: f64) -> Option<(Id, f64)> {
+        let (opened, id) = (self.opened.as_ref()?, self.selected?);
+        let wall = opened.shown().wall(id)?;
+        let along = (point - wall.start).dot(wall.direction());
+        let off = (point - wall.start - wall.direction() * along).length();
+        let inside = (0.0..=wall.length().in_metres()).contains(&along)
+            && off <= wall.thickness.in_metres() / 2.0 + reach;
+        let step = LENGTH_STEP.in_metres();
+        inside.then(|| (id, (along / step).round() * step))
+    }
+
+    /// A tap at `point` with the Split tool: with a wall selected, a cut of it there, to the centimetre along it; with
+    /// a room selected, on its edge, its cut begun or, begun, ended there, cutting it; inside it, the cut's next point.
     pub(super) fn split_tap(&mut self, point: DVec2, reach: f64, ctx: &egui::Context) {
         let Some(opened) = &self.opened else { return };
         let Some(level) = LevelRef::at(&opened.bundle.project, opened.level) else {
             return;
         };
-        let shown = opened.shown();
+        let fresh = opened.bundle.project.fresh_id();
         let from = self
             .editing
             .splits
@@ -60,104 +104,78 @@ impl App {
             .as_ref()
             .and_then(|cut| cut.points.last().copied());
         let snapped = self.snap_from(point, reach, from).point;
-        let Some(cut) = self.editing.splits.cut.clone() else {
-            let hidden = shown.hidden_ids();
-            // The nearest edge of a room shown, within reach.
-            let edge = shown
+        let room = self.selected.and_then(|id| {
+            opened
+                .shown()
                 .rooms
                 .iter()
-                .filter(|room| !hidden.contains(&room.id))
-                .filter_map(|room| {
-                    let on = edge_point(&room.outline, snapped, reach)?;
-                    Some((on.distance(snapped), room.id, on))
-                })
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            // The wall the tap is in, nearest its axis.
-            let wall = shown
-                .walls
-                .iter()
-                .filter_map(|wall| {
-                    let along = (point - wall.start).dot(wall.direction());
-                    let off = (point - wall.start - wall.direction() * along).length();
-                    let inside = (0.0..=wall.length().in_metres()).contains(&along)
-                        && off <= wall.thickness.in_metres() / 2.0;
-                    inside.then_some((off, wall, along))
-                })
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            // A room's edge lies on its walls' faces: an edge counts on the tap's side of the wall's axis only, and a
-            // tap nearer that face than the axis begins the room's cut.
-            // Which side of the wall's axis a point lies on.
-            let side = |wall: &h3d_core::model::Wall, at: DVec2| {
-                (at - wall.start).perp_dot(wall.direction()) > 0.0
-            };
-            let edge = edge.filter(|(_, _, on)| {
-                wall.is_none_or(|(_, wall, _)| side(wall, *on) == side(wall, point))
-            });
-            let in_wall = wall
-                .filter(|(off, wall, _)| edge.is_none() || *off < wall.thickness.in_metres() / 4.0);
-            if let Some((_, wall, along)) = in_wall {
-                if hidden.contains(&wall.id) {
-                    self.error = Some("a hidden wall is not cut: show it first".to_owned());
-                    return;
-                }
-                let step = LENGTH_STEP.in_metres();
-                let edit = Edit::SplitWall {
-                    level,
-                    wall: wall.id,
-                    at: Length::metres((along / step).round() * step),
-                    new: opened.bundle.project.fresh_id(),
-                };
-                self.apply_split(&edit, ctx);
-                return;
-            }
-            match edge {
-                Some((_, room, on)) => {
-                    self.editing.splits.cut = Some(Cut {
+                .find(|room| room.id == id)
+                .cloned()
+        });
+        match (self.cuttable(), room) {
+            (Some(Cuttable::Wall), _) => match self.wall_cut(point, reach) {
+                Some((wall, at)) => self.apply_split(
+                    &Edit::SplitWall {
                         level,
-                        room,
-                        points: vec![on],
-                    });
-                }
+                        wall,
+                        at: Length::metres(at),
+                        new: fresh,
+                    },
+                    ctx,
+                ),
                 None => {
                     self.error =
-                        Some("tap a wall to cut it, or a room's edge to begin a cut".to_owned());
+                        Some("not on the selected wall: tap it where to cut it".to_owned());
+                }
+            },
+            (Some(Cuttable::Room), Some(room)) => {
+                let on = edge_point(&room.outline, snapped, reach);
+                match (self.editing.splits.cut.as_mut(), on) {
+                    (None, Some(on)) => {
+                        self.editing.splits.cut = Some(Cut {
+                            level,
+                            room: room.id,
+                            points: vec![on],
+                        });
+                    }
+                    (None, None) => {
+                        self.error = Some("tap the room's edge where the cut begins".to_owned());
+                    }
+                    (Some(cut), Some(on)) => {
+                        let mut points = cut.points.clone();
+                        points.push(on);
+                        let edit = Edit::SplitRoom {
+                            level: cut.level,
+                            room: cut.room,
+                            cut: points,
+                            new: fresh,
+                        };
+                        self.editing.splits.end();
+                        self.apply_split(&edit, ctx);
+                    }
+                    (Some(cut), None) if room.outline.contains(snapped) => cut.points.push(snapped),
+                    (Some(_), None) => self.error = Some("a cut stays inside its room".to_owned()),
                 }
             }
-            return;
-        };
-        let Some(room) = shown.rooms.iter().find(|room| room.id == cut.room) else {
-            self.editing.splits.end();
-            return;
-        };
-        if let Some(on) = edge_point(&room.outline, snapped, reach) {
-            let mut points = cut.points.clone();
-            points.push(on);
-            let edit = Edit::SplitRoom {
-                level: cut.level,
-                room: cut.room,
-                cut: points,
-                new: opened.bundle.project.fresh_id(),
-            };
-            self.editing.splits.end();
-            self.apply_split(&edit, ctx);
-        } else if room.outline.contains(snapped) {
-            if let Some(cut) = &mut self.editing.splits.cut {
-                cut.points.push(snapped);
-            }
-        } else {
-            self.error = Some("a cut stays inside its room".to_owned());
+            _ => {}
         }
     }
 
-    /// With a cut being drawn, where its next point would go as the pointer hovers or a finger aims at `point`;
-    /// Backspace takes back a point, Escape ends it. The keys a text field, a menu or the settings have are theirs.
+    /// With the Split or Merge with… tool: where the cut's next point would go, as the pointer hovers or a finger
+    /// aims at `point`, or where the selected wall would be cut, as the pointer hovers (a finger's drag pans); Backspace takes back a point of a cut; Escape ends the
+    /// cut, else goes back to Select. The keys a text field, a menu or the settings have are theirs.
     pub(super) fn split_hover(&mut self, ui: &egui::Ui, point: Option<DVec2>, reach: f64) {
-        let Some(cut) = &self.editing.splits.cut else {
-            return;
-        };
-        let from = cut.points.last().copied();
         if let Some(point) = point {
-            self.editing.splits.preview = Some(self.snap_from(point, reach, from));
+            self.editing.splits.preview = match &self.editing.splits.cut {
+                Some(cut) => Some(self.snap_from(point, reach, cut.points.last().copied())),
+                None => self.wall_cut(point, reach).and_then(|(id, at)| {
+                    let wall = self.opened.as_ref()?.shown().wall(id)?;
+                    Some(Snapped {
+                        point: wall.start + wall.direction() * at,
+                        target: Target::Free,
+                    })
+                }),
+            };
         }
         if ui.ctx().text_edit_focused() || self.taken.keys {
             return;
@@ -169,8 +187,10 @@ impl App {
             )
         });
         let splits = &mut self.editing.splits;
-        if escape {
+        if escape && splits.cutting() {
             splits.end();
+        } else if escape {
+            self.editing.back_to_select();
         } else if backspace && let Some(cut) = &mut splits.cut {
             cut.points.pop();
             if cut.points.is_empty() {
@@ -181,10 +201,14 @@ impl App {
 
     /// The cut being drawn, its points joined and the next one shown.
     pub(super) fn paint_splits(&self, painter: &egui::Painter, to_pos: &dyn Fn(DVec2) -> Pos2) {
+        let red = Color32::from_rgb(210, 60, 40);
         let Some(cut) = &self.editing.splits.cut else {
+            // Where the selected wall would be cut.
+            if let Some(preview) = self.editing.splits.preview {
+                painter.circle_filled(to_pos(preview.point), 4.0, red);
+            }
             return;
         };
-        let red = Color32::from_rgb(210, 60, 40);
         let mut points: Vec<Pos2> = cut.points.iter().map(|p| to_pos(*p)).collect();
         if let Some(preview) = self.editing.splits.preview {
             points.push(to_pos(preview.point));
@@ -200,26 +224,17 @@ impl App {
         }
     }
 
-    /// With Merge with… asked, a tap at `point`: the room under it merged into the one asked for; or, on none, the
-    /// merge forgotten. Whether the tap was the merge's.
-    pub(super) fn merge_tap(&mut self, point: DVec2, ctx: &egui::Context) -> bool {
-        let Some(keep) = self.editing.splits.merging.take() else {
-            return false;
+    /// A tap at `point` with the Merge with… tool: the room under it, shown, merged into the room selected.
+    pub(super) fn merge_tap(&mut self, point: DVec2, ctx: &egui::Context) {
+        let (Some(opened), Some(keep)) = (&self.opened, self.selected) else {
+            return;
         };
-        let Some(opened) = &self.opened else {
-            return true;
+        let Some(level) = LevelRef::at(&opened.bundle.project, opened.level) else {
+            return;
         };
-        let project = &opened.bundle.project;
-        let (Some(level), Some(holding)) = (
-            LevelRef::holding(project, keep),
-            project
-                .levels()
-                .find(|level| level.rooms.iter().any(|room| room.id == keep)),
-        ) else {
-            return true;
-        };
-        let hidden = holding.hidden_ids();
-        let other = holding
+        let shown = opened.shown();
+        let hidden = shown.hidden_ids();
+        let other = shown
             .rooms
             .iter()
             .filter(|room| room.id != keep && !hidden.contains(&room.id))
@@ -227,18 +242,21 @@ impl App {
             .map(|room| room.id);
         match other {
             Some(other) => self.apply_split(&Edit::MergeRooms { level, keep, other }, ctx),
-            None => self.error = Some("no other room there: merge forgotten".to_owned()),
+            None => self.error = Some("no other room there".to_owned()),
         }
-        true
     }
 
-    /// Applies a cut or a merge, the selection then the element kept; or says why it was refused.
+    /// Applies a cut or a merge, the selection then the element kept, the tool done: back to Select. Or says why it
+    /// was refused, the tool kept for another tap.
     fn apply_split(&mut self, edit: &Edit, ctx: &egui::Context) {
         let Some(opened) = &mut self.opened else {
             return;
         };
         match opened.apply(edit) {
-            Ok(levels) => self.changed(ctx, &levels),
+            Ok(levels) => {
+                self.changed(ctx, &levels);
+                self.editing.back_to_select();
+            }
             Err(error) => self.error = Some(error.to_string()),
         }
     }
