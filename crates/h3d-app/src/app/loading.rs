@@ -78,6 +78,7 @@ impl App {
         let going_on = self.loading.as_ref().filter(|loading| loading.name == name);
         if going_on.is_none() {
             self.error = None;
+            self.saving.notice = None;
         }
         let since = going_on.map_or_else(crate::stats::since_start_ms, |loading| loading.since);
         self.loading = Some(Loading {

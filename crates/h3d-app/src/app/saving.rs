@@ -30,6 +30,8 @@ pub(super) struct State {
     pub(super) forgetting: Option<String>,
     /// What the last save or cleanup of the walls did, for the user.
     pub(super) notice: Option<String>,
+    /// Whether the news (the notice, a refusal), tapped in the status bar, is shown whole in a window of its own.
+    pub(super) news_open: bool,
 }
 
 /// A decision the user is asked for before changes not saved, or not kept, are lost.
@@ -93,7 +95,8 @@ impl App {
             }
         }
         if !refusals.is_empty() {
-            self.error = Some(refusals.join("\n"));
+            // One line: the status bar's.
+            self.error = Some(refusals.join("; "));
         }
     }
 
@@ -289,9 +292,6 @@ impl App {
         let failed = opened.failed;
         if !status.is_empty() {
             ui.label(status);
-        }
-        if let Some(notice) = &self.saving.notice {
-            ui.label(notice.as_str());
         }
         if store && failed && ui.button("Keep again").clicked() {
             self.keep(ui.ctx());

@@ -76,6 +76,9 @@ fn cleaned(report: h3d_core::cleanup::CleanUp) -> String {
     format!("Cleaned up: {}", parts.join(", "))
 }
 
+/// The status bar's height, one line whatever it says: the views above it keep their size (points).
+const STATUS_HEIGHT: f32 = 24.0;
+
 /// The view a selection was made in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum View {
@@ -430,8 +433,8 @@ impl App {
         self.plans.as_ref()
     }
 
-    /// The project's state at the top of the side panel: its name, whether it is kept or saved, an error's message;
-    /// without one, how to open one.
+    /// The project's state at the top of the side panel: its name, whether it is kept or saved; without one, how to
+    /// open one. The news (a report, a refusal) is the status bar's.
     fn project_panel(&mut self, ui: &mut egui::Ui) {
         if let Some(opened) = &self.opened {
             ui.heading(opened.bundle.project.name.clone());
@@ -441,9 +444,6 @@ impl App {
             );
         }
         self.saving_status(ui);
-        if let Some(error) = &self.error {
-            ui.colored_label(ui.visuals().error_fg_color, error);
-        }
     }
 
     /// Shows the level `index`: the selection and any gesture forgotten, the plan fitted to it; walking, onto its
@@ -1423,7 +1423,9 @@ impl eframe::App for App {
         drop_veil(ui.ctx());
         egui::Panel::top("top").show(ui, |ui| self.menu_bar(ui));
         // Along the whole window's bottom, under the side panel too.
-        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        egui::Panel::bottom("status")
+            .exact_size(STATUS_HEIGHT)
+            .show(ui, |ui| self.status_bar(ui));
         egui::Panel::left("side")
             .exact_size(240.0)
             .resizable(false)
@@ -1437,6 +1439,7 @@ impl eframe::App for App {
         self.view_3d(ui, first);
         self.view_plan(ui, second);
         self.windows(&ui.ctx().clone());
+        self.news_window(&ui.ctx().clone());
         self.ask(&ui.ctx().clone());
         self.loading_overlay(&ui.ctx().clone());
         if self.settings != settings

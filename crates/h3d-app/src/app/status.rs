@@ -1,5 +1,6 @@
-//! The status bar along the window's bottom (lot 4r, journal/D-new-menus): what a tap or a drag does with the tool
-//! chosen, and how a gesture under way goes on.
+//! The status bar along the window's bottom (lots 4r and 4s, journal/D-new-menus): the news of the last action first
+//! (a report, why an edit was refused), then what a tap or a drag does with the tool chosen, and how a gesture under
+//! way goes on.
 
 use eframe::egui;
 use h3d_core::model::FillingKind;
@@ -10,9 +11,74 @@ use super::regions::Region;
 use super::splits::Cuttable;
 
 impl App {
-    /// The status bar: one line saying what to do next.
-    pub(super) fn status_bar(&self, ui: &mut egui::Ui) {
-        ui.add(egui::Label::new(self.status()).truncate());
+    /// The status bar: one line, the news first, then what to do next. Either cut short where the window is narrow,
+    /// the news taking at most three fifths of it; tapped, the news shows whole in a window ([`App::news_window`]), a
+    /// finger having no hover to read it.
+    pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let news: Vec<(String, bool)> = self
+                .error
+                .iter()
+                .map(|error| (error.clone(), true))
+                .chain(
+                    self.saving
+                        .notice
+                        .iter()
+                        .map(|notice| (notice.clone(), false)),
+                )
+                .collect();
+            if !news.is_empty() {
+                let room = ui.available_width() * 0.6;
+                ui.scope(|ui| {
+                    ui.set_max_width(room);
+                    for (index, (text, error)) in news.iter().enumerate() {
+                        if index > 0 {
+                            ui.separator();
+                        }
+                        let mut text = egui::RichText::new(text);
+                        if *error {
+                            text = text.color(ui.visuals().error_fg_color);
+                        }
+                        if ui
+                            .add(
+                                egui::Label::new(text)
+                                    .truncate()
+                                    .sense(egui::Sense::click()),
+                            )
+                            .clicked()
+                        {
+                            self.saving.news_open = true;
+                        }
+                    }
+                });
+                ui.separator();
+            }
+            ui.add(egui::Label::new(self.status()).truncate());
+        });
+    }
+
+    /// The news whole, wrapped, in a window over the status bar's start, after a tap on it; gone with the news.
+    pub(super) fn news_window(&mut self, ctx: &egui::Context) {
+        if self.error.is_none() && self.saving.notice.is_none() {
+            self.saving.news_open = false;
+        }
+        let mut open = self.saving.news_open;
+        egui::Window::new("Message")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .max_width(420.0)
+            .pivot(egui::Align2::LEFT_BOTTOM)
+            .default_pos(ctx.content_rect().left_bottom() + egui::vec2(8.0, -32.0))
+            .show(ctx, |ui| {
+                if let Some(error) = &self.error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                if let Some(notice) = &self.saving.notice {
+                    ui.label(notice.as_str());
+                }
+            });
+        self.saving.news_open = open;
     }
 
     /// What a tap or a drag does now: with no project, in the views, or with the edit mode's tool and its gesture

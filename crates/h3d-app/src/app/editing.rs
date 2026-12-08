@@ -385,6 +385,8 @@ impl App {
         if response.clicked() {
             self.editing.tool = tool;
             self.editing.forget_gesture();
+            // A refusal was the last tool's: the news is stale.
+            self.error = None;
         }
         response
     }

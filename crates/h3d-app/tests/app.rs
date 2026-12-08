@@ -742,17 +742,14 @@ fn plan_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
     let screen = harness.ctx.content_rect();
     egui::pos2(
         screen.right() - (screen.width() - 248.0) / 4.0,
-        screen.center().y + 12.0,
+        screen.center().y,
     )
 }
 
 /// The middle of the 3D view: the left half of what the side panel leaves, the window being wider than high.
 fn view_3d_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
     let screen = harness.ctx.content_rect();
-    egui::pos2(
-        248.0 + (screen.width() - 248.0) / 4.0,
-        screen.center().y + 12.0,
-    )
+    egui::pos2(248.0 + (screen.width() - 248.0) / 4.0, screen.center().y)
 }
 
 #[test]
@@ -794,7 +791,11 @@ fn in_3d_view(harness: &Harness<'static, App>, point: glam::Vec3) -> egui::Pos2 
     let screen = harness.ctx.content_rect();
     let rect = egui::Rect::from_min_max(
         egui::pos2(248.0, 24.0),
-        egui::pos2(248.0 + (screen.width() - 248.0) / 2.0, screen.bottom()),
+        // Above the status bar, 24 points high.
+        egui::pos2(
+            248.0 + (screen.width() - 248.0) / 2.0,
+            screen.bottom() - 24.0,
+        ),
     );
     let bundle = h3d_core::sample::bundle();
     let (low, high) = h3d_core::solid::project(&bundle.project, &bundle.files)
@@ -1949,7 +1950,7 @@ fn a_value_dragged_is_one_edit_recorded_even_when_a_step_is_refused() {
         harness.hover_at(field + (far - field) * step);
         harness.run();
     }
-    // The last step refused (its message shown above, in the project panel); the drag goes on to its end.
+    // The last step refused (its message shown in the status bar); the drag goes on to its end.
     harness.drop_at(far);
     harness.run();
     let after = ground_walls(&harness);
@@ -4535,4 +4536,88 @@ fn a_narrow_plan_keeps_the_tools_over_it() {
     harness.get_by_label("Edit mode").click();
     harness.run();
     assert!(harness.query_by_label("Wall").is_none(), "folded");
+}
+
+/// Whether the widget labelled `label` lies in the status bar, along the window's bottom.
+fn in_the_status_bar(harness: &Harness<'_, App>, label: &str) -> bool {
+    let bottom = harness.ctx.content_rect().bottom();
+    harness.get_by_label_contains(label).rect().top() > bottom - 30.0
+}
+
+#[test]
+fn the_status_bar_carries_the_news() {
+    // A report: the cleanup's, before what the tool does, until the next edit.
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[0].level.walls[0].end.x += 0.01;
+    let file = PickedFile {
+        name: "jittered.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    assert!(in_the_status_bar(&harness, "Cleaned up: 1 wall end joined"));
+    assert!(in_the_status_bar(&harness, "Edit mode to change it"));
+    let news = harness.get_by_label_contains("Cleaned up").rect();
+    let hint = harness
+        .get_by_label_contains("Edit mode to change it")
+        .rect();
+    assert!(news.right() <= hint.left(), "{news:?} {hint:?}");
+    // Narrow, the news is cut short; tapped, it shows whole in a window of its own.
+    harness.set_size(egui::vec2(480.0, 800.0));
+    harness.run();
+    let news = harness.get_by_label_contains("Cleaned up").rect();
+    assert!(news.right() < 480.0 * 0.6 + 16.0, "{news:?}");
+    harness.get_by_label_contains("Cleaned up").click();
+    harness.run();
+    harness.get_by_label("Message");
+    assert_eq!(harness.query_all_by_label_contains("Cleaned up").count(), 2);
+    harness.set_size(egui::vec2(1280.0, 800.0));
+    harness.run();
+    // Gone with the next edit, its window too.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Cleaned up").is_none());
+    assert!(harness.query_by_label("Message").is_none());
+    harness.get_by_label("Redo").click();
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    assert!(in_the_status_bar(&harness, "The walls are clean already"));
+    // A refusal: why, there too; choosing another tool forgets it.
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.0, 3.0]);
+    assert!(in_the_status_bar(&harness, "not on the selected wall"));
+    harness.get_by_label("Door").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("not on the selected wall")
+            .is_none()
+    );
+    // Another project opened: the news of this one goes.
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    harness.get_by_label("The walls are clean already");
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label_contains("without saving").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("The walls are clean already")
+            .is_none()
+    );
 }
