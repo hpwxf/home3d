@@ -194,6 +194,10 @@ with the web.
 
 Lot 4c: saving, as built. The iPad reaches the app over plain HTTP, where Safari gives no private file system: the
 browser keeps projects in `IndexedDB`, the model after every edit (the user's choice) and the bundle when its files
-change; the desktop saves files; eframe keeps the settings. A spike on the iPad, over that plain HTTP, records what
-Safari gives a page there (secure context, `IndexedDB` with bundles of 10 to 200 MB, `localStorage`, what survives
-Safari closed).
+change; the desktop saves files; eframe keeps the settings. The spike on the iPad (2026-12-08, Safari 27.2, which
+reports a desktop user agent, a page served over plain HTTP on the local network, not added to the Home Screen): no
+secure context, so no `navigator.storage` (no Origin Private File System, no persistence asked); `localStorage`
+takes 1 MB and refuses 6 MB (`QuotaExceededError`); `IndexedDB` writes and reads back intact 10, 50 and 200 MB, in
+70, 339 and 1150 ms, read in 7, 32 and 187 ms. A project kept there was still in the list, as corrected, after
+Safari was closed and opened again (the user's check of lot 4c). How long Safari keeps it without a visit is not
+measured.
