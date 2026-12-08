@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-006 |
-| **Date** | 2026-12-08 ([R-new-checks](#r-new-checks), [R-new-workflow](#r-new-workflow)) |
+| **Date** | 2026-12-08 ([R3](#r3), [R4](#r4)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | this entry; then one change each: `AGENTS.md` without state, lints, `cargo xtask arch`, errors, tests, examples; [R2](#r2): its own change; [R-new-checks](#r-new-checks): the change numbering ADRs on landing; [R-new-workflow](#r-new-workflow): the change hardening the definition of done |
+| **Changes** | this entry; then one change each: `AGENTS.md` without state, lints, `cargo xtask arch`, errors, tests, examples; [R2](#r2): its own change; [R3](#r3): the change numbering ADRs on landing; [R4](#r4): the change hardening the definition of done |
 | **Relations** | D-001 (the agent guide and the definition of done); D-002 (the core knows no UI; `cfg(target_arch)` confined); D-005 (units and frame) |
 
 ## 1. Context
@@ -22,11 +22,11 @@ and `AGENTS.md` ([R2](#r2)). Copies kept by hand drift, and a workflow step can 
 that caps the lints) while the commands still read the same. The same reader, copied to `../slidekit`, was found
 there to let a step change the later ones unseen: a write to `$GITHUB_ENV` or `$GITHUB_PATH`, or `cargo` called
 behind something (`RUSTFLAGS=x cargo test`). That repository's definition of done also refused unused dependencies
-and a stale `Cargo.lock`; this one did not ([R-new-workflow](#r-new-workflow)).
+and a stale `Cargo.lock`; this one did not ([R4](#r4)).
 
-ADR numbers are given when a line lands (D-001, R-new-lines): by hand, a citation is missed and a gap or a repeat
+ADR numbers are given when a line lands (D-001, R6): by hand, a citation is missed and a gap or a repeat
 goes unseen. A session often runs `cargo test` alone, and misses a breach only an `xtask` command reports; the
-journal's checks, for their part, are not architecture ([R-new-checks](#r-new-checks)).
+journal's checks, for their part, are not architecture ([R3](#r3)).
 
 ## 2. Options considered
 
@@ -41,7 +41,7 @@ journal's checks, for their part, are not architecture ([R-new-checks](#r-new-ch
 * a step of `cargo xtask ci` (`cargo xtask arch`), replayed by CI;
 * external tools (`cargo-deny`, a pre-push hook);
 * split by hermeticity: the logic in pure functions; what reads only the files committed also a test on the tree;
-  the rest an `xtask` step ([R-new-checks](#r-new-checks)).
+  the rest an `xtask` step ([R3](#r3)).
 
 **How the copies of the definition of done stay equal** ([R2](#r2)):
 
@@ -49,19 +49,19 @@ journal's checks, for their part, are not architecture ([R-new-checks](#r-new-ch
 * CI running `cargo xtask ci` as its only step, so the workflow holds no copy;
 * tests in `xtask` comparing the copies with `CI_STEPS`, the workflow held to a plain form they can read.
 
-**What the definition of done checks beyond formatting, lints and tests** ([R-new-workflow](#r-new-workflow)):
+**What the definition of done checks beyond formatting, lints and tests** ([R4](#r4)):
 
 * nothing more;
 * `--locked` on the commands that build, and `cargo machete` for unused dependencies;
 * `cargo udeps` (exact, but a nightly toolchain and a full build) or `cargo-deny` (licences, advisories, a
   configuration to keep).
 
-**How ADRs get their numbers** ([R-new-checks](#r-new-checks)):
+**How ADRs get their numbers** ([R3](#r3)):
 
 * by hand on rebase, the rules saying which files to touch;
 * `cargo xtask adr land` numbering provisional identifiers and rewriting their citations.
 
-**Where the journal's checks run** ([R-new-checks](#r-new-checks)):
+**Where the journal's checks run** ([R3](#r3)):
 
 * inside `cargo xtask arch`;
 * their own command, `cargo xtask adr check`, a step of its own in the definition of done.
@@ -89,19 +89,19 @@ journal's checks, for their part, are not architecture ([R-new-checks](#r-new-ch
   `cfg` on the target stays in the files D-002 allows, and that no term of an ignored list
   (`projects/private-terms.txt`) appears in a file that would be committed or in an unpushed commit message. The
   last check skips when the list is absent, as on CI, and fails when the list is unreadable.
-* **Tests or commands, by hermeticity** ([R-new-checks](#r-new-checks)). A rule on the repository keeps its logic in
+* **Tests or commands, by hermeticity** ([R3](#r3)). A rule on the repository keeps its logic in
   pure functions, tested on synthetic cases. Its hermetic part, what reads only the files git lists for a commit,
   also runs as a test on the tree itself (`cfg(target_arch)` confined, the journal's consistency), so that
   `cargo test` alone sees a breach; outside a git work tree (an archive) such a test skips. What depends on the
   environment (git history, CI's variables, an ignored file) or costs too much for `cargo test` (`cargo tree`
   resolving the dependency graph) is an `xtask` command only, a step of the definition of done, which runs the
   hermetic part too, for its line in CI's log.
-* **The journal's checks** ([R-new-checks](#r-new-checks)): `cargo xtask adr check`, a step of its own in the
+* **The journal's checks** ([R3](#r3)): `cargo xtask adr check`, a step of its own in the
   definition of done, checks numbered entries from D-001, and each entry's revisions from r0, with neither gap nor
   repeat; each provisional token (`D-new-<slug>`, `R-new-<word>`) within its grammar and naming an entry or an
   anchor defined once; none bound for `master` (a pull request into it, a push to it, as GitHub's variables say; a
   git branch `master` checked out); none in an unpushed commit message, which no tool rewrites.
-* **`cargo xtask adr land`** ([R-new-checks](#r-new-checks)) numbers a rebased line's provisional
+* **`cargo xtask adr land`** ([R3](#r3)) numbers a rebased line's provisional
   identifiers: entries after the last numbered one, in the order of the index; revisions after their entry's last.
   It renames the files, rewrites every citation in the files git would commit, prints the numbers, then checks
   that none is left; run again, it changes nothing. Its grammar and its tests are in `xtask/src/adr.rs`, the one
@@ -111,9 +111,9 @@ journal's checks, for their part, are not architecture ([R-new-checks](#r-new-ch
   plain `run:` value starting with `cargo`, and no other `run` calling `cargo` (in a block, behind a variable or
   `env`); no key that can skip a step or change what it runs (`if`, `continue-on-error`, `working-directory`,
   `shell`, `defaults`, an `env` but `CARGO_TERM_COLOR`), no write to `$GITHUB_ENV` or `$GITHUB_PATH`
-  ([R-new-workflow](#r-new-workflow)); triggered on `master`. Its actions (`uses:`) and other shell commands are
+  ([R4](#r4)); triggered on `master`. Its actions (`uses:`) and other shell commands are
   left to review. The commands that build take `--locked`, and `cargo machete` refuses a dependency declared and
-  unused ([R-new-workflow](#r-new-workflow)). `cargo xtask ci` runs each step without the variables `cargo run`
+  unused ([R4](#r4)). `cargo xtask ci` runs each step without the variables `cargo run`
   sets for `xtask`'s own package, as from a shell.
 * **Errors**: libraries expose `thiserror` enums and keep the cause chain (`#[from]`, `#[source]`); binaries and
   `xtask` use `anyhow` with context. No `unwrap` in library code outside tests; `expect` only for an invariant,
@@ -132,7 +132,7 @@ journal's checks, for their part, are not architecture ([R-new-checks](#r-new-ch
 * **`unsafe_code` denied rather than forbidden** ([R1](#r1)). `forbid` cannot be lifted on one item, and a crate
   cannot override a workspace lint while inheriting the others; `deny` lets a future need be met by a narrow
   `#[expect(unsafe_code, reason = "…")]`, as for any lint.
-* **Split by hermeticity rather than all in commands or all in tests** ([R-new-checks](#r-new-checks)). A named
+* **Split by hermeticity rather than all in commands or all in tests** ([R3](#r3)). A named
   `xtask` step appears in the definition of done and in CI's log, where a test's failure is one name among
   hundreds; but a session often runs `cargo test` alone, and a hermetic rule tested on the tree fails there, at no
   cost but milliseconds run twice. A test whose result changes with the machine, the branch or the history would
@@ -141,10 +141,10 @@ journal's checks, for their part, are not architecture ([R-new-checks](#r-new-ch
   CI's log readable (which command failed, how long each took); the tests cost less than that readability is
   worth. A plain form read line by line rather than a YAML parser: no dependency, and a form the tests cannot
   read fails rather than passes.
-* **The reader refuses what it cannot follow** ([R-new-workflow](#r-new-workflow)). A step that writes
+* **The reader refuses what it cannot follow** ([R4](#r4)). A step that writes
   `$GITHUB_ENV` changes every later step without a key the reader sees, and `RUSTFLAGS=x cargo test` runs a
   command it would not count; refusing both keeps "nothing changes what a step runs" true of what it checks.
-* **`--locked` and `cargo machete` rather than nothing or `cargo udeps`** ([R-new-workflow](#r-new-workflow)).
+* **`--locked` and `cargo machete` rather than nothing or `cargo udeps`** ([R4](#r4)).
   CI building with a lock file other than the one committed tests code no one ran; an unused dependency costs build
   time on every machine. `cargo machete` reads the manifests and the sources in a second, with no nightly
   toolchain; it reports as unused a dependency named only inside a macro, which an ignore entry in the manifest
@@ -154,11 +154,11 @@ journal's checks, for their part, are not architecture ([R-new-checks](#r-new-ch
 * **An `xtask` step rather than `cargo-deny` and hooks.** No tool to install, nothing a contributor can skip by not
   installing a hook; `cargo tree` and a scan of the sources are enough for three rules.
 * **A term list ignored rather than committed.** The list is itself personal data.
-* **A tool numbering ADRs rather than renumbering by hand** ([R-new-checks](#r-new-checks)). A substitution of
+* **A tool numbering ADRs rather than renumbering by hand** ([R3](#r3)). A substitution of
   tokens unique in the tree misses no citation; the same scan, in `adr check`, catches a gap, a repeat or a dead
   citation on every line, before landing. Only provisional tokens are checked for dead citations: the journal
   cites other repositories' entries by number (D-002).
-* **The journal's checks as a command of their own rather than in `arch`** ([R-new-checks](#r-new-checks)). The
+* **The journal's checks as a command of their own rather than in `arch`** ([R3](#r3)). The
   journal is not architecture, and a step of its own names it in CI's log.
 * **`thiserror` and `anyhow` rather than hand-written errors.** The hand-written enums dropped their cause
   (`source()` was never implemented); the derive keeps it for less code. `anyhow` in binaries gives context at each
@@ -175,9 +175,9 @@ journal's checks, for their part, are not architecture ([R-new-checks](#r-new-ch
   one step ([R2](#r2)).
 * `proptest` regressions that are noise (float tolerance): bound the generators rather than skip the property.
 * `cargo machete` reporting a dependency that is used, more than once: ignore it in the manifest, or drop the step
-  for `cargo udeps` ([R-new-workflow](#r-new-workflow)).
+  for `cargo udeps` ([R4](#r4)).
 * A provisional token matched where no one meant one, or a citation form `adr land` misses: tighten the grammar
-  in `adr.rs` ([R-new-checks](#r-new-checks)).
+  in `adr.rs` ([R3](#r3)).
 
 ## Revisions
 
@@ -204,17 +204,17 @@ The definition of done stood in three places kept equal by hand (`CI_STEPS`, the
 in a block, no key that skips a step or changes what it runs, an `env` limited to `CARGO_TERM_COLOR`, the trigger
 on `master`. D-001's field 3 names the commands the decision started with; the list in force is `CI_STEPS`.
 
-<a id="r-new-checks"></a>
-### R-new-checks — 2026-12-08
+<a id="r3"></a>
+### R3 — 2026-12-08
 
 A rule on the repository splits by hermeticity: what reads only the files committed is also a test on the tree, the
-rest an `xtask` command. ADR numbers are given on landing (D-001, R-new-lines). `cargo xtask adr check`, a new step
+rest an `xtask` command. ADR numbers are given on landing (D-001, R6). `cargo xtask adr check`, a new step
 of the definition of done, checks the journal: numbers without gap or repeat, provisional citations that name
 something, none bound for `master` or in an unpushed commit message. `cargo xtask adr land` numbers a rebased
 line's provisional identifiers and rewrites their citations.
 
-<a id="r-new-workflow"></a>
-### R-new-workflow — 2026-12-08
+<a id="r4"></a>
+### R4 — 2026-12-08
 
 The workflow's reader, copied to `../slidekit`, was found there to accept a step writing `$GITHUB_ENV` or
 `$GITHUB_PATH` and `cargo` called behind something; it now refuses both, as slidekit's does. The definition of done

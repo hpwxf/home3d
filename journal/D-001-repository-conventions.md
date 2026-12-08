@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-001 |
-| **Date** | 2026-12-08 ([R-new-lines](#r-new-lines), [R-new-deviations](#r-new-deviations)) |
+| **Date** | 2026-12-08 ([R6](#r6), [R7](#r7)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work; R3: the change adding acceptance tests and reviews; R4: the last review fix of that series; R5: the change freeing lines from where they are worked; [R-new-lines](#r-new-lines): the change numbering ADRs on landing; [R-new-deviations](#r-new-deviations): the change hardening the definition of done |
+| **Changes** | the change opening the repository; R1: the change adding `cargo xtask arch`; R2: the change adding parallel work; R3: the change adding acceptance tests and reviews; R4: the last review fix of that series; R5: the change freeing lines from where they are worked; [R6](#r6): the change numbering ADRs on landing; [R7](#r7): the change hardening the definition of done |
 | **Relations** | follows `../Alambic` journal/D-001, with the deviations listed in field 4; D-006 (the checks the definition of done gained, `cargo xtask adr`) |
 
 ## 1. Context
@@ -27,11 +27,11 @@ where only what was pushed of `master` is seen ([R5](#r5)).
 The record of lines on `master` went stale as soon as a line lived on another machine or with another person; it
 made an experimental line announce itself by a commit on `master`, and declared by hand what the line's diff
 already tells. What it protected, ADR numbers, two lines can also take through revisions of one entry
-([R-new-lines](#r-new-lines)).
+([R6](#r6)).
 
 A lot that finds the plan, a document, an earlier claim or an earlier lot's result wrong corrects it; steps 1 and 2
 said so in a "Corrected" section of their progress files, by habit, not by rule. `../slidekit`, which adopted these
-rules, made it one ([R-new-deviations](#r-new-deviations)).
+rules, made it one ([R7](#r7)).
 
 A lot's "Done when" was prose that the agent who wrote the code checked and reported; nothing replayed it, and no
 one else read the lot before it closed ([R3](#r3)).
@@ -69,9 +69,9 @@ one else read the lot before it closed ([R3](#r3)).
 * parallel lines in separate working trees, coordinated only by conversation or by one tool's memory;
 * parallel lines recorded on `master` (`PLAN.md`, "In flight"), `master` first;
 * parallel lines read from the repository itself (branches, pull requests, diffs), `master` first
-  ([R-new-lines](#r-new-lines)).
+  ([R6](#r6)).
 
-**Naming ADRs written on parallel lines** ([R-new-lines](#r-new-lines)):
+**Naming ADRs written on parallel lines** ([R6](#r6)):
 
 * the next number on `master`, renumbered by hand on rebase when another line took it;
 * a number reserved on `master` in advance;
@@ -88,7 +88,7 @@ one else read the lot before it closed ([R3](#r3)).
 * its author, then the user at the end of the step;
 * someone with no part in it (a fresh agent session or a person), on every lot, with a written brief.
 
-**What a lot does with a claim it finds wrong** ([R-new-deviations](#r-new-deviations)):
+**What a lot does with a claim it finds wrong** ([R7](#r7)):
 
 * corrects it in passing, the history holding the trace;
 * corrects it in the same change and says so: a "Corrected" section in the progress file, or the change's message
@@ -109,7 +109,7 @@ one else read the lot before it closed ([R3](#r3)).
 * `docs/plan/roadmap.md` holds the steps to come and the open questions.
 * `docs/plan/avancement/etape-N.md` records each step: lots done, measurements, reserves, and what a lot found
   wrong (a claim, a document, an earlier result) and corrected ("Corrected",
-  [R-new-deviations](#r-new-deviations)); work outside a step says it in its change's message. A step's own plan
+  [R7](#r7)); work outside a step says it in its change's message. A step's own plan
   (`docs/plan/etape-N-*.md`) lives only while the step is open.
 * `journal/` holds the ADRs; its `README.md` gives the format and the index, the one list of decisions in force.
 
@@ -122,12 +122,12 @@ using git alone sees nothing of `jj`. One change per lot.
 **Parallel work** ([R2](#r2)): a parallel line is a branch from `master`, worked wherever: another working tree on
 this machine, another machine ([R5](#r5)); the rules depend neither on the place nor on the tool. Open lines are
 read from the repository (branches, pull requests, diffs); `master` records only which branch carries a step in
-progress ([R-new-lines](#r-new-lines)). On another machine, `master` is what was last pushed: a line rebases onto
+progress ([R6](#r6)). On another machine, `master` is what was last pushed: a line rebases onto
 `origin/master` ([R5](#r5)). `master` has priority: a line rebases onto it before landing and adopts its rules.
 On a line, a new entry is `D-new-<slug>` and a new revision of an entry on `master` is `R-new-<word>`, unique in
 the tree; once rebased, the line runs `cargo xtask adr land`, which numbers them after `master`'s and rewrites
 every citation, and `cargo xtask adr check` refuses them bound for `master` (journal/D-006)
-([R-new-lines](#r-new-lines)). Decisions shared between agents go in the repository.
+([R6](#r6)). Decisions shared between agents go in the repository.
 
 **Personal data:** `projects/` is ignored. Tests needing the real project skip when it is absent. `cargo xtask arch`
 fails on any term of the user's ignored list `projects/private-terms.txt` found in a file that would be committed
@@ -144,7 +144,7 @@ its review in the message of its last change; a reserve still open also goes in 
 
 **Definition of done:** a lot is done when its acceptance tests pass, it has been reviewed ([R3](#r3)), and
 the commands of `CI_STEPS` pass locally (D-006): formatting, unused dependencies, lints, tests, `cargo xtask arch`
-([R1](#r1)), `cargo xtask adr check` ([R-new-lines](#r-new-lines)) and those each step adds. CI replays exactly
+([R1](#r1)), `cargo xtask adr check` ([R6](#r6)) and those each step adds. CI replays exactly
 these commands.
 
 ## 4. Why
@@ -160,12 +160,12 @@ these commands.
 * **`projects/` ignored rather than committed.** The file is the user's real house (address, plans) and embeds
   content of LH3D's library that is not ours to redistribute.
 * **Lines read from the repository rather than coordinated in conversation** ([R2](#r2),
-  [R-new-lines](#r-new-lines)). A session elsewhere, or another tool, sees neither the conversation nor Claude's
+  [R6](#r6)). A session elsewhere, or another tool, sees neither the conversation nor Claude's
   memory; it sees the repository.
-* **Read from branches and pull requests rather than recorded on `master`** ([R-new-lines](#r-new-lines)). A
+* **Read from branches and pull requests rather than recorded on `master`** ([R6](#r6)). A
   record kept by hand is stale as soon as a line lives elsewhere, costs a commit on `master` for each line opened
   or closed, and makes an experimental line announce itself; branches, pull requests and diffs are always current.
-* **Provisional identifiers numbered on landing rather than numbers taken early** ([R-new-lines](#r-new-lines)).
+* **Provisional identifiers numbered on landing rather than numbers taken early** ([R6](#r6)).
   A number taken on a line collides with another line's, for entries and for revisions of one entry alike;
   renumbering by hand misses citations, and an abandoned line leaves a gap. A token unique in the tree is
   renumbered by plain substitution, once, by the line that lands, as a Rust RFC, written `0000-<slug>.md`, is
@@ -178,7 +178,7 @@ these commands.
 * **A fresh reviewer on every lot rather than the author and the user at the end of the step** ([R3](#r3)). The
   author reads what it meant to write; a defect found at the step's end has been built on for several lots. A
   written brief makes the review the same whoever does it, agent or person.
-* **Corrections said rather than left to the history** ([R-new-deviations](#r-new-deviations)). A plan or a
+* **Corrections said rather than left to the history** ([R7](#r7)). A plan or a
   document read later says only what it says now; a lot that relied on a wrong claim, and the reader who wonders
   why a measurement or a plan changed, find the correction where they look, not in a diff.
 * **A checked term list rather than vigilance alone** ([R1](#r1)). Ignoring `projects/` keeps the file out, not
@@ -195,14 +195,14 @@ these commands.
 * Renumbering or merges between lines costing more than the work they protect: one line at a time, or lines
   confined to disjoint crates.
 * Two lines rewriting the same area unawares, more than once: record the lines again, as draft pull requests at
-  least, with a CI that lets provisional identifiers through a draft ([R-new-lines](#r-new-lines)).
+  least, with a CI that lets provisional identifiers through a draft ([R6](#r6)).
 * A provisional identifier reaching `master` despite the checks (a pull request of documentation only runs no CI):
-  run CI on the journal too ([R-new-lines](#r-new-lines)).
+  run CI on the journal too ([R6](#r6)).
 * Reviews that find nothing over several lots, or findings the author always rejects: narrow the brief, or review
   per step rather than per lot.
 * Acceptance tests rewritten in most lots that follow theirs: they test the implementation, not the criterion.
 * "Corrected" sections that list typos and rewordings rather than claims found wrong: keep them for what a reader
-  could have relied on ([R-new-deviations](#r-new-deviations)).
+  could have relied on ([R7](#r7)).
 
 ## Revisions
 
@@ -248,8 +248,8 @@ A line is a branch, wherever it is worked: another working tree, another machine
 drops its working-tree column; whoever works on `master` records the rows; a line on another machine reads and
 rebases onto `origin/master`, so a row or a rule it must see is pushed first.
 
-<a id="r-new-lines"></a>
-### R-new-lines — 2026-12-08
+<a id="r6"></a>
+### R6 — 2026-12-08
 
 The "In flight" table on `master` is dropped: it went stale with lines on other machines or of other people, and
 made experimental lines announce themselves. Open lines are read from branches, pull requests and diffs. ADR
@@ -257,8 +257,8 @@ numbers, what the table protected, are given on landing: a line writes provision
 `cargo xtask adr land` numbers them and rewrites every citation; `cargo xtask adr check` joins the definition of
 done (journal/D-006).
 
-<a id="r-new-deviations"></a>
-### R-new-deviations — 2026-12-08
+<a id="r7"></a>
+### R7 — 2026-12-08
 
 After `../slidekit`, which adopted these rules, the habit of steps 1 and 2 becomes a rule: a lot that finds the plan,
 a document, an earlier claim or an earlier lot's result wrong corrects it in the same change and says so, in a

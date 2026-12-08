@@ -24,7 +24,7 @@ env:
 # steps and CI_STEPS differ, and hold this file to a plain form: no other cargo
 # command, no `if`, `continue-on-error`, `working-directory`, `shell`,
 # `defaults`, no `env` but CARGO_TERM_COLOR, no write to $GITHUB_ENV or
-# $GITHUB_PATH (journal/D-006, R2, R-new-workflow).
+# $GITHUB_PATH (journal/D-006, R2, R4).
 jobs:
   check:
     runs-on: ubuntu-latest

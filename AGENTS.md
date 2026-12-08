@@ -46,7 +46,7 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
 * **Language**: everything in the repository is in **English** (code, comments, commit messages, `PLAN.md`,
   `docs/`, `journal/`), with the terms of `docs/GLOSSARY.md`. Conversation with the user is in French; the
   glossary's French column keeps the translation stable (journal/D-001).
-* **Deviations are recorded, not silently corrected** (journal/D-001, R-new-deviations): when a lot finds the plan,
+* **Deviations are recorded, not silently corrected** (journal/D-001, R7): when a lot finds the plan,
   a document or an earlier claim wrong, it corrects it in the same change and says so, in the progress file's
   "Corrected" section, or for work outside a step in its change's message.
 * **Measurements** (wasm size, frame times, import timings) go in `docs/plan/avancement/`, never here.
@@ -76,7 +76,7 @@ cargo xtask adr check
   `cargo xtask ci` runs exactly these (`xtask/src/main.rs`, `CI_STEPS`), and `.github/workflows/ci.yml` replays
   them one per step, in the same order; a change to one changes all three, and `xtask`'s tests fail until it
   does. The workflow keeps the plain form those tests read: no other `cargo` command, none of the keys or
-  `$GITHUB_ENV`/`$GITHUB_PATH` writes that skip a step or change what it runs (journal/D-006, R2, R-new-workflow).
+  `$GITHUB_ENV`/`$GITHUB_PATH` writes that skip a step or change what it runs (journal/D-006, R2, R4).
   `cargo machete` is `cargo-machete` 0.9 or later (0.7 chokes on `resolver = "3"`):
   `cargo install cargo-machete --locked`.
 * **A lot is reviewed by a fresh context before it closes** (journal/D-001, R3). Once the commands pass, someone
@@ -93,7 +93,7 @@ cargo xtask adr check
 
 ## Parallel work
 
-Several agents, or people, may work at once, each on its own branch (journal/D-001, R2, R5, R-new-lines). Where a
+Several agents, or people, may work at once, each on its own branch (journal/D-001, R2, R5, R6). Where a
 branch is worked does not matter to these rules: another working tree on this machine, another clone on another
 machine, a session in the cloud. They hold the same with git or `jj`; only the commands differ.
 

@@ -47,7 +47,7 @@ record is not invented.
 An entry is committed **before or with** the code it describes, as the first file of that change. If the
 implementation deviates from a recorded decision, the entry is **revised**, never replaced.
 
-Numbers are given on landing (D-001, R-new-lines). On a parallel line, a new entry is `D-new-<slug>.md`, its
+Numbers are given on landing (D-001, R6). On a parallel line, a new entry is `D-new-<slug>.md`, its
 identifier `D-new-<slug>`; a new revision of an entry already on `master` is `R-new-<word>`, anchored
 `<a id="r-new-<word>"></a>`, the word unique in the tree; a slug or a word is lowercase ASCII letters, digits and
 `-`. `cargo xtask adr land` numbers them on the rebased line, before it lands: entries after the last on `master`,
