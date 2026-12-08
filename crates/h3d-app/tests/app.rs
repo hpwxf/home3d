@@ -4386,10 +4386,10 @@ fn split_and_merge_wait_for_a_wall_or_a_room_selected() {
     // A room: both.
     select_room(&mut harness, "Living room");
     assert!(!greyed(&harness, "Split") && !greyed(&harness, "Merge with…"));
-    // A wall: Split alone, which then cuts that wall and no other.
+    // A wall: both; Split then cuts that wall and no other.
     harness.state_mut().select(Some(ground_wall(2)));
     harness.run();
-    assert!(!greyed(&harness, "Split") && greyed(&harness, "Merge with…"));
+    assert!(!greyed(&harness, "Split") && !greyed(&harness, "Merge with…"));
     harness.get_by_label("Split").click();
     harness.run();
     let walls = ground_walls(&harness).len();
@@ -4435,7 +4435,7 @@ fn the_status_bar_says_what_the_tool_does() {
     harness.get_by_label_contains("select a wall or a room to Split it");
     harness.state_mut().select(Some(ground_wall(2)));
     harness.run();
-    harness.get_by_label_contains("Split acts on the wall selected");
+    harness.get_by_label_contains("Split and Merge with… act on the wall selected");
     harness.get_by_label("Split").click();
     harness.run();
     harness.get_by_label_contains("Split: tap the selected wall where to cut it");
@@ -4970,4 +4970,37 @@ fn an_object_pushed_against_a_wall_stands_on_its_face() {
     let object = ground_object(&harness, table().id);
     assert!((object.position.x - 0.925).abs() < 1e-9, "{object:?}");
     assert_eq!(object.position.z, 0.4);
+}
+
+#[test]
+fn merge_with_joins_a_wall_in_line() {
+    let mut harness = editing_the_sample();
+    // The north wall, from (9, 7) to (0, 7), cut at x = 4, then its two parts merged again.
+    let north = ground_wall(2);
+    harness.state_mut().select(Some(north));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [4.0, 7.0]);
+    let walls = ground_walls(&harness).len();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    harness.get_by_label_contains("tap a wall in line with the selected one");
+    // The south wall, parallel and far: refused, saying why, the tool kept.
+    tap_model(&mut harness, [4.5, 0.0]);
+    harness.get_by_label_contains("must be in line and end to end");
+    assert_eq!(ground_walls(&harness).len(), walls);
+    tap_model(&mut harness, [2.0, 7.0]);
+    let after = ground_walls(&harness);
+    assert_eq!(after.len(), walls - 1);
+    let merged = after.iter().find(|wall| wall.id == north).unwrap();
+    assert!(
+        merged.end.distance(glam::DVec2::new(0.0, 7.0)) < 1e-9,
+        "{merged:?}"
+    );
+    assert!(chosen_tool(&harness, "Select"));
+    // One undo: the two parts again.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), walls);
 }

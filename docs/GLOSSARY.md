@@ -80,7 +80,7 @@ translation always gives the same word. A new term goes here when an entry first
 | views, divider | vues, séparateur | the 3D view and the plan, shown alone or both; the bar between both, dragged to share the room (D-new-menus) |
 | menu bar, settings window | barre de menus, fenêtre des réglages | the menus over the views (File, Edit, View, Level); the modal window holding what holds across projects (D-new-menus) |
 | hidden (element) | masqué (élément) | marked by the user to be drawn in no 3D view, and greyed or not drawn in the plan as set (D-005) |
-| cut, merge; the Split tool | couper, fusionner ; l'outil Split | the wall selected cut in two where tapped, the room selected cut along a line from edge to edge (the Split tool); a room touching the one selected merged into it (Merge with…), D-new-editing |
+| cut, merge; the Split tool | couper, fusionner ; l'outil Split | the wall selected cut in two where tapped, the room selected cut along a line from edge to edge (the Split tool); a room touching the one selected merged into it, or a wall in line with the one selected, end to end (Merge with…), D-new-editing |
 | handle | poignée | a part of the selection a drag moves or turns: a wall's end, a polygon's corner, an object's turning handle (D-new-editing) |
 | snapping, reach | magnétisme, portée | a point drawn or dragged put on a nearby target (an end, a face, a step of angle or length); how far it looks (D-new-editing) |
 | keep (a project), export | conserver, exporter | a browser holding a project itself, after every edit; the bundle written as a file the user takes elsewhere, a download into Files on the iPad (D-002) |

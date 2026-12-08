@@ -76,7 +76,8 @@ impl Default for Editing {
 pub(super) enum Tool {
     /// A drag moves what it starts on; a tap selects.
     Select,
-    /// With a room selected, a tap on a room touching it merges that one in (lot 4r).
+    /// With a room selected, a tap on a room touching it merges that one in (lot 4r); with a wall, a tap on a wall in
+    /// line with it, end to end (lot 4x).
     Merge,
     /// Each tap ends a wall and starts the next.
     Wall,
@@ -487,20 +488,14 @@ impl App {
         let selecting = [
             (Tool::Select, "Select", true),
             (Tool::Split, "Split", cuttable.is_some()),
-            (Tool::Merge, "Merge with…", cuttable == Some(Cuttable::Room)),
+            (Tool::Merge, "Merge with…", cuttable.is_some()),
         ];
         for line in lines(ui, &SELECTING, room, 0.0) {
             row(ui, |ui| {
                 for &(tool, name, enabled) in &selecting[line] {
                     let response = self.tool_button(ui, tool, name, enabled);
-                    match tool {
-                        Tool::Split => {
-                            response.on_disabled_hover_text("Select a wall or a room first");
-                        }
-                        Tool::Merge => {
-                            response.on_disabled_hover_text("Select a room first");
-                        }
-                        _ => {}
+                    if tool != Tool::Select {
+                        response.on_disabled_hover_text("Select a wall or a room first");
                     }
                 }
             });
@@ -551,8 +546,7 @@ impl App {
     /// drawn ends when its room is no longer the selection.
     pub(super) fn keep_tool_fitting(&mut self) {
         let fits = match self.editing.tool {
-            Tool::Split => self.cuttable().is_some(),
-            Tool::Merge => self.cuttable() == Some(Cuttable::Room),
+            Tool::Split | Tool::Merge => self.cuttable().is_some(),
             _ => true,
         };
         if !fits {
@@ -683,7 +677,7 @@ impl App {
                 return true;
             }
             Tool::Merge => {
-                self.merge_tap(point, ctx);
+                self.merge_tap(point, reach, ctx);
                 return true;
             }
             Tool::Wall => {}

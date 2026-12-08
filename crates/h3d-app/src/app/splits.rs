@@ -1,6 +1,6 @@
-//! Walls and rooms cut, rooms merged (lots 4p and 4r, journal/D-new-editing): with a wall or a room selected, the Split
-//! tool cuts that wall where tapped, or that room along a line drawn from its outline to its outline; with a room
-//! selected, the Merge with… tool merges into it the room tapped next, touching it.
+//! Walls and rooms cut and merged (lots 4p, 4r and 4x, journal/D-new-editing): with a wall or a room selected, the
+//! Split tool cuts that wall where tapped, or that room along a line drawn from its outline to its outline; the Merge
+//! with… tool merges into it the room tapped next, touching it, or the wall, in line with it, end to end.
 
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
@@ -50,15 +50,15 @@ impl Splits {
 /// What the selection is to the Split and Merge with… tools: a wall or a room of the level shown, not hidden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Cuttable {
-    /// A wall: Split cuts it.
+    /// A wall: Split cuts it, Merge with… merges another in line with it.
     Wall,
     /// A room: Split cuts it, Merge with… merges another into it.
     Room,
 }
 
 impl App {
-    /// The selection, if the Split tool can cut it (a wall or a room of the level shown, on a layer the plan shows,
-    /// not hidden); Merge with… merges a room alone.
+    /// The selection, if the Split and Merge with… tools act on it: a wall or a room of the level shown, on a layer
+    /// the plan shows, not hidden.
     pub(super) fn cuttable(&self) -> Option<Cuttable> {
         let (Some(opened), Some(id)) = (&self.opened, self.shown_selection()) else {
             return None;
@@ -224,8 +224,9 @@ impl App {
         }
     }
 
-    /// A tap at `point` with the Merge with… tool: the room under it, shown, merged into the room selected.
-    pub(super) fn merge_tap(&mut self, point: DVec2, ctx: &egui::Context) {
+    /// A tap at `point` with the Merge with… tool: the room under it, shown, merged into the room selected; or the
+    /// wall under it, within `reach`, into the wall selected.
+    pub(super) fn merge_tap(&mut self, point: DVec2, reach: f64, ctx: &egui::Context) {
         let (Some(opened), Some(keep)) = (&self.opened, self.selected) else {
             return;
         };
@@ -234,6 +235,26 @@ impl App {
         };
         let shown = opened.shown();
         let hidden = shown.hidden_ids();
+        if shown.wall(keep).is_some() {
+            let other = shown
+                .walls
+                .iter()
+                .filter(|wall| wall.id != keep && !hidden.contains(&wall.id))
+                .filter_map(|wall| {
+                    let along = (point - wall.start).dot(wall.direction());
+                    let off = (point - wall.start - wall.direction() * along).length();
+                    let inside = (0.0..=wall.length().in_metres()).contains(&along)
+                        && off <= wall.thickness.in_metres() / 2.0 + reach;
+                    inside.then_some((off, wall.id))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, id)| id);
+            match other {
+                Some(other) => self.apply_split(&Edit::MergeWalls { level, keep, other }, ctx),
+                None => self.error = Some("no other wall there".to_owned()),
+            }
+            return;
+        }
         let other = shown
             .rooms
             .iter()

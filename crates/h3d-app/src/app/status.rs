@@ -101,7 +101,9 @@ impl App {
                 let base = "Select: tap an element to select it; drag a wall, an opening, an object or a handle to \
                     move it";
                 match cuttable {
-                    Some(Cuttable::Wall) => format!("{base}; Split acts on the wall selected"),
+                    Some(Cuttable::Wall) => {
+                        format!("{base}; Split and Merge with… act on the wall selected")
+                    }
                     Some(Cuttable::Room) => {
                         format!("{base}; Split and Merge with… act on the room selected")
                     }
@@ -120,6 +122,9 @@ impl App {
                     .to_owned(),
                 _ => "Split: tap the room's edge where the cut begins; Select or Escape to stop".to_owned(),
             },
+            Tool::Merge if cuttable == Some(Cuttable::Wall) => "Merge with…: tap a wall in line with the selected one, \
+                end to end, to merge it in; Select or Escape to stop"
+                .to_owned(),
             Tool::Merge => "Merge with…: tap a room touching the selected one to merge it in; Select or Escape to \
                 stop"
                 .to_owned(),

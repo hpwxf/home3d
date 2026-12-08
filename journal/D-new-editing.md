@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-09 (last revision, [R11](#r11)) |
+| **Date** | 2026-12-09 (last revision, [R12](#r12)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x ([R12](#r12)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -232,7 +232,7 @@ What editing must handle:
   outline from three corners on, on the last ends it, as Escape does; Backspace takes back a corner; an outline
   whose sides cross is refused and kept, to be corrected. The Floor tool drags the floor's corners ([R6](#r6)).
 * **The Split and Merge with… tools act on the selection** ([R8](#r8), [R9](#r9)), greyed until it is one they act
-  on (a wall or a room of the level shown, not hidden, for Split; a room for Merge with…). With a wall selected, a tap
+  on (a wall or a room of the level shown, not hidden; for Merge with… too since [R12](#r12)). With a wall selected, a tap
   on it (within the tap's reach of its faces) cuts it there, to the centimetre along it, away from its ends: the wall
   keeps its identifier from its start to the cut, a new wall runs on to its end, each with the openings it holds, a
   dimension's end bound to it with the part it lies on, its hidden mark on both; a cut through an opening is refused.
@@ -245,7 +245,11 @@ What editing must handle:
   lengths overlap, joins them, a hole no wider than that (where the wall turns between them) is filled, and the floor
   then runs under the wall, which stays, its footprint counted in the room's area ([R10](#r10)); what lies in a strip
   (another room, no wall at all) is not looked at. A wider hole is refused. A seam's corner one room has and the other
-  lacks is put in both. Either tool goes back to Select once it has cut or merged, when
+  lacks is put in both. With a wall selected ([R12](#r12)), a tap on another wall shown merges it in: in line within a
+  degree and a centimetre, end to end within a centimetre, of one thickness within a millimetre, or refused saying
+  which; one wall from the far end of each, the first's identifier kept, its heights at those ends; the openings of
+  both where they are in plan, the other's turned when it ran the other way; a dimension's end bound to the other
+  bound to it. Either tool goes back to Select once it has cut or merged, when
   the selection no longer fits it, or on Escape (a cut under way ended first); a refused tap keeps it, saying why.
 * **Furniture** ([R11](#r11)): with Select, a drag on an object moves it in plan, its height kept, a side of its box
   within the tap's reach of a wall's face, parallel within a degree and facing it, standing on that face (along each
@@ -425,3 +429,8 @@ and two rooms a wall kept apart never merged (a reserve of 4p's review).
 
 Lot 4j: furniture moved standing against a wall's face, turned by a handle by 15°, its angle and height typed, its
 copy beside it.
+
+<a id="r12"></a>
+### R12 — 2026-12-09
+
+Lot 4x, at the user's request: Merge with… on a wall, the inverse of Split's cut (`Edit::MergeWalls`).

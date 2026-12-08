@@ -486,7 +486,7 @@ fn overlapping(level: &Level) -> Option<(usize, usize)> {
 
 /// An opening moved onto a wall running the other way: its outline mirrored along the wall, its leaf's hinges and
 /// side the same in plan. Its position, given as the plan place of its old origin, becomes that of its new one.
-fn turn(opening: &mut crate::model::Opening) {
+pub(crate) fn turn(opening: &mut crate::model::Opening) {
     let Some((low, high)) = opening.outline.bounds() else {
         return;
     };
