@@ -32,6 +32,7 @@ pub(super) fn meshes(
                 element: Some(object.id),
                 surface: Surface::Mesh,
                 colour: piece.colour,
+                material: piece.material,
                 mesh: moved(piece.mesh, place, normal),
             }));
             continue;
@@ -43,6 +44,7 @@ pub(super) fn meshes(
                 element: Some(object.id),
                 surface: Surface::Mesh,
                 colour: None,
+                material: None,
                 mesh,
             });
         }
@@ -64,6 +66,7 @@ pub(super) fn meshes(
             element: Some(opening.id),
             surface: Surface::Mesh,
             colour: piece.colour,
+            material: piece.material,
             mesh: moved(piece.mesh, place, normal),
         }));
     }
@@ -77,6 +80,7 @@ pub(super) fn meshes(
             element: Some(window.id),
             surface: Surface::Mesh,
             colour: piece.colour,
+            material: piece.material,
             mesh: moved(piece.mesh, |p| p + lift, |n| n),
         }));
     }

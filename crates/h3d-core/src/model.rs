@@ -36,8 +36,43 @@ pub struct Material {
     pub id: Id,
     /// Its name, as LH3D's library gives it ("Matte paint/9001 cream").
     pub name: String,
-    /// Its colour, its alpha the opacity: below 1, the surface is seen through (glass).
+    /// Its colour, its alpha the opacity: below 1, the surface is seen through (glass). With a texture, its overall
+    /// colour, the texture's tint times its picture's mean, for what draws it untextured.
     pub colour: Colour,
+    /// Its texture, if any (journal/D-005, R6); absent from bundles written before textures.
+    #[serde(default)]
+    pub texture: Option<MaterialTexture>,
+}
+
+/// A material's texture: a picture repeated over a surface (journal/D-005, R6).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MaterialTexture {
+    /// The picture, a path in the bundle (`textures/…`).
+    pub image: String,
+    /// What the picture is multiplied by, linear, its alpha the opacity.
+    pub tint: Colour,
+    /// The size one copy of the picture covers on a surface the core derives (a wall, a slab, a roof), before
+    /// [`MaterialTexture::transform`], metres: `x` across the picture, `y` down it. A mesh's own texture
+    /// coordinates ignore it.
+    pub size: DVec2,
+    /// What turns a surface's coordinates (a derived face's divided by `size`, a mesh's own) into the picture's: two
+    /// rows, `u' = a·u + b·v + c` (LH3D's `user_values`, its texture scale about the picture's middle). The identity
+    /// in bundles written before it.
+    #[serde(default = "MaterialTexture::identity")]
+    pub transform: [[f64; 3]; 2],
+    /// Whether the picture's clear pixels (alpha below one half) are cut out of the surface rather than blended:
+    /// leaves, a car's outline (LH3D's `alpha_test`).
+    #[serde(default)]
+    pub cut_out: bool,
+}
+
+impl MaterialTexture {
+    /// The transform that leaves coordinates as they are.
+    pub const IDENTITY: [[f64; 3]; 2] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+
+    fn identity() -> [[f64; 3]; 2] {
+        Self::IDENTITY
+    }
 }
 
 /// A colour in linear RGB, as light adds up, with its opacity; each channel from 0 to 1. A front end encodes it for
@@ -547,6 +582,11 @@ impl Project {
                     material.id,
                     "a material's colour and opacity must lie within [0, 1]",
                 ));
+            }
+            if let Some(texture) = &material.texture
+                && !(texture.size.is_finite() && texture.size.min_element() > 0.0)
+            {
+                issues.push(issue(material.id, "a texture must cover a size"));
             }
         }
         for storey in &self.storeys {

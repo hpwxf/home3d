@@ -2,9 +2,10 @@
 //! picture shows smaller than its pixels, an underlay at small zoom, without the shimmer of skipped pixels. No
 //! compute shader: WebGL2 has none.
 //!
-//! The levels are premultiplied by alpha, as egui's renderer blends them, and averaged in the picture's own
-//! sRGB-encoded values, as egui's filtering mixes them in its plain `Rgba8Unorm` texture: a texture sampled as sRGB
-//! (`*Srgb` formats) would want its levels averaged in linear light instead.
+//! For underlays ([`chain`]), the levels are premultiplied by alpha, as egui's renderer blends them, and averaged in
+//! the picture's own sRGB-encoded values, as egui's filtering mixes them in its plain `Rgba8Unorm` texture. For the
+//! 3D view's textures ([`chain_linear`], journal/D-008, R9), sampled as sRGB (`Rgba8UnormSrgb`) and blended with
+//! straight alpha, the levels keep straight alpha and are averaged in linear light, as the GPU filters them.
 
 use image::RgbaImage;
 
@@ -24,6 +25,69 @@ pub(crate) fn chain(mut picture: RgbaImage) -> Vec<RgbaImage> {
         && (last.width() > 1 || last.height() > 1)
     {
         levels.push(halved(last));
+    }
+    levels
+}
+
+/// The picture and its mip levels, as [`chain`] sizes them, averaged in linear light with straight alpha: each
+/// pixel's colour the alpha-weighted mean of the linear colours under it, encoded back to sRGB.
+pub(crate) fn chain_linear(picture: RgbaImage) -> Vec<RgbaImage> {
+    let decode: Vec<f32> = (0..=255_u8)
+        .map(|c| {
+            let c = f32::from(c) / 255.0;
+            if c <= 0.040_45 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+        .collect();
+    let encode = |linear: f32| {
+        let c = linear.clamp(0.0, 1.0);
+        let c = if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        };
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a channel within [0, 255] once clamped and scaled"
+        )]
+        let byte = (c * 255.0).round() as u8;
+        byte
+    };
+    let mut levels = vec![picture];
+    while let Some(last) = levels.last()
+        && (last.width() > 1 || last.height() > 1)
+    {
+        let (width, height) = last.dimensions();
+        let (half_width, half_height) = ((width / 2).max(1), (height / 2).max(1));
+        let next = RgbaImage::from_fn(half_width, half_height, |x, y| {
+            let (x0, x1) = (x * width / half_width, (x + 1) * width / half_width);
+            let (y0, y1) = (y * height / half_height, (y + 1) * height / half_height);
+            let (mut colour, mut alpha, mut count) = ([0.0_f32; 3], 0.0_f32, 0.0_f32);
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let [r, g, b, a] = last.get_pixel(sx, sy).0;
+                    let weight = f32::from(a) / 255.0;
+                    for (sum, c) in colour.iter_mut().zip([r, g, b]) {
+                        *sum += decode[usize::from(c)] * weight;
+                    }
+                    alpha += weight;
+                    count += 1.0;
+                }
+            }
+            let [r, g, b] = colour.map(|sum| if alpha > 0.0 { encode(sum / alpha) } else { 0 });
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a mean opacity within [0, 255]"
+            )]
+            let a = (alpha / count * 255.0).round() as u8;
+            image::Rgba([r, g, b, a])
+        });
+        levels.push(next);
     }
     levels
 }
@@ -115,6 +179,34 @@ mod tests {
         // An odd side's end: its last pixel the mean of three.
         let three = RgbaImage::from_fn(3, 1, |x, _| Rgba([[0, 30, 90][x as usize], 0, 0, 255]));
         assert_eq!(chain(three)[1].get_pixel(0, 0), &Rgba([40, 0, 0, 255]));
+    }
+
+    #[test]
+    fn a_texture_s_levels_average_light() {
+        // Black and white: half the light, sRGB-encoded 188, where averaging the encoded values gives 128.
+        let checker = RgbaImage::from_fn(2, 2, |x, y| {
+            if (x + y) % 2 == 0 {
+                Rgba([0, 0, 0, 255])
+            } else {
+                Rgba([255, 255, 255, 255])
+            }
+        });
+        assert_eq!(
+            super::chain_linear(checker)[1].get_pixel(0, 0),
+            &Rgba([188, 188, 188, 255])
+        );
+        // Straight alpha: a clear pixel lends no colour, the opaque one keeps its own.
+        let edge = RgbaImage::from_fn(2, 1, |x, _| {
+            if x == 0 {
+                Rgba([255, 0, 0, 255])
+            } else {
+                Rgba([0, 0, 255, 0])
+            }
+        });
+        assert_eq!(
+            super::chain_linear(edge)[1].get_pixel(0, 0),
+            &Rgba([255, 0, 0, 128])
+        );
     }
 
     #[test]

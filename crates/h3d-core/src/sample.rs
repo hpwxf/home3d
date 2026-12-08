@@ -279,6 +279,7 @@ pub fn house() -> Project {
         id: ids.next(),
         name: name.to_owned(),
         colour: Colour::linear(colour),
+        texture: None,
     };
     let render = material(&mut ids, "Sample/Cream render", [0.80, 0.72, 0.55, 1.0]);
     let paint = material(&mut ids, "Sample/White paint", [0.85, 0.85, 0.82, 1.0]);

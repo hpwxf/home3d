@@ -1,6 +1,6 @@
 //! Meshes read from glTF binary files (`.glb`, journal/D-003, D-008): the importer's and our library's.
 
-use glam::{DMat3, DMat4, DVec3, Mat4};
+use glam::{DMat3, DMat4, DVec2, DVec3, Mat4};
 
 use super::mesh::Mesh;
 
@@ -9,6 +9,8 @@ use super::mesh::Mesh;
 pub(crate) struct Piece {
     pub(crate) mesh: Mesh,
     pub(crate) colour: Option<crate::model::Colour>,
+    /// The model's material the piece's glTF material names (its name an identifier), if any.
+    pub(crate) material: Option<crate::id::Id>,
 }
 
 /// The pieces of a `.glb`, every node of its default scene (or its first) carried by its transform; `None` when the
@@ -80,6 +82,16 @@ pub(crate) fn read(bytes: &[u8]) -> Option<Vec<Piece>> {
             if normals.len() != positions.len() {
                 continue;
             }
+            let uvs: Vec<DVec2> = match reader.read_tex_coords(0) {
+                Some(uvs) => uvs
+                    .into_f32()
+                    .map(|[u, v]| DVec2::new(f64::from(u), f64::from(v)))
+                    .collect(),
+                None => Vec::new(),
+            };
+            if !uvs.is_empty() && uvs.len() != positions.len() {
+                continue;
+            }
             // glTF's default material, for a primitive without one, is no colour of the file's.
             let material = primitive.material();
             // glTF draws a material opaque, its alpha ignored, unless it says it blends.
@@ -97,8 +109,10 @@ pub(crate) fn read(bytes: &[u8]) -> Option<Vec<Piece>> {
                     positions,
                     normals,
                     indices,
+                    uvs,
                 },
                 colour,
+                material: material.name().and_then(|name| name.parse().ok()),
             });
         }
     }

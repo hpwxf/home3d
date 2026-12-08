@@ -1,5 +1,5 @@
 //! The project bundle, `.h3d` (journal/D-003): a zip holding `model.json` (the model, versioned, readable),
-//! `images/` (underlays, photos) and `meshes/` (glTF binary).
+//! `images/` (underlays, photos), `meshes/` (glTF binary) and `textures/` (materials' pictures).
 //!
 //! It works on bytes, not files, so the browser build reads and writes it too (journal/D-002). The same project
 //! always gives the same bytes: entries are sorted, dated and permissioned identically, and the JSON is
@@ -24,14 +24,14 @@ pub const EXTENSION: &str = "h3d";
 const MODEL: &str = "model.json";
 const FORMAT: &str = "home3d";
 /// The only directories a bundle may hold files in.
-const DIRECTORIES: [&str; 2] = ["images/", "meshes/"];
+const DIRECTORIES: [&str; 3] = ["images/", "meshes/", "textures/"];
 
 /// A project and the files it refers to.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Bundle {
     /// The model.
     pub project: Project,
-    /// The other files, by their path in the bundle (`images/…`, `meshes/…`).
+    /// The other files, by their path in the bundle (`images/…`, `meshes/…`, `textures/…`).
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
@@ -66,7 +66,7 @@ pub enum BundleError {
         "written by an older home3d (schema {0}, this one reads {SCHEMA_VERSION}): import its LH3D project again"
     )]
     OlderVersion(u32),
-    /// A file sits outside `images/` and `meshes/`, or its path is not plain.
+    /// A file sits outside `images/`, `meshes/` and `textures/`, or its path is not plain.
     #[error("unexpected file in the bundle: {0}")]
     BadPath(String),
     /// The model refers to a file the bundle does not hold.
@@ -78,7 +78,7 @@ impl Bundle {
     /// The bundle as zip bytes.
     ///
     /// # Errors
-    /// A file outside `images/` and `meshes/`, or a file the model refers to and the bundle lacks.
+    /// A file outside `images/`, `meshes/` and `textures/`, or a file the model refers to and the bundle lacks.
     pub fn write(&self) -> Result<Vec<u8>, BundleError> {
         self.check_files()?;
         let document = Document {
@@ -188,29 +188,36 @@ fn in_bundle(asset: Option<&AssetRef>) -> Option<&str> {
 /// The bundle files the model refers to: underlay images and meshes (objects', doors' and windows', roof
 /// windows').
 fn referenced_files(project: &Project) -> Vec<&str> {
-    project
-        .levels()
-        .flat_map(|level| {
-            let objects = level
-                .objects
-                .iter()
-                .filter_map(move |object| in_bundle(object.asset.as_ref()));
-            let fillings = level
-                .openings
-                .iter()
-                .filter_map(move |opening| in_bundle(opening.filling.asset.as_ref()));
-            let roof_windows = level
-                .roofs
-                .iter()
-                .flat_map(|roof| &roof.windows)
-                .filter_map(|window| in_bundle(window.asset.as_ref()));
-            let images = level
-                .underlays
-                .iter()
-                .map(|underlay| underlay.image.as_str());
-            objects.chain(fillings).chain(roof_windows).chain(images)
-        })
+    let textures = project
+        .materials
+        .iter()
+        .filter_map(|material| material.texture.as_ref())
+        .map(|texture| texture.image.as_str());
+    textures
+        .chain(project.levels().flat_map(level_files))
         .collect()
+}
+
+/// The bundle files a level refers to: its underlays' pictures and its meshes.
+fn level_files(level: &crate::model::Level) -> impl Iterator<Item = &str> {
+    let objects = level
+        .objects
+        .iter()
+        .filter_map(|object| in_bundle(object.asset.as_ref()));
+    let fillings = level
+        .openings
+        .iter()
+        .filter_map(|opening| in_bundle(opening.filling.asset.as_ref()));
+    let roof_windows = level
+        .roofs
+        .iter()
+        .flat_map(|roof| &roof.windows)
+        .filter_map(|window| in_bundle(window.asset.as_ref()));
+    let images = level
+        .underlays
+        .iter()
+        .map(|underlay| underlay.image.as_str());
+    objects.chain(fillings).chain(roof_windows).chain(images)
 }
 
 #[cfg(test)]
@@ -286,6 +293,29 @@ mod tests {
         });
         assert!(
             matches!(bundle.write(), Err(BundleError::MissingFile(path)) if path == "meshes/skylight.glb")
+        );
+    }
+
+    #[test]
+    fn a_material_s_texture_must_be_there() {
+        let mut bundle = sample_bundle();
+        bundle.project.materials[0].texture = Some(crate::model::MaterialTexture {
+            image: "textures/bricks.png".to_owned(),
+            tint: crate::model::Colour::linear([1.0; 4]),
+            size: glam::DVec2::new(0.5, 0.25),
+            transform: crate::model::MaterialTexture::IDENTITY,
+            cut_out: false,
+        });
+        assert!(
+            matches!(bundle.write(), Err(BundleError::MissingFile(path)) if path == "textures/bricks.png")
+        );
+        bundle
+            .files
+            .insert("textures/bricks.png".to_owned(), b"bricks".to_vec());
+        let read = Bundle::read(&bundle.write().unwrap()).unwrap();
+        assert_eq!(
+            read.project.materials[0].texture,
+            bundle.project.materials[0].texture
         );
     }
 

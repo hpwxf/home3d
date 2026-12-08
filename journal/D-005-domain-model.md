@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-08 (last revision, [R5](#r5)) |
+| **Date** | 2026-12-08 (last revision, [R6](#r6)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
 
 ## 1. Context
@@ -78,10 +78,13 @@ GUIDs.
 * **Identifiers**: `Id`, 128 bits, written as a UUID; the importer keeps LH3D's GUIDs, so re-importing finds the same
   elements.
 * **Materials** ([R4](#r4)): the project holds a table of materials, each an identifier (LH3D's datablock GUID, so
-  a re-import finds the same), a name and a colour (linear RGBA, its alpha the opacity, below 1 for glass). An
-  element names the materials of its surfaces: a wall its left and right faces, its top and its ends; a room its
-  floor; a floor slab its top, its edge and its underside; each imported roof face its own. A mesh's parts carry
-  their colours in their `.glb`. A material named and not in the table draws in the front end's palette.
+  a re-import finds the same), a name, a colour (linear RGBA, its alpha the opacity, below 1 for glass), and possibly
+  a texture ([R6](#r6)): a picture of the bundle (`textures/…`), its tint, the size one copy covers on a derived
+  surface, a transform of the coordinates (LH3D's texture scale), and whether its clear pixels cut out. An element
+  names the materials of its surfaces: a wall its left and right faces, its top and its ends; a room its floor; a
+  floor slab its top, its edge and its underside; each imported roof face its own. A mesh's parts carry their colours
+  in their `.glb`, each glTF material named by the model material's identifier, which the core reads back for its
+  texture. A material named and not in the table draws in the front end's palette.
 * **Elements of a level**:
   * `Wall`: start and end points of its axis, thickness centred on the axis, top height at start and end (linear; a
     middle control point off that line is reported by the importer);
@@ -192,3 +195,16 @@ Lot 3j: roof windows, LH3D's openings in a roof (windows, solar panels, glazed b
 skipped by the importer. They belong to the imported roof: each keeps its outline, a polygon in space, and its
 filling's mesh baked in the level's frame, as the roof's faces are kept; the 3D view cuts the roof's faces under
 each and draws its mesh. Our roof generator (later) will make them parametric.
+
+<a id="r6"></a>
+### R6 — 2026-12-08
+
+Lot 3k: a material may have a texture (`MaterialTexture`): a picture of the bundle (`textures/…`, copied from the
+LH3D file's `Materials/textures/`), the tint it is multiplied by (LH3D's diffuse value), and the size one copy of it
+covers on a surface, metres (LH3D's `li3d_tilesize`; a square metre when the file gives none). The material's
+`colour` stays its overall colour, the tint times the picture's mean, for what draws it untextured (the plan, a
+view without its textures). Bundles of schema 2 read without textures (the field defaults to none); a re-import
+gives them. The schema stays 2: a bundle of this lot opened by an older home3d is refused for its `textures/`
+directory ("unexpected file") rather than as newer; reading bundles across versions is not a goal (roadmap). After
+review: LH3D's `user_values` (a transform of the coordinates, its texture scale about the picture's middle) and its
+`alpha_test` (cut-outs: cars, leaves) are kept too, the first having drawn LH3D's wall tiles five times too large.

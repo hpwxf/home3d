@@ -88,11 +88,11 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
     let project_node = child(document.root_element(), "Project").ok_or(Error::NoProject)?;
     let site_node =
         child(project_node, "Site").ok_or_else(|| Error::Unexpected("no Site".to_owned()))?;
-    let (materials, notes) = crate::materials::read(file);
+    let (materials, pictures, notes) = crate::materials::read(file);
     let mut importer = Importer {
         file,
         report: Report::default(),
-        files: BTreeMap::new(),
+        files: pictures,
         corners: Vec::new(),
         materials,
     };
@@ -415,9 +415,9 @@ impl Importer<'_> {
         )?;
         let asset = mesh.map(|mesh| {
             let path = format!("meshes/{id}.glb");
-            let colours = self.part_colours(node, &mesh);
+            let materials = self.part_materials(node, &mesh);
             self.files
-                .insert(path.clone(), crate::glb::write_coloured(&mesh, &colours));
+                .insert(path.clone(), crate::glb::write_coloured(&mesh, &materials));
             AssetRef::Bundle(path)
         });
         self.report.converted(if asset.is_some() {
@@ -709,9 +709,9 @@ impl Importer<'_> {
                     }
                 }
                 let path = format!("meshes/{id}.glb");
-                let colours = self.part_colours(item, &mesh);
+                let materials = self.part_materials(item, &mesh);
                 self.files
-                    .insert(path.clone(), crate::glb::write_coloured(&mesh, &colours));
+                    .insert(path.clone(), crate::glb::write_coloured(&mesh, &materials));
                 asset = Some(AssetRef::Bundle(path));
             }
         }
@@ -855,13 +855,13 @@ impl Importer<'_> {
             .then_some(id)
     }
 
-    /// The colours of an element's mesh's parts: the material its slot of the same index names, or the material
-    /// the part names itself, when the file holds it.
-    fn part_colours(
+    /// The materials of an element's mesh's parts: the one its slot of the same index names, or the one the part
+    /// names itself, when the file holds it.
+    fn part_materials(
         &self,
         node: Node<'_, '_>,
         mesh: &crate::ogre::Mesh,
-    ) -> Vec<Option<h3d_core::model::Colour>> {
+    ) -> Vec<Option<h3d_core::model::Material>> {
         mesh.parts
             .iter()
             .enumerate()
@@ -870,7 +870,7 @@ impl Importer<'_> {
                 self.slot(node, index)
                     .or(named)
                     .and_then(|id| self.materials.iter().find(|m| m.id == id))
-                    .map(|material| material.colour)
+                    .cloned()
             })
             .collect()
     }
@@ -985,9 +985,9 @@ impl Importer<'_> {
             }
         }
         let path = format!("meshes/{opening}.glb");
-        let colours = self.part_colours(item, &mesh);
+        let materials = self.part_materials(item, &mesh);
         self.files
-            .insert(path.clone(), crate::glb::write_coloured(&mesh, &colours));
+            .insert(path.clone(), crate::glb::write_coloured(&mesh, &materials));
         Ok(Some(AssetRef::Bundle(path)))
     }
 }
@@ -1192,6 +1192,7 @@ mod tests {
                 material: "{d0000000-0000-0000-0000-000000000000}".to_owned(),
                 positions: vec![[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, z1], [x0, y1, z1]],
                 normals: Some(vec![[0.0, -1.0, 0.0]; 4]),
+                uvs: None,
                 indices: vec![0, 1, 2, 0, 2, 3],
             }],
         };
@@ -1239,6 +1240,7 @@ mod tests {
                     [-0.6, 0.1, 1.2],
                 ],
                 normals: Some(vec![[0.0, 0.996_546, -0.083_045]; 4]),
+                uvs: None,
                 indices: vec![0, 2, 1, 0, 3, 2],
             }],
         };
@@ -1412,6 +1414,7 @@ mod tests {
                 [x0, 0.0, 2.1],
             ],
             normals: Some(vec![[0.0, -1.0, 0.0]; 4]),
+            uvs: None,
             indices: vec![0, 1, 2, 0, 2, 3],
         };
         // A frame and a pane, each naming a library material the slots override.
@@ -1498,6 +1501,41 @@ mod tests {
     }
 
     #[test]
+    fn a_material_s_picture_goes_into_the_bundle() {
+        // `Test/Plain.PNG` names `test/plain.png` whatever the case: copied once, under the file's own name; a
+        // picture the file lacks gives no texture.
+        let imported = crate::import(&fixture_with_materials()).expect("the fixture imports");
+        let project = &imported.bundle.project;
+        let material = |n: u128| {
+            project
+                .material(h3d_core::Id::from_u128(
+                    0x0000_0000_0000_4000_8000_0000_0000_a000 + n,
+                ))
+                .expect("the fixture's material")
+        };
+        let texture = material(1).texture.as_ref().expect("a texture");
+        assert_eq!(texture.image, "textures/test/plain.png");
+        assert!(
+            imported
+                .bundle
+                .files
+                .contains_key("textures/test/plain.png")
+        );
+        assert_eq!(material(2).texture, None);
+        let pictures = imported
+            .bundle
+            .files
+            .keys()
+            .filter(|path| path.starts_with("textures/"))
+            .count();
+        assert_eq!(pictures, 1);
+        assert!(
+            imported.bundle.write().is_ok(),
+            "the bundle holds every picture it names"
+        );
+    }
+
+    #[test]
     fn slabs_rooms_and_roof_faces_take_their_materials() {
         let imported = crate::import(&fixture_with_materials()).expect("the fixture imports");
         let project = &imported.bundle.project;
@@ -1572,6 +1610,14 @@ mod tests {
             "the frame in white paint, the pane in glass"
         );
         assert!(colours[1].is_some_and(h3d_core::model::Colour::is_see_through));
+        // Each part names its material, for its texture where it has one (journal/D-005, R6).
+        let named: Vec<_> = solids.of(door.id).map(|part| part.material).collect();
+        let id = |n: u128| {
+            Some(h3d_core::Id::from_u128(
+                0x0000_0000_0000_4000_8000_0000_0000_a000 + n,
+            ))
+        };
+        assert_eq!(named, [id(2), id(3)]);
     }
 
     /// The fixture's roof with a window in its south side: tilted by `pitch` about `x`, as LH3D places one, 1 m wide
@@ -1631,6 +1677,7 @@ mod tests {
                     [-0.5, 0.0, 0.8],
                 ],
                 normals: Some(vec![[0.0, -1.0, 0.0]; 4]),
+                uvs: Some(vec![[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]),
                 indices: vec![0, 1, 2, 0, 2, 3],
             }],
         };
@@ -1718,6 +1765,31 @@ mod tests {
             assert!(n.distance(normal) < 1e-5, "{n} against {normal}");
         }
         assert_eq!(imported.report.skipped.get("Opening (roof)"), None);
+    }
+
+    #[test]
+    fn a_mesh_keeps_its_uvs() {
+        // The roof window's pane, its picture's corners on its own: read back as they were, the move and tilt
+        // leaving them be.
+        let imported =
+            crate::import(&fixture_with_a_roof_window(-0.9)).expect("the fixture imports");
+        let level = imported
+            .bundle
+            .project
+            .levels()
+            .find(|level| !level.roofs.is_empty())
+            .expect("the roof's level");
+        let window = level.roofs[0].windows[0].id;
+        let solids = h3d_core::solid::level(
+            level,
+            h3d_core::Length::ZERO,
+            None,
+            &imported.bundle.files,
+            &[],
+        );
+        let pane = &solids.of(window).next().expect("the window's mesh").mesh;
+        let uvs: Vec<[f64; 2]> = pane.uvs.iter().map(glam::DVec2::to_array).collect();
+        assert_eq!(uvs, [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
     }
 
     #[test]

@@ -6,7 +6,10 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use h3d_core::model::{Colour, WallFace};
 use h3d_core::solid::{self, Solids, Surface};
+use std::collections::BTreeMap;
+
 use h3d_core::{Bundle, Id};
+use image::RgbaImage;
 
 /// One vertex as the scene's shader reads it: the core's `f64` metres as `f32`, converted once here.
 #[repr(C)]
@@ -14,9 +17,46 @@ use h3d_core::{Bundle, Id};
 pub(crate) struct Vertex {
     pub(crate) position: [f32; 3],
     pub(crate) normal: [f32; 3],
-    /// RGBA, 8 bits per channel, sRGB-encoded.
+    /// RGBA, 8 bits per channel, sRGB-encoded: the texture's tint where it is textured.
     pub(crate) colour: [u8; 4],
+    /// Texture coordinates, a copy of the picture one unit across.
+    pub(crate) uv: [f32; 2],
+    /// The layer of the scene's texture array it samples, or [`NO_TEXTURE`].
+    pub(crate) layer: u32,
 }
+
+/// The layer of a vertex that samples no texture.
+pub(crate) const NO_TEXTURE: u32 = u32::MAX;
+
+/// The bit of a vertex's layer that cuts the picture's clear pixels out (a texture's `cut_out`).
+pub(crate) const CUT_OUT: u32 = 1 << 31;
+
+/// The side of every layer of the scene's texture array, pixels (journal/D-008, R9).
+pub(crate) const LAYER_SIDE: u32 = 256;
+
+/// The most pictures the texture array holds: WebGL2 allows 256 layers, of which a few may pad it (see
+/// `render::array_layers`). Past them, materials draw in their colour.
+pub(crate) const MAX_PICTURES: usize = 250;
+
+/// What turns a surface's coordinates into a picture's (`MaterialTexture::transform`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Transform([[f64; 3]; 2]);
+
+impl Transform {
+    pub(crate) const IDENTITY: Self = Self(h3d_core::model::MaterialTexture::IDENTITY);
+
+    fn apply(self, uv: glam::DVec2) -> glam::DVec2 {
+        let [u, v] = self.0;
+        glam::DVec2::new(
+            u[0] * uv.x + u[1] * uv.y + u[2],
+            v[0] * uv.x + v[1] * uv.y + v[2],
+        )
+    }
+}
+
+/// The textures the scene's parts sample, by their material: each one's layer, its tile size (metres), its transform
+/// and whether it cuts out.
+type Layers = BTreeMap<Id, (u32, glam::DVec2, Transform, bool)>;
 
 /// The colour of a surface, sRGB: the front end's palette, as the plan's colours by layer (journal/D-007).
 fn colour(surface: Surface) -> [u8; 4] {
@@ -73,21 +113,56 @@ pub(crate) struct LevelMesh {
 }
 
 impl LevelMesh {
-    fn of(solids: &Solids) -> Self {
+    /// The level's parts packed, those of a textured material (`layers`, with `tints`) sampling its layer: a mesh's
+    /// own coordinates, a derived face's in metres divided by the tile size.
+    fn of(solids: &Solids, layers: &Layers, tints: &BTreeMap<Id, Colour>) -> Self {
         let mut mesh = Self::default();
         for part in &solids.parts {
             let first = u32::try_from(mesh.vertices.len())
                 .expect("a level holds fewer than 4 billion vertices");
-            let colour = part.colour.map_or_else(|| colour(part.surface), srgb);
+            // A mesh without coordinates has nothing to lay its texture with: its colour, then.
+            let texture = part
+                .material
+                .filter(|_| !part.mesh.uvs.is_empty())
+                .and_then(|id| Some((layers.get(&id)?, tints.get(&id)?)));
+            let (colour, layer, tile, transform) = match texture {
+                Some((&(layer, size, transform, cut_out), &tint)) => {
+                    let tile = if part.surface == Surface::Mesh {
+                        glam::DVec2::ONE
+                    } else {
+                        size
+                    };
+                    let layer = if cut_out { layer | CUT_OUT } else { layer };
+                    (srgb(tint), layer, tile, transform)
+                }
+                None => (
+                    part.colour.map_or_else(|| colour(part.surface), srgb),
+                    NO_TEXTURE,
+                    glam::DVec2::ONE,
+                    Transform::IDENTITY,
+                ),
+            };
             let see_through = part.colour.is_some_and(Colour::is_see_through);
-            mesh.vertices
-                .extend(part.mesh.positions.iter().zip(&part.mesh.normals).map(
-                    |(position, normal)| Vertex {
+            let uvs = part
+                .mesh
+                .uvs
+                .iter()
+                .copied()
+                .chain(std::iter::repeat(glam::DVec2::ZERO));
+            mesh.vertices.extend(
+                part.mesh
+                    .positions
+                    .iter()
+                    .zip(&part.mesh.normals)
+                    .zip(uvs)
+                    .map(|((position, normal), uv)| Vertex {
                         position: position.as_vec3().to_array(),
                         normal: normal.as_vec3().to_array(),
                         colour,
-                    },
-                ));
+                        uv: transform.apply(uv / tile).as_vec2().to_array(),
+                        layer,
+                    }),
+            );
             let indices = if see_through {
                 &mut mesh.see_through
             } else {
@@ -112,6 +187,8 @@ pub(crate) struct Scene {
     pub(crate) levels: Vec<LevelMesh>,
     /// The core's solids of every level, which a tap searches (journal/D-008).
     pub(crate) solids: Vec<Solids>,
+    /// The texture array's layers, each a picture and its mipmaps (journal/D-008, R9).
+    pub(crate) textures: Vec<Vec<RgbaImage>>,
     /// The corners of the box around every level, metres, or `None` for a project with nothing to show.
     pub(crate) bounds: Option<(Vec3, Vec3)>,
 }
@@ -120,6 +197,13 @@ impl Scene {
     /// The solids of every level of `bundle`'s project, derived by the core, meshes read from its files.
     pub(crate) fn of(bundle: &Bundle, generation: u64) -> Self {
         let all = solid::project(&bundle.project, &bundle.files);
+        let (textures, layers) = textures(bundle);
+        let tints: BTreeMap<Id, Colour> = bundle
+            .project
+            .materials
+            .iter()
+            .filter_map(|m| Some((m.id, m.texture.as_ref()?.tint)))
+            .collect();
         let bounds = all
             .iter()
             .filter_map(Solids::bounds)
@@ -127,8 +211,12 @@ impl Scene {
             .map(|(low, high)| (low.as_vec3(), high.as_vec3()));
         Self {
             generation,
-            levels: all.iter().map(LevelMesh::of).collect(),
+            levels: all
+                .iter()
+                .map(|solids| LevelMesh::of(solids, &layers, &tints))
+                .collect(),
             solids: all,
+            textures,
             bounds,
         }
     }
@@ -165,6 +253,8 @@ impl Scene {
                         position: position.as_vec3().to_array(),
                         normal: normal.as_vec3().to_array(),
                         colour: SELECTION,
+                        uv: [0.0; 2],
+                        layer: NO_TEXTURE,
                     },
                 ));
             mesh.see_through
@@ -183,6 +273,44 @@ impl Scene {
     }
 }
 
+/// The texture array's layers for `bundle`'s textured materials, one per picture, each resized to
+/// [`LAYER_SIDE`] square and given its mipmaps, [`MAX_PICTURES`] at most; and each material's layer, tile size,
+/// transform and cut-out. A picture missing, that does not decode, or past the most gives no layer: its materials
+/// draw in their colour.
+fn textures(bundle: &Bundle) -> (Vec<Vec<RgbaImage>>, Layers) {
+    let mut pictures: Vec<Vec<RgbaImage>> = Vec::new();
+    let mut by_image: BTreeMap<&str, Option<u32>> = BTreeMap::new();
+    let mut layers = Layers::new();
+    for material in &bundle.project.materials {
+        let Some(texture) = &material.texture else {
+            continue;
+        };
+        let layer = *by_image.entry(texture.image.as_str()).or_insert_with(|| {
+            if pictures.len() >= MAX_PICTURES {
+                return None;
+            }
+            let picture = image::load_from_memory(bundle.files.get(&texture.image)?).ok()?;
+            let square = picture
+                .resize_exact(
+                    LAYER_SIDE,
+                    LAYER_SIDE,
+                    image::imageops::FilterType::Triangle,
+                )
+                .to_rgba8();
+            pictures.push(crate::mipmaps::chain_linear(square));
+            u32::try_from(pictures.len() - 1).ok()
+        });
+        if let Some(layer) = layer {
+            let transform = Transform(texture.transform);
+            layers.insert(
+                material.id,
+                (layer, texture.size, transform, texture.cut_out),
+            );
+        }
+    }
+    (pictures, layers)
+}
+
 /// The levels the 3D view shows when `chosen` is the one chosen (journal/D-008): the site, then the storeys up to
 /// the chosen one; every level when `all` is asked, or when the site itself is chosen, the house seen whole from it.
 pub(crate) fn shown_levels(chosen: usize, levels: usize, all: bool) -> Vec<usize> {
@@ -196,6 +324,8 @@ pub(crate) fn shown_levels(chosen: usize, levels: usize, all: bool) -> Vec<usize
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use h3d_core::model::Colour;
 
     use super::{Scene, shown_levels};
@@ -241,7 +371,7 @@ mod tests {
                 .any(|v| v.colour == super::colour(car.surface))
         );
         car.colour = Some(Colour::linear([0.0, 1.0, 0.8, 1.0]));
-        let packed = super::LevelMesh::of(&solids[0]);
+        let packed = super::LevelMesh::of(&solids[0], &super::Layers::new(), &BTreeMap::new());
         assert!(
             packed
                 .vertices
@@ -254,7 +384,7 @@ mod tests {
     fn see_through_parts_are_drawn_apart() {
         let bundle = h3d_core::sample::bundle();
         let mut solids = h3d_core::solid::project(&bundle.project, &bundle.files);
-        let opaque = super::LevelMesh::of(&solids[1]);
+        let opaque = super::LevelMesh::of(&solids[1], &super::Layers::new(), &BTreeMap::new());
         assert!(
             opaque.see_through.is_empty(),
             "nothing of the sample is glass"
@@ -263,7 +393,7 @@ mod tests {
         let part = &mut solids[1].parts[0];
         let triangles = part.mesh.triangles();
         part.colour = Some(Colour::linear([0.5, 0.8, 0.9, 0.3]));
-        let packed = super::LevelMesh::of(&solids[1]);
+        let packed = super::LevelMesh::of(&solids[1], &super::Layers::new(), &BTreeMap::new());
         assert_eq!(packed.see_through.len() / 3, triangles);
         assert_eq!(
             packed.indices.len() / 3 + triangles,
@@ -301,6 +431,143 @@ mod tests {
                 .triangles(),
             0
         );
+    }
+
+    /// The sample, its render (the walls' outside) textured with a picture of four pixels tiling 0.5 by 0.25 m.
+    fn textured_sample() -> (h3d_core::Bundle, h3d_core::Id) {
+        let mut bundle = h3d_core::sample::bundle();
+        let picture = image::RgbaImage::from_fn(2, 2, |x, y| {
+            image::Rgba([
+                if x == 0 { 0 } else { 255 },
+                if y == 0 { 0 } else { 255 },
+                0,
+                255,
+            ])
+        });
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(picture)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        bundle.files.insert("textures/render.png".to_owned(), png);
+        let render = &mut bundle.project.materials[0];
+        render.texture = Some(h3d_core::model::MaterialTexture {
+            image: "textures/render.png".to_owned(),
+            tint: Colour::linear([0.5, 0.5, 0.5, 1.0]),
+            size: glam::DVec2::new(0.5, 0.25),
+            transform: h3d_core::model::MaterialTexture::IDENTITY,
+            cut_out: false,
+        });
+        let id = render.id;
+        (bundle, id)
+    }
+
+    #[test]
+    fn a_textured_material_s_parts_sample_its_layer() {
+        let (bundle, render) = textured_sample();
+        let scene = Scene::of(&bundle, 1);
+        // One layer, its whole chain, each level square.
+        assert_eq!(scene.textures.len(), 1);
+        let sizes: Vec<u32> = scene.textures[0]
+            .iter()
+            .map(image::RgbaImage::width)
+            .collect();
+        assert_eq!(sizes, [256, 128, 64, 32, 16, 8, 4, 2, 1]);
+        // A wall's outside in that material: its layer, its tint, its coordinates in tiles; the rest untextured.
+        let solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+        let level = &scene.levels[1];
+        let mut first = 0;
+        let mut checked = 0;
+        for part in &solids[1].parts {
+            let vertices = &level.vertices[first..first + part.mesh.positions.len()];
+            first += part.mesh.positions.len();
+            if part.material == Some(render) {
+                for (vertex, uv) in vertices.iter().zip(&part.mesh.uvs) {
+                    assert_eq!(vertex.layer, 0);
+                    assert_eq!(
+                        vertex.colour,
+                        super::srgb(Colour::linear([0.5, 0.5, 0.5, 1.0]))
+                    );
+                    let expected = [uv.x / 0.5, uv.y / 0.25];
+                    let got = vertex.uv.map(f64::from);
+                    assert!(
+                        (got[0] - expected[0]).abs() < 1e-4 && (got[1] - expected[1]).abs() < 1e-4
+                    );
+                }
+                checked += 1;
+            } else {
+                assert!(vertices.iter().all(|v| v.layer == super::NO_TEXTURE));
+            }
+        }
+        assert!(checked > 0, "the sample's walls are rendered");
+        // Without its picture, the material draws in its colour.
+        let mut bare = bundle.clone();
+        bare.files.remove("textures/render.png");
+        assert_eq!(Scene::of(&bare, 2).textures.len(), 0);
+    }
+
+    #[test]
+    fn a_texture_s_transform_and_cut_out_reach_the_vertices() {
+        let (mut bundle, render) = textured_sample();
+        let texture = bundle.project.materials[0].texture.as_mut().unwrap();
+        texture.transform = [[5.0, 0.0, -2.0], [0.0, 5.0, -2.0]];
+        texture.cut_out = true;
+        let scene = Scene::of(&bundle, 1);
+        let solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+        let mut first = 0;
+        for part in &solids[1].parts {
+            let vertices = &scene.levels[1].vertices[first..first + part.mesh.positions.len()];
+            first += part.mesh.positions.len();
+            if part.material != Some(render) {
+                continue;
+            }
+            for (vertex, uv) in vertices.iter().zip(&part.mesh.uvs) {
+                assert_eq!(vertex.layer, super::CUT_OUT);
+                let expected = [5.0 * uv.x / 0.5 - 2.0, 5.0 * uv.y / 0.25 - 2.0];
+                let got = vertex.uv.map(f64::from);
+                assert!((got[0] - expected[0]).abs() < 1e-3 && (got[1] - expected[1]).abs() < 1e-3);
+            }
+        }
+        // A mesh's own coordinates are the picture's, not divided by the tile; a mesh without any draws in its
+        // colour.
+        let mut solids = solids;
+        let layers: super::Layers = [(
+            render,
+            (
+                0,
+                glam::DVec2::new(0.5, 0.25),
+                super::Transform::IDENTITY,
+                false,
+            ),
+        )]
+        .into();
+        let tints: BTreeMap<_, _> = [(render, Colour::linear([1.0; 4]))].into();
+        let part = &mut solids[0].parts[0];
+        part.surface = h3d_core::solid::Surface::Mesh;
+        part.material = Some(render);
+        part.mesh.uvs = vec![glam::DVec2::new(0.25, 0.75); part.mesh.positions.len()];
+        let packed = super::LevelMesh::of(&solids[0], &layers, &tints);
+        assert_eq!(packed.vertices[0].uv, [0.25, 0.75]);
+        assert_eq!(packed.vertices[0].layer, 0);
+        solids[0].parts[0].mesh.uvs.clear();
+        let packed = super::LevelMesh::of(&solids[0], &layers, &tints);
+        assert_eq!(packed.vertices[0].layer, super::NO_TEXTURE);
+    }
+
+    #[test]
+    fn a_project_of_too_many_pictures_draws_the_rest_untextured() {
+        let (mut bundle, _) = textured_sample();
+        let picture = bundle.files["textures/render.png"].clone();
+        for n in 0..super::MAX_PICTURES + 3 {
+            let image = format!("textures/{n}.png");
+            bundle.files.insert(image.clone(), picture.clone());
+            let mut material = bundle.project.materials[0].clone();
+            material.id = h3d_core::Id::from_u128(0x7000 + n as u128);
+            material.texture.as_mut().unwrap().image = image;
+            bundle.project.materials.push(material);
+        }
+        let (layers, map) = super::textures(&bundle);
+        assert_eq!(layers.len(), super::MAX_PICTURES);
+        assert_eq!(map.len(), super::MAX_PICTURES);
     }
 
     #[test]

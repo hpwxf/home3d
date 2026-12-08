@@ -125,7 +125,17 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
   A datablock has its library name (`li3d_names`, quoted: `"Glass/Light_blue"`), a `diffuse` with its `value` (an
   RGB multiplier) and often a `texture` (a path under `Materials/textures/`, its case not always the file's), a
   `transparency` (`value`, and `mode`: `None`, `Transparent` or `Fade` for glass), `normal`, `roughness`,
-  `metalness`, and for walls a `li3d_tilesize` (the texture's size, metres).
+  `metalness`, and a `li3d_tilesize` (the size one copy of the texture covers, metres, `[width, height]`; on most
+  textured datablocks, not only walls'). The importer copies each texture into the bundle (`textures/…`), the
+  material's texture tinted by the diffuse value (lot 3k). `li3d_texscale` (`[sx, sy]`) and `user_values` go
+  together: `user_values` `"0"` and `"1"` are the rows `[a, b, _, c]` of the coordinates' transform, `u' = a·u + b·v
+  + c`, a scale of `1 / texscale` about the picture's middle (`c = -(s - 1) / 2`), the identity without a texture
+  scale; one copy of the picture then covers tile size × texture scale. `alpha_test` (`["greater_equal", 0.5,
+  false]`) cuts the picture's clear pixels out (cars, trees); `transparency.use_alpha_from_textures` goes with it on
+  trees.
+* Meshes (`.mesh`, Ogre's binary format) give their texture coordinates as a vertex element of semantic 7
+  (`VES_TEXTURE_COORDINATES`), two floats, the first set (index 0) the one read; a part's texture is its slot's
+  material's.
 * An element names its materials in its `materials` child, `_0`, `_1`…: a datablock's GUID, or a library name not
   in the file (`fx/9001_cream_matte_paint`). Read so far (lot 3f), some of it a guess to check against LH3D:
   * a `Wall` has ten slots: `_0`, `_1`, `_2`, `_3`, `_4` taken as its left face, right face, start, end and top (the
@@ -139,6 +149,13 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
     vertical faces of gables, taken as their outside (`_0`) and inside (`_1`), the others as edges (`_2`);
   * a piece of furniture's, a door's or a window's slot `_i` dresses its mesh's submesh `i`, whose own material
     names a library material (`BaseWhite`, or a GUID not in the file).
+
+## Wall panels
+
+* A `WallPanel` is a flat panel: its `materialContour` an outline (`x` along, `y` up, like an opening's), its
+  `thickness`, its `place` a whole quaternion, tilted onto a roof's slope for solar panels; `materials` `_0`, `_1`.
+  LH3D's solar panels are wall panels in a "Technical/Solar Panel" material, found under a `Window`'s products.
+  Skipped by the importer so far.
 
 ## Not yet understood
 

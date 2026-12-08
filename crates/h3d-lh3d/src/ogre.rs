@@ -19,6 +19,8 @@ const VERTEX_BUFFER_DATA: u16 = 0x5210;
 /// Vertex semantics and types this reader uses (Ogre's `VertexElementSemantic` and `VertexElementType`).
 const SEMANTIC_POSITION: u16 = 1;
 const SEMANTIC_NORMAL: u16 = 4;
+const SEMANTIC_TEXTURE_COORDINATES: u16 = 7;
+const TYPE_FLOAT2: u16 = 1;
 const TYPE_FLOAT3: u16 = 2;
 /// Ogre's `OT_TRIANGLE_LIST`, the default operation when a submesh states none.
 const OPERATION_TRIANGLE_LIST: u16 = 4;
@@ -39,6 +41,8 @@ pub struct Part {
     pub positions: Vec<[f32; 3]>,
     /// Vertex normals, when the mesh has them.
     pub normals: Option<Vec<[f32; 3]>>,
+    /// Texture coordinates (the first set), when the mesh has them: `u` across the picture, `v` down it.
+    pub uvs: Option<Vec<[f32; 2]>>,
     /// Three indices per triangle.
     pub indices: Vec<u32>,
 }
@@ -130,7 +134,12 @@ fn submesh(reader: &mut Reader<'_>, end: usize) -> Result<Option<Part>, MeshErro
     if shared || operation != OPERATION_TRIANGLE_LIST {
         return Ok(None);
     }
-    let Some((positions, normals)) = geometry else {
+    let Some(Geometry {
+        positions,
+        normals,
+        uvs,
+    }) = geometry
+    else {
         return Err(error(format!("submesh {material} has no geometry")));
     };
     if let Some(bad) = indices.iter().find(|&&i| i as usize >= positions.len()) {
@@ -143,11 +152,17 @@ fn submesh(reader: &mut Reader<'_>, end: usize) -> Result<Option<Part>, MeshErro
         material,
         positions,
         normals,
+        uvs,
         indices,
     }))
 }
 
-type Geometry = (Vec<[f32; 3]>, Option<Vec<[f32; 3]>>);
+/// A submesh's vertices: what this reader uses of them.
+struct Geometry {
+    positions: Vec<[f32; 3]>,
+    normals: Option<Vec<[f32; 3]>>,
+    uvs: Option<Vec<[f32; 2]>>,
+}
 
 /// A geometry chunk: its vertex count, declaration (where each attribute sits) and buffers.
 fn read_geometry(reader: &mut Reader<'_>, end: usize) -> Result<Geometry, MeshError> {
@@ -162,9 +177,17 @@ fn read_geometry(reader: &mut Reader<'_>, end: usize) -> Result<Geometry, MeshEr
                 while reader.at < chunk_end {
                     let (id, element_end) = reader.chunk()?;
                     if id == VERTEX_ELEMENT {
-                        let (source, kind, semantic, offset) =
-                            (reader.u16()?, reader.u16()?, reader.u16()?, reader.u16()?);
-                        elements.push((source, semantic, kind, offset));
+                        let (source, kind, semantic, offset, set) = (
+                            reader.u16()?,
+                            reader.u16()?,
+                            reader.u16()?,
+                            reader.u16()?,
+                            reader.u16()?,
+                        );
+                        // The first set of each attribute, texture coordinates coming in several.
+                        if set == 0 {
+                            elements.push((source, semantic, kind, offset));
+                        }
                     }
                     reader.at = element_end;
                 }
@@ -180,18 +203,25 @@ fn read_geometry(reader: &mut Reader<'_>, end: usize) -> Result<Geometry, MeshEr
         }
         reader.at = chunk_end;
     }
-    let attribute = |semantic: u16| -> Result<Option<Vec<[f32; 3]>>, MeshError> {
+    let attribute = |semantic: u16, floats: usize| -> Result<Option<Vec<[f32; 3]>>, MeshError> {
         let Some(&(source, _, kind, offset)) = elements.iter().find(|e| e.1 == semantic) else {
             return Ok(None);
         };
-        if kind != TYPE_FLOAT3 {
+        let expected = if floats == 2 {
+            TYPE_FLOAT2
+        } else {
+            TYPE_FLOAT3
+        };
+        if kind != expected {
             return Err(error(format!("semantic {semantic} of type {kind}")));
         }
         let (_, stride, data) = buffers
             .iter()
             .find(|b| b.0 == source)
             .ok_or_else(|| error(format!("no buffer {source}")))?;
-        if stride * count > data.len() {
+        // The last vertex's attribute must end within the buffer, and every attribute within its vertex.
+        let size = 4 * floats;
+        if offset as usize + size > *stride || stride * count > data.len() {
             return Err(error("vertex buffer too short"));
         }
         Ok(Some(
@@ -205,13 +235,22 @@ fn read_geometry(reader: &mut Reader<'_>, end: usize) -> Result<Geometry, MeshEr
                                 .unwrap_or_default(),
                         )
                     };
-                    [f(0), f(1), f(2)]
+                    [f(0), f(1), if floats == 3 { f(2) } else { 0.0 }]
                 })
                 .collect(),
         ))
     };
-    let positions = attribute(SEMANTIC_POSITION)?.ok_or_else(|| error("no positions"))?;
-    Ok((positions, attribute(SEMANTIC_NORMAL)?))
+    let positions = attribute(SEMANTIC_POSITION, 3)?.ok_or_else(|| error("no positions"))?;
+    // Texture coordinates of another type (packed halves, seen in no LH3D file so far) are left out, not refused.
+    let uvs = attribute(SEMANTIC_TEXTURE_COORDINATES, 2)
+        .ok()
+        .flatten()
+        .map(|uvs| uvs.into_iter().map(|[u, v, _]| [u, v]).collect());
+    Ok(Geometry {
+        positions,
+        normals: attribute(SEMANTIC_NORMAL, 3)?,
+        uvs,
+    })
 }
 
 struct Reader<'a> {
@@ -291,8 +330,15 @@ pub(crate) fn write_for_tests(mesh: &Mesh) -> Vec<u8> {
             sub.extend(u16::try_from(i).unwrap().to_le_bytes());
         }
         let mut declaration = Vec::new();
-        for (semantic, offset) in [(SEMANTIC_POSITION, 0u16), (SEMANTIC_NORMAL, 12)] {
-            let element: Vec<u8> = [0, TYPE_FLOAT3, semantic, offset, 0]
+        let mut elements = vec![
+            (SEMANTIC_POSITION, TYPE_FLOAT3, 0u16),
+            (SEMANTIC_NORMAL, TYPE_FLOAT3, 12),
+        ];
+        if part.uvs.is_some() {
+            elements.push((SEMANTIC_TEXTURE_COORDINATES, TYPE_FLOAT2, 24));
+        }
+        for (semantic, kind, offset) in elements {
+            let element: Vec<u8> = [0, kind, semantic, offset, 0]
                 .iter()
                 .flat_map(|v: &u16| v.to_le_bytes())
                 .collect();
@@ -305,8 +351,14 @@ pub(crate) fn write_for_tests(mesh: &Mesh) -> Vec<u8> {
             for value in p.iter().chain(&n) {
                 data.extend(value.to_le_bytes());
             }
+            if let Some(uvs) = &part.uvs {
+                for value in uvs[v] {
+                    data.extend(value.to_le_bytes());
+                }
+            }
         }
-        let mut buffer = vec![0, 0, 24, 0];
+        let stride: u8 = if part.uvs.is_some() { 32 } else { 24 };
+        let mut buffer = vec![0, 0, stride, 0];
         buffer.extend(chunk(VERTEX_BUFFER_DATA, &data));
         let mut geometry = u32::try_from(part.positions.len())
             .unwrap()
@@ -337,6 +389,7 @@ mod tests {
                 material: "{c0ffee00-0000-0000-0000-000000000000}".to_owned(),
                 positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.5]],
                 normals: Some(vec![[0.0, 0.0, 1.0]; 3]),
+                uvs: None,
                 indices: vec![0, 1, 2],
             }],
         }
@@ -345,6 +398,38 @@ mod tests {
     #[test]
     fn a_written_mesh_reads_back() {
         assert_eq!(read(&write_for_tests(&triangle())).unwrap(), triangle());
+    }
+
+    #[test]
+    fn texture_coordinates_read_back() {
+        let mut mesh = triangle();
+        mesh.parts[0].uvs = Some(vec![[0.0, 0.0], [2.5, 0.0], [0.0, -1.0]]);
+        assert_eq!(read(&write_for_tests(&mesh)).unwrap(), mesh);
+    }
+
+    #[test]
+    fn an_attribute_past_its_vertex_is_refused() {
+        // Texture coordinates declared at the vertex's last bytes, running past its stride.
+        let mut mesh = triangle();
+        mesh.parts[0].uvs = Some(vec![[0.0; 2]; 3]);
+        let mut bytes = write_for_tests(&mesh);
+        // The texture coordinates' element: offset 24 moved to 28, its two floats then past the 32-byte stride.
+        let element = [
+            0_u16,
+            super::TYPE_FLOAT2,
+            super::SEMANTIC_TEXTURE_COORDINATES,
+            24,
+        ]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect::<Vec<u8>>();
+        let at = bytes
+            .windows(element.len())
+            .position(|w| w == element.as_slice())
+            .expect("the element is written");
+        bytes[at + 6..at + 8].copy_from_slice(&28_u16.to_le_bytes());
+        // Read, but without the coordinates, rather than past the buffer.
+        assert_eq!(read(&bytes).unwrap().parts[0].uvs, None);
     }
 
     #[test]

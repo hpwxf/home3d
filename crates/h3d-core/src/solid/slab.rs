@@ -72,6 +72,7 @@ pub(super) fn floor(
         element: None,
         surface: Surface::Slab,
         colour: colours.of(material),
+        material,
         mesh,
     })
     .collect()
@@ -122,6 +123,7 @@ pub(super) fn floors(level: &Level, elevation: Length, colours: Colours<'_>) -> 
                 element: Some(room.id),
                 surface: Surface::Floor,
                 colour: colours.of(room.floor),
+                material: room.floor,
                 mesh,
             })
         })

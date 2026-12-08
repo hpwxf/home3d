@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use h3d_core::model::Colour;
+use h3d_core::model::Material;
 
 use crate::ogre::Mesh;
 
@@ -16,31 +16,34 @@ pub fn write(mesh: &Mesh) -> Vec<u8> {
     write_coloured(mesh, &[])
 }
 
-/// The mesh as `.glb` bytes, each part in its colour from `colours` (by the part's index), a plain grey without
-/// one; a colour seen through is blended (journal/D-005, R4). Parts without a triangle are left out.
+/// The mesh as `.glb` bytes, each part dressed in its material from `materials` (by the part's index): its colour,
+/// blended when seen through (journal/D-005, R4), and its identifier as the glTF material's name, which the core
+/// reads back for its texture (R6); a plain grey named after the Ogre material without one. Parts without a triangle
+/// are left out.
 #[must_use]
-pub fn write_coloured(mesh: &Mesh, colours: &[Option<Colour>]) -> Vec<u8> {
+pub fn write_coloured(mesh: &Mesh, materials: &[Option<Material>]) -> Vec<u8> {
     let mut glb = Builder::default();
     let mut primitives = Vec::new();
-    let mut materials = Vec::new();
-    for (index, (part, colour)) in mesh
+    let mut dresses = Vec::new();
+    for (index, (part, material)) in mesh
         .parts
         .iter()
         .enumerate()
-        .map(|(i, part)| (part, colours.get(i).copied().flatten()))
+        .map(|(i, part)| (part, materials.get(i).and_then(Option::as_ref)))
         .filter(|(part, _)| part.indices.len() >= 3)
         .enumerate()
     {
         primitives.push(glb.primitive(part, index));
-        let [r, g, b, a] = colour.map_or([0.8, 0.8, 0.8, 1.0], Colour::to_array);
+        let [r, g, b, a] = material.map_or([0.8, 0.8, 0.8, 1.0], |m| m.colour.to_array());
+        let name = material.map_or_else(|| part.material.clone(), |m| m.id.to_string());
         let blend = if a < 1.0 {
             ",\"alphaMode\":\"BLEND\""
         } else {
             ""
         };
-        materials.push(format!(
+        dresses.push(format!(
             "{{\"name\":{},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{r},{g},{b},{a}],\"metallicFactor\":0,\"roughnessFactor\":0.8}}{blend}}}",
-            json_string(&part.material)
+            json_string(&name)
         ));
     }
     glb.pad();
@@ -49,7 +52,7 @@ pub fn write_coloured(mesh: &Mesh, colours: &[Option<Colour>]) -> Vec<u8> {
          \"nodes\":[{{\"mesh\":0}}],\"meshes\":[{{\"primitives\":[{}]}}],\"materials\":[{}],\
          \"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
         primitives.join(","),
-        materials.join(","),
+        dresses.join(","),
         glb.accessors.join(","),
         glb.views.join(","),
         glb.binary.len()
@@ -139,10 +142,20 @@ impl Builder {
             "{{\"bufferView\":{view},\"componentType\":{UNSIGNED_INT},\"count\":{},\"type\":\"SCALAR\"}}",
             part.indices.len()
         ));
-        let attributes = match normal {
-            Some(normal) => format!("{{\"POSITION\":{position},\"NORMAL\":{normal}}}"),
-            None => format!("{{\"POSITION\":{position}}}"),
-        };
+        let mut attributes = format!("\"POSITION\":{position}");
+        if let Some(normal) = normal {
+            let _ = write!(attributes, ",\"NORMAL\":{normal}");
+        }
+        if let Some(uvs) = &part.uvs {
+            let bytes: Vec<u8> = uvs.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+            let view = self.view(&bytes, VERTICES);
+            let uv = self.accessor(format!(
+                "{{\"bufferView\":{view},\"componentType\":{FLOAT},\"count\":{},\"type\":\"VEC2\"}}",
+                uvs.len()
+            ));
+            let _ = write!(attributes, ",\"TEXCOORD_0\":{uv}");
+        }
+        let attributes = format!("{{{attributes}}}");
         format!("{{\"attributes\":{attributes},\"indices\":{indices},\"material\":{material}}}")
     }
 }
@@ -196,6 +209,7 @@ mod tests {
                 material: "plain \"quoted\"".to_owned(),
                 positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 2.0]],
                 normals: None,
+                uvs: None,
                 indices: vec![0, 1, 2],
             }],
         };

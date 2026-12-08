@@ -17,6 +17,11 @@ pub struct Mesh {
     pub normals: Vec<DVec3>,
     /// Three indices per triangle, counter-clockwise seen from outside.
     pub indices: Vec<u32>,
+    /// Texture coordinates per vertex (journal/D-008, R9), `v` down the picture as textures are sampled: for a face
+    /// the core derives, metres in the face's plane from the project's origin (see [`plane_uv`]), which the front
+    /// end divides by its material's tile size; for a mesh read from a file, its own, a texture being one unit
+    /// across; empty for a mesh read without any.
+    pub uvs: Vec<DVec2>,
 }
 
 /// A plane in space and the two axes that lay it flat: a point `(u, v)` of the face is
@@ -193,9 +198,12 @@ impl Mesh {
     pub(crate) fn add_triangles(&mut self, frame: &Frame, points: &[DVec2], indices: &[u32]) {
         let first = self.base();
         let normal = frame.normal();
+        let axes = plane_axes(normal);
         for &point in points {
-            self.positions.push(frame.at(point));
+            let placed = frame.at(point);
+            self.positions.push(placed);
             self.normals.push(normal);
+            self.uvs.push(plane_uv(placed, axes));
         }
         self.indices
             .extend(indices.iter().map(|&index| first + index));
@@ -204,6 +212,8 @@ impl Mesh {
     /// Adds triangles given in space, `points` already placed, all facing `normal`.
     pub(crate) fn add_placed(&mut self, points: &[DVec3], indices: &[u32], normal: DVec3) {
         let first = self.base();
+        let axes = plane_axes(normal);
+        self.uvs.extend(points.iter().map(|&p| plane_uv(p, axes)));
         self.positions.extend_from_slice(points);
         self.normals
             .extend(std::iter::repeat_n(normal, points.len()));
@@ -215,6 +225,7 @@ impl Mesh {
     pub fn append(&mut self, other: &Mesh) {
         let first = self.base();
         self.positions.extend_from_slice(&other.positions);
+        self.uvs.extend_from_slice(&other.uvs);
         self.normals.extend_from_slice(&other.normals);
         self.indices
             .extend(other.indices.iter().map(|&index| first + index));
@@ -224,6 +235,33 @@ impl Mesh {
         u32::try_from(self.positions.len())
             .expect("a level's part holds fewer than 4 billion vertices")
     }
+}
+
+/// Below this, the horizontal part of a unit normal is rounding: the plane is level, whatever direction the rounding
+/// points.
+const LEVEL: f64 = 1e-6;
+
+/// Two unit axes laying a plane of `normal` flat: `along` level (on `x` for a level plane), `across` rising up its
+/// slope, `along × across` the normal.
+fn plane_axes(normal: DVec3) -> (DVec3, DVec3) {
+    let normal = normal.normalize_or(DVec3::Z);
+    let along = if normal.truncate().length() < LEVEL {
+        if normal.z >= 0.0 {
+            DVec3::X
+        } else {
+            DVec3::NEG_X
+        }
+    } else {
+        DVec3::Z.cross(normal).normalize()
+    };
+    (along, normal.cross(along))
+}
+
+/// A point's texture coordinates in its plane (`axes`, from [`plane_axes`]), metres from the project's origin: `u`
+/// along the plane's level, `v` down its slope, as a picture's rows run down. Every face of one plane shares them, so
+/// that its texture runs on across its pieces (bands, openings, spandrels).
+fn plane_uv(point: DVec3, (along, across): (DVec3, DVec3)) -> DVec2 {
+    DVec2::new(point.dot(along), -point.dot(across))
 }
 
 /// The same triangles turned the other way: a face seen from its back.

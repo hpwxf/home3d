@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-08 (last revision, [R8](#r8)) |
+| **Date** | 2026-12-08 (last revision, [R9](#r9)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/etape-3-3d-view.md` (the step) |
 
 ## 1. Context
@@ -150,8 +150,15 @@ What the 3D view must handle:
   (Lambert) plus a sky and ground ambient, in linear colour. A part's colour is its material's (the model's, D-005
   R4, or a mesh's own, see-through only when its `.glb` says it blends); see-through parts (glass) are drawn after
   every opaque one, blended, both their sides shown, the depth tested but not written ([R6](#r6)). The palette by
-  surface, where the model gives no colour, is the front end's, as the plan's colours by layer (D-007). Textures
-  come at 3k, as the user asked ([R6](#r6)), sampled in the fragment shader with mipmaps made as 3h makes them.
+  surface, where the model gives no colour, is the front end's, as the plan's colours by layer (D-007).
+* **Textured where the material has a texture** ([R9](#r9)): a mesh's vertex also holds texture coordinates and the
+  layer of the project's texture array it samples (none for an untextured part); its colour is then the texture's
+  tint. The core gives every derived face its coordinates in metres, in the face's own frame (along a wall and up
+  it, across a slab's plane, along and across a roof's face), which the front end divides by the material's tile
+  size; a mesh keeps its own (glTF's `TEXCOORD_0`, from LH3D's Ogre meshes). The front end packs every texture of the
+  project into one 2D texture array of 256 × 256 layers (`Rgba8UnormSrgb`, as WebGL2 allows; larger pictures
+  downscaled, smaller ones upscaled), with mipmaps made on the CPU as 3h makes them but averaged in linear light,
+  sampled with repeat; a level stays one draw.
 * **The selection shows** as a second draw of the selected element's parts, tinted the plan's orange and blended,
   over the scene, the depth test passing on equal so that it lies on its own triangles; the level's buffers are not
   rewritten ([R8](#r8)).
@@ -191,9 +198,9 @@ What the 3D view must handle:
 * **Targets of our own rather than egui's pass.** eframe's web painter draws with one sample, so edges of walls
   alias in egui's pass; WebGL2 allows multisampling on render targets, and the composite is one triangle. Owning the
   depth target also frees the app from asking eframe for one.
-* **A colour per vertex rather than a uniform per draw or textures.** A storey of a few dozen parts drawn in one call
-  costs nothing on the iPad's GPU; a draw per material multiplies calls, and textures need LH3D's texture files
-  converted and mipmapped, which colours do not.
+* **A colour per vertex and one texture array rather than a draw per material.** A storey of a few dozen parts drawn
+  in one call costs nothing on the iPad's GPU; a draw per material multiplies calls. Textures came at 3k, as the user
+  chose ([R9](#r9)): every picture in one array of equal layers keeps the single draw.
 * **Targets of our own rather than a separate surface or canvas.** A canvas beside egui's would need its own
   context, its own layout kept in step with egui's panels, and on the web a second WebGL2 context; the paint
   callback already places the view in egui's layout.
@@ -216,6 +223,9 @@ What the 3D view must handle:
   merged outline, cut wall by wall.
 * Sections (step 6) needing solids the bands cannot give: a mesh boolean in the core.
 * Cracks along the bands' T-junctions on the iPad (3i): weld each face's band sides into one face.
+* A project of more than 250 pictures (WebGL2's 256 layers, a few for padding), or textures blurred at 256 px in the
+  walk: an array per size, or several arrays and a draw each. wgpu's GL backend choosing a texture's kind by its
+  shape (a single layer a plain texture, 6n square layers a cube map array) changing: the padding may go.
 
 ## Revisions
 
@@ -311,3 +321,19 @@ both; a part of no element stops the ray and selects nothing, as a tap on a slab
 drawn again over the scene, tinted and blended, its depth test passing on equal (the blended pipeline's, glass
 included), the vertex position `@invariant` so that both pipelines give the same depth. Walking shows every storey: the one above is the ceiling, those
 further up out of sight.
+
+<a id="r9"></a>
+### R9 — 2026-12-08
+
+Lot 3k, the user's choice of textures (R6). One texture array rather than a texture and a draw per material: a
+level stays one draw, and the user's project holds 24 textures, mostly 256 × 256 px, which one size of layer fits
+(about 8 MB with mipmaps). Texture coordinates in metres from the core, divided by the tile size in the front end:
+the tile is the material's, which the core's faces need not know, and the same face takes another material without
+its mesh made again. After review: every face's coordinates are its point's projection on its plane from the
+project's origin (`plane_uv`), so that a face's texture runs on across its bands, openings and spandrels, with `v`
+down the plane as a picture's rows run, the picture's top towards a wall's top or a roof's ridge; a texture's
+transform (LH3D's scale) is applied after the tile size; a cut-out texture's clear pixels are discarded; a mesh
+without coordinates draws in its colour; at most 250 pictures. wgpu's GL backend (WebGL2) chooses a texture's kind by its shape: a square texture of one
+layer is a plain 2D texture, one of 6n layers a cube map array, neither sampled as an array; the array is padded
+with white layers to avoid both (the user's 24 pictures drew everything textured black on WebGL2, seen by the user
+in Chrome at the LAN address, where Chrome gives WebGL2 rather than WebGPU).

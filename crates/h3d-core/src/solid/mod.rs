@@ -50,6 +50,8 @@ pub struct Part {
     /// Its colour, when its source gives one (the model's material, a mesh's); the front end's palette by surface
     /// otherwise.
     pub colour: Option<Colour>,
+    /// The model's material it is dressed in, if any: its texture's, where it has one (journal/D-008, R9).
+    pub material: Option<Id>,
     /// Its triangles.
     pub mesh: Mesh,
 }
@@ -367,6 +369,109 @@ mod tests {
     }
 
     #[test]
+    fn surfaces_have_their_texture_coordinates_in_metres() {
+        // A 4 m wall, 2.5 m high, 0.2 m thick: its faces span 4 m along it (give or take the joins) and 2.5 m up.
+        let level = ring(4.0, 3.0, 0.2, [2.5, 2.5]);
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
+        for part in &solids.parts {
+            assert_eq!(
+                part.mesh.uvs.len(),
+                part.mesh.positions.len(),
+                "{:?}",
+                part.surface
+            );
+        }
+        let face = solids
+            .of(level.walls[0].id)
+            .find(|part| matches!(part.surface, super::Surface::WallFace(_)))
+            .expect("a face");
+        let (low, high) = face
+            .mesh
+            .uvs
+            .iter()
+            .fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(l, h), &p| {
+                (l.min(p), h.max(p))
+            });
+        let span = high - low;
+        assert!((span.y - 2.5).abs() < 1e-9, "{span}");
+        assert!((span.x - 4.0).abs() < 0.2 + 1e-9, "{span}");
+        // Each coordinate a distance on the face: two vertices as far apart in space as in texture.
+        let mesh = &face.mesh;
+        for i in 1..mesh.positions.len() {
+            let apart = mesh.positions[i].distance(mesh.positions[0]);
+            assert!((mesh.uvs[i].distance(mesh.uvs[0]) - apart).abs() < 1e-9);
+        }
+        // `v` runs down the picture, as textures are sampled: higher on the wall, smaller.
+        let top = mesh
+            .positions
+            .iter()
+            .zip(&mesh.uvs)
+            .max_by(|a, b| a.0.z.total_cmp(&b.0.z))
+            .unwrap();
+        let bottom = mesh
+            .positions
+            .iter()
+            .zip(&mesh.uvs)
+            .min_by(|a, b| a.0.z.total_cmp(&b.0.z))
+            .unwrap();
+        assert!(top.1.y < bottom.1.y, "{top:?} {bottom:?}");
+        // A sloping roof face: distances kept too, its `u` level along the eaves.
+        let (sin, cos) = 30_f64.to_radians().sin_cos();
+        let slope = roof(vec![vec![
+            DVec3::new(0.0, 0.0, 2.0),
+            DVec3::new(4.0, 0.0, 2.0),
+            DVec3::new(4.0, 2.0 * cos, 2.0 + 2.0 * sin),
+            DVec3::new(0.0, 2.0 * cos, 2.0 + 2.0 * sin),
+        ]]);
+        let level = Level {
+            roofs: vec![slope.clone()],
+            ..Level::default()
+        };
+        let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
+        let mesh = &solids.of(slope.id).next().expect("the roof").mesh;
+        for i in 1..mesh.positions.len() {
+            let apart = mesh.positions[i].distance(mesh.positions[0]);
+            assert!((mesh.uvs[i].distance(mesh.uvs[0]) - apart).abs() < 1e-9);
+            if (mesh.positions[i].z - mesh.positions[0].z).abs() < 1e-12 {
+                assert!(
+                    (mesh.uvs[i].y - mesh.uvs[0].y).abs() < 1e-9,
+                    "the eaves level in texture"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_face_s_texture_runs_on_across_its_bands_and_openings() {
+        // The sample's walls, cut by doors and windows into bands and pieces, arches' spandrels included: every
+        // face of a wall laid out as one, a point of it in the same place in its texture whichever piece holds it.
+        let house = sample::house();
+        let all = project(&house, &BTreeMap::new());
+        for (level, solids) in house.levels().zip(&all) {
+            for wall in &level.walls {
+                for side in [crate::model::WallFace::Left, crate::model::WallFace::Right] {
+                    let mut seen: Vec<(DVec3, DVec2)> = Vec::new();
+                    for part in solids
+                        .of(wall.id)
+                        .filter(|part| part.surface == Surface::WallFace(side))
+                    {
+                        for (&p, &uv) in part.mesh.positions.iter().zip(&part.mesh.uvs) {
+                            for &(q, uq) in &seen {
+                                assert!(
+                                    (uv.distance(uq) - p.distance(q)).abs() < 1e-9,
+                                    "wall {}: {p} at {uv}, {q} at {uq}",
+                                    wall.id.short()
+                                );
+                            }
+                            seen.push((p, uv));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_ray_finds_the_nearest_element() {
         // A 6 × 4 m ring of walls 0.2 m thick, 2.5 m high: a ray from the west, through both long walls'
         // middle, meets the west wall first.
@@ -400,6 +505,7 @@ mod tests {
                 element: None,
                 surface: super::Surface::Slab,
                 colour: None,
+                material: None,
                 mesh: whole(&solids, west),
             },
         );
@@ -1172,6 +1278,7 @@ mod tests {
             id: Id::from_u128(1000 + seed),
             name: format!("material {seed}"),
             colour: crate::model::Colour::linear(colour),
+            texture: None,
         }
     }
 

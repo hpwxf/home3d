@@ -45,6 +45,7 @@ pub(super) fn roofs(level: &Level, elevation: Length, colours: Colours<'_>) -> V
                     element: Some(roof.id),
                     surface: Surface::Roof,
                     colour: colours.of(material),
+                    material,
                     mesh,
                 }),
         );

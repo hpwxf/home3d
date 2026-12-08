@@ -12,7 +12,7 @@ use glam::Mat4;
 
 use h3d_core::Id;
 
-use crate::scene::{LevelMesh, Scene, Vertex};
+use crate::scene::{LAYER_SIDE, LevelMesh, Scene, Vertex};
 
 /// Half the grid's side, metres.
 const GRID_HALF: i16 = 15;
@@ -79,6 +79,8 @@ struct Uniforms {
     view_projection: mat4x4<f32>,
 };
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var textures: texture_2d_array<f32>;
+@group(0) @binding(2) var texture_sampler: sampler;
 
 struct LineOut {
     @builtin(position) position: vec4<f32>,
@@ -103,6 +105,8 @@ struct SceneOut {
     @invariant @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) colour: vec4<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) @interpolate(flat) layer: u32,
 };
 
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -118,23 +122,37 @@ fn scene_vs(
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) colour: vec4<f32>,
+    @location(3) uv: vec2<f32>,
+    @location(4) layer: u32,
 ) -> SceneOut {
     var out: SceneOut;
     out.position = uniforms.view_projection * vec4<f32>(position, 1.0);
     out.normal = normal;
     out.colour = vec4<f32>(to_linear(colour.rgb), colour.a);
+    out.uv = uv;
+    out.layer = layer;
     return out;
 }
 
 @fragment
 fn scene_fs(in: SceneOut) -> @location(0) vec4<f32> {
+    // Sampled everywhere, as a sampler's derivatives need, and kept where the vertex has a texture: the array's
+    // values are linear (an sRGB format), as the tint is.
+    // The layer's top bit cuts the picture's clear pixels out (`scene::CUT_OUT`).
+    let textured = in.layer != 0xffffffffu;
+    let last = textureNumLayers(textures) - 1u;
+    let texel = textureSample(textures, texture_sampler, in.uv, min(in.layer & 0x7fffffffu, last));
+    if textured && (in.layer & 0x80000000u) != 0u && texel.a < 0.5 {
+        discard;
+    }
+    let colour = in.colour * select(vec4<f32>(1.0), texel, textured);
     let n = normalize(in.normal);
     // A sun high in the south-west of the plan's axes, a sky above and a ground below.
     let sun = normalize(vec3<f32>(-0.45, -0.6, 0.75));
     let diffuse = max(dot(n, sun), 0.0);
     let ambient = mix(vec3<f32>(0.30, 0.28, 0.26), vec3<f32>(0.55, 0.58, 0.62), n.z * 0.5 + 0.5);
     let light = ambient + vec3<f32>(0.62, 0.60, 0.56) * diffuse;
-    return vec4<f32>(to_srgb(clamp(in.colour.rgb * light, vec3<f32>(0.0), vec3<f32>(1.0))), in.colour.a);
+    return vec4<f32>(to_srgb(clamp(colour.rgb * light, vec3<f32>(0.0), vec3<f32>(1.0))), colour.a);
 }
 ";
 
@@ -202,7 +220,10 @@ struct Gpu {
     composite_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     uniforms: wgpu::Buffer,
+    /// The uniforms, the scene's texture array and its sampler; made again with each scene's textures.
     bind_group: wgpu::BindGroup,
+    scene_layout: wgpu::BindGroupLayout,
+    texture_sampler: wgpu::Sampler,
     grid: wgpu::Buffer,
     grid_vertices: u32,
     targets: Option<Targets>,
@@ -348,25 +369,45 @@ struct ScenePipelines {
     glass: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
 }
 
-fn scene_pipelines(device: &wgpu::Device, samples: u32) -> ScenePipelines {
+fn scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue, samples: u32) -> ScenePipelines {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("scene"),
         source: wgpu::ShaderSource::Wgsl(SHADER.into()),
     });
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("scene"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
             },
-            count: None,
-        }],
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
     });
     let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("scene uniforms"),
@@ -374,14 +415,14 @@ fn scene_pipelines(device: &wgpu::Device, samples: u32) -> ScenePipelines {
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("scene"),
-        layout: &layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: uniforms.as_entire_binding(),
-        }],
-    });
+    let texture_sampler = repeating_sampler(device);
+    let bind_group = scene_bind_group(
+        device,
+        &layout,
+        &uniforms,
+        &texture_array(device, queue, &[]),
+        &texture_sampler,
+    );
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("scene"),
         bind_group_layouts: &[Some(&layout)],
@@ -408,7 +449,9 @@ fn scene_pipelines(device: &wgpu::Device, samples: u32) -> ScenePipelines {
                 shader: &shader,
                 entry: "scene",
                 stride: std::mem::size_of::<Vertex>(),
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4],
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4, 3 => Float32x2, 4 => Uint32
+                ],
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 samples,
                 see_through,
@@ -421,7 +464,125 @@ fn scene_pipelines(device: &wgpu::Device, samples: u32) -> ScenePipelines {
         glass: scene(true),
         uniforms,
         bind_group,
+        layout,
+        sampler: texture_sampler,
     }
+}
+
+/// The textures' sampler: repeated, as tiles cover a surface, linear between pixels and between mip levels.
+fn repeating_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("scene textures"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        ..Default::default()
+    })
+}
+
+/// The scene's bind group: its uniforms, its texture array, its sampler.
+fn scene_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniforms: &wgpu::Buffer,
+    textures: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("scene"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniforms.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(textures),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+/// How many layers the texture array holds for `pictures`: as many, and more when that would be one or a multiple of
+/// six. wgpu's GL backend (WebGL2) chooses a texture's kind by its shape: a square one of a single layer becomes a
+/// plain 2D texture, and one of 6n layers a cube map array, neither of which samples as an array (everything
+/// textured then black). The layers past the pictures are white.
+fn array_layers(pictures: usize) -> usize {
+    let layers = pictures.max(2);
+    if layers.is_multiple_of(6) {
+        layers + 1
+    } else {
+        layers
+    }
+}
+
+/// The scene's texture array (journal/D-008, R9): its `layers`, each a picture and its mipmaps, all
+/// [`LAYER_SIDE`] square, white ones after them (see [`array_layers`]), so that the shader always has one to sample.
+fn texture_array(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layers: &[Vec<image::RgbaImage>],
+) -> wgpu::TextureView {
+    let side = if layers.is_empty() { 1 } else { LAYER_SIDE };
+    let white = crate::mipmaps::chain_linear(image::RgbaImage::from_pixel(
+        side,
+        side,
+        image::Rgba([255; 4]),
+    ));
+    let count = array_layers(layers.len());
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("scene textures"),
+        size: wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: u32::try_from(count).expect("a few hundred layers at most"),
+        },
+        mip_level_count: u32::try_from(white.len()).expect("a dozen levels at most"),
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let written = layers
+        .iter()
+        .map(Vec::as_slice)
+        .chain(std::iter::repeat(white.as_slice()))
+        .take(count);
+    for (z, chain) in (0..).zip(written) {
+        for (mip_level, level) in (0..).zip(chain) {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level,
+                    origin: wgpu::Origin3d { x: 0, y: 0, z },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                level.as_raw(),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * level.width()),
+                    rows_per_image: Some(level.height()),
+                },
+                wgpu::Extent3d {
+                    width: level.width(),
+                    height: level.height(),
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+    }
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    })
 }
 
 /// The pipeline copying the resolved scene into egui's target of `format`, its layout and its sampler.
@@ -513,7 +674,7 @@ pub(crate) fn install(render_state: &egui_wgpu::RenderState) {
 
     let device = &render_state.device;
     let samples = samples(render_state);
-    let pipelines = scene_pipelines(device, samples);
+    let pipelines = scene_pipelines(device, &render_state.queue, samples);
     let composite = composite(device, render_state.target_format);
     let vertices = grid_lines();
     let grid = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -536,6 +697,8 @@ pub(crate) fn install(render_state: &egui_wgpu::RenderState) {
             sampler: composite.sampler,
             uniforms: pipelines.uniforms,
             bind_group: pipelines.bind_group,
+            scene_layout: pipelines.layout,
+            texture_sampler: pipelines.sampler,
             grid,
             grid_vertices,
             targets: None,
@@ -600,11 +763,18 @@ impl Gpu {
         });
     }
 
-    /// Uploads the scene's levels when its generation is not the one on the GPU.
-    fn upload(&mut self, device: &wgpu::Device, scene: &Scene) {
+    /// Uploads the scene's levels and its textures when its generation is not the one on the GPU.
+    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
         if self.uploaded == Some(scene.generation) {
             return;
         }
+        self.bind_group = scene_bind_group(
+            device,
+            &self.scene_layout,
+            &self.uniforms,
+            &texture_array(device, queue, &scene.textures),
+            &self.texture_sampler,
+        );
         self.levels = scene
             .levels
             .iter()
@@ -751,7 +921,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             return Vec::new();
         }
         if let Some(scene) = &self.scene {
-            gpu.upload(device, scene);
+            gpu.upload(device, queue, scene);
             gpu.upload_selection(device, scene, self.selected, &self.shown);
         }
         queue.write_buffer(
@@ -785,6 +955,22 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
 #[cfg(test)]
 mod tests {
     use super::grid_lines;
+
+    #[test]
+    fn the_texture_array_is_never_taken_for_a_cube_or_a_plain_texture() {
+        use super::array_layers;
+        // wgpu's GL backend (WebGL2) makes a square texture of 6n layers a cube map array, and one of a single
+        // layer a plain 2D texture; neither samples as an array.
+        for pictures in 0..100 {
+            let layers = array_layers(pictures);
+            assert!(
+                layers >= pictures.max(2) && !layers.is_multiple_of(6),
+                "{pictures} pictures, {layers} layers"
+            );
+        }
+        assert_eq!(array_layers(23), 23);
+        assert_eq!(array_layers(24), 25);
+    }
 
     #[test]
     fn the_grid_is_whole_lines() {
