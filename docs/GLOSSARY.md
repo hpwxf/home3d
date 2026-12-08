@@ -37,7 +37,8 @@ translation always gives the same word. A new term goes here when an entry first
 | slab | dalle | a floor or ceiling element bounded by a polygon |
 | room | pièce | a named region of a storey, with its floor slab |
 | roof, roof side | toit, pan de toit | |
-| roof window | fenêtre de toit | a window, a solar panel or a glazed bay laid in a roof's slope, or upright in a gable (`RoofWindow`) |
+| panel | panneau | a flat panel of an outline and a thickness, as LH3D's `WallPanel`: a solar panel on a roof (`Panel`) |
+| roof window | fenêtre de toit | a window or a glazed bay laid in a roof's slope, or upright in a gable (`RoofWindow`) |
 | plan (view) | plan, vue en plan | a horizontal cut seen from above |
 | section | coupe | a vertical cut |
 | elevation | élévation, façade | an exterior vertical view, uncut |

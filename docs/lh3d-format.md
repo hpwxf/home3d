@@ -109,8 +109,8 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
 
 ## Roof windows
 
-* A `Roof`'s products hold, beside its `RoofSide`s, its windows: `Opening`s with a `Window` filling (windows, solar
-  panels and glazed bays alike). The opening's `place` is in the roof's frame, its `direction` a whole quaternion
+* A `Roof`'s products hold, beside its `RoofSide`s, its windows: `Opening`s with a `Window` filling (windows and
+  glazed bays alike), and its wall panels (solar panels, below). The opening's `place` is in the roof's frame, its `direction` a whole quaternion
   that tilts it onto its slope; its `materialContour` is an opening's outline (`x` along, `y` up before the tilt).
   The filling's `place` is a piece of furniture's, in the roof's frame too, with the same tilt and a scale that
   stretches its mesh (`x` its width, `z` its height along the slope).
@@ -153,9 +153,10 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
 ## Wall panels
 
 * A `WallPanel` is a flat panel: its `materialContour` an outline (`x` along, `y` up, like an opening's), its
-  `thickness`, its `place` a whole quaternion, tilted onto a roof's slope for solar panels; `materials` `_0`, `_1`.
-  LH3D's solar panels are wall panels in a "Technical/Solar Panel" material, found under a `Window`'s products.
-  Skipped by the importer so far.
+  `thickness`, extruded towards its own `-y` (its `largestMeshPlanes` plane at `y = -thickness`, facing `-y`: its
+  outer face), its `place` a whole quaternion, tilted onto a roof's slope for solar panels; `materials` `_0` its
+  face, `_1` the rest. LH3D's solar panels are wall panels in a "Technical/Solar Panel" material, among a `Roof`'s
+  products, placed in the roof's frame as its windows are (lot 3l).
 
 ## Not yet understood
 

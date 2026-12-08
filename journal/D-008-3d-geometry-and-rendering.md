@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-08 (last revision, [R9](#r9)) |
+| **Date** | 2026-12-08 (last revision, [R10](#r10)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/etape-3-3d-view.md` (the step) |
 
 ## 1. Context
@@ -94,7 +94,7 @@ What the 3D view must handle:
 * **3D geometry is derived in `h3d-core`**, in a `solid` module beside `plan`, from a level and its storey's
   elevation; nothing of it is stored (D-003). It is computed when a level changes and cached by the front end.
 * **The core hands over meshes**: per level, a list of parts, each with the `Id` of its element, a **surface** (what
-  it is: a wall's face, a reveal, a wall's top, a slab, a room's floor, a roof, a mesh's part) and its colour when its source gives
+  it is: a wall's face, a reveal, a wall's top, a slab, a room's floor, a roof, a mesh's part, a panel) and its colour when its source gives
   one (a mesh's glTF material; the model's materials once D-005 holds them, at 3f), and a mesh: positions in metres in the project's frame (absolute `x`, `y`, and `z` up from the project's zero,
   the level's elevation applied), a normal per vertex, triangles counter-clockwise seen from outside. Hard edges
   keep their own vertices (each face of a wall its own normals).
@@ -126,7 +126,8 @@ What the 3D view must handle:
   storey's elevation; **roofs** are their imported faces (D-005), each planar polygon triangulated in its own plane,
   less the roof windows lying in it (nearly parallel, within 25 cm: LH3D lays a window halfway through its roof's
   thickness) ([R7](#r7)), and drawn on both sides, LH3D's faces not all turning the same way, until our roof
-  generator exists; a **room's
+  generator exists; a **panel** (D-005, R7) is a closed slab of its outer face set back by its thickness, the face
+  in its own material, the back and edges in the other ([R10](#r10)); a **room's
   floor** is its polygon less its level's slab openings, 5 mm over its storey's slab, facing up, as a floor covering
   would lie, so the depth buffer tells them apart at the distances the orbit fits a house to; a ceiling is the
   underside of the slab above, or of the roof, shown when the storey above is, as the walk shows it ([R3](#r3),
@@ -337,3 +338,10 @@ without coordinates draws in its colour; at most 250 pictures. wgpu's GL backend
 layer is a plain 2D texture, one of 6n layers a cube map array, neither sampled as an array; the array is padded
 with white layers to avoid both (the user's 24 pictures drew everything textured black on WebGL2, seen by the user
 in Chrome at the LAN address, where Chrome gives WebGL2 rather than WebGPU).
+
+<a id="r10"></a>
+### R10 — 2026-12-08
+
+Lot 3l: a panel (D-005, R7) is a closed slab: its outer face, the same polygon set back by its thickness, and its
+edges, the face in its face's material, the rest in the other; its texture coordinates its faces' plane
+projections, as every derived face's (R9).

@@ -198,8 +198,10 @@ struct Expectations {
     measurements: Vec<f64>,
     /// How many objects (furniture, the car) the project places.
     objects: usize,
-    /// How many roof windows (windows, solar panels, glazed bays) its roofs hold.
+    /// How many roof windows (windows, glazed bays) its roofs hold.
     roof_windows: usize,
+    /// How many flat panels (solar panels) it holds.
+    panels: usize,
 }
 
 #[test]
@@ -261,6 +263,11 @@ fn the_user_project_matches_what_lh3d_displays() {
         "every roof window's mesh converts: {:#?}",
         imported.report.notes
     );
+    let panels = project
+        .levels()
+        .map(|level| level.panels.len())
+        .sum::<usize>();
+    assert_eq!(panels, expected.panels);
     let invalid: Vec<_> = project.validate();
     assert!(invalid.is_empty(), "{invalid:#?}");
 }

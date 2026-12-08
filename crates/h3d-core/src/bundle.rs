@@ -15,8 +15,9 @@ use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 use crate::model::{AssetRef, Project};
 
 /// The model's schema version; a reader refuses a newer one rather than misread it, and an older one too, reading
-/// older bundles not being a goal (journal/D-005, R4). 2: materials, roof faces with theirs.
-pub const SCHEMA_VERSION: u32 = 2;
+/// older bundles not being a goal (journal/D-005, R4). 2: materials, roof faces with theirs. 3: materials' textures
+/// and levels' panels, which an older reader would drop without a word (R6, R7).
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// The bundle's file extension.
 pub const EXTENSION: &str = "h3d";
@@ -340,7 +341,7 @@ mod tests {
         );
         let older = rezip_model(&bytes, text.as_bytes());
         let error = Bundle::read(&older).unwrap_err();
-        assert!(matches!(error, BundleError::OlderVersion(1)));
+        assert!(matches!(error, BundleError::OlderVersion(v) if v == SCHEMA_VERSION - 1));
         assert!(error.to_string().contains("import its LH3D project again"));
     }
 

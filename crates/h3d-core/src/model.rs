@@ -176,6 +176,36 @@ pub struct Level {
     pub underlays: Vec<Underlay>,
     /// The placed objects (furniture, the reference car…).
     pub objects: Vec<Object>,
+    /// The flat panels (solar panels on a roof), as LH3D placed them (journal/D-005, R7); absent from bundles
+    /// written before them.
+    #[serde(default)]
+    pub panels: Vec<Panel>,
+}
+
+/// A flat panel, as LH3D placed it (a `WallPanel`: a solar panel on a roof's slope), journal/D-005, R7.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Panel {
+    /// Its identifier.
+    pub id: Id,
+    /// Its name, possibly empty.
+    pub name: String,
+    /// Its outer face, a planar polygon counter-clockwise seen from outside: plan `x`, `y`, and height above the
+    /// level's floor.
+    pub face: Vec<DVec3>,
+    /// How far its back lies behind its face.
+    pub thickness: Length,
+    /// The material of its face, and of the rest (its back and its edges).
+    #[serde(default)]
+    pub materials: PanelMaterials,
+}
+
+/// The materials of a panel's surfaces; `None` where the front end's palette colours it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct PanelMaterials {
+    /// Its outer face.
+    pub face: Option<Id>,
+    /// Its back and its edges.
+    pub rest: Option<Id>,
 }
 
 /// A straight wall: an axis on the floor, a thickness centred on it, a top that may slope.
@@ -626,6 +656,7 @@ impl Level {
             .chain(self.measurements.iter().map(|e| e.id))
             .chain(self.underlays.iter().map(|e| e.id))
             .chain(self.objects.iter().map(|e| e.id))
+            .chain(self.panels.iter().map(|e| e.id))
     }
 
     /// The wall with this identifier, in this level.
@@ -699,6 +730,15 @@ impl Level {
                 }
             }
         }
+        for panel in &self.panels {
+            let finite = panel.face.iter().all(|p| p.is_finite());
+            if panel.face.len() < 3 || !finite || panel.thickness <= Length::ZERO {
+                issues.push(issue(
+                    panel.id,
+                    "a panel needs a face of three points or more and a thickness",
+                ));
+            }
+        }
         for underlay in &self.underlays {
             if !(0.0..=1.0).contains(&underlay.opacity) {
                 issues.push(issue(underlay.id, "an opacity lies between 0 and 1"));
@@ -753,6 +793,37 @@ mod tests {
         let issues = project.validate();
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!(issues[0].element, Id::from_u128(0x5c2));
+    }
+
+    #[test]
+    fn a_panel_needs_a_face_and_a_thickness() {
+        let mut project = crate::sample::house();
+        let panel = super::Panel {
+            id: Id::from_u128(0x9a1),
+            name: String::new(),
+            face: vec![
+                glam::DVec3::ZERO,
+                glam::DVec3::X,
+                glam::DVec3::new(1.0, 1.0, 0.0),
+            ],
+            thickness: Length::metres(0.04),
+            materials: super::PanelMaterials::default(),
+        };
+        project.storeys[0].level.panels.push(panel.clone());
+        assert_eq!(project.validate(), []);
+        // Thin, a face of two points, or an identifier taken: each an issue.
+        let thin = super::Panel {
+            id: Id::from_u128(0x9a2),
+            thickness: Length::ZERO,
+            ..panel.clone()
+        };
+        let flat = super::Panel {
+            id: Id::from_u128(0x9a3),
+            face: panel.face[..2].to_vec(),
+            ..panel.clone()
+        };
+        project.storeys[0].level.panels.extend([thin, flat, panel]);
+        assert_eq!(project.validate().len(), 3, "{:?}", project.validate());
     }
 
     #[test]

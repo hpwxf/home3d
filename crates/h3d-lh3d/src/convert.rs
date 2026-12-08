@@ -257,7 +257,11 @@ impl Importer<'_> {
                     });
                     self.report.converted("SlabOpening");
                 }
-                "Roof" => level.roofs.push(self.roof(item, frame)?),
+                "Roof" => {
+                    let (roof, panels) = self.roof(item, frame)?;
+                    level.roofs.push(roof);
+                    level.panels.extend(panels);
+                }
                 "Measurement" => level.measurements.push(self.measurement(item, frame)?),
                 "Furniture" => level.objects.push(self.object(item, frame)?),
                 "Image" => {
@@ -601,7 +605,11 @@ impl Importer<'_> {
 
     /// A roof: its outline and sides, and LH3D's computed faces as an imported shape (journal/D-005). A face's points
     /// reach the roof's frame through the face's matrix, then its side's base point and orientation.
-    fn roof(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Roof, Error> {
+    fn roof(
+        &mut self,
+        node: Node<'_, '_>,
+        frame: Frame,
+    ) -> Result<(Roof, Vec<h3d_core::model::Panel>), Error> {
         let place = Place::of(node)?;
         let local = frame.then(&place);
         let id = guid(node)?;
@@ -614,6 +622,7 @@ impl Importer<'_> {
         let mut sides: Vec<(i64, RoofSide)> = Vec::new();
         let mut faces = Vec::new();
         let mut windows = Vec::new();
+        let mut panels = Vec::new();
         for item in child_objects(node) {
             match class(item) {
                 "RoofSide" => {
@@ -627,6 +636,7 @@ impl Importer<'_> {
                     faces.extend(side_faces);
                 }
                 "Opening" => windows.extend(self.roof_window(item, local, place.location.z)?),
+                "WallPanel" => panels.extend(self.panel(item, local, place.location.z)?),
                 other => self.skip(other),
             }
         }
@@ -640,20 +650,75 @@ impl Importer<'_> {
             ));
         }
         self.report.converted("Roof");
-        Ok(Roof {
-            id,
-            name: node.attribute("customName").unwrap_or_default().to_owned(),
-            outline,
-            base: Length::metres(place.location.z),
-            sides,
-            imported_faces: faces,
-            windows,
-        })
+        Ok((
+            Roof {
+                id,
+                name: node.attribute("customName").unwrap_or_default().to_owned(),
+                outline,
+                base: Length::metres(place.location.z),
+                sides,
+                imported_faces: faces,
+                windows,
+            },
+            panels,
+        ))
     }
 
-    /// A roof window (journal/D-005, R5), or `None`, noted, for one with no outline: its outline, an opening's (`x` along, `y` up) tilted onto its slope by its
-    /// place's whole rotation, and its filling's mesh, each carried from the roof's frame (`roof`, its base `base`
-    /// high) into the level's.
+    /// A wall panel among a roof's products (journal/D-005, R7), or `None`, noted, for one with no outline or no
+    /// thickness: its outline an opening's (`x` along, `y` up), extruded by its thickness towards its own `-y`, as
+    /// LH3D draws it; its outer face that side, tilted by its place's whole rotation and carried from the roof's
+    /// frame (`roof`, its base `base` high) into the level's; its slots `_0` its face, `_1` the rest.
+    fn panel(
+        &mut self,
+        node: Node<'_, '_>,
+        roof: Frame,
+        base: f64,
+    ) -> Result<Option<h3d_core::model::Panel>, Error> {
+        let id = guid(node)?;
+        let place = Place::of(node)?;
+        let thickness: f64 = node
+            .attribute("thickness")
+            .and_then(|text| text.parse().ok())
+            .unwrap_or(0.0);
+        let carry = |local: DVec3| roof.apply(local.truncate()).extend(base + local.z);
+        let mut face: Vec<DVec3> = Polygon::new(contour(
+            node.attribute("materialContour").unwrap_or_default(),
+        ))
+        .points()
+        .iter()
+        .map(|p| carry(place.orientation * DVec3::new(p.x, -thickness, p.y) + place.location))
+        .collect();
+        if face.len() < 3 || !thickness.is_finite() || thickness <= 0.0 {
+            self.report.note(format!(
+                "wall panel {id}: no outline or no thickness, left out"
+            ));
+            return Ok(None);
+        }
+        // Counter-clockwise seen from outside, its `-y`.
+        let outward =
+            glam::DQuat::from_rotation_z(roof.rotation) * place.orientation * DVec3::NEG_Y;
+        let newell: DVec3 = (0..face.len())
+            .map(|i| face[i].cross(face[(i + 1) % face.len()]))
+            .sum();
+        if newell.dot(outward) < 0.0 {
+            face.reverse();
+        }
+        self.report.converted("Wall panel");
+        Ok(Some(h3d_core::model::Panel {
+            id,
+            name: node.attribute("customName").unwrap_or_default().to_owned(),
+            face,
+            thickness: Length::metres(thickness),
+            materials: h3d_core::model::PanelMaterials {
+                face: self.slot(node, 0),
+                rest: self.slot(node, 1),
+            },
+        }))
+    }
+
+    /// A roof window (journal/D-005, R5), or `None`, noted, for one with no outline: its outline, an opening's (`x`
+    /// along, `y` up) tilted onto its slope by its place's whole rotation, and its filling's mesh, each carried from
+    /// the roof's frame (`roof`, its base `base` high) into the level's.
     fn roof_window(
         &mut self,
         node: Node<'_, '_>,
@@ -1637,6 +1702,10 @@ mod tests {
 											</_0>
 										</openingFillings>
 									</_4>
+									<_5 class="WallPanel" GUID="{{00000000-0000-4000-8000-0000000000b2}}" customName="Solar panel" materialContour="F1M0 0 0 0.8 1.5 0.8 1.5 0 0 0" thickness="0.05">
+										<place location="4,1,0.5" direction="{quaternion}" />
+										<materials count="2" _0="{{00000000-0000-4000-8000-00000000a003}}" _1="{{00000000-0000-4000-8000-00000000a001}}" />
+									</_5>
 									</products>"#
         );
         // The roof moved and turned a quarter round `z`: its frame is not the level's.
@@ -1686,6 +1755,10 @@ mod tests {
         for (name, bytes) in [
             ("project.xml", xml.into_bytes()),
             ("Meshes/skylight.mesh", crate::ogre::write_for_tests(&mesh)),
+            (
+                "Materials/scripts/test.mat_json",
+                MATERIALS.as_bytes().to_vec(),
+            ),
         ] {
             zip.start_file(name, options).expect("a zip in memory");
             zip.write_all(&bytes).expect("a zip in memory");
@@ -1765,6 +1838,69 @@ mod tests {
             assert!(n.distance(normal) < 1e-5, "{n} against {normal}");
         }
         assert_eq!(imported.report.skipped.get("Opening (roof)"), None);
+    }
+
+    #[test]
+    fn a_wall_panel_is_read() {
+        // A panel among the roof's products, 1.5 m by 0.8 m, 5 cm thick, its contour clockwise as LH3D writes it,
+        // tilted as the window is onto the slope rising at 35°, in the roof's frame moved to (10, 20) and turned a
+        // quarter round `z`.
+        let pitch = 35_f64.to_radians();
+        let imported = crate::import(&fixture_with_a_roof_window(
+            pitch - std::f64::consts::FRAC_PI_2,
+        ))
+        .expect("the fixture imports");
+        let level = imported
+            .bundle
+            .project
+            .levels()
+            .find(|level| !level.roofs.is_empty())
+            .expect("the roof's level");
+        assert_eq!(level.panels.len(), 1);
+        let panel = &level.panels[0];
+        assert_eq!(panel.name, "Solar panel");
+        assert!((panel.thickness.in_metres() - 0.05).abs() < 1e-12);
+        // Its outer face: out of the slope by its thickness, its back on the panel's own place, as LH3D extrudes
+        // it towards its `-y`; counter-clockwise seen from outside.
+        let (sin, cos) = pitch.sin_cos();
+        let along = glam::DVec3::Y;
+        let up_slope = glam::DVec3::new(-cos, 0.0, sin);
+        let normal = glam::DVec3::new(sin, 0.0, cos);
+        let origin = glam::DVec3::new(10.0 - 1.0, 20.0 + 4.0, 2.5 + 0.5) + normal * 0.05;
+        let corners = [
+            origin,
+            origin + along * 1.5,
+            origin + along * 1.5 + up_slope * 0.8,
+            origin + up_slope * 0.8,
+        ];
+        assert_eq!(panel.face.len(), 4);
+        for corner in corners {
+            assert!(
+                panel.face.iter().any(|p| p.distance(corner) < 1e-6),
+                "{corner} among {:?}",
+                panel.face
+            );
+        }
+        let newell: glam::DVec3 = (0..4)
+            .map(|i| panel.face[i].cross(panel.face[(i + 1) % 4]))
+            .sum();
+        assert!(newell.normalize().distance(normal) < 1e-6, "{newell}");
+        // Its face in its slot `_0`, the rest in `_1`.
+        let id = |n: u128| {
+            Some(h3d_core::Id::from_u128(
+                0x0000_0000_0000_4000_8000_0000_0000_a000 + n,
+            ))
+        };
+        assert_eq!((panel.materials.face, panel.materials.rest), (id(3), id(1)));
+        assert!(
+            !imported
+                .report
+                .skipped
+                .keys()
+                .any(|kind| kind.starts_with("WallPanel")),
+            "{:?}",
+            imported.report.skipped
+        );
     }
 
     #[test]

@@ -22,12 +22,14 @@ pub enum ElementKind {
     SlabOpening,
     /// A roof.
     Roof,
-    /// A window, a solar panel or a glazed bay in a roof.
+    /// A window or a glazed bay in a roof.
     RoofWindow,
     /// A piece of furniture, the car…
     Object,
     /// A dimension line.
     Dimension,
+    /// A flat panel: a solar panel.
+    Panel,
     /// An underlay image.
     Underlay,
 }
@@ -47,6 +49,7 @@ impl ElementKind {
             Self::RoofWindow => "Roof window",
             Self::Object => "Object",
             Self::Dimension => "Dimension",
+            Self::Panel => "Panel",
             Self::Underlay => "Underlay",
         }
     }
@@ -225,6 +228,12 @@ impl Opened {
         );
         elements.extend(
             level
+                .panels
+                .iter()
+                .map(|p| element(p.id, ElementKind::Panel, &p.name)),
+        );
+        elements.extend(
+            level
                 .underlays
                 .iter()
                 .map(|u| element(u.id, ElementKind::Underlay, "")),
@@ -353,17 +362,27 @@ impl Opened {
     }
 }
 
-/// What the selection panel says of a roof or a roof window `id` of `level`; `None` for any other element.
+/// What the selection panel says of a roof, a roof window or a panel `id` of `level`; `None` for any other element.
 fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
     if let Some(roof) = level.roofs.iter().find(|r| r.id == id) {
         return Some(("Roof".to_owned(), vec![roof.name.clone()]));
     }
-    let window = level
+    if let Some(window) = level
         .roofs
         .iter()
         .flat_map(|roof| &roof.windows)
-        .find(|w| w.id == id)?;
-    Some(("Roof window".to_owned(), vec![window.name.clone()]))
+        .find(|w| w.id == id)
+    {
+        return Some(("Roof window".to_owned(), vec![window.name.clone()]));
+    }
+    let panel = level.panels.iter().find(|p| p.id == id)?;
+    Some((
+        "Panel".to_owned(),
+        vec![
+            panel.name.clone(),
+            format!("Thickness: {:.3} m", panel.thickness.in_metres()),
+        ],
+    ))
 }
 
 impl Opened {

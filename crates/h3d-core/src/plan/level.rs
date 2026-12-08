@@ -64,6 +64,20 @@ pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {
             dashed(roof.outline.points().to_vec()),
         );
     }
+    // Panels (solar panels) by their face's outline seen from above, solid, over the roofs' dashed lines (journal/
+    // D-007, R8).
+    for panel in &level.panels {
+        drawing.push(
+            Layer::Roofs,
+            Some(panel.id),
+            Primitive::Line {
+                points: panel.face.iter().map(|p| p.truncate()).collect(),
+                closed: true,
+                width: HAIRLINE,
+                dashed: false,
+            },
+        );
+    }
     for measurement in &level.measurements {
         dimension(&mut drawing, measurement);
     }
@@ -354,7 +368,7 @@ fn dashed(points: Vec<DVec2>) -> Primitive {
 
 #[cfg(test)]
 mod tests {
-    use glam::DVec2;
+    use glam::{DVec2, DVec3};
 
     use super::{drawing, upright};
     use crate::Id;
@@ -420,6 +434,37 @@ mod tests {
             ..ground.clone()
         };
         assert_eq!(outlines(&closed), 3);
+    }
+
+    #[test]
+    fn a_panel_is_drawn_by_its_outline_and_selected_by_it() {
+        let mut level = Level::default();
+        let id = Id::from_u128(77);
+        level.panels.push(crate::model::Panel {
+            id,
+            name: String::new(),
+            face: vec![
+                DVec3::new(1.0, 1.0, 2.0),
+                DVec3::new(2.5, 1.0, 2.0),
+                DVec3::new(2.5, 1.7, 2.4),
+                DVec3::new(1.0, 1.7, 2.4),
+            ],
+            thickness: crate::units::Length::metres(0.045),
+            materials: crate::model::PanelMaterials::default(),
+        });
+        let drawing = drawing(&level, Symbols::French);
+        let lines: Vec<_> = drawing
+            .items
+            .iter()
+            .filter(|item| item.element == Some(id) && item.layer == Layer::Roofs)
+            .collect();
+        assert_eq!(lines.len(), 1);
+        let Primitive::Line { points, closed, .. } = &lines[0].primitive else {
+            panic!("a line");
+        };
+        assert!(*closed);
+        assert_eq!(points[2], DVec2::new(2.5, 1.7));
+        assert_eq!(drawing.hit(DVec2::new(1.0, 1.35), 0.05, |_| true), Some(id));
     }
 
     #[test]

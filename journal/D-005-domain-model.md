@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-08 (last revision, [R6](#r6)) |
+| **Date** | 2026-12-08 (last revision, [R7](#r7)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
 
 ## 1. Context
@@ -77,6 +77,10 @@ GUIDs.
   (`Length`, `Angle`); points are `glam::DVec2` / `DVec3`.
 * **Identifiers**: `Id`, 128 bits, written as a UUID; the importer keeps LH3D's GUIDs, so re-importing finds the same
   elements.
+* **Panels** ([R7](#r7)): a level holds flat panels (LH3D's `WallPanel`s: solar panels on a roof's slope), each
+  its outer face (a polygon in space, in the level's frame, counter-clockwise seen from outside), its thickness, set
+  back from that face, and its materials: its face's, and the rest's (its back and its edges). Imported as they are
+  placed, as roof windows are; parametric panels come with step 4.
 * **Materials** ([R4](#r4)): the project holds a table of materials, each an identifier (LH3D's datablock GUID, so
   a re-import finds the same), a name, a colour (linear RGBA, its alpha the opacity, below 1 for glass), and possibly
   a texture ([R6](#r6)): a picture of the bundle (`textures/…`), its tint, the size one copy covers on a derived
@@ -203,8 +207,18 @@ Lot 3k: a material may have a texture (`MaterialTexture`): a picture of the bund
 LH3D file's `Materials/textures/`), the tint it is multiplied by (LH3D's diffuse value), and the size one copy of it
 covers on a surface, metres (LH3D's `li3d_tilesize`; a square metre when the file gives none). The material's
 `colour` stays its overall colour, the tint times the picture's mean, for what draws it untextured (the plan, a
-view without its textures). Bundles of schema 2 read without textures (the field defaults to none); a re-import
-gives them. The schema stays 2: a bundle of this lot opened by an older home3d is refused for its `textures/`
-directory ("unexpected file") rather than as newer; reading bundles across versions is not a goal (roadmap). After
+view without its textures). The schema was then left at 2; R7 takes it to 3. After
 review: LH3D's `user_values` (a transform of the coordinates, its texture scale about the picture's middle) and its
 `alpha_test` (cut-outs: cars, leaves) are kept too, the first having drawn LH3D's wall tiles five times too large.
+
+<a id="r7"></a>
+### R7 — 2026-12-08
+
+Lot 3l, the user's remark: the solar panels on the user's roof were missing. LH3D draws them as `WallPanel`s, flat
+panels of an outline and a thickness with a whole rotation, among a roof's products; the importer skipped them. The
+model keeps a level's panels as their outer face in space, a thickness and two materials, the shape LH3D gives
+them, carried into the level's frame as roof windows are (R5). After review: the schema goes to 3, for this lot's
+panels and 3k's textures, which a reader of schema 2 would drop without a word (the field defaulting to none);
+bundles of schema 2 are refused with a request to import their LH3D project again, reading older bundles not being
+a goal. LH3D's per-element `materialTransforms` (a slot's own scale and turn: the solar panels' cells turned 90°)
+are not read yet (roadmap).

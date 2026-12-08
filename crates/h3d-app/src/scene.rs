@@ -67,6 +67,7 @@ fn colour(surface: Surface) -> [u8; 4] {
         Surface::Floor => [206, 190, 160, 255],
         Surface::Roof => [164, 78, 58, 255],
         Surface::Mesh => [182, 182, 186, 255],
+        Surface::Panel => [40, 52, 90, 255],
     }
 }
 

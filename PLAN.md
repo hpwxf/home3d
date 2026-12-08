@@ -53,5 +53,4 @@ Parallel lines (`AGENTS.md`, "Parallel work"): one row per open line, removed wh
 
 ### Step 3 — the 3D view
 
-Plan: [etape-3-3d-view.md](docs/plan/etape-3-3d-view.md). Pending, in this order:
-3l (wall panels: the solar panels), 3i (on the iPad).
+Plan: [etape-3-3d-view.md](docs/plan/etape-3-3d-view.md). Pending: 3i (on the iPad).

@@ -5,6 +5,7 @@
 mod glb;
 mod mesh;
 mod meshes;
+mod panel;
 mod roof;
 mod slab;
 mod wall;
@@ -38,6 +39,8 @@ pub enum Surface {
     Roof,
     /// A mesh's part: an object's, a door's or a window's, or the box standing in for an object's mesh.
     Mesh,
+    /// A panel's face, back or edges (journal/D-008, R10).
+    Panel,
 }
 
 /// A piece of a level's solids: one surface of one element.
@@ -121,6 +124,7 @@ pub fn level(
     parts.extend(slab::floors(level, elevation, colours));
     parts.extend(roof::roofs(level, elevation, colours));
     parts.extend(meshes::meshes(level, elevation, files));
+    parts.extend(panel::panels(level, elevation, colours));
     Solids { parts }
 }
 
@@ -469,6 +473,98 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_panel_is_a_closed_slab_of_its_outline() {
+        // A 1.5 × 0.8 m panel, 4.5 cm thick, its face on a 30° slope facing up it, 2 m over the floor of a storey
+        // standing at 3 m.
+        let (sin, cos) = 30_f64.to_radians().sin_cos();
+        let on_slope = |x: f64, d: f64| DVec3::new(x, d * cos, 2.0 + d * sin);
+        let panel = crate::model::Panel {
+            id: fresh(),
+            name: String::new(),
+            face: vec![
+                on_slope(0.0, 0.0),
+                on_slope(1.5, 0.0),
+                on_slope(1.5, 0.8),
+                on_slope(0.0, 0.8),
+            ],
+            thickness: Length::metres(0.045),
+            materials: crate::model::PanelMaterials {
+                face: Some(Id::from_u128(1001)),
+                rest: Some(Id::from_u128(1002)),
+            },
+        };
+        let level = Level {
+            panels: vec![panel.clone()],
+            ..Level::default()
+        };
+        let materials = [
+            material(1, [0.1, 0.2, 0.6, 1.0]),
+            material(2, [0.7, 0.7, 0.7, 1.0]),
+        ];
+        let solids = super::level(
+            &level,
+            Length::metres(3.0),
+            None,
+            &BTreeMap::new(),
+            &materials,
+        );
+        let mut whole = super::Mesh::default();
+        for part in solids.of(panel.id) {
+            assert_eq!(part.surface, Surface::Panel);
+            whole.append(&part.mesh);
+        }
+        assert_closed(&whole, "panel");
+        assert!(
+            (whole.volume() - 1.5 * 0.8 * 0.045).abs() < 1e-9,
+            "{}",
+            whole.volume()
+        );
+        assert_eq!(
+            whole.uvs.len(),
+            whole.positions.len(),
+            "textured as derived faces are"
+        );
+        // A face with a point on one of its edges stays closed: the edge is one, not two meeting a corner.
+        let mut straight = panel.clone();
+        straight.face = vec![
+            DVec3::new(0.0, 0.0, 1.0),
+            DVec3::new(0.5, 0.0, 1.0),
+            DVec3::new(1.0, 0.0, 1.0),
+            DVec3::new(1.0, 1.0, 1.0),
+            DVec3::new(0.0, 1.0, 1.0),
+        ];
+        let flat = Level {
+            panels: vec![straight],
+            ..Level::default()
+        };
+        let straight_solids = super::level(&flat, Length::ZERO, None, &BTreeMap::new(), &[]);
+        let mut straight_whole = super::Mesh::default();
+        for part in straight_solids.of(panel.id) {
+            straight_whole.append(&part.mesh);
+        }
+        assert_closed(&straight_whole, "panel with a point on an edge");
+        // Its face in the face's material, facing out of the slope, at the storey's height.
+        let normal = DVec3::new(0.0, -sin, cos);
+        let face = solids
+            .of(panel.id)
+            .find(|part| part.material == panel.materials.face)
+            .expect("its face");
+        assert!((area(&face.mesh) - 1.5 * 0.8).abs() < 1e-9);
+        assert!(face.mesh.normals.iter().all(|n| n.distance(normal) < 1e-9));
+        assert!(
+            face.mesh
+                .positions
+                .iter()
+                .all(|p| (p.z - 3.0 - 2.0).abs() < 1.0)
+        );
+        let rest = solids
+            .of(panel.id)
+            .find(|part| part.material == panel.materials.rest)
+            .expect("its back and edges");
+        assert!(rest.colour.is_some());
     }
 
     #[test]
