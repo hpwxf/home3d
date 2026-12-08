@@ -67,7 +67,7 @@ one else read the lot before it closed ([R3](#r3)).
 
 * one line at a time;
 * parallel lines in separate working trees, coordinated only by conversation or by one tool's memory;
-* parallel lines recorded on `master` (`PLAN.md`, "In flight"), `master` first;
+* parallel lines recorded on `master` (a table in `PLAN.md`), `master` first;
 * parallel lines read from the repository itself (branches, pull requests, diffs), `master` first
   ([R6](#r6)).
 
@@ -223,7 +223,7 @@ when the list is absent, as on CI.
 ### R2 — 2026-12-07
 
 Parallel work, the same with git or `jj`. A second working tree (`step-2`) took the ADR number D-006 a minute
-before `master` did, coordinated by no shared record. Lines are now recorded on `master` (`PLAN.md`, "In flight"),
+before `master` did, coordinated by no shared record. Lines are now recorded on `master` (a table in `PLAN.md`),
 `master` has priority, ADR numbers are settled on landing, and decisions shared between agents live in the
 repository. `projects` is ignored also as a link, for a secondary working tree.
 
@@ -237,22 +237,22 @@ first and seen failing; before a lot closes, someone with no part in it reviews 
 <a id="r4"></a>
 ### R4 — 2026-12-07
 
-After the review of the series R1 to R3 belong to: the main working tree records the lines in flight, since a line
+After the review of the series R1 to R3 belong to: the main working tree records the open lines, since a line
 cannot commit on `master`; work outside a step records its review in its last change's message, and open reserves
 go in the roadmap rather than a file of their own; R1 gets its context and options.
 
 <a id="r5"></a>
 ### R5 — 2026-12-07
 
-A line is a branch, wherever it is worked: another working tree, another machine, the cloud. The "In flight" table
-drops its working-tree column; whoever works on `master` records the rows; a line on another machine reads and
+A line is a branch, wherever it is worked: another working tree, another machine, the cloud. The table of lines in
+`PLAN.md` drops its working-tree column; whoever works on `master` records the rows; a line on another machine reads and
 rebases onto `origin/master`, so a row or a rule it must see is pushed first.
 
 <a id="r6"></a>
 ### R6 — 2026-12-08
 
-The "In flight" table on `master` is dropped: it went stale with lines on other machines or of other people, and
-made experimental lines announce themselves. Open lines are read from branches, pull requests and diffs. ADR
+The table of lines in `PLAN.md` on `master` is dropped: it went stale with lines on other machines or of other people,
+and made experimental lines announce themselves. Open lines are read from branches, pull requests and diffs. ADR
 numbers, what the table protected, are given on landing: a line writes provisional identifiers, and
 `cargo xtask adr land` numbers them and rewrites every citation; `cargo xtask adr check` joins the definition of
 done (journal/D-006).
