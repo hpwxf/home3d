@@ -3,8 +3,10 @@
 //! Kept to the standard library and a few small crates (`anyhow`, `unicode-normalization`; journal/D-006): it runs
 //! before anything else builds, and every step is a plain command that a contributor can copy.
 
+mod adr;
 mod arch;
 mod assets;
+mod repo;
 mod serve;
 mod web;
 
@@ -18,8 +20,11 @@ use std::process::{Command, ExitCode};
 /// the list, in order; the tests below fail when either differs (journal/D-006, R2).
 const CI_STEPS: &[&[&str]] = &[
     &["fmt", "--all", "--", "--check"],
+    // No dependency declared and unused (cargo-machete 0.9 or later: 0.7 fails on `resolver = "3"`).
+    &["machete"],
     &[
         "clippy",
+        "--locked",
         "--all-targets",
         "--all-features",
         "--no-deps",
@@ -27,10 +32,11 @@ const CI_STEPS: &[&[&str]] = &[
         "-D",
         "warnings",
     ],
-    &["test", "--all-features"],
+    &["test", "--locked", "--all-features"],
     // The core and the app must stay buildable, and clean, for the browser (journal/D-002).
     &[
         "clippy",
+        "--locked",
         "--package",
         "h3d-core",
         "--package",
@@ -46,12 +52,17 @@ const CI_STEPS: &[&[&str]] = &[
     ],
     // The rules a scan can check: a UI-free core, `cfg(target_arch)` confined, no personal data (journal/D-006).
     &["xtask", "arch"],
+    // The journal's numbers, and no provisional identifier bound for `master` (journal/D-001, journal/D-006).
+    &["xtask", "adr", "check"],
 ];
 
 const USAGE: &str = "usage: cargo xtask <command>
 
   ci                  the commands of the definition of done (AGENTS.md), stops at the first failure
   arch                checks the architecture rules: UI-free core, cfg(target_arch) confined, no personal data
+  adr check           checks the journal: numbers without gap, provisional identifiers (D-new-…, R-new-…) that
+                      name something, none bound for master
+  adr land            numbers a line's provisional identifiers, its last change before landing
   web                 builds the app for the browser into dist/web/
   serve [--port N]    builds, then serves dist/web/ to the local network (default port 8642)
   assets [<name>…]    exports the assets (all, or those named) with Blender, headless; rewrites assets/MANIFEST";
@@ -67,6 +78,8 @@ fn main() -> ExitCode {
     {
         ["ci"] => ci(&root),
         ["arch"] => arch::run(&root),
+        ["adr", "check"] => adr::check(&root),
+        ["adr", "land"] => adr::land(&root),
         ["web"] => web::build(&root).map(|_| ()),
         ["serve"] => web::build(&root).and_then(|dir| serve::run(&dir, serve::DEFAULT_PORT)),
         ["serve", "--port", port] => port
@@ -100,10 +113,31 @@ fn ci(root: &Path) -> Result<()> {
 /// Runs `cargo` with `args` from the workspace root, echoing the command first.
 fn cargo(root: &Path, args: &[&str]) -> Result<()> {
     let program = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    run(
-        Command::new(program).args(args).current_dir(root),
-        &format!("cargo {}", args.join(" ")),
-    )
+    let mut command = Command::new(program);
+    command.args(args).current_dir(root);
+    // `cargo run` describes xtask's own package in the environment; a step must run as it does from a shell
+    // (`cargo machete` reads `CARGO_PKG_NAME` and then takes its own name for a path).
+    for (name, _) in env::vars_os() {
+        if let Some(name) = name.to_str()
+            && is_package_variable(name)
+        {
+            command.env_remove(name);
+        }
+    }
+    run(&mut command, &format!("cargo {}", args.join(" ")))
+}
+
+/// Whether `name` is one of the variables `cargo run` sets to describe the package it runs.
+fn is_package_variable(name: &str) -> bool {
+    name.starts_with("CARGO_PKG_")
+        || matches!(
+            name,
+            "CARGO_MANIFEST_DIR"
+                | "CARGO_MANIFEST_PATH"
+                | "CARGO_CRATE_NAME"
+                | "CARGO_BIN_NAME"
+                | "CARGO_PRIMARY_PACKAGE"
+        )
 }
 
 /// Runs a prepared command, echoing `display` first and turning a failure into a message.
@@ -133,12 +167,14 @@ mod tests {
     //! before a push. CI alone would see it late: a change to `AGENTS.md` only does not run CI.
     //!
     //! The workflow is read line by line, not parsed: it is held to a plain form, and anything else fails. Every
-    //! `cargo` command is a plain `run:` value, one per step, in `CI_STEPS`' order; a block (`|`, `>`) holds none.
-    //! No key can skip a step or change what it runs: no `if`, `continue-on-error`, `working-directory`, `shell`,
-    //! `defaults`, and no `env` but `CARGO_TERM_COLOR`. It runs on pushes to `master`. Its actions (`uses:`) are
-    //! left to review.
+    //! `cargo` command is a plain `run:` value starting with `cargo`, one per step, in `CI_STEPS`' order; no other
+    //! `run` calls `cargo` (a block, `RUSTFLAGS=x cargo …`, `env cargo …`), and a line it cannot read (a value
+    //! continued on the next line, a flow mapping anywhere) fails. Nothing the reader sees can skip a step or change
+    //! what it runs: no `if`, `continue-on-error`, `working-directory`, `shell`, `defaults`, no `env` but
+    //! `CARGO_TERM_COLOR`, no write to `$GITHUB_ENV`/`$GITHUB_PATH`. It runs on pushes to `master`. Actions (`uses:`)
+    //! and other shell commands are left to review.
 
-    use super::{CI_STEPS, workspace_root};
+    use super::{CI_STEPS, is_package_variable, workspace_root};
     use std::fs;
 
     /// Keys that can make a step not run, run elsewhere or fail quietly.
@@ -187,6 +223,24 @@ mod tests {
         Some((key.to_owned(), value.to_owned()))
     }
 
+    /// Whether a shell line calls `cargo` anywhere (`RUSTFLAGS=x cargo test`, `env cargo …`, `bash -c "cargo …"`,
+    /// `$HOME/.cargo/bin/cargo`), not only first: any word `cargo` between characters a name cannot hold.
+    fn mentions_cargo(text: &str) -> bool {
+        text.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+            .any(|word| word == "cargo")
+    }
+
+    /// Whether a shell line writes GitHub's files that change the environment or `PATH` of every later step.
+    fn sets_later_steps(text: &str) -> bool {
+        text.contains("GITHUB_ENV") || text.contains("GITHUB_PATH")
+    }
+
+    /// Whether a value is a flow mapping, alone or in a flow sequence (`{run: …}`, `[{run: …}]`), which the reader
+    /// would not look into; GitHub's `${{ … }}` expressions are not one.
+    fn flow_mapping(value: &str) -> bool {
+        value.starts_with('{') || (value.starts_with('[') && value.replace("${{", "").contains('{'))
+    }
+
     /// What the workflow runs, and what breaks the plain form.
     #[derive(Debug, Default)]
     struct Workflow {
@@ -204,10 +258,15 @@ mod tests {
             if let Some((indent, kind)) = block {
                 if line.trim().is_empty() || indent_of(line) > indent {
                     let text = line.trim();
-                    if kind == "run" && text.starts_with("cargo") {
+                    if kind == "run" && mentions_cargo(text) {
                         workflow
                             .problems
                             .push(format!("a cargo command inside a run block: {text}"));
+                    }
+                    if kind == "run" && sets_later_steps(text) {
+                        workflow
+                            .problems
+                            .push(format!("a run block changes later steps: {text}"));
                     }
                     if kind == "env"
                         && let Some((name, _)) = key_value(line)
@@ -219,7 +278,20 @@ mod tests {
                 }
                 block = None;
             }
+            let text = line.trim().trim_start_matches("- ").trim_start();
+            if text.starts_with('{') {
+                workflow
+                    .problems
+                    .push(format!("a flow mapping: {}", line.trim()));
+                continue;
+            }
             let Some((key, value)) = key_value(line) else {
+                // Outside a block, a line with no key continues the value above it (`|| true`, `>> $GITHUB_ENV`).
+                if !text.is_empty() && !text.starts_with('#') {
+                    workflow
+                        .problems
+                        .push(format!("a line with no key: {}", line.trim()));
+                }
                 continue;
             };
             let indent = indent_of(line)
@@ -233,11 +305,23 @@ mod tests {
                     .problems
                     .push(format!("the key `{key}`: {}", line.trim()));
             }
+            if flow_mapping(&value) {
+                workflow
+                    .problems
+                    .push(format!("a flow mapping: {}", line.trim()));
+                continue;
+            }
             match key.as_str() {
                 "run" if value.starts_with('|') || value.starts_with('>') => {
                     block = Some((indent, "run"));
                 }
+                "run" if sets_later_steps(&value) => workflow
+                    .problems
+                    .push(format!("a step changes later steps: {value}")),
                 "run" if value.starts_with("cargo") => workflow.commands.push(words(&value)),
+                "run" if mentions_cargo(&value) => workflow
+                    .problems
+                    .push(format!("cargo run behind something else: {value}")),
                 "env" if value.is_empty() => block = Some((indent, "env")),
                 "env" => workflow.problems.push(format!("an inline env: {value}")),
                 "branches" => on_master |= value == "[master]",
@@ -292,6 +376,21 @@ mod tests {
             steps(),
             "AGENTS.md's definition of done and CI_STEPS differ: change both, in the same order"
         );
+    }
+
+    #[test]
+    fn a_step_runs_without_the_variables_cargo_run_sets_for_xtask() {
+        for name in [
+            "CARGO_PKG_NAME",
+            "CARGO_PKG_VERSION",
+            "CARGO_MANIFEST_DIR",
+            "CARGO_CRATE_NAME",
+        ] {
+            assert!(is_package_variable(name), "{name}");
+        }
+        for name in ["CARGO", "CARGO_HOME", "CARGO_TERM_COLOR", "RUSTFLAGS"] {
+            assert!(!is_package_variable(name), "{name}");
+        }
     }
 
     const PLAIN: &str = "on:\n  push:\n    branches: [master]\nenv:\n  CARGO_TERM_COLOR: always\njobs:\n  check:\n    steps:\n      - name: headers\n        run: |\n          sudo apt-get update\n      - name: fmt\n        run: cargo   fmt --all  # format\n      - run: \"cargo test\"\n      # run: cargo commented\n";
@@ -362,10 +461,71 @@ mod tests {
             !read_workflow(&folded).problems.is_empty(),
             "accepted:\n{folded}"
         );
+        let flows = [
+            (
+                "  check:\n",
+                "  hidden: {runs-on: x, steps: [{run: cargo test, if: false}]}\n",
+            ),
+            ("  check:\n", "  hidden:\n    steps: [{run: cargo test}]\n"),
+        ];
+        for (after, added) in flows {
+            let yaml = PLAIN.replacen(after, &format!("{added}{after}"), 1);
+            assert!(
+                !read_workflow(&yaml).problems.is_empty(),
+                "accepted:\n{yaml}"
+            );
+        }
         let main = PLAIN.replacen("[master]", "[main]", 1);
         assert!(
             !read_workflow(&main).problems.is_empty(),
             "accepted:\n{main}"
         );
+    }
+
+    #[test]
+    fn the_reader_refuses_a_step_that_changes_the_others_or_hides_cargo() {
+        let hidden = [
+            "      - run: echo \"RUSTFLAGS=--cap-lints=warn\" >> \"$GITHUB_ENV\"\n",
+            "      - run: echo /tmp/fake >> $GITHUB_PATH\n",
+            "      - run: RUSTFLAGS=x cargo test\n",
+            "      - run: env cargo test\n",
+            "      - run: bash -c \"cargo test\"\n",
+            "      - run: $HOME/.cargo/bin/cargo test\n",
+            "      - {run: cargo test, if: false}\n",
+            "      - name: flow\n        with: {run: cargo test}\n",
+        ];
+        for step in hidden {
+            let yaml = PLAIN.replacen(
+                "      - name: fmt\n",
+                &format!("{step}      - name: fmt\n"),
+                1,
+            );
+            assert!(
+                !read_workflow(&yaml).problems.is_empty(),
+                "accepted:\n{yaml}"
+            );
+        }
+        let continued = [
+            "        run: cargo   fmt --all  # format\n          || true\n",
+            "        run: cargo   fmt --all  # format\n          >> $GITHUB_ENV\n",
+        ];
+        for step in continued {
+            let yaml = PLAIN.replacen("        run: cargo   fmt --all  # format\n", step, 1);
+            assert!(
+                !read_workflow(&yaml).problems.is_empty(),
+                "accepted:\n{yaml}"
+            );
+        }
+        let in_block = [
+            "          RUSTFLAGS=x cargo test\n",
+            "          echo \"RUSTFLAGS=x\" >> \"$GITHUB_ENV\"\n",
+        ];
+        for block in in_block {
+            let yaml = PLAIN.replacen("          sudo apt-get update\n", block, 1);
+            assert!(
+                !read_workflow(&yaml).problems.is_empty(),
+                "accepted:\n{yaml}"
+            );
+        }
     }
 }

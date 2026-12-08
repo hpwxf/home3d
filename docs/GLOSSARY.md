@@ -16,7 +16,8 @@ translation always gives the same word. A new term goes here when an entry first
 | acceptance test | test d'acceptation | a test that checks one "Done when" criterion of a lot, written before the code |
 | reserve | réserve | a review finding neither fixed nor dismissed: recorded, with its reason, until a later lot treats it |
 | review | revue | a reading of a lot's diff by someone with no part in it, before the lot closes (`docs/plan/review.md`) |
-| in flight | en cours | the parallel lines open, listed in `PLAN.md` |
+| hermetic (test, check) | hermétique | depending only on the files git lists for a commit, not on the environment (history, CI's variables, ignored files) |
+| provisional identifier | identifiant provisoire | an ADR's name on a line (`D-new-<slug>`, `R-new-<word>`), numbered when the line lands |
 
 ## Assets
 

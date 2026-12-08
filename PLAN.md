@@ -41,14 +41,6 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 
 Details and dependencies: `docs/plan/roadmap.md`.
 
-## In flight
-
-Parallel lines (`AGENTS.md`, "Parallel work"): one row per open line, removed when it lands or is abandoned.
-
-| Branch | Work | Areas it rewrites | State |
-|---|---|---|---|
-| `step-3` | step 3, the 3D view: lots 3a–3l, closed | `h3d-core` (a 3D module beside `plan/`), `h3d-lh3d` (door, window and roof window meshes, materials, panels), `h3d-app` (`render.rs`, `scene.rs`, `camera.rs`, `settings.rs`, the 3D view, underlays) | done, landing through a pull request; the row goes once it is merged |
-
 ## Pending lots
 
 Step 4 is not opened yet: its plan (`docs/plan/etape-4-*.md`) comes first, from `docs/plan/roadmap.md`.
