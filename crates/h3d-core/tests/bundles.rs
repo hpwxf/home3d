@@ -1,0 +1,321 @@
+//! Bundles the user saved stay readable (journal/D-003, R-new-kept): a synthetic bundle of each schema kept,
+//! committed when the schema came, is read by every later version, every value it holds kept.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test's panic is its failure report, helpers included"
+)]
+
+use glam::{DVec2, DVec3};
+use h3d_core::Bundle;
+use h3d_core::bundle::{KEPT_SINCE, SCHEMA_VERSION};
+use h3d_core::id::Id;
+use h3d_core::model::{
+    AssetRef, Colour, Material, MaterialTexture, Object, Panel, PanelMaterials, RoofSideKind,
+    RoofWindow, SlabMaterials, WallMaterials,
+};
+use h3d_core::units::{Angle, Length};
+use serde_json::Value;
+
+/// Where the bundles of each schema are committed.
+fn fixtures() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// The schemas whose bundle is committed, and their bytes, from the files themselves: a schema's bundle once
+/// committed is read for good, whatever `KEPT_SINCE` says.
+fn committed() -> Vec<(u32, Vec<u8>)> {
+    let mut bundles: Vec<(u32, Vec<u8>)> = std::fs::read_dir(fixtures())
+        .unwrap()
+        .filter_map(|entry| {
+            let path = entry.unwrap().path();
+            let name = path.file_name()?.to_str()?;
+            let schema = name
+                .strip_prefix("schema-")?
+                .strip_suffix(".h3d")?
+                .parse()
+                .ok()?;
+            Some((schema, std::fs::read(&path).unwrap()))
+        })
+        .collect();
+    bundles.sort_by_key(|(schema, _)| *schema);
+    bundles
+}
+
+/// The model's JSON in a bundle's bytes.
+fn model_json(bytes: &[u8]) -> Value {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    serde_json::from_reader(zip.by_name("model.json").unwrap()).unwrap()
+}
+
+/// Where `old` holds a value that `new` does not hold the same: a key dropped or renamed, a value changed. `new` may
+/// hold more (fields added with their defaults).
+fn lost(old: &Value, new: &Value, at: &str) -> Vec<String> {
+    match (old, new) {
+        (Value::Object(old), Value::Object(new)) => old
+            .iter()
+            .flat_map(|(key, value)| match new.get(key) {
+                Some(kept) => lost(value, kept, &format!("{at}.{key}")),
+                None => vec![format!("{at}.{key}: gone")],
+            })
+            .collect(),
+        (Value::Array(old), Value::Array(new)) if old.len() == new.len() => old
+            .iter()
+            .zip(new)
+            .enumerate()
+            .flat_map(|(index, (old, new))| lost(old, new, &format!("{at}[{index}]")))
+            .collect(),
+        _ if old == new => Vec::new(),
+        _ => vec![format!("{at}: {old} became {new}")],
+    }
+}
+
+#[test]
+fn every_schema_s_bundle_still_opens() {
+    let bundles = committed();
+    assert!(
+        bundles.iter().any(|(schema, _)| *schema == SCHEMA_VERSION),
+        "schema {SCHEMA_VERSION} needs its bundle committed (journal/D-003, R-new-kept): \
+         `cargo test -p h3d-core --test bundles -- --ignored`"
+    );
+    for (schema, bytes) in bundles {
+        assert!(
+            (KEPT_SINCE..=SCHEMA_VERSION).contains(&schema),
+            "schema {schema}'s bundle is committed: it must stay readable"
+        );
+        let bundle =
+            Bundle::read(&bytes).unwrap_or_else(|error| panic!("schema {schema}: {error:#?}"));
+        assert_eq!(bundle.project.validate(), Vec::new(), "schema {schema}");
+        // Every value it held, read and written again by this version: nothing dropped, renamed or changed.
+        let again = bundle.write().unwrap();
+        let lost = lost(
+            &model_json(&bytes)["project"],
+            &model_json(&again)["project"],
+            "project",
+        );
+        assert!(lost.is_empty(), "schema {schema}: {lost:#?}");
+        assert_eq!(
+            Bundle::read(&again).unwrap().files,
+            bundle.files,
+            "schema {schema}"
+        );
+    }
+}
+
+#[test]
+fn the_current_schema_s_bundle_holds_every_field() {
+    // What a bundle may hold, each optional field set somewhere: a field the fixture never holds would never be
+    // checked.
+    let model = model_json(&every_field().write().unwrap());
+    let (mut null, mut set) = (
+        std::collections::BTreeSet::new(),
+        std::collections::BTreeSet::new(),
+    );
+    fields(&model["project"], "project", &mut null, &mut set);
+    let never: Vec<_> = null.difference(&set).collect();
+    assert!(never.is_empty(), "never set: {never:#?}");
+    let committed = committed();
+    let (_, current) = committed
+        .iter()
+        .find(|(schema, _)| *schema == SCHEMA_VERSION)
+        .unwrap();
+    let lost = lost(
+        &model["project"],
+        &model_json(current)["project"],
+        "project",
+    );
+    assert!(
+        lost.is_empty(),
+        "schema {SCHEMA_VERSION}'s bundle lacks what a bundle holds: {lost:#?}"
+    );
+}
+
+/// Every field of `value` by its path, array indices left out: into `null` where it holds nothing, into `set`
+/// where it holds a value.
+fn fields(
+    value: &Value,
+    at: &str,
+    null: &mut std::collections::BTreeSet<String>,
+    set: &mut std::collections::BTreeSet<String>,
+) {
+    match value {
+        Value::Null => {
+            null.insert(at.to_owned());
+        }
+        Value::Object(map) => {
+            set.insert(at.to_owned());
+            for (key, value) in map {
+                fields(value, &format!("{at}.{key}"), null, set);
+            }
+        }
+        Value::Array(items) => {
+            set.insert(at.to_owned());
+            for value in items {
+                fields(value, &format!("{at}[]"), null, set);
+            }
+        }
+        _ => {
+            set.insert(at.to_owned());
+        }
+    }
+}
+
+#[test]
+fn a_bundle_is_its_model_and_its_files() {
+    // The browser keeps a project as its model, written after each edit, and its files, written once (journal/D-002).
+    let bundle = every_field();
+    let model = bundle.model_json().unwrap();
+    let parts = Bundle::from_parts(&model, bundle.files.clone()).unwrap();
+    assert_eq!(parts, bundle);
+    assert!(Bundle::from_parts(b"{}", bundle.files.clone()).is_err());
+}
+
+/// A one-pixel PNG, for a texture's picture.
+const PIXEL: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+    0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0,
+    0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+/// The sample house given every optional value a bundle may hold: textures, panels, roof windows, meshes in the
+/// bundle and in the library, materials on every surface, doors that slide, every kind of roof side. Synthetic.
+fn every_field() -> Bundle {
+    let mut bundle = h3d_core::sample::bundle();
+    let project = &mut bundle.project;
+    let id = |n: u128| Id::from_u128(0xf1e1_d000 + n);
+    let textured = Material {
+        id: id(1),
+        name: "Fixture/Brick".to_owned(),
+        colour: Colour::linear([0.5, 0.3, 0.2, 1.0]),
+        texture: Some(MaterialTexture {
+            image: "textures/brick.png".to_owned(),
+            tint: Colour::linear([1.0, 0.9, 0.8, 1.0]),
+            size: DVec2::new(0.25, 0.065),
+            transform: [[0.0, 1.0, 0.25], [-1.0, 0.0, 0.5]],
+            cut_out: true,
+        }),
+    };
+    project.materials.push(textured);
+    bundle
+        .files
+        .insert("textures/brick.png".to_owned(), PIXEL.to_vec());
+    for mesh in [
+        "meshes/sofa.glb",
+        "meshes/door.glb",
+        "meshes/roof-window.glb",
+    ] {
+        // Read only by the 3D view; the bundle checks that it is there.
+        bundle.files.insert(mesh.to_owned(), b"glTF".to_vec());
+    }
+    let project = &mut bundle.project;
+    let material = Some(id(1));
+    on_every_surface(project, material, id(2));
+    let ground = &mut project.storeys[0].level;
+    let door = &mut ground.openings[0].filling;
+    door.asset = Some(AssetRef::Bundle("meshes/door.glb".to_owned()));
+    door.leaf.flip_hinges();
+    door.leaf.flip_side();
+    door.leaves = 2;
+    door.sliding = true;
+    ground.objects.push(Object {
+        id: id(3),
+        name: "Sofa".to_owned(),
+        asset: Some(AssetRef::Bundle("meshes/sofa.glb".to_owned())),
+        position: DVec3::new(2.0, 3.0, 0.0),
+        rotation: Angle::degrees(90.0),
+        size: DVec3::new(2.0, 0.9, 0.8),
+    });
+    ground.objects.push(Object {
+        id: id(4),
+        name: "Socket".to_owned(),
+        asset: Some(AssetRef::Library("socket".to_owned())),
+        position: DVec3::new(0.2, 1.0, 0.3),
+        rotation: Angle::ZERO,
+        size: DVec3::new(0.08, 0.04, 0.08),
+    });
+    ground.panels.push(Panel {
+        id: id(5),
+        name: "Solar panel".to_owned(),
+        face: vec![
+            DVec3::new(0.0, 0.0, 3.0),
+            DVec3::new(1.0, 0.0, 3.0),
+            DVec3::new(1.0, 1.7, 3.5),
+        ],
+        thickness: Length::metres(0.04),
+        materials: PanelMaterials {
+            face: material,
+            rest: material,
+        },
+    });
+    assert_eq!(bundle.project.validate(), Vec::new());
+    bundle
+}
+
+/// `material` on every surface of `project` that names one, every kind of roof side, and a roof window (`window`) on
+/// each roof.
+fn on_every_surface(project: &mut h3d_core::Project, material: Option<Id>, window: Id) {
+    for storey in &mut project.storeys {
+        if let Some(floor) = &mut storey.floor {
+            floor.materials = SlabMaterials {
+                top: material,
+                edge: material,
+                under: material,
+            };
+        }
+        let level = &mut storey.level;
+        for wall in &mut level.walls {
+            wall.materials = WallMaterials {
+                left: material,
+                right: material,
+                top: material,
+                ends: material,
+            };
+        }
+        for room in &mut level.rooms {
+            room.floor = material;
+        }
+        for roof in &mut level.roofs {
+            roof.sides[1].kind = RoofSideKind::Gable;
+            roof.sides[3].kind = RoofSideKind::Other { code: 7 };
+            for face in &mut roof.imported_faces {
+                face.material = material;
+            }
+            roof.windows.push(RoofWindow {
+                id: window,
+                name: "Roof window".to_owned(),
+                outline: vec![
+                    DVec3::new(1.0, 1.0, 3.0),
+                    DVec3::new(2.0, 1.0, 3.0),
+                    DVec3::new(2.0, 2.0, 3.5),
+                ],
+                asset: Some(AssetRef::Bundle("meshes/roof-window.glb".to_owned())),
+            });
+        }
+    }
+    for wall in &mut project.site.walls {
+        wall.materials = WallMaterials {
+            left: material,
+            right: material,
+            top: material,
+            ends: material,
+        };
+    }
+    for object in &mut project.site.objects {
+        object.asset = Some(AssetRef::Bundle("meshes/sofa.glb".to_owned()));
+    }
+}
+
+/// Writes the current schema's bundle, once, when a schema comes: `cargo test -p h3d-core --test bundles -- --ignored`.
+#[test]
+#[ignore = "writes the fixture of a new schema; run once, by hand, when the schema changes"]
+fn write_the_current_schema_s_bundle() {
+    let path = fixtures().join(format!("schema-{SCHEMA_VERSION}.h3d"));
+    assert!(
+        std::fs::metadata(&path).is_err(),
+        "{} exists: a schema's bundle is never written again",
+        path.display()
+    );
+    std::fs::write(&path, every_field().write().unwrap()).unwrap();
+}

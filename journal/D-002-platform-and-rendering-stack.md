@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-002 |
-| **Date** | 2026-12-07 (last revision, [R3](#r3)) |
+| **Date** | 2026-12-08 (last revision, [R-new-storage](#r-new-storage)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it |
+| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R-new-storage](#r-new-storage)) |
 | **Relations** | D-003 (the model the stack renders and the bundle it stores); `make_sound` journal/D-007 (egui chosen there too); `pdf-shrinker` journal/D-018 (the same core in the browser, on GitHub Pages) |
 
 ## 1. Context
@@ -17,6 +17,12 @@ dozen furniture meshes), so raw rendering performance is not the constraint; tou
 offline use and file access on a tablet are.
 
 The target tablet is an **iPad, through Safari**; the tool must work offline and needs no server ([R1](#r1)).
+
+Saving arrives at step 4 ([R-new-storage](#r-new-storage)). Until the repository is public, the iPad reaches the app
+over plain HTTP on the local network: the page is not a secure context, and the Origin Private File System and
+`navigator.storage` (its quota, its persistence) need one. A project's bundle is a few megabytes (the user's: 3.6 MB
+of meshes and pictures); its model a few dozen kilobytes (87 KB). The user asked the iPad to save by itself after
+every edit, with an export to Files by hand.
 
 ## 2. Options considered
 
@@ -36,6 +42,23 @@ The target tablet is an **iPad, through Safari**; the tool must work offline and
   Files and share sheet;
 * the file system through a wrapped build;
 * a sync server.
+
+**Which browser storage** ([R-new-storage](#r-new-storage)):
+
+* the Origin Private File System: files, but only in a secure context;
+* **`IndexedDB`**: a database of values, bytes included, in any context;
+* `localStorage`: strings, a few megabytes in all.
+
+**What is written after an edit** ([R-new-storage](#r-new-storage)):
+
+* the whole bundle, zipped again;
+* **the model alone** (`model.json`), the bundle written when its files change: at import, as no edit changes
+  them.
+
+**The settings** ([R-new-storage](#r-new-storage)):
+
+* in the projects' database;
+* **eframe's own storage** (its `persistence` feature): `localStorage` in a browser, a file natively.
 
 **UI and rendering framework:**
 
@@ -60,8 +83,20 @@ The target tablet is an **iPad, through Safari**; the tool must work offline and
   of the UI or the renderer, tested on the host. The front end consumes them.
 * **Web first**, through WebAssembly, with a native desktop build of the same front end. Safari on iPad is the
   reference browser: a feature that fails there is not done ([R1](#r1)).
-* **Storage on the tablet**: the browser's private file system, with import and export of the bundle (D-003); no
-  server, no wrapped build for now ([R1](#r1)).
+* **Storage on the tablet**: the browser's own storage, with import and export of the bundle (D-003); no server, no
+  wrapped build for now ([R1](#r1)). As built ([R-new-storage](#r-new-storage)):
+  * projects kept in `IndexedDB`, each under a name of its own (an import never overwrites a project kept): its
+    bundle, written when it is imported or its files change, and its model, written after every edit, the user's
+    choice, both in one transaction; each request answered with the ticket of the project it is about; a keeping
+    failed said, tried again by the next edit or Keep again, and asked about before another project opens; a list
+    in the app to open them again, or remove one, asked first; Export downloads the bundle, which Safari puts in
+    Files; Open imports one;
+  * on the desktop, projects are files: Save writes the bundle again where it was read or last saved, whole or not
+    at all (written beside it, then renamed), Save as asks where, its name ending in `.h3d`, and changes not saved
+    are asked about before they are lost (another project opened, the window's close button), save first then go
+    on; macOS's ⌘Q excepted, which winit does not ask the app about (a reserve, roadmap);
+  * the settings in eframe's storage, `localStorage` in a browser, written as soon as they change;
+  * all of it behind the `Platform` trait: its `save_file`, and its `store`, which only a browser has.
 * **`egui`/`eframe` with an own `wgpu` renderer** ([R2](#r2)): the 3D view is a paint callback drawing our pipeline
   inside egui's render pass, the plan is drawn with egui's painter. `egui-wgpu` picks WebGPU when the page has it and
   falls back to WebGL2 by itself; the renderer keeps to what WebGL2 allows.
@@ -84,6 +119,15 @@ The target tablet is an **iPad, through Safari**; the tool must work offline and
   the desktop keeps a native binary from the same crates.
 * **Browser storage with import and export rather than a wrapped build or a server.** The user works alone, with a
   few dozen photos per project (D-003); a server or a second toolchain would cost more than the manual export.
+* **`IndexedDB` rather than the Origin Private File System** ([R-new-storage](#r-new-storage)). Over the plain HTTP
+  that serves the iPad until the repository is public, a page has no secure context, and Safari gives it no private
+  file system; `IndexedDB` holds bytes in any context. Rather than `localStorage`: a few megabytes of strings would
+  not hold a bundle.
+* **The model after each edit rather than the whole bundle** ([R-new-storage](#r-new-storage)). The model is a few
+  dozen kilobytes, written in milliseconds; zipping megabytes of meshes again after each edit would stall the iPad's
+  one thread for nothing, the files being the same.
+* **eframe's storage for the settings rather than the projects' database** ([R-new-storage](#r-new-storage)). It
+  reads synchronously when the app starts, natively too; a few bytes fit `localStorage`.
 * **egui + own renderer rather than Bevy** ([R2](#r2)). The spike measured the same scene in both
   (`docs/plan/avancement/etape-0.md`). On the reference target, Safari on the iPad, egui shows its first frame in
   629 ms against 3.6 s for Bevy, and holds 60 fps against about 33; the iPhone and Chrome give the same picture. The
@@ -109,8 +153,9 @@ The target tablet is an **iPad, through Safari**; the tool must work offline and
 * The own renderer growing past what one person maintains (materials, shadows, picking, gizmos): reconsider Bevy, or
   a rendering crate on `wgpu`.
 * Safari on iPad lacking what the app needs (WebGL2 limits, memory): consider the wrapped or native delivery.
-* The browser's private file system proving unreliable on iPadOS (storage evicted, import and export too awkward for
-  daily use): a wrapped build (Tauri).
+* The browser's storage proving unreliable on iPadOS (projects evicted after days without a visit, import and export
+  too awkward for daily use): the page added to the Home Screen, HTTPS and `navigator.storage.persist()`, or a
+  wrapped build (Tauri).
 * Touch handling in egui proving inadequate for drawing walls with a finger: a native gesture layer, or another UI.
 * A field need the web cannot meet on the iPad (offline photos lost to storage eviction, iCloud files): a native iPad
   app, with a UIKit shell as `make_sound`'s D-010.
@@ -143,3 +188,12 @@ The spike's code was removed; it stays readable with `git show cbc7cb92:spikes/<
 Native and web from one crate: the `Platform` trait and its capabilities, native extras never required to edit a
 project, no native iPad app for now. Asked by the user: more features natively, as long as the minimal tool is shared
 with the web.
+
+<a id="r-new-storage"></a>
+### R-new-storage — 2026-12-08
+
+Lot 4c: saving, as built. The iPad reaches the app over plain HTTP, where Safari gives no private file system: the
+browser keeps projects in `IndexedDB`, the model after every edit (the user's choice) and the bundle when its files
+change; the desktop saves files; eframe keeps the settings. A spike on the iPad, over that plain HTTP, records what
+Safari gives a page there (secure context, `IndexedDB` with bundles of 10 to 200 MB, `localStorage`, what survives
+Safari closed).

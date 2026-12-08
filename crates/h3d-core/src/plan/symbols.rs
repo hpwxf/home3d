@@ -10,7 +10,10 @@ use crate::units::Angle;
 use super::drawing::{Drawing, Layer, Primitive, Size};
 
 /// How doors and windows are drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Symbols {
     /// French architectural drawing: a door's leaf open at right angles and the arc it sweeps, a window's glazing as
     /// a double line in the wall.

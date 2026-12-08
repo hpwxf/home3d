@@ -6,6 +6,8 @@ use h3d_core::model::{FillingKind, HingeEnd, Level, Opening, WallFace};
 use h3d_core::{Bundle, Id, Length};
 use h3d_lh3d::{Lh3dFile, joins};
 
+use crate::platform::Place;
+
 /// What an element is, as the element list names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ElementKind {
@@ -90,6 +92,20 @@ pub struct Opened {
     pub level: usize,
     /// The edits made since it opened, to undo and redo them (journal/D-new-editing).
     pub history: History,
+    /// Where Save writes it again, natively: the bundle it was read from or last saved to.
+    pub place: Option<Place>,
+    /// The name the browser keeps it under, once kept (journal/D-002).
+    pub kept_as: Option<String>,
+    /// Its first keeping in the browser, while under way, and whether edits came meanwhile: they wait for its name.
+    pub first_keeping: Option<bool>,
+    /// Whether it has changes not saved (natively) or not yet kept (in a browser).
+    pub unsaved: bool,
+    /// How many keepings of it the browser has not answered yet.
+    pub in_flight: u32,
+    /// Whether its last keeping failed: its changes are not kept until one succeeds.
+    pub failed: bool,
+    /// The files of the bundle last kept whole, by path: the bundle is kept again when they change.
+    pub kept_files: Option<Vec<String>>,
 }
 
 impl Opened {
@@ -139,6 +155,13 @@ impl Opened {
             report: None,
             level,
             history: History::default(),
+            place: None,
+            kept_as: None,
+            first_keeping: None,
+            unsaved: false,
+            in_flight: 0,
+            failed: false,
+            kept_files: None,
         }
     }
 
@@ -421,6 +444,26 @@ impl Opened {
     /// Applies again the last edit taken back; whether there was one.
     pub fn redo(&mut self) -> bool {
         self.history.redo(&mut self.bundle.project).is_some()
+    }
+
+    /// The name its file takes when saved: the project's name with the bundle's extension.
+    #[must_use]
+    pub fn file_name(&self) -> String {
+        let name = &self.bundle.project.name;
+        let stem = if name.trim().is_empty() {
+            "project"
+        } else {
+            name.as_str()
+        };
+        format!("{stem}.{}", h3d_core::bundle::EXTENSION)
+    }
+
+    /// The bundle opened from what the browser kept under `name`.
+    #[must_use]
+    pub fn kept(name: String, bundle: Bundle) -> Self {
+        let mut opened = Self::showing_ground(bundle);
+        opened.kept_as = Some(name);
+        opened
     }
 
     /// Whether the project holds the element `id`, on any level.

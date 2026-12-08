@@ -16,6 +16,7 @@ eframe.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
 image.workspace = true
+serde.workspace = true
 
 # winit needs a display server backend on Linux; CI builds and tests there.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -28,6 +29,7 @@ anyhow.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen.workspace = true
+js-sys.workspace = true
 wasm-bindgen-futures.workspace = true
 web-sys.workspace = true
 

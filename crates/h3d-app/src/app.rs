@@ -1,6 +1,8 @@
 //! The application's frame: a top bar, a side panel, and the 3D and plan views side by side (stacked when the
 //! window is taller than wide, as an iPad held upright).
 
+mod saving;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -53,10 +55,12 @@ struct Plans {
 #[derive(Debug)]
 pub struct App {
     platform: Box<dyn Platform>,
-    /// Files picked or dropped, waiting to be opened.
+    /// What the platform delivered (files picked or dropped, projects saved, kept or read back), waiting.
     inbox: Inbox,
     /// The project open, if any.
     opened: Option<Opened>,
+    /// Saving and opening: the question asked before changes are lost, the projects a browser keeps.
+    saving: saving::State,
     /// Why the last file could not be opened.
     error: Option<String>,
     /// Counts the projects opened and their changes, so that cached drawings know theirs.
@@ -97,9 +101,20 @@ pub struct App {
 }
 
 impl App {
-    /// Builds the app on `platform`, installing the 3D renderer when eframe runs on `wgpu`.
+    /// Builds the app on `platform`, installing the 3D renderer when eframe runs on `wgpu`, with the settings eframe
+    /// kept from the last session.
     #[must_use]
     pub fn new(cc: &eframe::CreationContext<'_>, platform: Box<dyn Platform>) -> Self {
+        Self::with_storage(cc, platform, cc.storage)
+    }
+
+    /// Builds the app as [`App::new`] does, the settings read from `storage`: eframe's, or a test's.
+    #[must_use]
+    pub fn with_storage(
+        cc: &eframe::CreationContext<'_>,
+        platform: Box<dyn Platform>,
+        storage: Option<&dyn eframe::Storage>,
+    ) -> Self {
         let backend = cc.wgpu_render_state.as_ref().map(|state| {
             render::install(state);
             let info = state.adapter.get_info();
@@ -109,10 +124,11 @@ impl App {
                 format!("{:?} — {}", info.backend, info.name)
             }
         });
-        Self {
+        let mut app = Self {
             platform,
             inbox: Inbox::default(),
             opened: None,
+            saving: saving::State::default(),
             error: None,
             generation: 0,
             opened_at: 0,
@@ -138,14 +154,29 @@ impl App {
             first_frame_ms: None,
             last_frame_ms: None,
             continuous: false,
+        };
+        if let Some(storage) = storage {
+            app.restore_settings(storage);
         }
+        if let Some(store) = app.platform.store() {
+            store.list(&app.inbox, &cc.egui_ctx);
+        }
+        app
     }
 
-    /// Opens `file` at the first frame, as if it were picked: the file named on the native app's command line.
+    /// Opens `file` at the first frame, as if it were picked: the file named on the native app's command line, which
+    /// Save writes again when it is a bundle (`place`).
     #[must_use]
-    pub fn with_file(self, file: PickedFile) -> Self {
-        self.inbox.push(file);
+    pub fn with_file(self, file: PickedFile, place: Option<crate::platform::Place>) -> Self {
+        self.inbox
+            .deliver(crate::platform::Delivery::File(file, place));
         self
+    }
+
+    /// The settings, as the settings panel shows them.
+    #[must_use]
+    pub fn settings(&self) -> Settings {
+        self.settings
     }
 
     fn time_frame(&mut self) {
@@ -175,28 +206,6 @@ impl App {
                 ui.label(backend);
             }
         });
-    }
-
-    /// Opens what was picked or dropped since the last frame; the last file wins.
-    fn receive_files(&mut self, ctx: &egui::Context) {
-        for file in ctx.input(|input| input.raw.dropped_files.clone()) {
-            self.platform.receive_drop(file, &self.inbox, ctx);
-        }
-        // Several files at once (a drop): the last project read opens, and every refusal is shown.
-        let mut refusals = Vec::new();
-        let mut last = None;
-        for delivered in self.inbox.take() {
-            match delivered.and_then(|file| Opened::read(&file.name, &file.bytes)) {
-                Ok(opened) => last = Some(opened),
-                Err(error) => refusals.push(error),
-            }
-        }
-        if let Some(opened) = last {
-            self.open(opened);
-        }
-        if !refusals.is_empty() {
-            self.error = Some(refusals.join("\n"));
-        }
     }
 
     fn open(&mut self, opened: Opened) {
@@ -279,7 +288,7 @@ impl App {
                 self.platform.pick_file(&self.inbox, ui.ctx());
             }
             if ui.button("Sample house").clicked() {
-                self.open(Opened::sample());
+                self.request_open(Opened::sample(), ui.ctx());
             }
         });
         if let Some(error) = &self.error {
@@ -287,9 +296,11 @@ impl App {
         }
         let Some(opened) = &mut self.opened else {
             ui.label("No project yet: open a .h3d or a Live Home 3D .lhzd, or drop one here.");
+            self.kept_panel(ui);
             return;
         };
         ui.strong(opened.bundle.project.name.clone());
+        self.saving_panel(ui);
         self.history_buttons(ui);
         let Some(opened) = &mut self.opened else {
             return;
@@ -315,6 +326,7 @@ impl App {
                 }
             });
         }
+        self.kept_panel(ui);
     }
 
     fn side_panel(&mut self, ui: &mut egui::Ui) {
@@ -440,6 +452,12 @@ impl App {
         self.generation += 1;
         // An edit refused before is no longer the news.
         self.error = None;
+        self.saving.notice = None;
+        if let Some(opened) = &mut self.opened {
+            opened.unsaved = true;
+        }
+        // A browser keeps every edit (the user's choice, journal/D-002).
+        self.keep(ctx);
         if let (Some(opened), Some(id)) = (&self.opened, self.selected)
             && !opened.holds(id)
         {
@@ -1037,9 +1055,10 @@ fn drop_veil(ctx: &egui::Context) {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.time_frame();
-        self.receive_files(&ui.ctx().clone());
+        let settings = self.settings;
+        self.receive(&ui.ctx().clone());
         self.history_keys(&ui.ctx().clone());
         drop_veil(ui.ctx());
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
@@ -1055,8 +1074,23 @@ impl eframe::App for App {
         };
         self.view_3d(ui, first);
         self.view_plan(ui, second);
+        self.ask(&ui.ctx().clone());
+        if self.settings != settings
+            && let Some(storage) = frame.storage_mut()
+        {
+            self.keep_settings(storage);
+        }
         if self.continuous {
             ui.ctx().request_repaint();
         }
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.keep_settings(storage);
+    }
+
+    /// Only the settings are kept between sessions, not egui's own state (which panels were open).
+    fn persist_egui_memory(&self) -> bool {
+        false
     }
 }

@@ -2,10 +2,12 @@
 
 use eframe::egui;
 use h3d_core::plan::Symbols;
+use serde::{Deserialize, Serialize};
 
 /// The keyboard's layout, for the walk's letter keys: the same four keys under the left hand whatever the letters on
 /// them (the arrow keys walk on every layout).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Keyboard {
     /// W, A, S, D.
     #[default]
@@ -44,8 +46,9 @@ impl Keyboard {
     }
 }
 
-/// The settings that hold across projects.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// The settings that hold across projects, kept from one session to the next (journal/D-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     /// How the plan draws doors and windows (journal/D-007, R5).
     pub symbols: Symbols,
