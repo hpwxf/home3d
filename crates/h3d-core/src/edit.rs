@@ -472,6 +472,18 @@ fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
     Ok(format!("remove {kind}"))
 }
 
+/// How far `opening` slides along `wall` when moved `along` metres: as far as keeps it within the wall's ends, or
+/// within where it already lay past them (an import's slack).
+fn slid(opening: &Opening, wall: &Wall, along: f64) -> Length {
+    let Some(extent) = opening.extent() else {
+        return Length::metres(along);
+    };
+    let start = extent.start.in_metres();
+    let last = (wall.length() - extent.width).in_metres();
+    let wanted = (start + along).min(last.max(start)).max(start.min(0.0));
+    Length::metres(wanted - start)
+}
+
 /// Moves the element `id` of `level` by `by`, in plan; names what it did.
 fn moved(level: &mut Level, id: Id, by: DVec2) -> Result<String, EditError> {
     if let Some(index) = level.walls.iter().position(|w| w.id == id) {
@@ -481,9 +493,11 @@ fn moved(level: &mut Level, id: Id, by: DVec2) -> Result<String, EditError> {
     if let Some(index) = level.openings.iter().position(|o| o.id == id) {
         let along = level
             .wall(level.openings[index].wall)
-            .map_or(0.0, |wall| wall.direction().dot(by));
+            .map_or(Length::ZERO, |wall| {
+                slid(&level.openings[index], wall, wall.direction().dot(by))
+            });
         let opening = &mut level.openings[index];
-        opening.position = opening.position + Length::metres(along);
+        opening.position = opening.position + along;
         return Ok("move an opening".to_owned());
     }
     if let Some(room) = level.rooms.iter_mut().find(|r| r.id == id) {
@@ -779,6 +793,129 @@ mod tests {
 
     fn ground(project: &Project) -> LevelRef {
         LevelRef::Storey(project.storeys[0].id)
+    }
+
+    /// The sample's ground floor's longest wall without an opening.
+    fn bare_wall(project: &Project) -> crate::model::Wall {
+        let level = &project.storeys[0].level;
+        level
+            .walls
+            .iter()
+            .filter(|wall| !level.openings.iter().any(|opening| opening.wall == wall.id))
+            .max_by(|a, b| a.length().in_metres().total_cmp(&b.length().in_metres()))
+            .expect("the sample has a wall without opening")
+            .clone()
+    }
+
+    #[test]
+    fn a_door_placed_on_a_wall_cuts_it() {
+        use crate::model::{FillingKind, Opening};
+        use crate::plan::{Layer, Symbols, drawing};
+        let mut house = sample::house();
+        let level = ground(&house);
+        let wall = bare_wall(&house);
+        let middle = wall.length().in_metres() / 2.0;
+        // Across the wall at its middle, from face to face.
+        let across: Vec<DVec2> = [-0.45, -0.2, 0.0, 0.2, 0.45]
+            .iter()
+            .map(|t| {
+                wall.start
+                    + wall.direction() * middle
+                    + wall.direction().perp() * (t * wall.thickness.in_metres())
+            })
+            .collect();
+        let walls_at = |house: &Project, point: DVec2| {
+            drawing(&house.storeys[0].level, Symbols::default())
+                .hit(point, 0.0, |layer| layer == Layer::Walls)
+        };
+        assert!(
+            across
+                .iter()
+                .all(|point| walls_at(&house, *point) == Some(wall.id))
+        );
+        let door = Opening::new(
+            house.fresh_id(),
+            &wall,
+            FillingKind::Door,
+            Length::metres(middle),
+        );
+        History::default()
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Opening(door),
+                },
+            )
+            .unwrap();
+        for point in &across {
+            assert_eq!(walls_at(&house, *point), None, "{point:?}");
+        }
+        // In 3D, a hole through the wall: its volume less by the door's, 0.9 by 2.1 m by the wall's thickness.
+        let volume = |house: &Project| -> f64 {
+            crate::solid::project(house, &std::collections::BTreeMap::new())[1]
+                .of(wall.id)
+                .map(|part| part.mesh.volume())
+                .sum()
+        };
+        let hole = 0.9 * 2.1 * wall.thickness.in_metres();
+        let lost = volume(&sample::house()) - volume(&house);
+        assert!((lost - hole).abs() < 1e-6, "{lost} for {hole}");
+    }
+
+    #[test]
+    fn an_opening_dragged_stays_within_its_wall() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        let door = house.storeys[0].level.openings[0].clone();
+        let wall = house.storeys[0].level.wall(door.wall).unwrap().clone();
+        let width = door.extent().unwrap().width;
+        let mut history = History::default();
+        for (by, start) in [(100.0, wall.length() - width), (-100.0, Length::ZERO)] {
+            history
+                .drag(
+                    &mut house,
+                    &Edit::Move {
+                        level,
+                        id: door.id,
+                        by: wall.direction() * by,
+                    },
+                )
+                .unwrap();
+            let extent = house.storeys[0].level.openings[0].extent().unwrap();
+            assert!(
+                (extent.start - start).in_metres().abs() < 1e-9,
+                "{extent:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_wall_moved_carries_its_openings() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        let door = house.storeys[0].level.openings[0].clone();
+        let by = DVec2::new(0.3, -0.2);
+        History::default()
+            .apply(
+                &mut house,
+                &Edit::Move {
+                    level,
+                    id: door.wall,
+                    by,
+                },
+            )
+            .unwrap();
+        // Along its wall where it was, the wall having moved: in plan, moved with it.
+        let moved = &house.storeys[0].level.openings[0];
+        assert_eq!((moved.wall, moved.position), (door.wall, door.position));
+        let wall = house.storeys[0].level.wall(door.wall).unwrap();
+        let before = sample::house().storeys[0]
+            .level
+            .wall(door.wall)
+            .unwrap()
+            .start;
+        assert!((wall.start - before - by).length() < 1e-12);
     }
 
     #[test]
@@ -1084,25 +1221,20 @@ mod tests {
         let original = house.clone();
         let level = ground(&house);
         let door = house.storeys[0].level.openings[0].clone();
-        let along = house.storeys[0].level.wall(door.wall).unwrap().direction();
+        let wall = house.storeys[0].level.wall(door.wall).unwrap().clone();
         let mut history = History::default();
+        let end_to = |to| Edit::MoveWallEnd {
+            level,
+            wall: wall.id,
+            end: AxisEnd::End,
+            to,
+        };
         history
-            .drag(
-                &mut house,
-                &Edit::Move {
-                    level,
-                    id: door.id,
-                    by: along * 0.2,
-                },
-            )
+            .drag(&mut house, &end_to(wall.end + wall.direction() * 0.2))
             .unwrap();
         let shown = house.clone();
-        // Pushed past its wall's end: refused, the last step stays.
-        let far = Edit::Move {
-            level,
-            id: door.id,
-            by: along * 50.0,
-        };
+        // The wall shortened past its door: refused, the last step stays.
+        let far = end_to(wall.start + wall.direction() * 0.05);
         assert!(history.drag(&mut house, &far).is_err());
         assert_eq!(house, shown);
         assert_eq!(history.cancel_drag(&mut house), Some(vec![level]));
@@ -1159,12 +1291,14 @@ mod tests {
         let original = house.clone();
         let level = ground(&house);
         let door = house.storeys[0].level.openings[0].clone();
-        let along = house.storeys[0].level.wall(door.wall).unwrap().direction();
+        let wall = house.storeys[0].level.wall(door.wall).unwrap().clone();
         let mut history = History::default();
-        let far = Edit::Move {
+        // The wall shortened past its door.
+        let far = Edit::MoveWallEnd {
             level,
-            id: door.id,
-            by: along * 50.0,
+            wall: wall.id,
+            end: AxisEnd::End,
+            to: wall.start + wall.direction() * 0.05,
         };
         assert!(history.drag(&mut house, &far).is_err());
         assert_eq!(house, original);

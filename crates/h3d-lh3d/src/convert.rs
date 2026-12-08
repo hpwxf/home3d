@@ -552,6 +552,7 @@ impl Importer<'_> {
                 leaf: Leaf::default(),
                 leaves: 1,
                 sliding: false,
+                fitted: None,
             },
             |item| {
                 let kind = if class(item) == "Door" {
@@ -570,6 +571,7 @@ impl Importer<'_> {
                         .map_or_else(Leaf::default, |symbol| symbol.leaf(sense, mirrored)),
                     leaves: symbol.as_ref().map_or(1, Symbol::leaves),
                     sliding: symbol.as_ref().is_some_and(Symbol::sliding),
+                    fitted: None,
                 }
             },
         );

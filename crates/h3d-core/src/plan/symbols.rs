@@ -478,7 +478,7 @@ mod tests {
                     wall: wall.id,
                     position: Length::metres(position),
                     outline: Polygon::rectangle(DVec2::ZERO, DVec2::new(width, 2.0)),
-                    filling: Filling { kind: FillingKind::Door, name: String::new(), asset: None, leaf, leaves: 1, sliding: false },
+                    filling: Filling { kind: FillingKind::Door, name: String::new(), asset: None, leaf, leaves: 1, sliding: false, fitted: None },
                 };
                 Level { walls: vec![wall], openings: vec![opening], ..Level::default() }
             };

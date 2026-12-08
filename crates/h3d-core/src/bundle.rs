@@ -16,8 +16,8 @@ use crate::model::{AssetRef, Project};
 
 /// The model's schema version; a reader refuses a newer one rather than misread it. 2: materials, roof faces with
 /// theirs. 3: materials' textures and levels' panels, which an older reader would drop without a word (journal/D-005,
-/// R6, R7).
-pub const SCHEMA_VERSION: u32 = 3;
+/// R6, R7). 4: the outline a resized door's or window's mesh was made for (journal/D-005, R-new-fit).
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
 /// with defaults or migrating the one before (journal/D-003, R-new-kept). Older ones came before the user saved any
@@ -245,7 +245,7 @@ fn level_files(level: &crate::model::Level) -> impl Iterator<Item = &str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bundle, BundleError, SCHEMA_VERSION};
+    use super::{Bundle, BundleError, KEPT_SINCE, SCHEMA_VERSION};
     use crate::sample;
 
     fn sample_bundle() -> Bundle {
@@ -359,11 +359,11 @@ mod tests {
         let bytes = sample_bundle().write().unwrap();
         let text = String::from_utf8_lossy(&unzip_model(&bytes)).replace(
             &format!("\"version\": {SCHEMA_VERSION}"),
-            &format!("\"version\": {}", SCHEMA_VERSION - 1),
+            &format!("\"version\": {}", KEPT_SINCE - 1),
         );
         let older = rezip_model(&bytes, text.as_bytes());
         let error = Bundle::read(&older).unwrap_err();
-        assert!(matches!(error, BundleError::OlderVersion(v) if v == SCHEMA_VERSION - 1));
+        assert!(matches!(error, BundleError::OlderVersion(v) if v == KEPT_SINCE - 1));
         assert!(error.to_string().contains("import its LH3D project again"));
     }
 

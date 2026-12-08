@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-08 (last revision, [R-new-ids](#r-new-ids)) |
+| **Date** | 2026-12-08 (last revision, [R-new-fit](#r-new-fit)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R-new-panels](#r-new-panels)); new elements' identifiers, at 4g ([R-new-ids](#r-new-ids)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R-new-panels](#r-new-panels)); new elements' identifiers, at 4g ([R-new-ids](#r-new-ids)); a resized opening's mesh, at 4h ([R-new-fit](#r-new-fit)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
 
 ## 1. Context
@@ -97,7 +97,8 @@ GUIDs.
     outline in the wall's plane (rectangle in the common case), a sill height, and its filling: door, window or none,
     with an optional asset, whose mesh lies in the opening's frame (`x` along the wall from the opening's position,
     `y` towards the wall's left face, `z` up from the level's floor) so that it moves with the opening
-    ([R3](#r3)), its **leaves** (how many, side by side; swinging or sliding) and how they hang: the end of
+    ([R3](#r3)), and follows it when resized: the outline it was made for kept, the mesh stretched from it onto the
+    outline the opening has ([R-new-fit](#r-new-fit)); its **leaves** (how many, side by side; swinging or sliding) and how they hang: the end of
     the opening a single leaf's hinges are at (towards the wall's start or its end) and the wall's face they open
     towards (left or right, looking from the wall's start to its end) ([R2](#r2));
   * `Room`: a name and a floor polygon; its area derived;
@@ -240,3 +241,13 @@ of the project, still 128 bits written as a UUID. Random UUIDs would need a sour
 targets (a dependency, and the browser's own in wasm); uniqueness within the project is what the model asks, and
 identity across imports concerns imported elements only, which keep LH3D's. The integer identifiers set aside at 1a
 were another type, allocated for every element; this one serves new elements only, from the identifiers there are.
+
+<a id="r-new-fit"></a>
+### R-new-fit — 2026-12-08
+
+Lot 4h: the user types a door's or window's width, height and sill. Its mesh, made for the outline it had, follows
+(the user's choice, over dropping the mesh or refusing the sizes of an opening that has one): the filling keeps the
+outline its mesh was made for (`Filling::fitted`, the bounds in the opening's frame, set at the first resize), and
+the 3D view stretches the mesh from it onto the outline the opening has, along the wall and up, its thickness
+unchanged. The position stays where it was, the mesh being placed from it; the outline moves instead. The schema
+goes to 4; schema 3 bundles read with no outline kept.

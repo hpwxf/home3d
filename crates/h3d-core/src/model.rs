@@ -270,7 +270,123 @@ pub struct Opening {
     pub filling: Filling,
 }
 
+/// How far apart a duplicated door or window stands from the one it copies.
+const BESIDE: Length = Length::metres(0.1);
+
 impl Opening {
+    /// A new opening of `kind` on `wall`, its middle `centre` from the wall's start, kept within the wall where it
+    /// fits, at the size such an opening usually has: a door or an empty opening 0.9 m wide and 2.1 m high, a window
+    /// 1.2 m wide from a sill at 0.9 m to a head at 2.15 m. It has no mesh until step 5's catalogue: its symbol in
+    /// plan, its hole in 3D.
+    #[must_use]
+    pub fn new(id: Id, wall: &Wall, kind: FillingKind, centre: Length) -> Self {
+        let (width, sill, head, name) = match kind {
+            FillingKind::Window => (1.2, 0.9, 2.15, "Window"),
+            FillingKind::Door => (0.9, 0.0, 2.1, "Door"),
+            FillingKind::None => (0.9, 0.0, 2.1, "Opening"),
+        };
+        let (width, sill, head) = (
+            Length::metres(width),
+            Length::metres(sill),
+            Length::metres(head),
+        );
+        let start = Length::metres(centre.in_metres() - width.in_metres() / 2.0)
+            .min(wall.length() - width)
+            .max(Length::ZERO);
+        Self {
+            id,
+            wall: wall.id,
+            position: start,
+            outline: Polygon::rectangle(
+                DVec2::new(0.0, sill.in_metres()),
+                DVec2::new(width.in_metres(), (head - sill).in_metres()),
+            ),
+            filling: Filling {
+                kind,
+                name: name.to_owned(),
+                asset: None,
+                leaf: Leaf::default(),
+                leaves: 1,
+                sliding: false,
+                fitted: None,
+            },
+        }
+    }
+
+    /// Reshaped to `extent`: its outline stretched from its bounds onto the extent's, so that an arch stays an arch;
+    /// its position kept, its mesh placed from it. A door's or window's mesh then follows: the outline it was made
+    /// for is kept, to stretch it onto the new one. `None` without an outline, or for an extent of no width or no
+    /// height.
+    #[must_use]
+    pub fn reshaped(&self, extent: OpeningExtent) -> Option<Self> {
+        let (min, max) = self.outline.bounds()?;
+        let size = max - min;
+        let target = DVec2::new(
+            extent.width.in_metres(),
+            (extent.head - extent.sill).in_metres(),
+        );
+        let positive = |v: DVec2| v.x > 0.0 && v.y > 0.0 && v.is_finite();
+        if !positive(size) || !positive(target) {
+            return None;
+        }
+        // The extent's lower corner, in the opening's frame.
+        let corner = DVec2::new(
+            (extent.start - self.position).in_metres(),
+            extent.sill.in_metres(),
+        );
+        let outline = self
+            .outline
+            .points()
+            .iter()
+            .map(|point| (*point - min) * target / size + corner)
+            .collect();
+        let mut reshaped = Self {
+            outline: Polygon::new(outline),
+            ..self.clone()
+        };
+        if self.filling.asset.is_some() && self.filling.fitted.is_none() {
+            reshaped.filling.fitted = Some(MeshFit { min, max });
+        }
+        Some(reshaped)
+    }
+
+    /// A copy of it, under the identifier `id`, beside it along its wall, 10 cm apart: after it where it fits within
+    /// one of `spans` (the wall's free stretches, [`crate::snap::free_spans`]) and overlaps none of `others` (the
+    /// level's openings), else before. `None` where neither fits, or without an outline. The copy keeps its mesh and
+    /// its leaves.
+    #[must_use]
+    pub fn beside(&self, id: Id, spans: &[(Length, Length)], others: &[Opening]) -> Option<Self> {
+        let extent = self.extent()?;
+        let step = extent.width + BESIDE;
+        [extent.start + step, extent.start - step]
+            .into_iter()
+            .filter(|start| {
+                spans
+                    .iter()
+                    .any(|(first, last)| *start >= *first && *start + extent.width <= *last)
+            })
+            .map(|start| Self {
+                id,
+                position: self.position + (start - extent.start),
+                ..self.clone()
+            })
+            .find(|copy| others.iter().all(|other| !copy.overlaps(other)))
+    }
+
+    /// Whether it and `other` overlap in their wall's plane, by more than the slack; on different walls, never.
+    #[must_use]
+    pub fn overlaps(&self, other: &Opening) -> bool {
+        let (Some(mine), Some(theirs)) = (self.extent(), other.extent()) else {
+            return false;
+        };
+        let across = (mine.start + mine.width).min(theirs.start + theirs.width)
+            - mine.start.max(theirs.start);
+        let up = mine.head.min(theirs.head) - mine.sill.max(theirs.sill);
+        self.wall == other.wall
+            && across.in_metres() > OPENING_SLACK
+            && up.in_metres() > OPENING_SLACK
+    }
+
     /// The width along the wall, the height of the sill and of the head, from the outline's bounds.
     #[must_use]
     pub fn extent(&self) -> Option<OpeningExtent> {
@@ -316,6 +432,20 @@ pub struct Filling {
     /// Whether its leaves slide along the wall rather than swing.
     #[serde(default)]
     pub sliding: bool,
+    /// The outline its mesh was made for, once the opening was resized: the mesh is stretched from it onto the
+    /// outline the opening has (the user's choice, journal/D-005, R-new-fit). `None`: made for the outline it has.
+    #[serde(default)]
+    pub fitted: Option<MeshFit>,
+}
+
+/// An outline's bounds in its opening's frame: `x` along the wall from the opening's position, `y` up from the
+/// level's floor.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MeshFit {
+    /// The lower corner: the first side along the wall, and the sill.
+    pub min: DVec2,
+    /// The upper corner: the last side along the wall, and the head.
+    pub max: DVec2,
 }
 
 /// How far an opening may reach past its wall's ends, metres: LH3D places some on the joined corner.
@@ -833,10 +963,15 @@ impl Level {
             match opening.extent() {
                 None => issues.push(issue(opening.id, "an opening needs an outline")),
                 Some(extent) => {
-                    let end = (extent.start + extent.width).in_metres();
-                    if extent.start.in_metres() < -SLACK || end > wall.length().in_metres() + SLACK
+                    let end = extent.start + extent.width;
+                    if extent.start.in_metres() < -SLACK
+                        || end.in_metres() > wall.length().in_metres() + SLACK
                     {
                         issues.push(issue(opening.id, "it does not fit along its wall"));
+                    }
+                    // Its head may rise above the wall: LH3D allows it, and the import keeps it.
+                    if extent.sill.in_metres() < -SLACK {
+                        issues.push(issue(opening.id, "it reaches below its level's floor"));
                     }
                 }
             }
@@ -845,6 +980,15 @@ impl Level {
                     opening.id,
                     "a door or window has one to three leaves",
                 ));
+            }
+        }
+        // Two openings of a wall overlapping in its plane: the later one is said.
+        for (index, opening) in self.openings.iter().enumerate() {
+            if self.openings[..index]
+                .iter()
+                .any(|other| opening.overlaps(other))
+            {
+                issues.push(issue(opening.id, "it overlaps another opening of its wall"));
             }
         }
     }
@@ -856,6 +1000,222 @@ mod tests {
     use crate::id::Id;
     use crate::sample;
     use crate::units::Length;
+
+    /// A straight wall 4 m long, along `x`.
+    fn four_metres() -> super::Wall {
+        let mut wall = sample::house().storeys[0].level.walls[0].clone();
+        (wall.start, wall.end) = (glam::DVec2::ZERO, glam::DVec2::new(4.0, 0.0));
+        wall
+    }
+
+    #[test]
+    fn a_new_opening_takes_its_kind_s_size_within_its_wall() {
+        use super::{FillingKind, Opening};
+        let wall = four_metres();
+        let window = Opening::new(
+            Id::from_u128(1),
+            &wall,
+            FillingKind::Window,
+            Length::metres(1.0),
+        );
+        let extent = window.extent().unwrap();
+        assert_eq!(
+            (extent.start, extent.width, extent.sill, extent.head),
+            (
+                Length::metres(0.4),
+                Length::metres(1.2),
+                Length::metres(0.9),
+                Length::metres(2.15)
+            )
+        );
+        assert_eq!(
+            (window.filling.asset.as_ref(), window.filling.leaves),
+            (None, 1)
+        );
+        // Near an end, kept within the wall.
+        let door = Opening::new(
+            Id::from_u128(2),
+            &wall,
+            FillingKind::Door,
+            Length::metres(3.9),
+        );
+        let extent = door.extent().unwrap();
+        assert!(((extent.start + extent.width).in_metres() - 4.0).abs() < 1e-12);
+        assert_eq!(extent.sill, Length::ZERO);
+    }
+
+    #[test]
+    fn a_reshaped_opening_stretches_its_outline() {
+        use super::{FillingKind, Opening, OpeningExtent};
+        use crate::geometry::Polygon;
+        let wall = four_metres();
+        let mut arch = Opening::new(
+            Id::from_u128(1),
+            &wall,
+            FillingKind::Window,
+            Length::metres(2.0),
+        );
+        // A pointed top: five points.
+        arch.outline = Polygon::new(vec![
+            glam::DVec2::new(0.0, 1.0),
+            glam::DVec2::new(1.0, 1.0),
+            glam::DVec2::new(1.0, 2.0),
+            glam::DVec2::new(0.5, 2.5),
+            glam::DVec2::new(0.0, 2.0),
+        ]);
+        let target = OpeningExtent {
+            start: Length::metres(1.0),
+            width: Length::metres(2.0),
+            sill: Length::metres(0.5),
+            head: Length::metres(3.5),
+        };
+        let reshaped = arch.reshaped(target).unwrap();
+        assert_eq!(reshaped.extent(), Some(target));
+        assert_eq!(reshaped.outline.points().len(), 5);
+        // Its position kept, 1.4 m: the top, in the middle of 1.0 to 3.0, is 0.6 m from it.
+        assert_eq!(reshaped.position, arch.position);
+        assert!(
+            reshaped
+                .outline
+                .points()
+                .iter()
+                .any(|p| p.distance(glam::DVec2::new(0.6, 3.5)) < 1e-12),
+            "the top, in the middle: {:?}",
+            reshaped.outline
+        );
+        assert_eq!(reshaped.filling.fitted, None, "no mesh to fit");
+        let empty = OpeningExtent {
+            width: Length::ZERO,
+            ..target
+        };
+        assert_eq!(arch.reshaped(empty), None);
+    }
+
+    #[test]
+    fn a_door_running_back_from_its_origin_keeps_its_position_and_its_mesh_s_outline() {
+        use super::{AssetRef, FillingKind, MeshFit, Opening, OpeningExtent};
+        use crate::geometry::Polygon;
+        // As LH3D writes some: the outline from -0.9 to 0, the position at its last side.
+        let wall = four_metres();
+        let mut door = Opening::new(
+            Id::from_u128(1),
+            &wall,
+            FillingKind::Door,
+            Length::metres(1.5),
+        );
+        door.position = Length::metres(2.0);
+        door.outline = Polygon::rectangle(glam::DVec2::new(-0.9, 0.0), glam::DVec2::new(0.9, 2.1));
+        door.filling.asset = Some(AssetRef::Bundle("meshes/door.glb".to_owned()));
+        let extent = door.extent().unwrap();
+        let raised = door
+            .reshaped(OpeningExtent {
+                sill: Length::metres(0.1),
+                head: Length::metres(2.2),
+                ..extent
+            })
+            .unwrap();
+        assert_eq!(raised.position, door.position, "its mesh placed from it");
+        assert_eq!(raised.extent().unwrap().start, extent.start);
+        let made_for = MeshFit {
+            min: glam::DVec2::new(-0.9, 0.0),
+            max: glam::DVec2::new(0.0, 2.1),
+        };
+        assert_eq!(raised.filling.fitted, Some(made_for));
+        // Resized again: still the outline its mesh was made for.
+        let wider = raised
+            .reshaped(OpeningExtent {
+                width: Length::metres(1.0),
+                ..raised.extent().unwrap()
+            })
+            .unwrap();
+        assert_eq!(wider.filling.fitted, Some(made_for));
+    }
+
+    #[test]
+    fn a_copy_stands_beside_where_it_fits() {
+        use super::{FillingKind, Opening};
+        let wall = four_metres();
+        let door = |id, centre| {
+            Opening::new(
+                Id::from_u128(id),
+                &wall,
+                FillingKind::Door,
+                Length::metres(centre),
+            )
+        };
+        let first = door(1, 1.0);
+        // After it: 0.55 + 0.9 + 0.1.
+        let spans = [(Length::ZERO, wall.length())];
+        let copy = first.beside(Id::from_u128(2), &spans, &[]).unwrap();
+        assert_eq!(copy.extent().unwrap().start, Length::metres(1.55));
+        assert_eq!((copy.id, &copy.filling), (Id::from_u128(2), &first.filling));
+        // Near the end: before it; 3.05 - 0.9 - 0.1.
+        let last = door(3, 3.5);
+        let before = last.beside(Id::from_u128(4), &spans, &[]).unwrap();
+        assert!((before.extent().unwrap().start.in_metres() - 2.05).abs() < 1e-12);
+        // Another opening after it: before it; none before either: nowhere.
+        let middle = door(5, 2.0);
+        let after = middle.beside(Id::from_u128(6), &spans, &[]).unwrap();
+        let other = middle
+            .beside(Id::from_u128(7), &spans, std::slice::from_ref(&after))
+            .unwrap();
+        assert!(other.extent().unwrap().start < middle.extent().unwrap().start);
+        assert_eq!(
+            middle.beside(Id::from_u128(8), &spans, &[after, other]),
+            None
+        );
+        // A wall too short for two.
+        let mut short = wall.clone();
+        short.end = glam::DVec2::new(1.5, 0.0);
+        let only = Opening::new(
+            Id::from_u128(9),
+            &short,
+            FillingKind::Door,
+            Length::metres(0.75),
+        );
+        assert_eq!(
+            only.beside(Id::from_u128(10), &[(Length::ZERO, short.length())], &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn openings_overlapping_on_their_wall_or_below_the_floor_are_issues() {
+        let mut house = sample::house();
+        let level = &mut house.storeys[0].level;
+        let mut copy = level.openings[0].clone();
+        copy.id = Id::from_u128(u128::MAX);
+        copy.position = copy.position + Length::metres(0.1);
+        level.openings.push(copy.clone());
+        let issues = house.validate();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(
+            (issues[0].element, issues[0].problem.as_str()),
+            (copy.id, "it overlaps another opening of its wall")
+        );
+        // Lowered below the floor, apart from the other.
+        let level = &mut house.storeys[0].level;
+        let last = level.openings.last_mut().unwrap();
+        last.position = last.position + Length::metres(5.0);
+        last.outline = last.outline.translated(glam::DVec2::new(0.0, -0.5));
+        let issues: Vec<_> = house
+            .validate()
+            .into_iter()
+            .map(|issue| issue.problem)
+            .collect();
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue == "it reaches below its level's floor"),
+            "{issues:?}"
+        );
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue == "it overlaps another opening of its wall"),
+            "{issues:?}"
+        );
+    }
 
     #[test]
     fn a_floor_slab_must_be_simple_and_thick() {

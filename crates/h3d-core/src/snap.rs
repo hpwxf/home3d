@@ -198,6 +198,148 @@ fn crossing(origin: DVec2, direction: DVec2, start: DVec2, end: DVec2) -> Option
     (t >= 0.0 && (0.0..=1.0).contains(&u)).then(|| origin + direction * t)
 }
 
+/// The stretches of the wall `wall` of `level` where an opening goes through its whole thickness without cutting
+/// into another wall, in order: between the faces of the walls joined at its ends, and on either side of those
+/// standing on it (a T). Lengths along its axis from its start; empty without such a wall.
+#[must_use]
+pub fn free_spans(level: &Level, wall: Id) -> Vec<(Length, Length)> {
+    let Some(this) = level.wall(wall) else {
+        return Vec::new();
+    };
+    let (direction, length) = (this.direction(), this.length().in_metres());
+    let along = |point: DVec2| (point - this.start).dot(direction);
+    let footprints = footprints(&level.walls);
+    let (mut first, mut last) = (0.0_f64, length);
+    if let Some(own) = footprints.iter().find(|footprint| footprint.wall == wall) {
+        first = along(own.start.left).max(along(own.start.right)).max(0.0);
+        last = along(own.end.left).min(along(own.end.right)).min(length);
+    }
+    // The other walls' footprints where they touch this one's body, as stretches along its axis.
+    let band = this.thickness.in_metres() / 2.0 + crate::plan::joins::NODE_TOLERANCE;
+    let mut taken: Vec<(f64, f64)> = footprints
+        .iter()
+        .filter(|footprint| footprint.wall != wall)
+        .filter_map(|footprint| {
+            let near: Vec<f64> = footprint
+                .outline()
+                .points()
+                .iter()
+                .filter(|point| (**point - this.start).perp_dot(direction).abs() <= band)
+                .map(|point| along(*point))
+                .collect();
+            let low = near.iter().copied().fold(f64::INFINITY, f64::min);
+            let high = near.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            (high > low && high > first && low < last).then_some((low, high))
+        })
+        .collect();
+    taken.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut spans = Vec::new();
+    let mut from = first;
+    for (low, high) in taken {
+        if low > from {
+            spans.push((from, low.min(last)));
+        }
+        from = from.max(high);
+    }
+    if last > from {
+        spans.push((from, last));
+    }
+    spans
+        .into_iter()
+        .filter(|(low, high)| high > low)
+        .map(|(low, high)| (Length::metres(low), Length::metres(high)))
+        .collect()
+}
+
+/// Where an opening `width` wide starts on the wall `wall` of `level`, nearest to `wanted`, within one of its free
+/// stretches ([`free_spans`]); `None` where none is wide enough.
+#[must_use]
+pub fn within_free_span(level: &Level, wall: Id, width: Length, wanted: Length) -> Option<Length> {
+    fit(&free_spans(level, wall), width, wanted)
+}
+
+/// The start nearest `wanted` at which `width` lies within one of `spans`.
+fn fit(spans: &[(Length, Length)], width: Length, wanted: Length) -> Option<Length> {
+    spans
+        .iter()
+        .filter(|(first, last)| *last - *first >= width - Length::metres(1e-9))
+        .map(|(first, last)| wanted.max(*first).min((*last - width).max(*first)))
+        .min_by(|a, b| {
+            (*a - wanted)
+                .abs()
+                .in_metres()
+                .total_cmp(&(*b - wanted).abs().in_metres())
+        })
+}
+
+/// An opening slid along its wall: where its first side goes, and what it snapped to, for the front end to draw.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slide {
+    /// Its first side, along the wall from the wall's start.
+    pub start: Length,
+    /// Its side that snapped, in plan, and to what: another opening, or the wall itself at the end of a free
+    /// stretch; [`Target::Free`] at its first side when nothing was within reach.
+    pub snapped: Snapped,
+}
+
+/// Where the opening `id` of `level` starts when dragged to start at `wanted`: a side brought onto a neighbour's
+/// within `reach` (metres), the first side onto the end of a free stretch ([`free_spans`]) or another opening's
+/// last side, the last side onto a free stretch's end or another opening's first side; then kept within the free
+/// stretch nearest, else within the wall's ends. `None` if `level` has no such opening on a wall of its own.
+#[must_use]
+pub fn along_wall(level: &Level, id: Id, wanted: Length, reach: f64) -> Option<Slide> {
+    let opening = level.openings.iter().find(|opening| opening.id == id)?;
+    let wall = level.wall(opening.wall)?;
+    let width = opening.extent()?.width;
+    let spans = free_spans(level, wall.id);
+    // Each target as where the opening would start, with the side that meets it and what it meets.
+    let mut targets: Vec<(Length, Length, Id)> = Vec::new();
+    for (first, last) in &spans {
+        targets.extend([(*first, *first, wall.id), (*last - width, *last, wall.id)]);
+    }
+    for other in level
+        .openings
+        .iter()
+        .filter(|other| other.wall == opening.wall && other.id != id)
+    {
+        if let Some(theirs) = other.extent() {
+            let (first, last) = (theirs.start, theirs.start + theirs.width);
+            targets.extend([(last, last, other.id), (first - width, first, other.id)]);
+        }
+    }
+    let point = |along: Length| wall.start + wall.direction() * along.in_metres();
+    let (start, snapped) = targets
+        .into_iter()
+        .filter(|(start, ..)| (*start - wanted).abs().in_metres() <= reach)
+        .min_by(|a, b| {
+            (a.0 - wanted)
+                .abs()
+                .in_metres()
+                .total_cmp(&(b.0 - wanted).abs().in_metres())
+        })
+        .map_or(
+            (
+                wanted,
+                Snapped {
+                    point: point(wanted),
+                    target: Target::Free,
+                },
+            ),
+            |(start, side, element)| {
+                (
+                    start,
+                    Snapped {
+                        point: point(side),
+                        target: Target::Point { element },
+                    },
+                )
+            },
+        );
+    let start = fit(&spans, width, start)
+        .unwrap_or_else(|| start.min(wall.length() - width).max(Length::ZERO));
+    Some(Slide { start, snapped })
+}
+
 #[cfg(test)]
 mod tests {
     use glam::DVec2;
@@ -210,6 +352,90 @@ mod tests {
     /// partition at x = 5.7, 0.1 m thick.
     fn ground() -> Targets {
         Targets::of(&sample::house().storeys[0].level, &[], &[])
+    }
+
+    #[test]
+    fn a_wall_is_free_between_its_neighbours_faces_and_around_a_t() {
+        use crate::units::Length;
+        let house = sample::house();
+        let level = &house.storeys[0].level;
+        let spans = |index: usize| -> Vec<(f64, f64)> {
+            super::free_spans(level, level.walls[index].id)
+                .into_iter()
+                .map(|(first, last)| (first.in_metres(), last.in_metres()))
+                .collect()
+        };
+        let near = |a: &[(f64, f64)], b: &[(f64, f64)]| {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(x, y)| (x.0 - y.0).abs() < 1e-9 && (x.1 - y.1).abs() < 1e-9)
+        };
+        // The south wall, 0.25 m thick, from its corners' inner faces, the partition (0.1 m) standing on it at 5.7.
+        assert!(
+            near(&spans(0), &[(0.125, 5.65), (5.75, 8.875)]),
+            "{:?}",
+            spans(0)
+        );
+        // The east wall: nothing stands on it.
+        assert!(near(&spans(1), &[(0.125, 6.875)]), "{:?}", spans(1));
+        let width = Length::metres(1.2);
+        let at = |wanted| {
+            super::within_free_span(level, level.walls[0].id, width, Length::metres(wanted))
+                .map(Length::in_metres)
+        };
+        assert_eq!(at(5.0), Some(5.65 - 1.2), "off the partition");
+        assert_eq!(at(5.4), Some(5.75), "nearer past it");
+        assert_eq!(at(-1.0), Some(0.125));
+        let too_wide =
+            super::within_free_span(level, level.walls[1].id, Length::metres(7.0), Length::ZERO);
+        assert_eq!(too_wide, None);
+    }
+
+    #[test]
+    fn an_opening_dragged_snaps_to_its_neighbours_and_stays_within_its_wall() {
+        use super::Target;
+        use crate::model::{FillingKind, Opening};
+        use crate::units::Length;
+        let mut house = sample::house();
+        let level = &mut house.storeys[0].level;
+        let wall = level.walls[0].clone();
+        let ids = [crate::id::Id::from_u128(1), crate::id::Id::from_u128(2)];
+        level.openings.retain(|opening| opening.wall != wall.id);
+        level.openings.push(Opening::new(
+            ids[0],
+            &wall,
+            FillingKind::Window,
+            Length::metres(2.0),
+        ));
+        level.openings.push(Opening::new(
+            ids[1],
+            &wall,
+            FillingKind::Door,
+            Length::metres(5.0),
+        ));
+        let slide = |wanted| super::along_wall(level, ids[1], Length::metres(wanted), 0.1).unwrap();
+        let at = |wanted| slide(wanted).start.in_metres();
+        // The window from 1.4 to 2.6: the door's first side onto its last; its last onto the window's first.
+        assert!((at(2.65) - 2.6).abs() < 1e-12);
+        assert_eq!(
+            slide(2.65).snapped.target,
+            Target::Point { element: ids[0] }
+        );
+        assert!(slide(2.65).snapped.point.distance(DVec2::new(2.6, 0.0)) < 1e-12);
+        assert!((at(0.55) - 0.5).abs() < 1e-12);
+        // The corner's inner face, the partition's faces; past the wall's end, within its last free stretch.
+        assert!((at(0.05) - 0.125).abs() < 1e-12);
+        assert!((at(-3.0) - 0.125).abs() < 1e-12);
+        assert!((at(4.8) - 4.75).abs() < 1e-12);
+        assert_eq!(
+            slide(4.8).snapped.target,
+            Target::Point { element: wall.id }
+        );
+        assert!((at(9.0) - (8.875 - 0.9)).abs() < 1e-12);
+        // Out of reach: where it was dragged.
+        assert!((at(4.0) - 4.0).abs() < 1e-12);
+        assert_eq!(slide(4.0).snapped.target, Target::Free);
     }
 
     #[test]

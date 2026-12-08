@@ -7,7 +7,7 @@ use glam::DVec2;
 use h3d_core::Id;
 use h3d_core::edit::{AxisEnd, Edit, Element, LevelRef, carried};
 use h3d_core::geometry::Polygon;
-use h3d_core::model::Level;
+use h3d_core::model::{FillingKind, Level};
 use h3d_core::snap::{Snapped, Target, Targets};
 use h3d_core::units::Length;
 
@@ -68,6 +68,8 @@ enum Tool {
     Select,
     /// Each tap ends a wall and starts the next.
     Wall,
+    /// A tap on a wall places a door, a window, or an empty opening there (lot 4h).
+    Opening(FillingKind),
 }
 
 /// Walls being drawn one after another, each from the last point.
@@ -132,7 +134,16 @@ enum Grab {
         start: DVec2,
         targets: Targets,
     },
-    /// An opening along its wall, or an object: by the drag.
+    /// An opening along its wall: its first side `first` metres along the wall's `direction` when the drag started
+    /// at `start`; snapped to its neighbours.
+    Opening {
+        level: LevelRef,
+        id: Id,
+        start: DVec2,
+        first: f64,
+        direction: DVec2,
+    },
+    /// An object: by the drag.
     Element {
         level: LevelRef,
         id: Id,
@@ -214,17 +225,27 @@ impl App {
         if self.opened.is_none() {
             return;
         }
-        let bar = Rect::from_min_size(rect.min + egui::vec2(8.0, 24.0), egui::vec2(240.0, 28.0));
+        // As wide as the plan, its tools on a second line where it is narrow (the iPad's split view).
+        let bar = Rect::from_min_size(
+            rect.min + egui::vec2(8.0, 24.0),
+            egui::vec2((rect.width() - 16.0).max(0.0), 60.0),
+        );
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(bar));
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.selectable_label(self.editing.on, "Edit").clicked() {
                 self.editing.on = !self.editing.on;
                 self.end_gesture(ui.ctx());
                 self.editing.forget_gesture();
             }
             if self.editing.on {
-                // The tools to come (openings, rooms) join these, lot by lot.
-                for (tool, name) in [(Tool::Select, "Select"), (Tool::Wall, "Wall")] {
+                // The tools to come (rooms, furniture) join these, lot by lot.
+                for (tool, name) in [
+                    (Tool::Select, "Select"),
+                    (Tool::Wall, "Wall"),
+                    (Tool::Opening(FillingKind::Door), "Door"),
+                    (Tool::Opening(FillingKind::Window), "Window"),
+                    (Tool::Opening(FillingKind::None), "Opening"),
+                ] {
                     if ui
                         .selectable_label(self.editing.tool == tool, name)
                         .clicked()
@@ -329,8 +350,16 @@ impl App {
     /// With the Wall tool, a tap at `point`: the first starts a chain; each next ends a wall there, snapped, and starts
     /// the next; a tap on the last point ends the chain, on its first point closes it. Whether the tap was the tool's.
     pub(super) fn edit_tap(&mut self, point: DVec2, reach: f64, ctx: &egui::Context) -> bool {
-        if !self.editing.on || self.editing.tool != Tool::Wall {
+        if !self.editing.on {
             return false;
+        }
+        match self.editing.tool {
+            Tool::Select => return false,
+            Tool::Opening(kind) => {
+                self.place_opening(kind, point, reach, ctx);
+                return true;
+            }
+            Tool::Wall => {}
         }
         let snapped = self.snap_for_walls(point, reach);
         match self.editing.chain {
@@ -493,9 +522,12 @@ impl App {
         if !self.editing.on {
             return true;
         }
-        if self.editing.tool == Tool::Wall {
+        match self.editing.tool {
             // Drawing walls, a drag aims the next one (a finger has no hover); without a chain under way, it pans.
-            return self.editing.chain.is_none();
+            Tool::Wall => return self.editing.chain.is_none(),
+            // Placing openings, nothing is drawn: a drag pans, a tap that slips moving no wall.
+            Tool::Opening(_) => return true,
+            Tool::Select => {}
         }
         let model = |pos: Pos2| {
             plan.to_model(super::to_glam(pos - rect.center()))
@@ -633,9 +665,18 @@ impl App {
                 targets: Targets::of(level, &polygons, &carried(level, id, None)),
             };
         }
-        let movable =
-            level.openings.iter().any(|o| o.id == id) || level.objects.iter().any(|o| o.id == id);
-        if movable {
+        if let Some(opening) = level.openings.iter().find(|o| o.id == id)
+            && let (Some(extent), Some(wall)) = (opening.extent(), level.wall(opening.wall))
+        {
+            return Grab::Opening {
+                level: level_ref,
+                id,
+                start: point,
+                first: extent.start.in_metres(),
+                direction: wall.direction(),
+            };
+        }
+        if level.objects.iter().any(|o| o.id == id) {
             return Grab::Element {
                 level: level_ref,
                 id,
@@ -678,6 +719,25 @@ impl App {
                     by: snapped.point - *at,
                 };
                 (edit, Some(snapped))
+            }
+            Grab::Opening {
+                level,
+                id,
+                start,
+                first,
+                direction,
+            } => {
+                let wanted = Length::metres(first + direction.dot(point - *start));
+                let slide = self.opened.as_ref().and_then(|opened| {
+                    h3d_core::snap::along_wall(opened.shown(), *id, wanted, reach)
+                });
+                let at = slide.map_or(wanted, |slide| slide.start);
+                let edit = Edit::Move {
+                    level: *level,
+                    id: *id,
+                    by: *direction * (at.in_metres() - first),
+                };
+                (edit, slide.map(|slide| slide.snapped))
             }
             Grab::Element { level, id, start } => {
                 let edit = Edit::Move {
@@ -800,7 +860,7 @@ impl App {
 fn grab_element(grab: &Grab) -> Option<Id> {
     match grab {
         Grab::WallEnd { wall, .. } | Grab::Wall { wall, .. } => Some(*wall),
-        Grab::Element { id, .. } => Some(*id),
+        Grab::Opening { id, .. } | Grab::Element { id, .. } => Some(*id),
         Grab::Corner { polygon, .. } => Some(polygon.id()),
         Grab::Pan => None,
     }

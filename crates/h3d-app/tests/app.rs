@@ -2612,3 +2612,261 @@ fn a_kept_project_chosen_while_changes_would_be_lost_asks_then_opens_shown() {
     harness.run();
     harness.get_by_label("Hinges: end side");
 }
+
+/// The sample's window, on its east wall from 2.0 m to 3.2 m along it, its sill at 0.9 m, its head at 2.15 m.
+fn sample_window() -> h3d_core::Id {
+    h3d_core::sample::house().storeys[0].level.openings[1].id
+}
+
+/// The sample's ground floor's opening `id`.
+fn ground_opening(
+    harness: &Harness<'static, App>,
+    id: h3d_core::Id,
+) -> Option<h3d_core::model::Opening> {
+    let level = &harness.state().project()?.storeys[0].level;
+    level
+        .openings
+        .iter()
+        .find(|opening| opening.id == id)
+        .cloned()
+}
+
+/// Types `text` into the field `name` of the side panel, then Enter, each in its frame as a person types.
+fn type_into(harness: &mut Harness<'static, App>, name: &str, text: &str) {
+    harness.get_by_label(name).focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness.get_by_label(name).type_text(text);
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+}
+
+#[test]
+fn a_tap_on_a_wall_places_a_window() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Window").click();
+    harness.run();
+    let before = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    // On the north wall, which runs west from (9, 7): 5 m along it.
+    tap_model(&mut harness, [4.0, 7.05]);
+    let level = harness.state().project().unwrap().storeys[0].level.clone();
+    assert_eq!(level.openings.len(), before + 1);
+    let window = level.openings.last().unwrap();
+    assert_eq!(window.wall, level.walls[2].id);
+    assert_eq!(window.filling.kind, h3d_core::model::FillingKind::Window);
+    assert_eq!(window.filling.asset, None, "no mesh until the catalogue");
+    let extent = window.extent().unwrap();
+    assert!((extent.start.in_metres() - 4.4).abs() < 1e-4, "{extent:?}");
+    assert_eq!(harness.state().selected(), Some(window.id));
+    harness.get_by_label("Sill (m)");
+    // Off any wall: nothing placed.
+    tap_model(&mut harness, [4.0, 3.5]);
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .len(),
+        before + 1
+    );
+    // A door, on the partition.
+    harness.get_by_label("Door").click();
+    harness.run();
+    tap_model(&mut harness, [5.7, 5.0]);
+    let level = harness.state().project().unwrap().storeys[0].level.clone();
+    assert_eq!(
+        level.openings.last().unwrap().filling.kind,
+        h3d_core::model::FillingKind::Door
+    );
+    assert_eq!(level.openings.len(), before + 2);
+}
+
+#[test]
+fn typing_a_sill_raises_the_window() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    harness.state_mut().select(Some(sample_window()));
+    harness.run();
+    type_into(&mut harness, "Sill (m)", "1");
+    let extent = ground_opening(&harness, sample_window())
+        .unwrap()
+        .extent()
+        .unwrap();
+    assert!((extent.sill.in_metres() - 1.0).abs() < 1e-9, "{extent:?}");
+    assert!(
+        (extent.head.in_metres() - 2.25).abs() < 1e-9,
+        "its height kept: {extent:?}"
+    );
+    // A width keeps its middle; a height its sill.
+    type_into(&mut harness, "Width (m)", "1");
+    type_into(&mut harness, "Height (m)", "1.5");
+    let extent = ground_opening(&harness, sample_window())
+        .unwrap()
+        .extent()
+        .unwrap();
+    assert!((extent.start.in_metres() - 2.1).abs() < 1e-9, "{extent:?}");
+    assert!((extent.width.in_metres() - 1.0).abs() < 1e-9, "{extent:?}");
+    assert!((extent.head.in_metres() - 2.5).abs() < 1e-9, "{extent:?}");
+    // One undo per field: the height's, its head back where the sill left it.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    let extent = ground_opening(&harness, sample_window())
+        .unwrap()
+        .extent()
+        .unwrap();
+    assert!((extent.head.in_metres() - 2.25).abs() < 1e-9, "{extent:?}");
+    assert!((extent.width.in_metres() - 1.0).abs() < 1e-9, "{extent:?}");
+}
+
+#[test]
+fn a_duplicated_window_keeps_its_mesh_and_its_leaves() {
+    let mut bundle = h3d_core::sample::bundle();
+    let window = &mut bundle.project.storeys[0].level.openings[1];
+    window.filling.asset = Some(h3d_core::model::AssetRef::Library("door".to_owned()));
+    window.filling.leaves = 2;
+    let picked = PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.state_mut().select(Some(sample_window()));
+    harness.run();
+    harness.get_by_label("Duplicate").click();
+    harness.run();
+    let level = harness.state().project().unwrap().storeys[0].level.clone();
+    let copy = level.openings.last().unwrap();
+    let window = ground_opening(&harness, sample_window()).unwrap();
+    assert_ne!(copy.id, window.id);
+    assert_eq!(copy.filling, window.filling, "its mesh and its leaves");
+    // Beside it, 10 cm apart.
+    assert!((copy.extent().unwrap().start.in_metres() - 3.3).abs() < 1e-9);
+    assert_eq!(harness.state().selected(), Some(copy.id));
+}
+
+#[test]
+fn an_opening_dragged_snaps_to_its_neighbour() {
+    let mut harness = editing_the_sample();
+    // A second window on the east wall, from 4.5 m to 5.7 m along it.
+    harness.get_by_label("Window").click();
+    harness.run();
+    tap_model(&mut harness, [9.0, 5.1]);
+    let added = harness.state().selected().unwrap();
+    harness.get_by_label("Select").click();
+    harness.run();
+    // Dragged down to start 3.25 m along: within reach of the first window's last side, at 3.2 m.
+    drag_in_plan(&mut harness, [9.0, 5.1], [9.0, 3.85]);
+    let extent = ground_opening(&harness, added).unwrap().extent().unwrap();
+    assert!((extent.start.in_metres() - 3.2).abs() < 1e-9, "{extent:?}");
+}
+
+#[test]
+fn an_opening_tool_s_drag_pans_and_moves_no_wall() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Door").click();
+    harness.run();
+    let walls = ground_walls(&harness);
+    let before = harness.state().plan_to_screen([0.0, 3.5]).unwrap();
+    drag_in_plan(&mut harness, [0.0, 3.5], [0.6, 3.5]);
+    assert_eq!(ground_walls(&harness), walls);
+    let after = harness.state().plan_to_screen([0.0, 3.5]).unwrap();
+    assert!(
+        (after - before).length() > 10.0,
+        "panned: {before:?} {after:?}"
+    );
+}
+
+#[test]
+fn an_opening_placed_cuts_into_no_other_wall() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Window").click();
+    harness.run();
+    // At the north-east corner: on the east wall, up to the north wall's inner face (7 - 0.125).
+    tap_model(&mut harness, [8.98, 6.98]);
+    let window = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .last()
+        .unwrap()
+        .clone();
+    let extent = window.extent().unwrap();
+    assert!(
+        ((extent.start + extent.width).in_metres() - 6.875).abs() < 1e-9,
+        "{extent:?}"
+    );
+    // On the north wall, where the partition stands on it (3.25 to 3.35 m along it): beside it.
+    tap_model(&mut harness, [5.7, 7.0]);
+    let window = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .last()
+        .unwrap()
+        .clone();
+    let extent = window.extent().unwrap();
+    let (first, last) = (
+        extent.start.in_metres(),
+        (extent.start + extent.width).in_metres(),
+    );
+    assert!(last <= 3.25 + 1e-9 || first >= 3.35 - 1e-9, "{extent:?}");
+    // On the sample's window: refused, saying why.
+    let count = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    tap_model(&mut harness, [9.0, 2.6]);
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .len(),
+        count
+    );
+    harness.get_by_label_contains("overlap another opening");
+}
+
+#[test]
+fn hidden_walls_take_no_opening() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Walls").click();
+    harness.run();
+    harness.get_by_label("Door").click();
+    harness.run();
+    let count = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .len(),
+        count
+    );
+    harness.get_by_label_contains("tap on a wall");
+}
+
+#[test]
+fn command_d_duplicates_the_selected_window() {
+    let mut harness = editing_the_sample();
+    harness.state_mut().select(Some(sample_window()));
+    harness.run();
+    let count = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::D);
+    harness.run();
+    let level = harness.state().project().unwrap().storeys[0].level.clone();
+    assert_eq!(level.openings.len(), count + 1);
+    assert_eq!(
+        harness.state().selected(),
+        Some(level.openings.last().unwrap().id)
+    );
+}

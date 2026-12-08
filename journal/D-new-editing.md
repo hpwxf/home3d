@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-08 (last revision, [R4](#r4)) |
+| **Date** | 2026-12-08 (last revision, [R5](#r5)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -158,7 +158,10 @@ What editing must handle:
     (a T) move as the point of its axis they stand at does, each end's move weighted by that point's place along the
     axis; a wall moved whole carries them all alike. The walls carried are not carried further;
   * a wall's openings keep their distance from its end that does not move, and move with it when it moves whole; a
-    wall removed takes its openings with it; an opening moves along its wall only (onto another wall by a put);
+    wall removed takes its openings with it; an opening moves along its wall only (onto another wall by a put), and
+    no further than its wall's ends; dragged, it snaps and stays within the wall's free stretches ([R5](#r5)); its
+    width typed keeps its middle, its height its sill, its sill its height, and its mesh follows; a door or window
+    duplicated keeps its mesh and its leaves, placed beside it where there is room;
   * a wall put in place of itself (its thickness, its heights) keeps its openings' distances from its start and
     carries nothing joined to it; a length typed moves an end, as a drag does ([R1](#r1));
   * rooms stay as drawn (the user's choice), and so does the floor slab;
@@ -168,7 +171,9 @@ What editing must handle:
   `Project::validate`'s: the issues after it, as a multiset of their element and problem, against those before;
   issues the project already had (an import's) do not refuse it. A refused edit leaves the project as it was.
   `validate` grows with the edits (lot 4b): a floor slab's outline and thickness, an object's size, a wall shorter
-  than the joins' tolerance, points that are not numbers.
+  than the joins' tolerance, points that are not numbers; two openings of a wall overlapping, an opening below its
+  level's floor ([R5](#r5)). An opening's head above its wall is no issue: LH3D allows it, and the user's project
+  has such doors.
 * **A history** (`h3d_core::edit::History`) records, for each edit applied, its name and the levels it changed,
   before and after; a level's snapshot is the site's level, or the storey with its floor slab and its level. Undo
   puts the levels before back, redo the levels after; a new edit drops what could be redone. It keeps the last 200
@@ -192,7 +197,9 @@ What editing must handle:
     tap starts a chain, each next tap ends a wall and starts the next, a tap on the last point ends the chain, on the
     first closes it from two walls on; a length typed on the keyboard with the pointer over the plan, or in the side
     panel with an angle, draws the next wall along the aim; any other edit, another level, tool or project, an undo
-    or Escape ends the chain;
+    or Escape ends the chain. The Door, Window and Opening tools: a tap on a wall shown places one at the size such
+    an opening usually has, its middle as near where tapped as the wall's free stretches allow; it has no mesh until
+    step 5's catalogue ([R5](#r5));
   * two fingers pan and zoom, in every tool.
 
   The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not: values typed
@@ -205,7 +212,8 @@ What editing must handle:
   rooms', slabs' and floors' corners), the nearest within reach; else lines (walls' axes and faces), the nearest;
   else, or along a line found, steps from the point drawn or dragged from (the wall's other end for a dragged end,
   the last point for a chain being drawn): a direction by 15° from the plan's `x` axis, a length by the centimetre.
-  An opening snaps along its wall to its wall's ends and its neighbours' sides; an object's box to walls' faces.
+  An opening snaps along its wall to the ends of its wall's free stretches and its neighbours' sides ([R5](#r5)); an
+  object's box to walls' faces.
   The element dragged is no target for itself, nor are the walls it carries ([R2](#r2)): their old places are no
   longer theirs. The snap returns what it snapped to, which the app draws as a
   guide. The reach is the tap's tolerance (8 points with a mouse, 12 under a finger), converted to metres by the
@@ -331,3 +339,15 @@ Lot 4g, after review. Drawing walls: on the iPad, with no hover, a one-finger dr
 is under way (a drawing tool's drag aims; without a chain it pans, as in Select on nothing); the next wall's length
 is typed on the keyboard over the plan, the pointer left where it aims, or in the side panel with an angle, the
 pointer having left the plan; any change not the tool's own ends the chain, whose last point is no longer sure.
+
+<a id="r5"></a>
+### R5 — 2026-12-08
+
+Lot 4h. Doors, windows and empty openings: placed on a wall by a tap, at default sizes, within the wall's free
+stretches (between its joined neighbours' faces, and on either side of a wall standing on it), where they cut into no
+other wall; a slide snapped to those stretches' ends and the neighbours' sides, kept within them, stopped at the
+wall's ends by the core rather than refused; width, height and sill typed, each keeping what the user did not type,
+the mesh following (D-005, R-new-fit); duplicated beside themselves, by a button or ⌘D. With these tools, nothing
+being drawn, a drag pans. `validate` refuses two openings of a wall overlapping and an opening below its floor. A
+check of heads against their wall was tried and left out: the user's project, as LH3D holds it, has seven doors and
+windows rising above their wall.

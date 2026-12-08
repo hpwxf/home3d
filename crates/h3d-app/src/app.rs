@@ -3,6 +3,7 @@
 
 mod editing;
 mod loading;
+mod openings;
 mod saving;
 
 use std::collections::BTreeSet;
@@ -531,6 +532,7 @@ impl App {
             ui.label(line);
         }
         self.wall_values(ui, id);
+        self.opening_values(ui, id);
         if ui.button("Delete").clicked() {
             self.delete(ui.ctx());
         }
@@ -612,46 +614,18 @@ impl App {
             "End height (m)",
             "Length (m)",
         ];
-        let mut values = [
+        let values = [
             wall.thickness,
             wall.height_start,
             wall.height_end,
             wall.length(),
         ]
         .map(Length::in_metres);
-        let shown = values;
-        let mut touched = None;
-        egui::Grid::new("wall values").show(ui, |ui| {
-            for (index, name) in names.into_iter().enumerate() {
-                let label = ui.label(name);
-                // One field per value and wall, whatever the line it is drawn on.
-                let response = ui
-                    .push_id(("wall value", id, index), |ui| {
-                        ui.add(
-                            egui::DragValue::new(&mut values[index])
-                                .speed(0.005)
-                                .range(0.001..=100.0)
-                                // Shown, a wall is never edited: only what the user types or drags.
-                                .clamp_existing_to_range(false)
-                                // Typed, the value applies once, on Enter or when the field is left.
-                                .update_while_editing(false)
-                                .max_decimals(3),
-                        )
-                    })
-                    .inner
-                    .labelled_by(label.id);
-                let moved = (values[index] - shown[index]).abs() > 1e-9;
-                if moved || response.drag_stopped() {
-                    touched = Some((index, response.dragged(), response.drag_stopped()));
-                }
-                ui.end_row();
-            }
-        });
-        let Some((index, dragging, stopped)) = touched else {
+        let Some(touched) = length_fields(ui, ("wall values", id), &names, &values, 0.001) else {
             return;
         };
-        let metres = Length::metres(values[index]);
-        let edit = if index == 3 {
+        let metres = Length::metres(touched.value);
+        let edit = if touched.index == 3 {
             Edit::MoveWallEnd {
                 level,
                 wall: id,
@@ -660,7 +634,7 @@ impl App {
             }
         } else {
             let mut changed = wall.clone();
-            match index {
+            match touched.index {
                 0 => changed.thickness = metres,
                 1 => changed.height_start = metres,
                 _ => changed.height_end = metres,
@@ -670,24 +644,30 @@ impl App {
                 element: Element::Wall(changed),
             }
         };
+        self.field_edit(ui.ctx(), &edit, touched);
+    }
+
+    /// An edit from a field: applied once when typed; while the field is dragged, one edit, a step refused keeping
+    /// the last that held, the drag recorded all the same when it ends.
+    fn field_edit(&mut self, ctx: &egui::Context, edit: &h3d_core::edit::Edit, touched: Touched) {
         let Some(opened) = &mut self.opened else {
             return;
         };
-        if !(dragging || stopped) {
-            match opened.apply(&edit) {
-                Ok(levels) => self.changed(ui.ctx(), &levels),
+        if !(touched.dragging || touched.stopped) {
+            match opened.apply(edit) {
+                Ok(levels) => self.changed(ctx, &levels),
                 Err(error) => self.error = Some(error.to_string()),
             }
             return;
         }
-        // A drag of the value: one edit. A step refused keeps the last that held; the drag ends recorded all the same.
-        let step = opened.history.drag(&mut opened.bundle.project, &edit);
+        let step = opened.history.drag(&mut opened.bundle.project, edit);
         let refused = step.as_ref().err().map(ToString::to_string);
-        let ended = stopped
+        let ended = touched
+            .stopped
             .then(|| opened.history.end_drag(&opened.bundle.project))
             .flatten();
         match (ended, step) {
-            (Some(levels), _) => self.changed(ui.ctx(), &levels),
+            (Some(levels), _) => self.changed(ctx, &levels),
             (None, Ok(levels)) => self.redraw(&levels),
             (None, Err(_)) => {}
         }
@@ -819,7 +799,20 @@ impl App {
             self.redo(ctx);
         } else if ctx.input_mut(|input| input.consume_shortcut(&undo)) {
             self.undo(ctx);
+        } else if let Some(id) = self.selected
+            && ctx.input_mut(|input| {
+                input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::D))
+            })
+        {
+            // The usual Duplicate (journal/D-new-editing): doors, windows and openings, objects at 4j.
+            self.duplicate(id, ctx);
         }
+    }
+
+    /// The element selected, of any level, if any.
+    #[must_use]
+    pub fn selected(&self) -> Option<Id> {
+        self.selected
     }
 
     /// Selects the element `id`, of any level, as a tap on it in the plan does (or a click in the element list);
@@ -1425,4 +1418,61 @@ impl eframe::App for App {
     fn persist_egui_memory(&self) -> bool {
         false
     }
+}
+
+/// A field of [`length_fields`] the user changed: which, to what, and how.
+#[derive(Debug, Clone, Copy)]
+struct Touched {
+    /// Its place among the fields.
+    index: usize,
+    /// Its value now, metres.
+    value: f64,
+    /// Whether it is being dragged.
+    dragging: bool,
+    /// Whether its drag ended this frame.
+    stopped: bool,
+}
+
+/// Lengths in metres, one field each beside its name, typed or dragged: the one the user changed, if any. `values`
+/// are what the element holds, shown as they are; a field takes no less than `least`.
+fn length_fields(
+    ui: &mut egui::Ui,
+    grid: impl std::hash::Hash + std::fmt::Debug + Copy,
+    names: &[&str],
+    values: &[f64],
+    least: f64,
+) -> Option<Touched> {
+    let mut touched = None;
+    egui::Grid::new(grid).show(ui, |ui| {
+        for (index, (name, shown)) in names.iter().zip(values).enumerate() {
+            let label = ui.label(*name);
+            let mut value = *shown;
+            // One field per value and element, whatever the line it is drawn on.
+            let response = ui
+                .push_id((grid, index), |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut value)
+                            .speed(0.005)
+                            .range(least..=100.0)
+                            // Shown, an element is never edited: only what the user types or drags.
+                            .clamp_existing_to_range(false)
+                            // Typed, the value applies once, on Enter or when the field is left.
+                            .update_while_editing(false)
+                            .max_decimals(3),
+                    )
+                })
+                .inner
+                .labelled_by(label.id);
+            if (value - shown).abs() > 1e-9 || response.drag_stopped() {
+                touched = Some(Touched {
+                    index,
+                    value,
+                    dragging: response.dragged(),
+                    stopped: response.drag_stopped(),
+                });
+            }
+            ui.end_row();
+        }
+    });
+    touched
 }

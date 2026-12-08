@@ -11,8 +11,8 @@ use h3d_core::Bundle;
 use h3d_core::bundle::{KEPT_SINCE, SCHEMA_VERSION};
 use h3d_core::id::Id;
 use h3d_core::model::{
-    AssetRef, Colour, Material, MaterialTexture, Object, Panel, PanelMaterials, RoofSideKind,
-    RoofWindow, SlabMaterials, WallMaterials,
+    AssetRef, Colour, Material, MaterialTexture, MeshFit, Object, Panel, PanelMaterials,
+    RoofSideKind, RoofWindow, SlabMaterials, WallMaterials,
 };
 use h3d_core::units::{Angle, Length};
 use serde_json::Value;
@@ -219,6 +219,10 @@ fn every_field() -> Bundle {
     door.leaf.flip_side();
     door.leaves = 2;
     door.sliding = true;
+    door.fitted = Some(MeshFit {
+        min: DVec2::new(0.0, 0.0),
+        max: DVec2::new(0.9, 2.1),
+    });
     ground.objects.push(Object {
         id: id(3),
         name: "Sofa".to_owned(),

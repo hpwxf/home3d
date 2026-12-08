@@ -45,5 +45,5 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ### Step 4 — editing
 
-Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending: 4h (doors and windows), 4i (rooms,
-floors and slab openings), 4j (furniture), 4k (LH3D's per-element texture transforms), 4l (on the iPad).
+Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending: 4i (rooms, floors and slab
+openings), 4j (furniture), 4k (LH3D's per-element texture transforms), 4l (on the iPad).
