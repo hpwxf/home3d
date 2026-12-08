@@ -1,6 +1,21 @@
-# Step 3 — the 3D view
+# Step 3 — the 3D view (2026-12-08)
 
-Plan: [etape-3-3d-view.md](../etape-3-3d-view.md), while the step is open.
+Plan, removed at the step's close: `git show a76b208fa460:docs/plan/etape-3-3d-view.md`.
+
+## Summary
+
+**3** — the 3D view (2026-12-08): ✅ meshes derived in `h3d-core` (D-008): walls extruded from their joined
+footprints and cut by every opening crossing them, in horizontal bands; floor slabs with their voids, rooms' floors,
+roofs from LH3D's imported faces with their roof windows cut through them, flat panels (the solar panels); objects',
+doors', windows' and roof windows' meshes from LH3D, baked into their frames. Materials from LH3D's HLMS
+datablocks: colours, glass seen through, textures in one array with their tile sizes and LH3D's texture transforms,
+cut-outs. The app draws it in its own `wgpu` targets (4× MSAA where allowed, WebGL2 kept to): the storeys up to the
+chosen one, an orbit and a walk at eye height (keys, AZERTY or QWERTY, two fingers on the iPad), a tap selecting in
+3D what the plan selects, the selection tinted; an element list with a search; settings; underlays with mipmaps;
+a project named on the native app's command line. 60 fps on the iPad on the user's project. Each lot was reviewed
+by a fresh context and checked by the user. Carried to the roadmap: door and window leaves in 3D and trees (step 5);
+roof windows and panels in the plan and in `home3d info`, per-element texture transforms, settings kept between
+sessions, frame times view by view (step 4).
 
 ## Done
 
