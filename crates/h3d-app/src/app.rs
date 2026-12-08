@@ -61,6 +61,8 @@ pub struct App {
     error: Option<String>,
     /// Counts the projects opened and their changes, so that cached drawings know theirs.
     generation: u64,
+    /// The generation at which the project open was opened: its textures last until another opens.
+    opened_at: u64,
     /// What holds across projects: how doors and windows are drawn, which keys walk.
     settings: Settings,
     plans: Option<Plans>,
@@ -113,6 +115,7 @@ impl App {
             opened: None,
             error: None,
             generation: 0,
+            opened_at: 0,
             settings: Settings::default(),
             plans: None,
             scene: None,
@@ -200,6 +203,7 @@ impl App {
         self.opened = Some(opened);
         self.error = None;
         self.generation += 1;
+        self.opened_at = self.generation;
         self.plans = None;
         self.textures.clear();
         self.selected = None;
@@ -216,7 +220,14 @@ impl App {
             .as_ref()
             .is_none_or(|scene| scene.generation != self.generation)
         {
-            self.scene = Some(Arc::new(Scene::of(&opened.bundle, self.generation)));
+            // The textures depend on the materials alone, which no edit changes (journal/D-new-editing).
+            let kept = self.scene.take().map(|scene| Arc::clone(&scene.textures));
+            self.scene = Some(Arc::new(Scene::with(
+                &opened.bundle,
+                self.generation,
+                kept,
+                self.opened_at,
+            )));
         }
         self.scene.as_ref()
     }
@@ -279,6 +290,10 @@ impl App {
             return;
         };
         ui.strong(opened.bundle.project.name.clone());
+        self.history_buttons(ui);
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
         let before = opened.level;
         for (index, name) in opened.level_names().into_iter().enumerate() {
             ui.selectable_value(&mut opened.level, index, name);
@@ -385,8 +400,10 @@ impl App {
             ui.label(line);
         }
         // A door's or window's leaves, read from LH3D's symbol where it shows them (journal/D-005, R2): corrected by
-        // hand.
-        if let Some(filling) = opened.filling_mut(id) {
+        // hand, as an edit (journal/D-new-editing).
+        if let Some(opening) = opened.door_or_window(id) {
+            let mut opening = opening.clone();
+            let filling = &mut opening.filling;
             let before = (filling.leaf, filling.leaves, filling.sliding);
             ui.horizontal(|ui| {
                 // Two leaves hang from both jambs, and sliding ones have no hinges: nothing to flip.
@@ -409,10 +426,82 @@ impl App {
                 ui.checkbox(&mut filling.sliding, "Sliding");
             });
             if (filling.leaf, filling.leaves, filling.sliding) != before {
-                // The project changed: drawn again, and described again at once.
-                self.generation += 1;
-                ui.ctx().request_repaint();
+                match opened.put_opening(opening) {
+                    Ok(()) => self.changed(ui.ctx()),
+                    Err(error) => self.error = Some(error.to_string()),
+                }
             }
+        }
+    }
+
+    /// After an edit, an undo or a redo: the project drawn again and described again at once; a selection whose
+    /// element is gone forgotten, an earlier refusal's message cleared.
+    fn changed(&mut self, ctx: &egui::Context) {
+        self.generation += 1;
+        // An edit refused before is no longer the news.
+        self.error = None;
+        if let (Some(opened), Some(id)) = (&self.opened, self.selected)
+            && !opened.holds(id)
+        {
+            self.selected = None;
+        }
+        ctx.request_repaint();
+    }
+
+    /// Takes back the last edit, if any.
+    fn undo(&mut self, ctx: &egui::Context) {
+        if self.opened.as_mut().is_some_and(Opened::undo) {
+            self.changed(ctx);
+        }
+    }
+
+    /// Applies again the last edit taken back, if any.
+    fn redo(&mut self, ctx: &egui::Context) {
+        if self.opened.as_mut().is_some_and(Opened::redo) {
+            self.changed(ctx);
+        }
+    }
+
+    /// Undo and Redo, buttons for the iPad, which has no keys, each saying what it would do.
+    fn history_buttons(&mut self, ui: &mut egui::Ui) {
+        let Some(opened) = &self.opened else { return };
+        let (undo, redo) = (
+            opened.history.undo_name().map(str::to_owned),
+            opened.history.redo_name().map(str::to_owned),
+        );
+        ui.horizontal(|ui| {
+            let button = ui
+                .add_enabled(undo.is_some(), egui::Button::new("Undo"))
+                .on_hover_text(undo.map_or_else(String::new, |name| format!("Undo: {name}")));
+            if button.clicked() {
+                self.undo(ui.ctx());
+            }
+            let button = ui
+                .add_enabled(redo.is_some(), egui::Button::new("Redo"))
+                .on_hover_text(redo.map_or_else(String::new, |name| format!("Redo: {name}")));
+            if button.clicked() {
+                self.redo(ui.ctx());
+            }
+        });
+    }
+
+    /// The keyboard's undo (⌘Z or Ctrl+Z) and redo (⇧⌘Z or Ctrl+Shift+Z, Ctrl+Y), unless a text field has the keys:
+    /// its own undo is then the one meant.
+    fn history_keys(&mut self, ctx: &egui::Context) {
+        use egui::{Key, KeyboardShortcut, Modifiers};
+        if ctx.text_edit_focused() {
+            return;
+        }
+        let redo = [
+            KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z),
+            KeyboardShortcut::new(Modifiers::CTRL, Key::Y),
+        ];
+        let undo = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+        // The longer shortcut first: ⇧⌘Z would also match ⌘Z.
+        if ctx.input_mut(|input| redo.iter().any(|shortcut| input.consume_shortcut(shortcut))) {
+            self.redo(ctx);
+        } else if ctx.input_mut(|input| input.consume_shortcut(&undo)) {
+            self.undo(ctx);
         }
     }
 
@@ -508,11 +597,15 @@ impl App {
                 let report = scene.report;
                 #[expect(clippy::cast_precision_loss, reason = "megabytes for a person to read")]
                 let megabytes = |bytes: usize| bytes as f64 / 1e6;
+                let textures = if report.textures_kept {
+                    "textures kept".to_owned()
+                } else {
+                    format!("textures {:.0}", report.textures_ms)
+                };
                 ui.label(format!(
-                    "3D scene: built in {:.0} ms (solids {:.0}, textures {:.0}, packing {:.0}), {} triangles",
+                    "3D scene: built in {:.0} ms (solids {:.0}, {textures}, packing {:.0}), {} triangles",
                     report.solids_ms + report.textures_ms + report.packing_ms,
                     report.solids_ms,
-                    report.textures_ms,
                     report.packing_ms,
                     report.triangles
                 ));
@@ -769,13 +862,14 @@ const WALK_SPEED: f32 = 2.0;
 /// How far two fingers or a wheel move the walk camera, metres per point.
 const WALK_PER_POINT: f32 = 0.02;
 
-/// Walks through the house: a drag looks round; the arrow keys or WASD step, unless a text field has the keys;
-/// two fingers step (up ahead, sideways aside), as a pinch or a wheel does ahead (journal/D-008, R1).
+/// Walks through the house: a drag looks round; the arrow keys or WASD step, unless a text field has the keys or
+/// ⌘ or Ctrl is held (⌘Z undoes, where Z walks on an AZERTY keyboard); two fingers step (up ahead, sideways aside), as a pinch or a wheel does ahead (journal/D-008, R1).
 fn walk_about(ui: &egui::Ui, response: &egui::Response, walk: &mut Walk, keyboard: Keyboard) {
     let typing = ui.ctx().egui_wants_keyboard_input();
     let [ahead_keys, back_keys, left_keys, right_keys] = keyboard.walking_keys();
     let (ahead, aside, dt) = ui.input(|input| {
-        let key = |keys: [egui::Key; 2]| keys.iter().any(|&k| input.key_down(k));
+        let shortcut = input.modifiers.command || input.modifiers.ctrl;
+        let key = |keys: [egui::Key; 2]| !shortcut && keys.iter().any(|&k| input.key_down(k));
         let axis = |plus, minus| f32::from(u8::from(key(plus))) - f32::from(u8::from(key(minus)));
         (
             axis(ahead_keys, back_keys),
@@ -946,6 +1040,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.time_frame();
         self.receive_files(&ui.ctx().clone());
+        self.history_keys(&ui.ctx().clone());
         drop_veil(ui.ctx());
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::left("side")

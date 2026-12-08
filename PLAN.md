@@ -45,7 +45,7 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ### Step 4 — editing
 
-Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending: 4b (edits and their history), 4c (save and open;
+Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending: 4c (save and open;
 D-002 and D-003 revised), 4d (step 3's reserves on selection and roof windows), 4e (select, move and snap), 4f
 (imported walls cleaned up), 4g (draw walls), 4h (doors and windows), 4i (rooms, floors and slab openings), 4j
 (furniture), 4k (LH3D's per-element texture transforms), 4l (on the iPad).

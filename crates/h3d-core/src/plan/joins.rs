@@ -111,9 +111,47 @@ pub fn untangle(wall: &Wall, footprint: &mut Footprint) {
 
 /// Which end of a wall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Which {
+pub(crate) enum Which {
     Start,
     End,
+}
+
+/// What is joined to the wall `walls[wall]`, by the rules that join footprints: the other walls' ends at the node of
+/// its start, at the node of its end, and those whose node lies on it away from its ends (a T). Indices into `walls`.
+#[derive(Debug, Default)]
+pub(crate) struct Joined {
+    pub(crate) at_start: Vec<(usize, Which)>,
+    pub(crate) at_end: Vec<(usize, Which)>,
+    pub(crate) standing: Vec<(usize, Which)>,
+}
+
+/// What is joined to the wall `walls[wall]` (journal/D-new-editing: an edit moving its ends carries them).
+pub(crate) fn joined(walls: &[Wall], wall: usize) -> Joined {
+    let mut joined = Joined::default();
+    for group in groups(walls) {
+        let others = || {
+            group
+                .iter()
+                .filter(|&&(index, _, _)| index != wall)
+                .map(|&(index, which, _)| (index, which))
+        };
+        match group.iter().find(|&&(index, _, _)| index == wall) {
+            Some((_, Which::Start, _)) => joined.at_start.extend(others()),
+            Some((_, Which::End, _)) => joined.at_end.extend(others()),
+            None => {
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "a node holds a handful of wall ends"
+                )]
+                let count = group.len() as f64;
+                let centre = group.iter().map(|&(_, _, point)| point).sum::<DVec2>() / count;
+                if through(&walls[wall], centre).is_some() {
+                    joined.standing.extend(others());
+                }
+            }
+        }
+    }
+    joined
 }
 
 /// A wall seen from a node: a wall ending there, or one half of a wall running through it.

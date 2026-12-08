@@ -7,6 +7,7 @@ use glam::Vec3;
 use h3d_core::model::{Colour, WallFace};
 use h3d_core::solid::{self, Solids, Surface};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use h3d_core::{Bundle, Id};
 use image::RgbaImage;
@@ -180,6 +181,38 @@ impl LevelMesh {
     }
 }
 
+/// The texture array's layers and what each material samples, built when a project opens: no edit changes the
+/// materials (journal/D-new-editing), so the scenes built after an edit share them.
+#[derive(Debug)]
+pub(crate) struct SceneTextures {
+    /// The project opened they were built for: the renderer uploads them again when it changes.
+    pub(crate) opened: u64,
+    /// The texture array's layers, each a picture and its mipmaps (journal/D-008, R9).
+    pub(crate) pictures: Vec<Vec<RgbaImage>>,
+    layers: Layers,
+    /// Each textured material's tint.
+    tints: BTreeMap<Id, Colour>,
+}
+
+impl SceneTextures {
+    /// The textures of `bundle`'s materials, for the project opened `opened`.
+    pub(crate) fn of(bundle: &Bundle, opened: u64) -> Self {
+        let (pictures, layers) = textures(bundle);
+        let tints = bundle
+            .project
+            .materials
+            .iter()
+            .filter_map(|m| Some((m.id, m.texture.as_ref()?.tint)))
+            .collect();
+        Self {
+            opened,
+            pictures,
+            layers,
+            tints,
+        }
+    }
+}
+
 /// A project's levels in 3D, in [`Project::levels`]' order, as the renderer uploads them.
 #[derive(Debug, Clone)]
 pub(crate) struct Scene {
@@ -188,8 +221,8 @@ pub(crate) struct Scene {
     pub(crate) levels: Vec<LevelMesh>,
     /// The core's solids of every level, which a tap searches (journal/D-008).
     pub(crate) solids: Vec<Solids>,
-    /// The texture array's layers, each a picture and its mipmaps (journal/D-008, R9).
-    pub(crate) textures: Vec<Vec<RgbaImage>>,
+    /// The textures, shared by the scenes of one project opened.
+    pub(crate) textures: Arc<SceneTextures>,
     /// The corners of the box around every level, metres, or `None` for a project with nothing to show.
     pub(crate) bounds: Option<(Vec3, Vec3)>,
     /// What building it took and what it holds, for the diagnostics (lot 3i).
@@ -201,8 +234,10 @@ pub(crate) struct Scene {
 pub(crate) struct SceneReport {
     /// Deriving every level's solids in the core.
     pub(crate) solids_ms: f64,
-    /// Decoding the textures' pictures and making their mipmaps.
+    /// Decoding the textures' pictures and making their mipmaps; nothing when they were kept from the scene before.
     pub(crate) textures_ms: f64,
+    /// Whether the textures were kept from the scene before, the project's materials unchanged since it opened.
+    pub(crate) textures_kept: bool,
     /// Packing the solids for the GPU.
     pub(crate) packing_ms: f64,
     /// Every level's triangles.
@@ -231,19 +266,29 @@ impl SceneReport {
 }
 
 impl Scene {
-    /// The solids of every level of `bundle`'s project, derived by the core, meshes read from its files.
+    /// The solids of every level of `bundle`'s project, derived by the core, meshes read from its files, and its
+    /// textures, built anew.
+    #[cfg(test)]
     pub(crate) fn of(bundle: &Bundle, generation: u64) -> Self {
+        Self::with(bundle, generation, None, generation)
+    }
+
+    /// The solids of every level of `bundle`'s project, derived by the core, meshes read from its files; the
+    /// textures `kept` when they were built for the project opened `opened`, else built anew for it.
+    pub(crate) fn with(
+        bundle: &Bundle,
+        generation: u64,
+        kept: Option<Arc<SceneTextures>>,
+        opened: u64,
+    ) -> Self {
         let begun = crate::stats::since_start_ms();
         let all = solid::project(&bundle.project, &bundle.files);
         let solids_done = crate::stats::since_start_ms();
-        let (textures, layers) = textures(bundle);
+        let kept = kept.filter(|textures| textures.opened == opened);
+        let textures_kept = kept.is_some();
+        let textures = kept.unwrap_or_else(|| Arc::new(SceneTextures::of(bundle, opened)));
         let textures_done = crate::stats::since_start_ms();
-        let tints: BTreeMap<Id, Colour> = bundle
-            .project
-            .materials
-            .iter()
-            .filter_map(|m| Some((m.id, m.texture.as_ref()?.tint)))
-            .collect();
+        let (layers, tints) = (&textures.layers, &textures.tints);
         let bounds = all
             .iter()
             .filter_map(Solids::bounds)
@@ -251,12 +296,13 @@ impl Scene {
             .map(|(low, high)| (low.as_vec3(), high.as_vec3()));
         let levels: Vec<LevelMesh> = all
             .iter()
-            .map(|solids| LevelMesh::of(solids, &layers, &tints))
+            .map(|solids| LevelMesh::of(solids, layers, tints))
             .collect();
         let packed = crate::stats::since_start_ms();
         let report = SceneReport {
             solids_ms: solids_done - begun,
             textures_ms: textures_done - solids_done,
+            textures_kept,
             packing_ms: packed - textures_done,
             triangles: levels.iter().map(LevelMesh::triangles).sum(),
             buffer_bytes: levels
@@ -267,11 +313,12 @@ impl Scene {
                 })
                 .sum(),
             texture_bytes: textures
+                .pictures
                 .iter()
                 .flatten()
                 .map(|level| level.as_raw().len())
                 .sum(),
-            gpu_texture_bytes: gpu_texture_bytes(&textures),
+            gpu_texture_bytes: gpu_texture_bytes(&textures.pictures),
             solids_bytes: all
                 .iter()
                 .flat_map(|solids| &solids.parts)
@@ -547,8 +594,8 @@ mod tests {
         let (bundle, render) = textured_sample();
         let scene = Scene::of(&bundle, 1);
         // One layer, its whole chain, each level square.
-        assert_eq!(scene.textures.len(), 1);
-        let sizes: Vec<u32> = scene.textures[0]
+        assert_eq!(scene.textures.pictures.len(), 1);
+        let sizes: Vec<u32> = scene.textures.pictures[0]
             .iter()
             .map(image::RgbaImage::width)
             .collect();
@@ -583,7 +630,7 @@ mod tests {
         // Without its picture, the material draws in its colour.
         let mut bare = bundle.clone();
         bare.files.remove("textures/render.png");
-        assert_eq!(Scene::of(&bare, 2).textures.len(), 0);
+        assert_eq!(Scene::of(&bare, 2).textures.pictures.len(), 0);
     }
 
     #[test]
@@ -658,7 +705,7 @@ mod tests {
         let report = scene.report;
         // One picture, its chain of 256 px down to 1: the GPU holds it padded to two layers (`render::array_layers`),
         // the CPU the picture's alone.
-        let chain: usize = scene.textures[0]
+        let chain: usize = scene.textures.pictures[0]
             .iter()
             .map(|level| level.as_raw().len())
             .sum();

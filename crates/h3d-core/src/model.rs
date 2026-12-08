@@ -586,8 +586,10 @@ impl Project {
     }
 
     /// What breaks the model's invariants: duplicate identifiers (materials' included), an opening without its wall
-    /// or outside it, a polygon that is not simple, a non-positive size, an opacity or a material's colour outside
-    /// `[0, 1]` (or not a number).
+    /// or outside it, a wall too short to join ([`NODE_TOLERANCE`](crate::plan::joins::NODE_TOLERANCE)), a polygon
+    /// that is not simple (a floor slab's included), a non-positive size or thickness (an object may be flat), an
+    /// opacity or a material's colour outside `[0, 1]`, a value that is not a number. An edit is refused when it adds
+    /// one (journal/D-new-editing).
     #[must_use]
     pub fn validate(&self) -> Vec<Issue> {
         let mut issues = Vec::new();
@@ -621,8 +623,22 @@ impl Project {
         }
         for storey in &self.storeys {
             once(storey.id, &mut issues);
-            if storey.height <= Length::ZERO {
+            if !positive(storey.height) {
                 issues.push(issue(storey.id, "a storey must have a positive height"));
+            }
+            if !storey.elevation.in_metres().is_finite() {
+                issues.push(issue(storey.id, NOT_A_NUMBER));
+            }
+            if let Some(floor) = &storey.floor {
+                if !floor.outline.is_simple() || !finite(floor.outline.points()) {
+                    issues.push(issue(
+                        storey.id,
+                        "its floor slab's outline is not a simple polygon",
+                    ));
+                }
+                if !positive(floor.thickness) {
+                    issues.push(issue(storey.id, "a floor slab must have a thickness"));
+                }
             }
         }
         for level in self.levels() {
@@ -633,6 +649,19 @@ impl Project {
         }
         issues
     }
+}
+
+/// Whether every coordinate of `points` is a number, and finite.
+fn finite(points: &[DVec2]) -> bool {
+    points.iter().all(|point| point.is_finite())
+}
+
+/// The problem said when a coordinate or a length is not a number.
+const NOT_A_NUMBER: &str = "it holds a value that is not a number";
+
+/// Whether `length` is more than nothing; a length that is not a number is not.
+fn positive(length: Length) -> bool {
+    length.in_metres() > 0.0
 }
 
 fn issue(element: Id, problem: &str) -> Issue {
@@ -666,38 +695,7 @@ impl Level {
     }
 
     fn validate(&self, issues: &mut Vec<Issue>) {
-        /// An opening may reach this far past its wall's ends: LH3D places some on the joined corner.
-        const SLACK: f64 = 0.01;
-        for wall in &self.walls {
-            if wall.length() <= Length::ZERO {
-                issues.push(issue(wall.id, "a wall must have a length"));
-            }
-            if wall.thickness <= Length::ZERO {
-                issues.push(issue(wall.id, "a wall must have a thickness"));
-            }
-        }
-        for opening in &self.openings {
-            let Some(wall) = self.wall(opening.wall) else {
-                issues.push(issue(opening.id, "its wall is not in this level"));
-                continue;
-            };
-            match opening.extent() {
-                None => issues.push(issue(opening.id, "an opening needs an outline")),
-                Some(extent) => {
-                    let end = (extent.start + extent.width).in_metres();
-                    if extent.start.in_metres() < -SLACK || end > wall.length().in_metres() + SLACK
-                    {
-                        issues.push(issue(opening.id, "it does not fit along its wall"));
-                    }
-                }
-            }
-            if !(1..=MAX_LEAVES).contains(&opening.filling.leaves) {
-                issues.push(issue(
-                    opening.id,
-                    "a door or window has one to three leaves",
-                ));
-            }
-        }
+        self.validate_walls(issues);
         let polygons = self
             .rooms
             .iter()
@@ -709,11 +707,23 @@ impl Level {
             )
             .chain(self.roofs.iter().map(|roof| (roof.id, &roof.outline)));
         for (id, outline) in polygons {
-            if !outline.is_simple() {
+            if !outline.is_simple() || !finite(outline.points()) {
                 issues.push(issue(id, "its outline is not a simple polygon"));
             }
         }
         for roof in &self.roofs {
+            let sides = roof.sides.iter().all(|side| {
+                let pitch = match side.kind {
+                    RoofSideKind::Slope { pitch } => pitch.in_radians(),
+                    RoofSideKind::Gable | RoofSideKind::Other { .. } => 0.0,
+                };
+                [pitch, side.overhang.in_metres(), side.thickness.in_metres()]
+                    .iter()
+                    .all(|value| value.is_finite())
+            });
+            if !roof.base.in_metres().is_finite() || !sides {
+                issues.push(issue(roof.id, NOT_A_NUMBER));
+            }
             if roof.sides.len() != roof.outline.points().len() {
                 issues.push(issue(
                     roof.id,
@@ -739,12 +749,77 @@ impl Level {
                 ));
             }
         }
+        for object in &self.objects {
+            if !object.position.is_finite() || !object.rotation.in_radians().is_finite() {
+                issues.push(issue(object.id, NOT_A_NUMBER));
+            }
+            // Flat is allowed: a rug, a picture on a wall.
+            if !(object.size.is_finite() && object.size.min_element() >= 0.0) {
+                issues.push(issue(object.id, "an object's size cannot be negative"));
+            }
+        }
+        for measurement in &self.measurements {
+            if !(measurement.start.is_finite()
+                && measurement.end.is_finite()
+                && measurement.offset.in_metres().is_finite())
+            {
+                issues.push(issue(measurement.id, NOT_A_NUMBER));
+            }
+        }
         for underlay in &self.underlays {
             if !(0.0..=1.0).contains(&underlay.opacity) {
                 issues.push(issue(underlay.id, "an opacity lies between 0 and 1"));
             }
-            if underlay.size.min_element() <= 0.0 {
+            if !(underlay.size.is_finite() && underlay.size.min_element() > 0.0) {
                 issues.push(issue(underlay.id, "an underlay must have a size"));
+            }
+            if !underlay.centre.is_finite() || !underlay.rotation.in_radians().is_finite() {
+                issues.push(issue(underlay.id, NOT_A_NUMBER));
+            }
+        }
+    }
+
+    /// The walls' and the openings' issues.
+    fn validate_walls(&self, issues: &mut Vec<Issue>) {
+        /// An opening may reach this far past its wall's ends: LH3D places some on the joined corner.
+        const SLACK: f64 = 0.01;
+        for wall in &self.walls {
+            let numbers = [wall.thickness, wall.height_start, wall.height_end];
+            if !finite(&[wall.start, wall.end])
+                || !numbers.iter().all(|length| length.in_metres().is_finite())
+            {
+                issues.push(issue(wall.id, NOT_A_NUMBER));
+            } else if wall.length().in_metres() < crate::plan::joins::NODE_TOLERANCE {
+                issues.push(issue(wall.id, "a wall must be long enough to join"));
+            }
+            if !positive(wall.thickness) {
+                issues.push(issue(wall.id, "a wall must have a thickness"));
+            }
+        }
+        for opening in &self.openings {
+            let Some(wall) = self.wall(opening.wall) else {
+                issues.push(issue(opening.id, "its wall is not in this level"));
+                continue;
+            };
+            if !opening.position.in_metres().is_finite() || !finite(opening.outline.points()) {
+                issues.push(issue(opening.id, NOT_A_NUMBER));
+                continue;
+            }
+            match opening.extent() {
+                None => issues.push(issue(opening.id, "an opening needs an outline")),
+                Some(extent) => {
+                    let end = (extent.start + extent.width).in_metres();
+                    if extent.start.in_metres() < -SLACK || end > wall.length().in_metres() + SLACK
+                    {
+                        issues.push(issue(opening.id, "it does not fit along its wall"));
+                    }
+                }
+            }
+            if !(1..=MAX_LEAVES).contains(&opening.filling.leaves) {
+                issues.push(issue(
+                    opening.id,
+                    "a door or window has one to three leaves",
+                ));
             }
         }
     }
@@ -752,9 +827,86 @@ impl Level {
 
 #[cfg(test)]
 mod tests {
+    use super::Level;
     use crate::id::Id;
     use crate::sample;
     use crate::units::Length;
+
+    #[test]
+    fn a_floor_slab_must_be_simple_and_thick() {
+        let mut house = sample::house();
+        let storey = house.storeys[0].id;
+        let floor = house.storeys[0]
+            .floor
+            .as_mut()
+            .expect("the sample's ground slab");
+        floor.thickness = Length::ZERO;
+        let mut points = floor.outline.points().to_vec();
+        points.swap(0, 1);
+        floor.outline = crate::geometry::Polygon::new(points);
+        let issues = house.validate();
+        assert_eq!(issues.len(), 2, "{issues:?}");
+        assert!(issues.iter().all(|issue| issue.element == storey));
+    }
+
+    #[test]
+    fn an_object_needs_a_size_none_of_it_negative() {
+        let mut house = sample::house();
+        let object = house.site.objects.first_mut().expect("the sample's car");
+        let id = object.id;
+        // Flat is fine: a rug, a picture.
+        object.size.z = 0.0;
+        assert_eq!(house.validate(), []);
+        let object = house.site.objects.first_mut().expect("the sample's car");
+        object.size.x = -0.1;
+        let issues = house.validate();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].element, id);
+    }
+
+    #[test]
+    fn a_wall_too_short_to_join_is_an_issue() {
+        let mut house = sample::house();
+        let wall = &mut house.storeys[0].level.walls[4];
+        wall.end = wall.start + glam::DVec2::new(0.0, crate::plan::joins::NODE_TOLERANCE / 2.0);
+        let id = wall.id;
+        assert!(house.validate().iter().any(|issue| issue.element == id));
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_number_is_an_issue() {
+        let cases: [fn(&mut Level); 4] = [
+            |level| level.walls[0].start.x = f64::NAN,
+            |level| {
+                level.rooms[0].outline = crate::geometry::Polygon::new(vec![glam::DVec2::NAN; 3]);
+            },
+            |level| level.measurements[0].end.z = f64::INFINITY,
+            |level| level.openings[0].position = Length::metres(f64::NAN),
+        ];
+        for case in cases {
+            let mut house = sample::house();
+            case(&mut house.storeys[0].level);
+            assert_ne!(house.validate(), Vec::new());
+        }
+        let projects: [fn(&mut super::Project); 5] = [
+            |project| project.storeys[0].height = Length::metres(f64::NAN),
+            |project| project.storeys[1].elevation = Length::metres(f64::INFINITY),
+            |project| project.site.underlays[0].size.x = f64::NAN,
+            |project| project.site.underlays[0].rotation = crate::units::Angle::radians(f64::NAN),
+            |project| {
+                let roof = project
+                    .storeys
+                    .iter_mut()
+                    .find_map(|s| s.level.roofs.first_mut());
+                roof.expect("the sample's roof").base = Length::metres(f64::NAN);
+            },
+        ];
+        for case in projects {
+            let mut house = sample::house();
+            case(&mut house);
+            assert_ne!(house.validate(), Vec::new());
+        }
+    }
 
     #[test]
     fn a_count_of_leaves_out_of_range_is_an_issue() {

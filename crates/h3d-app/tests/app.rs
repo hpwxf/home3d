@@ -776,3 +776,108 @@ fn the_user_project_opens_and_every_level_draws() {
     assert!(meshes > 0, "the project's objects have meshes");
     assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles));
 }
+
+/// The sample's front door, selected on the ground floor shown.
+fn sample_door_selected(harness: &mut Harness<'_, App>) -> h3d_core::Id {
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let door = h3d_core::sample::house().storeys[0]
+        .level
+        .openings
+        .iter()
+        .find(|o| o.filling.kind == h3d_core::model::FillingKind::Door)
+        .unwrap()
+        .id;
+    harness.state_mut().select(Some(door));
+    harness.run();
+    door
+}
+
+#[test]
+fn undo_takes_back_a_flipped_hinge() {
+    let mut harness = harness(Capabilities::default());
+    let door = sample_door_selected(&mut harness);
+    let drawn = harness.state_mut().plan().unwrap().clone();
+    // Nothing to undo yet.
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    assert_ne!(harness.state_mut().plan().unwrap(), &drawn);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    // The door hangs as before, drawn as before, still selected.
+    harness.get_by_label("Hinges: start side");
+    assert_eq!(harness.state_mut().plan().unwrap(), &drawn);
+    harness.get_by_label(&format!("Id: {}", door.short()));
+    harness.get_by_label("Redo").click();
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    assert!(harness.get_by_label("Redo").accesskit_node().is_disabled());
+}
+
+#[test]
+fn a_flipped_hinge_keeps_the_textures() {
+    let mut harness = harness(Capabilities::default());
+    // Tall enough for the side panel to show the diagnostics below the selection.
+    harness.set_size(egui::vec2(1280.0, 1600.0));
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Diagnostics").click();
+    harness.run();
+    let scene = |harness: &Harness<'_, App>| {
+        harness
+            .get_by_label_contains("3D scene: built in ")
+            .accesskit_node()
+            .value()
+            .unwrap_or_default()
+    };
+    // Built when the project opened; an edit derives the solids again, not the textures (journal/D-new-editing).
+    assert!(
+        !scene(&harness).contains("textures kept"),
+        "{}",
+        scene(&harness)
+    );
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    assert!(
+        scene(&harness).contains("textures kept"),
+        "{}",
+        scene(&harness)
+    );
+}
+
+#[test]
+fn the_keyboard_undoes_and_redoes_but_not_in_a_text_field() {
+    let mut harness = harness(Capabilities::default());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    harness.get_by_label("Hinges: start side");
+    harness.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::Z,
+    );
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    // Ctrl+Z is ⌘Z's on Linux and Windows, where egui's integration makes Ctrl the command key; kittest sends the
+    // keys as they are. Ctrl+Y redoes everywhere.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    harness.get_by_label("Hinges: start side");
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::Y);
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    // The element list's search has the keys: ⌘Z is its own.
+    harness.get_by_label("Elements").click();
+    harness.run();
+    harness
+        .get_by_role(egui::accesskit::Role::TextInput)
+        .click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+}

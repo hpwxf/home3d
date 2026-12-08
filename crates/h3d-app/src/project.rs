@@ -1,7 +1,8 @@
 //! The project open in the app: read from a `.h3d` bundle, imported on the fly from a `.lhzd` (journal/D-007), or
 //! the sample house. Everything works on bytes: the browser hands over no path (journal/D-002).
 
-use h3d_core::model::{Filling, FillingKind, HingeEnd, Level, WallFace};
+use h3d_core::edit::{Edit, EditError, Element as Edited, History, LevelRef};
+use h3d_core::model::{FillingKind, HingeEnd, Level, Opening, WallFace};
 use h3d_core::{Bundle, Id, Length};
 use h3d_lh3d::{Lh3dFile, joins};
 
@@ -87,6 +88,8 @@ pub struct Opened {
     pub report: Option<Vec<String>>,
     /// The level shown: 0 is the site, then the storeys upwards.
     pub level: usize,
+    /// The edits made since it opened, to undo and redo them (journal/D-new-editing).
+    pub history: History,
 }
 
 impl Opened {
@@ -135,6 +138,7 @@ impl Opened {
             bundle,
             report: None,
             level,
+            history: History::default(),
         }
     }
 
@@ -155,15 +159,6 @@ impl Opened {
                 }
             });
         std::iter::once("Site".to_owned()).chain(storeys).collect()
-    }
-
-    /// The level shown, to change it.
-    pub fn shown_mut(&mut self) -> &mut Level {
-        let storeys = self.bundle.project.storeys.len();
-        match self.level.checked_sub(1) {
-            Some(storey) if storey < storeys => &mut self.bundle.project.storeys[storey].level,
-            _ => &mut self.bundle.project.site,
-        }
     }
 
     /// The elements of the level shown, as the element list shows them: their kind, their name (possibly empty)
@@ -386,14 +381,52 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
 }
 
 impl Opened {
-    /// The filling of the door or window `id` on the level shown, to flip its leaves or count them; `None` for any
-    /// other element.
-    pub fn filling_mut(&mut self, id: Id) -> Option<&mut Filling> {
-        self.shown_mut()
+    /// The door or window `id` on the level shown, to change its leaves through an edit; `None` for any other
+    /// element.
+    #[must_use]
+    pub fn door_or_window(&self, id: Id) -> Option<&Opening> {
+        self.shown()
             .openings
-            .iter_mut()
+            .iter()
             .find(|o| o.id == id && o.filling.kind != FillingKind::None)
-            .map(|o| &mut o.filling)
+    }
+
+    /// Puts `opening` in place of the one with its identifier on the level shown, as an edit of the history.
+    ///
+    /// # Errors
+    ///
+    /// The edit refused, the project left as it was (journal/D-new-editing).
+    pub fn put_opening(&mut self, opening: Opening) -> Result<(), EditError> {
+        let level = LevelRef::at(&self.bundle.project, self.level).ok_or(EditError::NoLevel)?;
+        self.apply(&Edit::Put {
+            level,
+            element: Edited::Opening(opening),
+        })
+    }
+
+    /// Applies `edit` and records it in the history.
+    ///
+    /// # Errors
+    ///
+    /// The edit refused, the project left as it was (journal/D-new-editing).
+    pub fn apply(&mut self, edit: &Edit) -> Result<(), EditError> {
+        self.history.apply(&mut self.bundle.project, edit).map(drop)
+    }
+
+    /// Takes back the last edit; whether there was one.
+    pub fn undo(&mut self) -> bool {
+        self.history.undo(&mut self.bundle.project).is_some()
+    }
+
+    /// Applies again the last edit taken back; whether there was one.
+    pub fn redo(&mut self) -> bool {
+        self.history.redo(&mut self.bundle.project).is_some()
+    }
+
+    /// Whether the project holds the element `id`, on any level.
+    #[must_use]
+    pub fn holds(&self, id: Id) -> bool {
+        LevelRef::holding(&self.bundle.project, id).is_some()
     }
 }
 

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-08 (initial, [R0](#r0)) |
+| **Date** | 2026-12-08 (last revision, [R1](#r1)) |
 | **Author** | Pascal Havé |
-| **Status** | adopted |
-| **Changes** | lot 4a |
+| **Status** | adopted, revised |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -159,6 +159,8 @@ What editing must handle:
     axis; a wall moved whole carries them all alike. The walls carried are not carried further;
   * a wall's openings keep their distance from its end that does not move, and move with it when it moves whole; a
     wall removed takes its openings with it; an opening moves along its wall only (onto another wall by a put);
+  * a wall put in place of itself (its thickness, its heights) keeps its openings' distances from its start and
+    carries nothing joined to it; a length typed moves an end, as a drag does ([R1](#r1));
   * rooms stay as drawn (the user's choice), and so does the floor slab;
   * measurements keep their points; their bindings go stale when a bound element moves, and an end bound to a
     removed element is unbound. Dimensions that follow their elements are step 6's.
@@ -172,7 +174,9 @@ What editing must handle:
   puts the levels before back, redo the levels after; a new edit drops what could be redone. It keeps the last 200
   edits: about 11 MB of the user's largest level, by its JSON's size, at most; its memory is measured at 4b.
 * **A drag is one edit**: the history keeps the state before it; at each frame the edit is applied again from that
-  state, and when it is refused the last state that held stays shown; the drag is recorded once when it ends.
+  state, and when it is refused the last state that held stays shown; the drag is recorded once when it ends, and
+  not at all when every step was refused. An edit of another element, another wall's end or other levels ends the
+  drag under way and begins its own ([R1](#r1)).
   Escape, or a second finger landing (two fingers pan), cancels it and puts the state before back; an undo during a
   drag records it first, then takes it back. Only recorded states are saved (lot 4c).
 * **The app derives again only the levels an edit changed**: a counter per level, their plan and their solids built
@@ -269,3 +273,11 @@ Initial decision, lot 4a, after measuring the user's project (a level's size and
 user's answers on rooms, the edit mode and the cleanup. After review: joins carried by a moved end, the snapshot of
 a storey with its floor slab, a cleanup over every level in one entry, snapping by class, what a drag shows when
 refused, the tools and where the selection panel edits.
+
+<a id="r1"></a>
+### R1 — 2026-12-08
+
+Lot 4b, after review. A drag goes on only with edits of the same gesture (one element moved, one wall's end): a
+step of another element on the same level would have been applied from the first drag's state before, losing it. A
+drag whose every step was refused records nothing. A wall put in place of itself keeps its openings from its start
+and carries nothing, which field 3 did not say; lengths typed at 4e go through a wall's end.

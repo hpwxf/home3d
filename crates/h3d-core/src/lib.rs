@@ -3,6 +3,7 @@
 //! implementation.
 
 pub mod bundle;
+pub mod edit;
 pub mod geometry;
 pub mod id;
 pub mod model;
