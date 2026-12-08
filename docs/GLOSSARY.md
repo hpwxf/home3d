@@ -77,6 +77,7 @@ translation always gives the same word. A new term goes here when an entry first
 | history, undo, redo | historique, annuler, rétablir | the edits applied, taken back and applied again in order (D-new-editing) |
 | edit mode, tool | mode édition, outil | the plan's state where gestures change the model; what a gesture does in it: select, draw a wall… (D-new-editing) |
 | menu bar, settings window | barre de menus, fenêtre des réglages | the menus over the views (File, Edit, View, Level); the modal window holding what holds across projects (D-new-menus) |
+| hidden (element) | masqué (élément) | marked by the user to be drawn in no 3D view, and greyed or not drawn in the plan as set (D-005) |
 | handle | poignée | a part of the selection a drag moves or turns: a wall's end, a polygon's corner, an object's turning handle (D-new-editing) |
 | snapping, reach | magnétisme, portée | a point drawn or dragged put on a nearby target (an end, a face, a step of angle or length); how far it looks (D-new-editing) |
 | keep (a project), export | conserver, exporter | a browser holding a project itself, after every edit; the bundle written as a file the user takes elsewhere, a download into Files on the iPad (D-002) |

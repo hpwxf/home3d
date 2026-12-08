@@ -223,6 +223,8 @@ fn every_field() -> Bundle {
         min: DVec2::new(0.0, 0.0),
         max: DVec2::new(0.9, 2.1),
     });
+    let wall = ground.walls[1].id;
+    ground.hidden.insert(wall);
     ground.objects.push(Object {
         id: id(3),
         name: "Sofa".to_owned(),
@@ -322,4 +324,13 @@ fn write_the_current_schema_s_bundle() {
         path.display()
     );
     std::fs::write(&path, every_field().write().unwrap()).unwrap();
+}
+
+#[test]
+fn a_hidden_mark_is_kept_in_the_bundle() {
+    let mut bundle = h3d_core::sample::bundle();
+    let wall = bundle.project.storeys[0].level.walls[2].id;
+    bundle.project.storeys[0].level.hidden.insert(wall);
+    let again = Bundle::read(&bundle.write().unwrap()).unwrap();
+    assert!(again.project.storeys[0].level.hidden.contains(&wall));
 }

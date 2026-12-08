@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-08 (last revision, [R6](#r6)) |
+| **Date** | 2026-12-08 (last revision, [R7](#r7)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -149,8 +149,9 @@ What editing must handle:
   the walls. An edit names the levels it changes, each by `Site` or its storey's identifier: one level for all but
   the cleanup, which runs on every level. One function applies it with its consequences; the app builds edits from
   the user's gestures and never changes the model otherwise.
-* **What the edits act on:** walls, openings, rooms, slab openings, objects, storeys' floor slabs. A removal also
-  takes measurements, underlays, panels and whole roofs. Roofs, their windows and panels are not otherwise edited in
+* **What the edits act on:** walls, openings, rooms, slab openings, objects, storeys' floor slabs, and any
+  element's hidden mark ([R7](#r7)). A removal also takes measurements, underlays, panels and whole roofs, and the
+  marks of what it takes. Roofs, their windows and panels are not otherwise edited in
   this step; removing a roof window alone is refused, since it would change the roof's imported shape (D-005).
 * **What an edit keeps:**
   * a wall's end that moves carries what is joined to it: the other walls' ends at the same node (by the rule of
@@ -367,3 +368,9 @@ choice in the side panel; the Floor tool does the same along the walls' outer fa
 storey below, and drags the floor's corners; the Slab opening tool draws corners. The regions come from the union of
 the walls' footprints (`plan::regions`), its points brought back to the footprints' exact corners. A room tapped is
 the one overlapping its region most; an outline whose sides cross is kept, Backspace taking back a corner.
+
+<a id="r7"></a>
+### R7 — 2026-12-08
+
+Lot 4o. Hiding an element, or showing it again, is an edit (`Edit::SetHidden`), recorded and undone as any: the mark
+lives in the level's snapshot (D-005, R-new-hidden). An edit that removes an element removes its mark.

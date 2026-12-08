@@ -40,6 +40,10 @@ impl App {
             self.error = Some("tap on a wall to place it there".to_owned());
             return;
         };
+        if shown.hidden_ids().contains(&wall.id) {
+            self.error = Some("this wall is hidden: show it first".to_owned());
+            return;
+        }
         let mut opening = Opening::new(
             opened.bundle.project.fresh_id(),
             &wall,

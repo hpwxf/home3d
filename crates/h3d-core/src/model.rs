@@ -180,6 +180,10 @@ pub struct Level {
     /// written before them.
     #[serde(default)]
     pub panels: Vec<Panel>,
+    /// The elements the user marked hidden (journal/D-005, R-new-hidden): drawn in no 3D view, and in the plan as
+    /// a setting says. Absent from bundles written before the mark.
+    #[serde(default)]
+    pub hidden: std::collections::BTreeSet<Id>,
 }
 
 /// A flat panel, as LH3D placed it (a `WallPanel`: a solar panel on a roof's slope), journal/D-005, R7.
@@ -844,6 +848,26 @@ impl Level {
             .chain(self.panels.iter().map(|e| e.id))
     }
 
+    /// The elements hidden, with what goes with them: a hidden wall's openings, a hidden roof's windows.
+    #[must_use]
+    pub fn hidden_ids(&self) -> std::collections::BTreeSet<Id> {
+        let mut ids = self.hidden.clone();
+        ids.extend(
+            self.openings
+                .iter()
+                .filter(|opening| self.hidden.contains(&opening.wall))
+                .map(|opening| opening.id),
+        );
+        ids.extend(
+            self.roofs
+                .iter()
+                .filter(|roof| self.hidden.contains(&roof.id))
+                .flat_map(|roof| &roof.windows)
+                .map(|window| window.id),
+        );
+        ids
+    }
+
     /// The wall with this identifier, in this level.
     #[must_use]
     pub fn wall(&self, id: Id) -> Option<&Wall> {
@@ -851,6 +875,15 @@ impl Level {
     }
 
     fn validate(&self, issues: &mut Vec<Issue>) {
+        let held: HashSet<Id> = self.ids().collect();
+        for id in &self.hidden {
+            if !held.contains(id) {
+                issues.push(issue(
+                    *id,
+                    "it is marked hidden, and is no element of its level",
+                ));
+            }
+        }
         self.validate_walls(issues);
         let polygons = self
             .rooms
@@ -1006,6 +1039,36 @@ mod tests {
         let mut wall = sample::house().storeys[0].level.walls[0].clone();
         (wall.start, wall.end) = (glam::DVec2::ZERO, glam::DVec2::new(4.0, 0.0));
         wall
+    }
+
+    #[test]
+    fn a_hidden_roof_hides_its_windows_and_a_hidden_wall_its_openings() {
+        let mut house = sample::house();
+        let window = super::RoofWindow {
+            id: Id::from_u128(77),
+            name: String::new(),
+            outline: vec![glam::DVec3::ZERO, glam::DVec3::X, glam::DVec3::Y],
+            asset: None,
+        };
+        let level = &mut house.storeys[1].level;
+        level.roofs[0].windows.push(window);
+        let roof = level.roofs[0].id;
+        level.hidden.insert(roof);
+        assert!(level.hidden_ids().contains(&Id::from_u128(77)));
+        let ground = &mut house.storeys[0].level;
+        let (wall, door) = (ground.walls[0].id, ground.openings[0].id);
+        assert!(!ground.hidden_ids().contains(&door));
+        ground.hidden.insert(wall);
+        assert!(ground.hidden_ids().contains(&door));
+    }
+
+    #[test]
+    fn a_hidden_mark_names_an_element_of_its_level() {
+        let mut house = sample::house();
+        house.storeys[0].level.hidden.insert(Id::from_u128(999_999));
+        let issues = house.validate();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].element, Id::from_u128(999_999));
     }
 
     #[test]

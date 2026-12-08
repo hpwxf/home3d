@@ -489,6 +489,41 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_wall_s_window_has_no_mesh() {
+        let wall = Wall {
+            id: Id::from_u128(1),
+            start: DVec2::ZERO,
+            end: DVec2::new(0.0, 5.0),
+            thickness: Length::metres(0.2),
+            height_start: Length::metres(2.5),
+            height_end: Length::metres(2.5),
+            materials: crate::model::WallMaterials::default(),
+        };
+        let mut window = Opening::new(
+            Id::from_u128(2),
+            &wall,
+            FillingKind::Window,
+            Length::metres(1.5),
+        );
+        window.filling.asset = Some(AssetRef::Bundle("meshes/w.glb".to_owned()));
+        let files = BTreeMap::from([("meshes/w.glb".to_owned(), cube_glb([1.0; 4]))]);
+        let mut level = Level {
+            walls: vec![wall],
+            openings: vec![window],
+            ..Level::default()
+        };
+        let meshes = |level: &Level| {
+            solid::level(level, Length::ZERO, None, &files, &[])
+                .of(Id::from_u128(2))
+                .count()
+        };
+        assert_eq!(meshes(&level), 1);
+        // The wall hidden, its window goes with it.
+        level.hidden.insert(Id::from_u128(1));
+        assert_eq!(meshes(&level), 0);
+    }
+
+    #[test]
     fn a_resized_opening_stretches_its_mesh() {
         // The window above, its sill raised by 0.5 m and its width doubled from its first side.
         let wall = Wall {

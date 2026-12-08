@@ -22,7 +22,7 @@ use crate::platform::{Inbox, PickedFile, Platform};
 use crate::project::Opened;
 use crate::render::{self, SceneCallback};
 use crate::scene::{Scene, shown_levels};
-use crate::settings::{Keyboard, Settings};
+use crate::settings::{HiddenInPlan, Keyboard, Settings};
 use crate::stats::{self, FrameStats};
 
 /// Where the views look first: the origin, until a project gives them a house.
@@ -49,9 +49,9 @@ const SITE_UNDER: f32 = 0.35;
 /// The drawings of the level shown and of the site under it, kept until either changes.
 #[derive(Debug)]
 struct Plans {
-    /// The project opened, the level's and the site's versions, the level and the symbols' convention they were drawn
-    /// for.
-    key: ((u64, u64, u64), usize, Symbols),
+    /// The project opened, the level's and the site's versions, the level, the symbols' convention and the hidden
+    /// elements' look they were drawn for.
+    key: ((u64, u64, u64), usize, Symbols, HiddenInPlan),
     level: Drawing,
     /// The site, when a storey is shown.
     site: Option<Drawing>,
@@ -128,6 +128,8 @@ pub struct App {
     selected_in: View,
     /// What the element list searches for.
     element_query: String,
+    /// The element list's order (lot 4o).
+    element_order: ElementOrder,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
     backend: Option<String>,
     /// The 3D view's camera; `None` until the view fits it to the project, at its next frame, knowing its shape.
@@ -143,6 +145,25 @@ pub struct App {
     last_frame_ms: Option<f64>,
     /// Redraw every frame, to measure frame times; otherwise egui redraws on input only.
     continuous: bool,
+}
+
+/// The element list's order: by category, as the model holds them, or the hidden ones first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ElementOrder {
+    ByCategory,
+    HiddenFirst,
+}
+
+/// Whether an element is hidden, and how (journal/D-005, R-new-hidden).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hidden {
+    /// Drawn.
+    Shown,
+    /// Marked hidden itself.
+    Marked,
+    /// Hidden with what holds it: an opening with its wall, a roof window with its roof. It carries no mark of its
+    /// own, and shows again with it.
+    WithHost,
 }
 
 /// What the menus take of the input, seen as each frame begins (journal/D-new-menus).
@@ -208,6 +229,7 @@ impl App {
             selected: None,
             selected_in: View::Plan,
             element_query: String::new(),
+            element_order: ElementOrder::ByCategory,
             backend,
             orbit: None,
             walk: None,
@@ -381,14 +403,26 @@ impl App {
             (self.opened_at, version(opened.level), version(0)),
             opened.level,
             self.settings.symbols,
+            self.settings.hidden_in_plan,
         );
         if self.plans.as_ref().is_none_or(|plans| plans.key != key) {
+            let symbols = self.settings.symbols;
+            // Hidden elements gone from the plan, as set: not drawn, so not tapped either.
+            let gone = self.settings.hidden_in_plan == HiddenInPlan::Gone;
+            let drawing = |level: &h3d_core::model::Level| {
+                let mut drawing = h3d_core::plan::drawing(level, symbols);
+                if gone {
+                    let hidden = level.hidden_ids();
+                    drawing
+                        .items
+                        .retain(|item| item.element.is_none_or(|id| !hidden.contains(&id)));
+                }
+                drawing
+            };
             self.plans = Some(Plans {
                 key,
-                level: h3d_core::plan::drawing(opened.shown(), self.settings.symbols),
-                site: (opened.level > 0).then(|| {
-                    h3d_core::plan::drawing(&opened.bundle.project.site, self.settings.symbols)
-                }),
+                level: drawing(opened.shown()),
+                site: (opened.level > 0).then(|| drawing(&opened.bundle.project.site)),
             });
         }
         self.plans.as_ref()
@@ -446,8 +480,9 @@ impl App {
         });
     }
 
-    /// The elements of the level shown, found by identifier or name: a click selects one (journal/D-008), for finding
-    /// an element and, later, giving elements properties. In a window of the View menu.
+    /// The elements of the level shown, found by identifier or name, by category or the hidden first: a click
+    /// selects one (journal/D-008); a row's box, ticked while its element is shown, hides or shows it (an opening or
+    /// a roof window hidden with its host has none to tick). In a window of the View menu.
     fn elements_ui(&mut self, ui: &mut egui::Ui) {
         /// The most rows listed at once: the search narrows the rest.
         const ROWS: usize = 200;
@@ -455,7 +490,13 @@ impl App {
             ui.label("No project.");
             return;
         };
-        let (query, selected) = (&mut self.element_query, &mut self.selected);
+        let marked = &opened.shown().hidden;
+        let hidden = opened.shown().hidden_ids();
+        let (query, selected, order) = (
+            &mut self.element_query,
+            &mut self.selected,
+            &mut self.element_order,
+        );
         ui.horizontal(|ui| {
             let label = ui.label("Find");
             ui.add(
@@ -465,33 +506,68 @@ impl App {
             )
             .labelled_by(label.id);
         });
-        let found: Vec<_> = opened
+        ui.horizontal(|ui| {
+            ui.radio_value(order, ElementOrder::ByCategory, "By category");
+            ui.radio_value(order, ElementOrder::HiddenFirst, "Hidden first");
+        });
+        let mut found: Vec<_> = opened
             .elements()
             .into_iter()
             .filter(|e| e.matches(query))
             .collect();
+        if *order == ElementOrder::HiddenFirst {
+            // Stable: by category within each.
+            found.sort_by_key(|element| !hidden.contains(&element.id));
+        }
+        let mut toggled = None;
         egui::ScrollArea::vertical()
             .max_height(360.0)
             .id_salt("elements")
             .show(ui, |ui| {
                 for element in found.iter().take(ROWS) {
-                    let text = format!(
-                        "{} {} {}",
-                        element.kind.name(),
-                        element.name,
-                        element.id.short()
-                    );
-                    if ui
-                        .selectable_label(*selected == Some(element.id), text)
-                        .clicked()
-                    {
-                        *selected = Some(element.id);
-                    }
+                    let is_hidden = hidden.contains(&element.id);
+                    let with_host = is_hidden && !marked.contains(&element.id);
+                    ui.horizontal(|ui| {
+                        // A box per row: ticked, shown; named after the element for accessibility.
+                        let mut shown = !is_hidden;
+                        let short = element.id.short();
+                        let kind = element.kind.name();
+                        let tick =
+                            ui.add_enabled(!with_host, egui::Checkbox::without_text(&mut shown));
+                        tick.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::CheckBox,
+                                !with_host,
+                                shown,
+                                format!("Shown: {kind} {short}"),
+                            )
+                        });
+                        if tick.changed() {
+                            toggled = Some((element.id, !shown));
+                        }
+                        let mark = if with_host {
+                            " (hidden with its host)"
+                        } else if is_hidden {
+                            " (hidden)"
+                        } else {
+                            ""
+                        };
+                        let text = format!("{kind} {} {short}{mark}", element.name);
+                        if ui
+                            .selectable_label(*selected == Some(element.id), text)
+                            .clicked()
+                        {
+                            *selected = Some(element.id);
+                        }
+                    });
                 }
                 if found.len() > ROWS {
                     ui.label(format!("{} more: narrow the search", found.len() - ROWS));
                 }
             });
+        if let Some((id, hide)) = toggled {
+            self.set_hidden(id, hide, ui.ctx());
+        }
     }
 
     fn selection_panel(&mut self, ui: &mut egui::Ui) {
@@ -515,9 +591,26 @@ impl App {
         }
         self.wall_values(ui, id);
         self.opening_values(ui, id);
-        if ui.button("Delete").clicked() {
-            self.delete(ui.ctx());
-        }
+        ui.horizontal(|ui| {
+            if ui.button("Delete").clicked() {
+                self.delete(ui.ctx());
+            }
+            match self.hidden_state(id) {
+                Hidden::Shown => {
+                    if ui.button("Hide").clicked() {
+                        self.set_hidden(id, true, ui.ctx());
+                    }
+                }
+                Hidden::Marked => {
+                    if ui.button("Show").clicked() {
+                        self.set_hidden(id, false, ui.ctx());
+                    }
+                }
+                Hidden::WithHost => {
+                    ui.add_enabled(false, egui::Button::new("Hidden with its host"));
+                }
+            }
+        });
         let Some(opened) = &mut self.opened else {
             return;
         };
@@ -685,6 +778,42 @@ impl App {
                 self.changed(ctx, &levels);
                 self.saving.notice = Some(cleaned(report));
             }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    /// Whether the element `id` is hidden, and how.
+    fn hidden_state(&self, id: Id) -> Hidden {
+        let Some(opened) = &self.opened else {
+            return Hidden::Shown;
+        };
+        let Some(level) = opened
+            .bundle
+            .project
+            .levels()
+            .find(|level| level.ids().any(|held| held == id))
+        else {
+            return Hidden::Shown;
+        };
+        if level.hidden.contains(&id) {
+            Hidden::Marked
+        } else if level.hidden_ids().contains(&id) {
+            Hidden::WithHost
+        } else {
+            Hidden::Shown
+        }
+    }
+
+    /// Hides the element `id`, or shows it again, as an edit (journal/D-005, R-new-hidden).
+    fn set_hidden(&mut self, id: Id, hidden: bool, ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let Some(level) = h3d_core::edit::LevelRef::holding(&opened.bundle.project, id) else {
+            return;
+        };
+        match opened.apply(&h3d_core::edit::Edit::SetHidden { level, id, hidden }) {
+            Ok(levels) => self.changed(ctx, &levels),
             Err(error) => self.error = Some(error.to_string()),
         }
     }
@@ -1108,6 +1237,7 @@ impl App {
         grid(&painter, rect, &plan);
         if let (Some(opened), Some(plans)) = (&self.opened, &self.plans) {
             let files = &opened.bundle.files;
+            let site_hidden = opened.bundle.project.site.hidden_ids();
             let mut painting = Painting {
                 painter: &painter,
                 rect,
@@ -1115,13 +1245,16 @@ impl App {
                 layers: &self.layers,
                 selected: self.selected,
                 opacity: SITE_UNDER,
+                hidden: &site_hidden,
             };
             if self.site_under
                 && let Some(site) = &plans.site
             {
                 painting.paint(site, files, &mut self.textures);
             }
+            let level_hidden = opened.shown().hidden_ids();
             painting.opacity = 1.0;
+            painting.hidden = &level_hidden;
             painting.paint(&plans.level, files, &mut self.textures);
             north_arrow(&painter, rect, opened.bundle.project.north.in_radians());
         }

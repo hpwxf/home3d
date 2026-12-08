@@ -453,7 +453,11 @@ fn the_element_list_finds_an_identifier_and_selects_it() {
     harness.get_by_label("Find").focus();
     harness.get_by_label("Find").type_text(&wall);
     harness.run();
-    let found: Vec<_> = harness.query_all_by_label_contains("Wall ").collect();
+    // The rows' labels, not their boxes'.
+    let found: Vec<_> = harness
+        .query_all_by_label_contains("Wall ")
+        .filter(|node| node.accesskit_node().role() != egui::accesskit::Role::CheckBox)
+        .collect();
     assert_eq!(found.len(), 1, "one wall left");
     found[0].click();
     harness.run();
@@ -3463,4 +3467,166 @@ fn the_keys_are_a_menu_s_or_the_settings_while_open() {
     harness.key_press(egui::Key::Backspace);
     harness.run();
     assert!(ground_walls(&harness).iter().any(|wall| wall.id == south));
+}
+
+/// The sample's ground floor's wall `index`.
+fn ground_wall(index: usize) -> h3d_core::Id {
+    h3d_core::sample::house().storeys[0].level.walls[index].id
+}
+
+/// Hides or shows the selected element from the selection panel.
+fn toggle_hidden(harness: &mut Harness<'_, App>, id: h3d_core::Id, button: &str) {
+    harness.state_mut().select(Some(id));
+    harness.run();
+    harness.get_by_label(button).click();
+    harness.run();
+}
+
+#[test]
+fn hiding_an_element_takes_it_out_of_the_3d_view() {
+    let mut harness = editing_the_sample();
+    let all = harness.state_mut().triangles_in_3d().unwrap();
+    toggle_hidden(&mut harness, ground_wall(0), "Hide");
+    let fewer = harness.state_mut().triangles_in_3d().unwrap();
+    assert!(fewer < all, "{fewer} of {all}");
+    // Saved with the project, an edit undone as any.
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .hidden
+            .contains(&ground_wall(0))
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(all));
+    toggle_hidden(&mut harness, ground_wall(0), "Hide");
+    toggle_hidden(&mut harness, ground_wall(0), "Show");
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(all));
+}
+
+#[test]
+fn a_hidden_element_is_greyed_or_gone_in_plan_as_set() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    toggle_hidden(&mut harness, ground_wall(2), "Hide");
+    harness.state_mut().select(None);
+    harness.run();
+    // Greyed, the default: still selectable in plan.
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_eq!(harness.state().selected(), Some(ground_wall(2)));
+    harness.state_mut().select(None);
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Settings…").click();
+    harness.run();
+    harness.get_by_label("Gone from the plan").click();
+    harness.run();
+    harness.get_by_label("Close").click();
+    harness.run();
+    // Gone: a tap there selects nothing of it; a hidden wall's door goes with it.
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_ne!(harness.state().selected(), Some(ground_wall(2)));
+    let door_drawn = |harness: &mut Harness<'static, App>| {
+        harness
+            .state_mut()
+            .plan()
+            .unwrap()
+            .items
+            .iter()
+            .any(|item| item.element == Some(sample_door()))
+    };
+    assert!(door_drawn(&mut harness));
+    toggle_hidden(&mut harness, ground_wall(0), "Hide");
+    assert!(!door_drawn(&mut harness));
+    // Nothing to place a door on there.
+    harness.get_by_label("Door").click();
+    harness.run();
+    let openings = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    tap_model(&mut harness, [7.0, 0.0]);
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .len(),
+        openings
+    );
+    harness.get_by_label_contains("this wall is hidden");
+    let drawn = harness
+        .state_mut()
+        .plan()
+        .unwrap()
+        .items
+        .iter()
+        .any(|item| item.element == Some(ground_wall(2)));
+    assert!(!drawn, "not drawn");
+}
+
+#[test]
+fn the_elements_list_sorts_by_category_or_by_the_mark() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let north = ground_wall(2).short();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    // A row's box hides its element.
+    let shown = format!("Shown: Wall {north}");
+    assert_eq!(
+        harness.get_by_label(&shown).accesskit_node().toggled(),
+        Some(Toggled::True)
+    );
+    harness.get_by_label(&shown).click();
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .hidden
+            .contains(&ground_wall(2))
+    );
+    assert_eq!(
+        harness.get_by_label(&shown).accesskit_node().toggled(),
+        Some(Toggled::False)
+    );
+    harness.get_by_label_contains(&format!("{north} (hidden)"));
+    // The south wall hidden: its door with it, its box not to tick.
+    harness
+        .get_by_label(&format!("Shown: Wall {}", ground_wall(0).short()))
+        .click();
+    harness.run();
+    let door = sample_door().short();
+    let door_box = format!("Shown: Door {door}");
+    let row = harness.get_by_label(&door_box);
+    assert!(row.accesskit_node().is_disabled());
+    assert_eq!(row.accesskit_node().toggled(), Some(Toggled::False));
+    harness.get_by_label_contains(&format!("{door} (hidden with its host)"));
+    harness
+        .get_by_label(&format!("Shown: Wall {}", ground_wall(0).short()))
+        .click();
+    harness.run();
+    // By category, walls first, in their order; hidden first, the north wall above the others.
+    let top = |harness: &Harness<'_, App>| {
+        harness
+            .query_all_by_label_contains("Shown: ")
+            .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+            .and_then(|node| node.accesskit_node().label())
+            .unwrap()
+    };
+    assert_eq!(
+        top(&harness),
+        format!("Shown: Wall {}", ground_wall(0).short())
+    );
+    harness.get_by_label("Hidden first").click();
+    harness.run();
+    assert_eq!(top(&harness), shown);
+    harness.get_by_label("By category").click();
+    harness.run();
+    assert_eq!(
+        top(&harness),
+        format!("Shown: Wall {}", ground_wall(0).short())
+    );
 }

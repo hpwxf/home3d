@@ -107,7 +107,8 @@ impl Solids {
 
 /// The solids of `level`, whose floor stands at `elevation`: its walls, the floor slab under it if any (its outline
 /// less the level's slab openings), its rooms' floors, its roofs, and its objects', doors' and windows' meshes read
-/// from `files` (the bundle's); coloured after `materials` (the project's).
+/// from `files` (the bundle's); coloured after `materials` (the project's). Those of the elements the user hid are
+/// left out (journal/D-005, R-new-hidden).
 #[must_use]
 pub fn level(
     level: &Level,
@@ -125,6 +126,14 @@ pub fn level(
     parts.extend(roof::roofs(level, elevation, colours));
     parts.extend(meshes::meshes(level, elevation, files));
     parts.extend(panel::panels(level, elevation, colours));
+    // What the user hid is drawn in no 3D view (journal/D-005, R-new-hidden).
+    let hidden = level.hidden_ids();
+    if !hidden.is_empty() {
+        parts.retain(|part| {
+            part.element
+                .is_none_or(|element| !hidden.contains(&element))
+        });
+    }
     Solids { parts }
 }
 
@@ -371,6 +380,18 @@ mod tests {
                 .collect(),
             ..Level::default()
         }
+    }
+
+    #[test]
+    fn a_hidden_element_has_no_solid() {
+        let mut house = sample::house();
+        let level = &house.storeys[0].level;
+        let (south, east, living) = (level.walls[0].id, level.walls[1].id, level.rooms[0].id);
+        house.storeys[0].level.hidden.extend([south, living]);
+        let solids = project(&house, &BTreeMap::new());
+        assert_eq!(solids[1].of(south).count(), 0, "a wall");
+        assert_eq!(solids[1].of(living).count(), 0, "a room's floor");
+        assert!(solids[1].of(east).count() > 0, "the others drawn");
     }
 
     #[test]

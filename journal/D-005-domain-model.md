@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-08 (last revision, [R-new-fit](#r-new-fit)) |
+| **Date** | 2026-12-08 (last revision, [R-new-hidden](#r-new-hidden)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R-new-panels](#r-new-panels)); new elements' identifiers, at 4g ([R-new-ids](#r-new-ids)); a resized opening's mesh, at 4h ([R-new-fit](#r-new-fit)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R-new-panels](#r-new-panels)); new elements' identifiers, at 4g ([R-new-ids](#r-new-ids)); a resized opening's mesh, at 4h ([R-new-fit](#r-new-fit)); hidden elements, at 4o ([R-new-hidden](#r-new-hidden)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
 
 ## 1. Context
@@ -78,6 +78,12 @@ GUIDs.
 * **Identifiers**: `Id`, 128 bits, written as a UUID; the importer keeps LH3D's GUIDs, so re-importing finds the same
   elements. An element the user draws takes one past the greatest identifier the project holds (`Project::fresh_id`),
   unique within the project ([R-new-ids](#r-new-ids)).
+* **Hidden elements** ([R-new-hidden](#r-new-hidden)): a level holds the identifiers of the elements the user marked
+  hidden, saved with the project; a hidden wall hides its openings, a hidden roof its windows, which carry no mark of
+  their own meanwhile. The core builds no solid for them (`solid::level`): drawn in no 3D view, tapped in none; in
+  the plan greyed or not at all, as a setting says. Hiding leaves the rest as it was: a hidden door's hole stays in
+  its wall, a hidden slab opening still opens the slab, panels stay on a hidden roof. The mark goes with its element
+  when it is removed; a hidden element stays selected, to be shown again.
 * **Panels** ([R7](#r7)): a level holds flat panels (LH3D's `WallPanel`s: solar panels on a roof's slope), each
   its outer face (a polygon in space, in the level's frame, counter-clockwise seen from outside), its thickness, set
   back from that face, and its materials: its face's, and the rest's (its back and its edges). Imported as they are
@@ -251,3 +257,12 @@ outline its mesh was made for (`Filling::fitted`, the bounds in the opening's fr
 the 3D view stretches the mesh from it onto the outline the opening has, along the wall and up, its thickness
 unchanged. The position stays where it was, the mesh being placed from it; the outline moves instead. The schema
 goes to 4; schema 3 bundles read with no outline kept.
+
+<a id="r-new-hidden"></a>
+### R-new-hidden — 2026-12-08
+
+Lot 4o, at the user's request: elements marked hidden, to simplify editing and, later, for views of their own. The
+mark is saved with the project (the user's answer), as a set of identifiers on each level (`Level::hidden`): taken in
+the snapshots that undo edits, so that hiding is an edit undone as any (`Edit::SetHidden`), and ready to become named
+sets for views. The schema goes to 5; older bundles read with nothing hidden. In the plan, a setting (the user's
+answer) draws hidden elements greyed and still selectable, or not at all.

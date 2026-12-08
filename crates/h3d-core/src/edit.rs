@@ -138,6 +138,16 @@ pub enum Edit {
         /// How far, in plan.
         by: DVec2,
     },
+    /// Marks the element `id` of `level` hidden, or shown again (journal/D-005, R-new-hidden): an edit, undone as
+    /// any other.
+    SetHidden {
+        /// The level.
+        level: LevelRef,
+        /// The element.
+        id: Id,
+        /// Whether it is hidden.
+        hidden: bool,
+    },
     /// Cleans up the walls of `levels` (journal/D-new-editing, [`crate::cleanup`]): walls drawn twice merged, jogs
     /// shorter than their thickness removed, ends a hair apart joined, runs nearly straight put in line; openings kept
     /// where they are in plan, or slid back within a wall shortened past them.
@@ -182,7 +192,8 @@ impl Edit {
             Self::Put { level, .. }
             | Self::Remove { level, .. }
             | Self::MoveWallEnd { level, .. }
-            | Self::Move { level, .. } => vec![*level],
+            | Self::Move { level, .. }
+            | Self::SetHidden { level, .. } => vec![*level],
             Self::SetFloor { storey, .. } => vec![LevelRef::Storey(*storey)],
             Self::CleanUpWalls { levels } => levels.clone(),
         }
@@ -224,6 +235,13 @@ pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     let mut known = count(project.validate());
     let refused = match change(project, edit) {
         Ok(name) => {
+            // A mark names an element: gone with it (a wall removed takes its openings', a merge the walls').
+            for level in edit.levels() {
+                if let Some(level) = level_of_mut(project, level) {
+                    let held: std::collections::BTreeSet<Id> = level.ids().collect();
+                    level.hidden.retain(|id| held.contains(id));
+                }
+            }
             let new: Vec<Issue> = project
                 .validate()
                 .into_iter()
@@ -305,6 +323,18 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
             Ok("move a wall's end".to_owned())
         }
         Edit::Move { id, by, .. } => moved(level, *id, *by),
+        Edit::SetHidden { id, hidden, .. } => {
+            if !level.ids().any(|held| held == *id) {
+                return Err(EditError::NoElement(*id));
+            }
+            if *hidden {
+                level.hidden.insert(*id);
+                Ok("hide an element".to_owned())
+            } else {
+                level.hidden.remove(id);
+                Ok("show an element".to_owned())
+            }
+        }
         Edit::SetFloor { .. } | Edit::CleanUpWalls { .. } => unreachable!("handled above"),
     }
 }
@@ -924,6 +954,41 @@ mod tests {
         let expected = outline.area() * floor.thickness.in_metres();
         assert!((slab_volume(&house, 0) - expected).abs() < 1e-9);
         assert!((outline.area() - 9.25 * 7.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn hiding_is_an_edit_undone_and_gone_with_its_element() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        let (wall, door) = (
+            house.storeys[0].level.walls[0].id,
+            house.storeys[0].level.openings[0].id,
+        );
+        let hide = |id, hidden| Edit::SetHidden { level, id, hidden };
+        let mut history = History::default();
+        history.apply(&mut house, &hide(wall, true)).unwrap();
+        assert!(house.storeys[0].level.hidden.contains(&wall));
+        // With what goes with it: the door in the south wall.
+        assert!(house.storeys[0].level.hidden_ids().contains(&door));
+        history.undo(&mut house);
+        assert!(house.storeys[0].level.hidden.is_empty(), "undone");
+        // Shown again by an edit too.
+        history.apply(&mut house, &hide(wall, true)).unwrap();
+        history.apply(&mut house, &hide(wall, false)).unwrap();
+        assert!(house.storeys[0].level.hidden.is_empty());
+        // An element the level does not hold: refused.
+        let nothing = Id::from_u128(999_999);
+        assert_eq!(
+            history.apply(&mut house, &hide(nothing, true)),
+            Err(EditError::NoElement(nothing))
+        );
+        // Removed, its mark goes with it.
+        history.apply(&mut house, &hide(wall, true)).unwrap();
+        history
+            .apply(&mut house, &Edit::Remove { level, id: wall })
+            .unwrap();
+        assert!(house.storeys[0].level.hidden.is_empty());
+        assert_eq!(house.validate(), Vec::new());
     }
 
     #[test]

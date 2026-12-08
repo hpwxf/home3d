@@ -443,13 +443,8 @@ impl App {
                 target: Target::Free,
             };
         };
-        let floor = opened
-            .level
-            .checked_sub(1)
-            .and_then(|index| opened.bundle.project.storeys.get(index))
-            .and_then(|storey| Some((storey.id, storey.floor.as_ref()?.outline.points())));
-        let polygons: Vec<(Id, &[DVec2])> = floor.into_iter().collect();
-        Targets::of(opened.shown(), &polygons, &[]).snap(point, reach, from)
+        let polygons = floor_polygons(opened);
+        Targets::of(opened.shown(), &polygons, &self.hidden_out()).snap(point, reach, from)
     }
 
     /// Draws a wall from the chain's last point to `to`, with the tool's thickness and height, as an edit; the chain
@@ -650,12 +645,11 @@ impl App {
         };
         let level = opened.shown();
         // The storey's floor slab: its corners are targets too.
-        let floor = opened
-            .level
-            .checked_sub(1)
-            .and_then(|index| opened.bundle.project.storeys.get(index))
-            .and_then(|storey| Some((storey.id, storey.floor.as_ref()?.outline.points())));
-        let polygons: Vec<(Id, &[DVec2])> = floor.into_iter().collect();
+        let polygons = floor_polygons(opened);
+        // What the grab moves, and what the plan does not draw, are no targets.
+        let hidden = self.hidden_out();
+        let targets =
+            |moving: Vec<Id>| Targets::of(level, &polygons, &[moving, hidden.clone()].concat());
         if let Some(id) = self.shown_selection() {
             let nearest = handles(level, id)
                 .into_iter()
@@ -676,10 +670,10 @@ impl App {
                         wall: id,
                         end,
                         other,
-                        targets: Targets::of(level, &polygons, &moving),
+                        targets: targets(moving),
                     };
                 }
-                let targets = Targets::of(level, &polygons, &[id]);
+                let targets = targets(vec![id]);
                 let polygon = level
                     .rooms
                     .iter()
@@ -720,7 +714,7 @@ impl App {
                 wall: id,
                 at,
                 start: point,
-                targets: Targets::of(level, &polygons, &carried(level, id, None)),
+                targets: targets(carried(level, id, None)),
             };
         }
         if let Some(opening) = level.openings.iter().find(|o| o.id == id)
@@ -742,6 +736,15 @@ impl App {
             };
         }
         Grab::Pan
+    }
+
+    /// The elements the plan does not draw, being hidden and set to be gone from it: nothing to snap to.
+    fn hidden_out(&self) -> Vec<Id> {
+        let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
+        match &self.opened {
+            Some(opened) if gone => opened.shown().hidden_ids().into_iter().collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// With the Floor tool, what a drag starting at `point` grabs: the storey's floor slab's corner within `reach`,
@@ -772,7 +775,7 @@ impl App {
             .min_by(|a, b| a.0.total_cmp(&b.0));
         nearest.map_or(Grab::Pan, |(_, index)| Grab::Corner {
             level,
-            targets: Targets::of(opened.shown(), &[], &[]),
+            targets: Targets::of(opened.shown(), &[], &self.hidden_out()),
             polygon: Movable::Floor(storey, floor),
             index,
         })
@@ -953,6 +956,18 @@ impl App {
             Target::Free => {}
         }
     }
+}
+
+/// The storey shown's floor slab's outline, by the storey's identifier, for snapping to its corners; none on the
+/// site or without a slab.
+fn floor_polygons(opened: &crate::project::Opened) -> Vec<(Id, &[DVec2])> {
+    opened
+        .level
+        .checked_sub(1)
+        .and_then(|index| opened.bundle.project.storeys.get(index))
+        .and_then(|storey| Some((storey.id, storey.floor.as_ref()?.outline.points())))
+        .into_iter()
+        .collect()
 }
 
 /// The element a grab holds, to select it.
