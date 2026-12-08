@@ -93,6 +93,29 @@ impl Polygon {
         true
     }
 
+    /// Whether `point` is inside, by the even-odd rule; a point on an edge may count either way.
+    #[must_use]
+    pub fn contains(&self, point: DVec2) -> bool {
+        let mut inside = false;
+        for (a, b) in self.edges() {
+            if (a.y > point.y) != (b.y > point.y)
+                && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x
+            {
+                inside = !inside;
+            }
+        }
+        inside
+    }
+
+    /// The same points, counter-clockwise.
+    #[must_use]
+    pub fn counter_clockwise(mut self) -> Self {
+        if self.signed_area() < 0.0 {
+            self.0.reverse();
+        }
+        self
+    }
+
     /// The polygon moved by `offset`.
     #[must_use]
     pub fn translated(&self, offset: DVec2) -> Self {
@@ -131,6 +154,41 @@ mod tests {
 
     fn square() -> Polygon {
         Polygon::rectangle(DVec2::ZERO, DVec2::new(4.0, 3.0))
+    }
+
+    #[test]
+    fn an_l_holds_its_inside_and_not_its_notch() {
+        let l = Polygon::new(vec![
+            DVec2::ZERO,
+            DVec2::new(4.0, 0.0),
+            DVec2::new(4.0, 1.0),
+            DVec2::new(1.0, 1.0),
+            DVec2::new(1.0, 3.0),
+            DVec2::new(0.0, 3.0),
+        ]);
+        assert!(l.contains(DVec2::new(0.5, 2.0)) && l.contains(DVec2::new(3.0, 0.5)));
+        assert!(!l.contains(DVec2::new(2.0, 2.0)), "the notch");
+        assert!(!l.contains(DVec2::new(5.0, 0.5)));
+    }
+
+    proptest! {
+        /// Inside stays inside when the polygon and the point move together; either way round, counter-clockwise
+        /// gives a positive area and holds the same points.
+        #[test]
+        fn inclusion_survives_a_move_and_a_turn_of_order(
+            x in -50.0..50.0f64, y in -50.0..50.0f64, px in -1.0..5.0f64, py in -1.0..4.0f64,
+        ) {
+            // Off the edges, where a rounding may count a point either way.
+            prop_assume!([px, px - 4.0, py, py - 3.0].iter().all(|d| d.abs() > 1e-6));
+            let offset = DVec2::new(x, y);
+            let point = DVec2::new(px, py);
+            let inside = square().contains(point);
+            prop_assert_eq!(square().translated(offset).contains(point + offset), inside);
+            let reversed = Polygon::new(square().points().iter().rev().copied().collect());
+            let turned = reversed.counter_clockwise();
+            prop_assert!(turned.signed_area() > 0.0);
+            prop_assert_eq!(turned.contains(point), inside);
+        }
     }
 
     #[test]

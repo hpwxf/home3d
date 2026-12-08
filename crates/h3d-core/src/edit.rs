@@ -863,6 +863,69 @@ mod tests {
         assert!((lost - hole).abs() < 1e-6, "{lost} for {hole}");
     }
 
+    /// The volume of the floor slab of `house`'s storey `index`, as the 3D view builds it.
+    fn slab_volume(house: &Project, index: usize) -> f64 {
+        crate::solid::project(house, &std::collections::BTreeMap::new())[index + 1]
+            .parts
+            .iter()
+            .filter(|part| part.surface == crate::solid::Surface::Slab)
+            .map(|part| part.mesh.volume())
+            .sum()
+    }
+
+    #[test]
+    fn a_slab_opening_drawn_opens_the_slab() {
+        use crate::geometry::Polygon;
+        use crate::model::SlabOpening;
+        let mut house = sample::house();
+        let level = ground(&house);
+        let before = slab_volume(&house, 0);
+        let hole = SlabOpening {
+            id: house.fresh_id(),
+            outline: Polygon::rectangle(DVec2::new(2.0, 2.0), DVec2::new(1.0, 1.5)),
+        };
+        History::default()
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::SlabOpening(hole),
+                },
+            )
+            .unwrap();
+        let thickness = house.storeys[0]
+            .floor
+            .as_ref()
+            .unwrap()
+            .thickness
+            .in_metres();
+        let lost = before - slab_volume(&house, 0);
+        assert!((lost - 1.5 * thickness).abs() < 1e-9, "{lost}");
+    }
+
+    #[test]
+    fn a_storey_s_floor_follows_its_edited_outline() {
+        let mut house = sample::house();
+        let storey = house.storeys[0].id;
+        // Along the walls' outer faces, as the Floor tool fills it.
+        let outline =
+            crate::plan::regions::around(&[&house.storeys[0].level], DVec2::new(2.0, 2.0)).unwrap();
+        let mut floor = house.storeys[0].floor.clone().unwrap();
+        floor.outline = outline.clone();
+        History::default()
+            .apply(
+                &mut house,
+                &Edit::SetFloor {
+                    storey,
+                    floor: Some(floor.clone()),
+                },
+            )
+            .unwrap();
+        let expected = outline.area() * floor.thickness.in_metres();
+        assert!((slab_volume(&house, 0) - expected).abs() < 1e-9);
+        assert!((outline.area() - 9.25 * 7.25).abs() < 1e-9);
+    }
+
     #[test]
     fn an_opening_dragged_stays_within_its_wall() {
         let mut house = sample::house();

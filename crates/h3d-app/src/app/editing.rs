@@ -12,6 +12,7 @@ use h3d_core::snap::{Snapped, Target, Targets};
 use h3d_core::units::Length;
 
 use super::App;
+use super::regions::{Region, Regions};
 use crate::camera::PlanView;
 
 /// The edit mode's state.
@@ -38,8 +39,11 @@ pub(super) struct Editing {
     /// The side panel's fields for the next wall, as their text stands while they are edited.
     length_field: String,
     angle_field: String,
-    /// Whether the change under way is the Wall tool's own: any other ends the chain, its last point no longer sure.
-    drawing: bool,
+    /// Whether the change under way is a drawing tool's own: any other ends what it draws, its last point no longer
+    /// sure.
+    pub(super) drawing: bool,
+    /// The Room, Slab opening and Floor tools' state (lot 4i).
+    pub(super) regions: Regions,
 }
 
 impl Default for Editing {
@@ -57,6 +61,7 @@ impl Default for Editing {
             length_field: String::new(),
             angle_field: String::new(),
             drawing: false,
+            regions: Regions::default(),
         }
     }
 }
@@ -70,6 +75,8 @@ enum Tool {
     Wall,
     /// A tap on a wall places a door, a window, or an empty opening there (lot 4h).
     Opening(FillingKind),
+    /// A tap fills a room or a floor from the walls, or draws a corner of a room, a slab opening or a floor (lot 4i).
+    Region(Region),
 }
 
 /// Walls being drawn one after another, each from the last point.
@@ -92,6 +99,7 @@ impl Editing {
         self.grab = self.grab.as_ref().map(|_| Grab::Pan);
         self.snapped = None;
         self.end_chain();
+        self.regions.end();
     }
 
     /// Ends the walls being drawn.
@@ -101,16 +109,19 @@ impl Editing {
         self.typed.clear();
     }
 
-    /// Whether the keyboard's keys are the Wall tool's: a length being typed in the plan (Backspace its own, Escape
-    /// clearing it), or a chain under way (Escape ending it).
+    /// Whether the keyboard's keys are a drawing tool's: the Wall tool's length being typed in the plan (Backspace its
+    /// own, Escape clearing it) or chain under way (Escape ending it); a region being drawn (Backspace taking back a
+    /// corner, Escape ending it). Delete and Backspace then delete no selection.
     pub(super) fn has_the_keys(&self) -> bool {
-        self.on && self.tool == Tool::Wall && self.chain.is_some()
+        self.on && (self.tool == Tool::Wall && self.chain.is_some() || self.regions.drawing())
     }
 
-    /// After an edit: one not the Wall tool's own ends the chain, the walls it would join having moved maybe.
+    /// After an edit: one not a drawing tool's own ends the chain of walls and the region being drawn, what they would
+    /// join having moved maybe.
     pub(super) fn after_edit(&mut self) {
         if !self.drawing {
             self.end_chain();
+            self.regions.end();
         }
     }
 }
@@ -149,7 +160,7 @@ enum Grab {
         id: Id,
         start: DVec2,
     },
-    /// A corner of a room or a slab opening, by its index, from the corner before it.
+    /// A corner of a room, a slab opening or a storey's floor slab, by its index, from the corner before it.
     Corner {
         level: LevelRef,
         polygon: Movable,
@@ -165,6 +176,8 @@ enum Grab {
 enum Movable {
     Room(h3d_core::model::Room),
     SlabOpening(h3d_core::model::SlabOpening),
+    /// A storey's floor slab, by the storey's identifier.
+    Floor(Id, h3d_core::model::FloorSlab),
 }
 
 impl Movable {
@@ -172,6 +185,7 @@ impl Movable {
         match self {
             Self::Room(room) => &room.outline,
             Self::SlabOpening(hole) => &hole.outline,
+            Self::Floor(_, floor) => &floor.outline,
         }
     }
 
@@ -179,14 +193,15 @@ impl Movable {
         match self {
             Self::Room(room) => room.id,
             Self::SlabOpening(hole) => hole.id,
+            Self::Floor(storey, _) => *storey,
         }
     }
 
-    /// The element, its corner `index` at `at`.
-    fn with_corner(&self, index: usize, at: DVec2) -> Element {
+    /// The edit that puts its corner `index` at `at`, in `level`.
+    fn with_corner(&self, level: LevelRef, index: usize, at: DVec2) -> Edit {
         let mut points = self.outline().points().to_vec();
         points[index] = at;
-        match self {
+        let element = match self {
             Self::Room(room) => Element::Room(h3d_core::model::Room {
                 outline: Polygon::new(points),
                 ..room.clone()
@@ -195,7 +210,17 @@ impl Movable {
                 outline: Polygon::new(points),
                 ..hole.clone()
             }),
-        }
+            Self::Floor(storey, floor) => {
+                return Edit::SetFloor {
+                    storey: *storey,
+                    floor: Some(h3d_core::model::FloorSlab {
+                        outline: Polygon::new(points),
+                        ..floor.clone()
+                    }),
+                };
+            }
+        };
+        Edit::Put { level, element }
     }
 }
 
@@ -245,6 +270,9 @@ impl App {
                     (Tool::Opening(FillingKind::Door), "Door"),
                     (Tool::Opening(FillingKind::Window), "Window"),
                     (Tool::Opening(FillingKind::None), "Opening"),
+                    (Tool::Region(Region::Room), "Room"),
+                    (Tool::Region(Region::SlabOpening), "Slab opening"),
+                    (Tool::Region(Region::Floor), "Floor"),
                 ] {
                     if ui
                         .selectable_label(self.editing.tool == tool, name)
@@ -262,7 +290,13 @@ impl App {
     /// way, the next wall's length and angle (degrees, counter-clockwise from the plan's `x` axis), typed: Enter on a
     /// length draws the wall that way, on an angle aims it.
     pub(super) fn tool_panel(&mut self, ui: &mut egui::Ui) {
-        if !self.editing.on || self.editing.tool != Tool::Wall {
+        if !self.editing.on {
+            return;
+        }
+        if let Tool::Region(region) = self.editing.tool {
+            self.region_panel(ui, region);
+        }
+        if self.editing.tool != Tool::Wall {
             return;
         }
         ui.separator();
@@ -359,6 +393,10 @@ impl App {
                 self.place_opening(kind, point, reach, ctx);
                 return true;
             }
+            Tool::Region(region) => {
+                self.region_tap(region, point, reach, ctx);
+                return true;
+            }
             Tool::Wall => {}
         }
         let snapped = self.snap_for_walls(point, reach);
@@ -393,6 +431,12 @@ impl App {
     /// The pointer's point snapped as the Wall tool snaps it: to the level's points and lines (the storey's floor's
     /// corners included), steps from the chain's last point.
     fn snap_for_walls(&self, point: DVec2, reach: f64) -> Snapped {
+        self.snap_from(point, reach, self.editing.chain.map(|chain| chain.last))
+    }
+
+    /// The pointer's point snapped to the level's points and lines (the storey's floor's corners included), else by
+    /// steps from `from`, the point drawn last.
+    pub(super) fn snap_from(&self, point: DVec2, reach: f64, from: Option<DVec2>) -> Snapped {
         let Some(opened) = &self.opened else {
             return Snapped {
                 point,
@@ -405,11 +449,7 @@ impl App {
             .and_then(|index| opened.bundle.project.storeys.get(index))
             .and_then(|storey| Some((storey.id, storey.floor.as_ref()?.outline.points())));
         let polygons: Vec<(Id, &[DVec2])> = floor.into_iter().collect();
-        Targets::of(opened.shown(), &polygons, &[]).snap(
-            point,
-            reach,
-            self.editing.chain.map(|chain| chain.last),
-        )
+        Targets::of(opened.shown(), &polygons, &[]).snap(point, reach, from)
     }
 
     /// Draws a wall from the chain's last point to `to`, with the tool's thickness and height, as an edit; the chain
@@ -449,10 +489,15 @@ impl App {
         }
     }
 
-    /// With the Wall tool, while a chain is under way: where the next wall would end as the pointer hovers or a
-    /// finger aims at `point`, which way it goes; a length typed on the keyboard with the pointer over the plan,
-    /// drawn on Enter; Escape clearing what is typed, else ending the chain. Keys a text field has are its own.
+    /// With a region tool, its hover ([`App::region_hover`]). With the Wall tool, while a chain is under way: where the
+    /// next wall would end as the pointer hovers or a finger aims at `point`, which way it goes; a length typed on the
+    /// keyboard with the pointer over the plan, drawn on Enter; Escape clearing what is typed, else ending the chain.
+    /// Keys a text field has are its own.
     pub(super) fn edit_hover(&mut self, ui: &egui::Ui, point: Option<DVec2>, reach: f64) {
+        if let Tool::Region(_) = self.editing.tool {
+            self.region_hover(ui, point, reach);
+            return;
+        }
         if !self.editing.has_the_keys() {
             return;
         }
@@ -527,6 +572,9 @@ impl App {
             Tool::Wall => return self.editing.chain.is_none(),
             // Placing openings, nothing is drawn: a drag pans, a tap that slips moving no wall.
             Tool::Opening(_) => return true,
+            // The Floor tool drags the floor's corners; drawing a region, a drag aims its next corner.
+            Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
+            Tool::Region(_) => return !self.editing.regions.drawing(),
             Tool::Select => {}
         }
         let model = |pos: Pos2| {
@@ -538,7 +586,12 @@ impl App {
         if response.drag_started()
             && let Some(origin) = ui.input(|input| input.pointer.press_origin())
         {
-            let grab = self.grab_at(model(origin), reach);
+            // The Floor tool grabs the floor's corners alone.
+            let grab = if self.editing.tool == Tool::Region(Region::Floor) {
+                self.floor_corner(model(origin), reach)
+            } else {
+                self.grab_at(model(origin), reach)
+            };
             if let Some(id) = grab_element(&grab) {
                 self.select(Some(id));
             }
@@ -686,6 +739,40 @@ impl App {
         Grab::Pan
     }
 
+    /// With the Floor tool, what a drag starting at `point` grabs: the storey's floor slab's corner within `reach`,
+    /// else nothing, and the drag pans.
+    fn floor_corner(&self, point: DVec2, reach: f64) -> Grab {
+        let Some(opened) = &self.opened else {
+            return Grab::Pan;
+        };
+        let Some(level) = LevelRef::at(&opened.bundle.project, opened.level) else {
+            return Grab::Pan;
+        };
+        let storey = opened
+            .level
+            .checked_sub(1)
+            .and_then(|index| opened.bundle.project.storeys.get(index));
+        let Some((storey, floor)) =
+            storey.and_then(|storey| Some((storey.id, storey.floor.clone()?)))
+        else {
+            return Grab::Pan;
+        };
+        let nearest = floor
+            .outline
+            .points()
+            .iter()
+            .enumerate()
+            .map(|(index, at)| (at.distance(point), index))
+            .filter(|(distance, _)| *distance <= reach)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        nearest.map_or(Grab::Pan, |(_, index)| Grab::Corner {
+            level,
+            targets: Targets::of(opened.shown(), &[], &[]),
+            polygon: Movable::Floor(storey, floor),
+            index,
+        })
+    }
+
     /// Moves what `grab` holds to follow the pointer at `point`, snapped: one step of the drag's edit.
     fn follow(&mut self, grab: &Grab, point: DVec2, reach: f64) {
         let (edit, snapped) = match grab {
@@ -756,10 +843,7 @@ impl App {
                 let points = polygon.outline().points();
                 let before = points[(index + points.len() - 1) % points.len()];
                 let snapped = targets.snap(point, reach, Some(before));
-                let edit = Edit::Put {
-                    level: *level,
-                    element: polygon.with_corner(*index, snapped.point),
-                };
+                let edit = polygon.with_corner(*level, *index, snapped.point);
                 (edit, Some(snapped))
             }
             Grab::Pan => return,
@@ -837,7 +921,17 @@ impl App {
                 orange,
             );
         }
-        let Some(snapped) = self.editing.snapped.or(self.editing.preview) else {
+        self.paint_regions(
+            painter,
+            &to_pos,
+            self.editing.tool == Tool::Region(Region::Floor),
+        );
+        let Some(snapped) = self
+            .editing
+            .snapped
+            .or(self.editing.preview)
+            .or(self.editing.regions.preview)
+        else {
             return;
         };
         match snapped.target {
@@ -861,7 +955,10 @@ fn grab_element(grab: &Grab) -> Option<Id> {
     match grab {
         Grab::WallEnd { wall, .. } | Grab::Wall { wall, .. } => Some(*wall),
         Grab::Opening { id, .. } | Grab::Element { id, .. } => Some(*id),
-        Grab::Corner { polygon, .. } => Some(polygon.id()),
-        Grab::Pan => None,
+        Grab::Corner { polygon, .. } if !matches!(polygon, Movable::Floor(..)) => {
+            Some(polygon.id())
+        }
+        // A floor's corner selects nothing: its storey is no element of the plan.
+        Grab::Corner { .. } | Grab::Pan => None,
     }
 }

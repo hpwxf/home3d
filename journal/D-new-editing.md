@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-editing |
-| **Date** | 2026-12-08 (last revision, [R5](#r5)) |
+| **Date** | 2026-12-08 (last revision, [R6](#r6)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -219,8 +219,15 @@ What editing must handle:
   guide. The reach is the tap's tolerance (8 points with a mouse, 12 under a finger), converted to metres by the
   plan's scale.
 * **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
-  not counting as gaps; a tap in a region not closed makes nothing and says so; a tap in a room makes it again,
-  keeping its identifier, its name and its floor's material.
+  not counting as gaps, the innermost of nested ones, a block of walls standing inside it (a pillar) not taken out;
+  a tap in a region not closed, or in a wall, makes nothing and says so; the room overlapping the region most (by at
+  least half the smaller) is made again, keeping its identifier, its name and its floor's material. The Floor tool
+  fills the storey's floor slab along the outer faces of its walls and of those of the storey below, on which it
+  rests (the user's imported floors follow the walls below), keeping its thickness and materials; the site has
+  none. Either draws corner by corner instead, the user's choice in the side panel for each tool, as the Slab
+  opening tool always does: each tap a corner, snapped as a wall's end is; a tap on the first corner closes the
+  outline from three corners on, on the last ends it, as Escape does; Backspace takes back a corner; an outline
+  whose sides cross is refused and kept, to be corrected. The Floor tool drags the floor's corners ([R6](#r6)).
 * **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
   level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
   anything:
@@ -351,3 +358,12 @@ the mesh following (D-005, R-new-fit); duplicated beside themselves, by a button
 being drawn, a drag pans. `validate` refuses two openings of a wall overlapping and an opening below its floor. A
 check of heads against their wall was tried and left out: the user's project, as LH3D holds it, has seven doors and
 windows rising above their wall.
+
+<a id="r6"></a>
+### R6 — 2026-12-08
+
+Lot 4i. Rooms, slab openings and floor slabs: the Room tool fills from the walls or draws corners, the user's
+choice in the side panel; the Floor tool does the same along the walls' outer faces, the storey's and those of the
+storey below, and drags the floor's corners; the Slab opening tool draws corners. The regions come from the union of
+the walls' footprints (`plan::regions`), its points brought back to the footprints' exact corners. A room tapped is
+the one overlapping its region most; an outline whose sides cross is kept, Backspace taking back a corner.

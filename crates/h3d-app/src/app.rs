@@ -4,6 +4,7 @@
 mod editing;
 mod loading;
 mod openings;
+mod regions;
 mod saving;
 
 use std::collections::BTreeSet;
