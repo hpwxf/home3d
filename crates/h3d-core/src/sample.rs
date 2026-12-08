@@ -6,10 +6,64 @@ use glam::{DVec2, DVec3};
 use crate::geometry::Polygon;
 use crate::id::Id;
 use crate::model::{
-    Binding, Filling, FillingKind, FloorSlab, Leaf, Level, Measurement, Object, Opening, Project,
-    Roof, RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
+    Binding, Colour, Filling, FillingKind, FloorSlab, Leaf, Level, Material, Measurement, Object,
+    Opening, Project, Roof, RoofFace, RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay,
+    Wall, WallMaterials,
 };
 use crate::units::{Angle, Length};
+
+/// Stand-in faces for `roof`, as if imported (journal/D-005), so that the sample has a roof in 3D: a gable roof over
+/// the rectangle from `low` to `high` (the walls' outer faces), its ridge along `x`, at the roof's base on the
+/// rectangle's edges, rising at the pitch of its first side and reaching that side's overhang past them. Thin: its
+/// two slopes and its two gable ends, where LH3D hands over each roof's whole solid.
+fn gable_roof(roof: &Roof, (low, high): (DVec2, DVec2)) -> Vec<Vec<DVec3>> {
+    let Some(RoofSide {
+        kind: RoofSideKind::Slope { pitch },
+        overhang,
+        ..
+    }) = roof.sides.first()
+    else {
+        return Vec::new();
+    };
+    let (base, rise, overhang) = (
+        roof.base.in_metres(),
+        pitch.in_radians().tan(),
+        overhang.in_metres(),
+    );
+    let middle = f64::midpoint(low.y, high.y);
+    let ridge = base + (middle - low.y) * rise;
+    let eave = base - overhang * rise;
+    let (x0, x1, y0, y1) = (
+        low.x - overhang,
+        high.x + overhang,
+        low.y - overhang,
+        high.y + overhang,
+    );
+    vec![
+        vec![
+            DVec3::new(x0, y0, eave),
+            DVec3::new(x1, y0, eave),
+            DVec3::new(x1, middle, ridge),
+            DVec3::new(x0, middle, ridge),
+        ],
+        vec![
+            DVec3::new(x1, y1, eave),
+            DVec3::new(x0, y1, eave),
+            DVec3::new(x0, middle, ridge),
+            DVec3::new(x1, middle, ridge),
+        ],
+        vec![
+            DVec3::new(low.x, high.y, base),
+            DVec3::new(low.x, low.y, base),
+            DVec3::new(low.x, middle, ridge),
+        ],
+        vec![
+            DVec3::new(high.x, low.y, base),
+            DVec3::new(high.x, high.y, base),
+            DVec3::new(high.x, middle, ridge),
+        ],
+    ]
+}
 
 /// Hands out identifiers in order, so the sample is the same on every call.
 struct Ids(u128);
@@ -29,6 +83,7 @@ fn wall(ids: &mut Ids, start: [f64; 2], end: [f64; 2], thickness: f64, height: f
         thickness: Length::metres(thickness),
         height_start: Length::metres(height),
         height_end: Length::metres(height),
+        materials: crate::model::WallMaterials::default(),
     }
 }
 
@@ -73,6 +128,7 @@ fn room(ids: &mut Ids, name: &str, min: [f64; 2], size: [f64; 2]) -> Room {
         id: ids.next(),
         name: name.to_owned(),
         outline: Polygon::rectangle(min.into(), size.into()),
+        floor: None,
     }
 }
 
@@ -136,14 +192,24 @@ fn first_floor(ids: &mut Ids) -> Level {
         kind: RoofSideKind::Gable,
         ..slope.clone()
     };
-    upper.roofs = vec![Roof {
+    let mut roof = Roof {
         id: ids.next(),
         name: "Main roof".to_owned(),
         outline: Polygon::rectangle(DVec2::ZERO, DVec2::new(9.0, 7.0)),
         base: Length::metres(2.3),
         sides: vec![slope.clone(), gable.clone(), slope, gable],
         imported_faces: Vec::new(),
-    }];
+        windows: Vec::new(),
+    };
+    // Seated on the outer walls' outer faces, a quarter of their thickness outside the outline on their axes.
+    roof.imported_faces = gable_roof(&roof, (DVec2::splat(-0.125), DVec2::new(9.125, 7.125)))
+        .into_iter()
+        .map(|points| RoofFace {
+            points,
+            material: None,
+        })
+        .collect();
+    upper.roofs = vec![roof];
 
     upper
 }
@@ -191,6 +257,7 @@ pub fn house() -> Project {
             floor: Some(FloorSlab {
                 outline: outline.clone(),
                 thickness: Length::metres(0.2),
+                materials: crate::model::SlabMaterials::default(),
             }),
             level: ground,
         },
@@ -202,15 +269,49 @@ pub fn house() -> Project {
             floor: Some(FloorSlab {
                 outline,
                 thickness: Length::metres(0.2),
+                materials: crate::model::SlabMaterials::default(),
             }),
             level: upper,
         },
     ];
+    // Materials last, so that the elements keep the identifiers they had before them.
+    let material = |ids: &mut Ids, name: &str, colour: [f32; 4]| Material {
+        id: ids.next(),
+        name: name.to_owned(),
+        colour: Colour::linear(colour),
+        texture: None,
+    };
+    let render = material(&mut ids, "Sample/Cream render", [0.80, 0.72, 0.55, 1.0]);
+    let paint = material(&mut ids, "Sample/White paint", [0.85, 0.85, 0.82, 1.0]);
+    let coping = material(&mut ids, "Sample/Brick coping", [0.45, 0.12, 0.07, 1.0]);
+    let oak = material(&mut ids, "Sample/Oak floor", [0.55, 0.35, 0.18, 1.0]);
+    let tiles = material(&mut ids, "Sample/Clay tiles", [0.48, 0.10, 0.05, 1.0]);
+    let mut storeys = storeys;
+    for storey in &mut storeys {
+        for wall in &mut storey.level.walls {
+            wall.materials = WallMaterials {
+                // The outer walls run counter-clockwise: their right face looks out.
+                left: Some(paint.id),
+                right: Some(render.id),
+                top: Some(coping.id),
+                ends: Some(render.id),
+            };
+        }
+        for room in &mut storey.level.rooms {
+            room.floor = Some(oak.id);
+        }
+        for roof in &mut storey.level.roofs {
+            for face in &mut roof.imported_faces {
+                face.material = Some(tiles.id);
+            }
+        }
+    }
     Project {
         name: "Sample house".to_owned(),
         north: Angle::ZERO,
         site,
         storeys,
+        materials: vec![render, paint, coping, oak, tiles],
     }
 }
 

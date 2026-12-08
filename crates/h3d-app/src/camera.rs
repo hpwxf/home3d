@@ -35,6 +35,19 @@ impl Orbit {
         }
     }
 
+    /// A three-quarter view of the box from `low` to `high` (metres), whole with a margin in a view `aspect` times
+    /// wider than tall.
+    #[must_use]
+    pub fn fitting(low: Vec3, high: Vec3, aspect: f32) -> Self {
+        let mut orbit = Self::looking_at(Vec2::ZERO);
+        orbit.target = (low + high) / 2.0;
+        let radius = ((high - low).length() / 2.0).max(1.0);
+        // The narrower of the two half-angles: the vertical field, or the horizontal one a narrow view gives.
+        let half = (orbit.fov / 2.0).min(((orbit.fov / 2.0).tan() * aspect.max(0.01)).atan());
+        orbit.distance = (radius / half.sin() * 1.1).clamp(1.0, 200.0);
+        orbit
+    }
+
     /// Turns the camera by a drag of `delta` points.
     pub fn rotate(&mut self, delta: Vec2) {
         self.yaw -= delta.x * RADIANS_PER_POINT;
@@ -76,6 +89,90 @@ impl Orbit {
             glam::camera::rh::proj::directx::perspective(self.fov, aspect.max(0.01), 0.1, 500.0);
         projection * view
     }
+}
+
+/// A camera walking at eye height through a storey, `z` up: it turns and moves on the floor, never up or down
+/// (journal/D-008).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Walk {
+    /// The eye, metres: on the storey's floor plus [`Walk::EYE_HEIGHT`].
+    pub eye: Vec3,
+    /// Where it looks, round `z`, radians from `+x`.
+    pub yaw: f32,
+    /// Up (positive) or down from the horizon, radians.
+    pub pitch: f32,
+    /// Vertical field of view, radians.
+    pub fov: f32,
+}
+
+impl Walk {
+    /// How high the eye stands over the floor, metres.
+    pub const EYE_HEIGHT: f32 = 1.6;
+
+    /// The furthest the eye looks up or down, radians: short of straight, where turning round would spin.
+    const PITCH_LIMIT: f32 = 1.4;
+
+    /// Standing at `at` on a floor at `floor` metres, looking along `yaw`, level.
+    #[must_use]
+    pub fn standing(at: Vec2, floor: f32, yaw: f32) -> Self {
+        Self {
+            eye: at.extend(floor + Self::EYE_HEIGHT),
+            yaw,
+            pitch: 0.0,
+            fov: 60_f32.to_radians(),
+        }
+    }
+
+    /// Turns the gaze by a drag of `delta` points (`y` down), the view following the finger as a picture would: a
+    /// drag rightwards turns left, a drag downwards looks up.
+    pub fn look(&mut self, delta: Vec2) {
+        self.yaw += delta.x * RADIANS_PER_POINT;
+        self.pitch =
+            (self.pitch + delta.y * RADIANS_PER_POINT).clamp(-Self::PITCH_LIMIT, Self::PITCH_LIMIT);
+    }
+
+    /// Moves `ahead` metres the way it faces and `aside` metres to its right, on the floor.
+    pub fn step(&mut self, ahead: f32, aside: f32) {
+        let facing = Vec2::from_angle(self.yaw);
+        let right = Vec2::new(facing.y, -facing.x);
+        self.eye += (facing * ahead + right * aside).extend(0.0);
+    }
+
+    /// Moves by two fingers sliding `translation` points (`y` down) and pinching by `zoom` (above 1 spreads): up
+    /// ahead, down back, sideways aside the same way, a spread ahead; `metres_per_point` of the slide.
+    pub fn slide(&mut self, translation: Vec2, zoom: f32, metres_per_point: f32) {
+        let ahead = -translation.y * metres_per_point + (zoom - 1.0) * 2.0;
+        self.step(ahead, translation.x * metres_per_point);
+    }
+
+    /// The way it looks.
+    #[must_use]
+    pub fn forward(&self) -> Vec3 {
+        let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
+        let (sin_pitch, cos_pitch) = self.pitch.sin_cos();
+        Vec3::new(cos_pitch * cos_yaw, cos_pitch * sin_yaw, sin_pitch)
+    }
+
+    /// The view-projection matrix for a viewport of the given aspect ratio, `wgpu`'s depth range; the near plane
+    /// close, for walls at arm's length.
+    #[must_use]
+    pub fn view_projection(&self, aspect: f32) -> Mat4 {
+        let view =
+            glam::camera::rh::view::look_at_mat4(self.eye, self.eye + self.forward(), Vec3::Z);
+        let projection =
+            glam::camera::rh::proj::directx::perspective(self.fov, aspect.max(0.01), 0.05, 500.0);
+        projection * view
+    }
+}
+
+/// The ray from the eye through a point of the view, given as normalised device coordinates (`x` right, `y` up,
+/// each from -1 to 1), under `view_projection`: its origin on the near plane and its unit direction.
+#[must_use]
+pub fn ray(view_projection: Mat4, ndc: Vec2) -> (Vec3, Vec3) {
+    let inverse = view_projection.inverse();
+    let near = inverse.project_point3(ndc.extend(0.0));
+    let far = inverse.project_point3(ndc.extend(1.0));
+    (near, (far - near).normalize_or_zero())
 }
 
 /// A plan view: the floor seen from above, `scale` points per metre around `centre`.
@@ -184,6 +281,111 @@ mod tests {
         let mut orbit = Orbit::looking_at(Vec2::ZERO);
         orbit.rotate(Vec2::new(0.0, -10_000.0));
         assert!(orbit.eye().z > orbit.target.z);
+    }
+
+    #[test]
+    fn a_fitted_orbit_sees_its_whole_box() {
+        let (low, high) = (Vec3::new(-2.0, 1.0, 0.0), Vec3::new(14.0, 11.0, 9.0));
+        // Wide, square and narrow views: an iPad held either way beside the plan.
+        for aspect in [2.0, 1.0, 0.5] {
+            let orbit = Orbit::fitting(low, high, aspect);
+            for x in [low.x, high.x] {
+                for y in [low.y, high.y] {
+                    for z in [low.z, high.z] {
+                        let clip = orbit.view_projection(aspect) * Vec3::new(x, y, z).extend(1.0);
+                        let ndc = clip.truncate() / clip.w;
+                        assert!(
+                            ndc.x.abs() < 1.0 && ndc.y.abs() < 1.0,
+                            "{aspect}: {x} {y} {z} at {ndc}"
+                        );
+                        assert!((0.0..=1.0).contains(&ndc.z));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn walking_keeps_the_eye_height() {
+        let mut walk = Walk::standing(Vec2::new(2.0, 3.0), 2.7, 0.4);
+        walk.look(Vec2::new(0.0, -300.0));
+        for _ in 0..10 {
+            walk.step(0.5, -0.2);
+        }
+        assert!((walk.eye.z - (2.7 + Walk::EYE_HEIGHT)).abs() < 1e-5);
+        // Ahead the way it faces, on the floor, looking down or not.
+        let moved = walk.eye.truncate() - Vec2::new(2.0, 3.0);
+        let facing = Vec2::from_angle(0.4);
+        assert!((moved.dot(facing) - 5.0).abs() < 1e-4);
+        assert!(
+            (moved.perp_dot(facing) + 2.0).abs() < 1e-4,
+            "2 m to its left"
+        );
+    }
+
+    #[test]
+    fn looking_round_keeps_the_horizon() {
+        let mut walk = Walk::standing(Vec2::ZERO, 0.0, 0.0);
+        walk.look(Vec2::new(1234.0, 10_000.0));
+        assert!(walk.pitch.abs() <= 1.4 + 1e-6, "short of straight up");
+        // The view's right stays level: no roll however it turns.
+        let view =
+            glam::camera::rh::view::look_at_mat4(walk.eye, walk.eye + walk.forward(), Vec3::Z);
+        let right = view.transpose().x_axis.truncate();
+        assert!(right.z.abs() < 1e-5, "{right}");
+    }
+
+    #[test]
+    fn two_fingers_up_walk_ahead() {
+        let mut walk = Walk::standing(Vec2::ZERO, 0.0, 0.0);
+        // Up the screen (negative `y`): ahead, along `+x`; rightwards: to the right, `-y`.
+        walk.slide(Vec2::new(0.0, -50.0), 1.0, 0.02);
+        assert!((walk.eye.x - 1.0).abs() < 1e-5, "{}", walk.eye);
+        walk.slide(Vec2::new(50.0, 0.0), 1.0, 0.02);
+        assert!((walk.eye.y + 1.0).abs() < 1e-5, "{}", walk.eye);
+        // A spread ahead too.
+        walk.slide(Vec2::ZERO, 1.5, 0.02);
+        assert!((walk.eye.x - 2.0).abs() < 1e-5, "{}", walk.eye);
+    }
+
+    #[test]
+    fn a_drag_turns_the_view_with_the_finger() {
+        let mut walk = Walk::standing(Vec2::ZERO, 0.0, 0.0);
+        // Rightwards: the view turns left (towards `+y` from `+x`); downwards: it looks up.
+        walk.look(Vec2::new(100.0, 0.0));
+        assert!(walk.forward().y > 0.0);
+        walk.look(Vec2::new(0.0, 100.0));
+        assert!(walk.forward().z > 0.0);
+    }
+
+    #[test]
+    fn a_ray_off_the_middle_goes_where_it_points() {
+        // Looking along `+x`, a 90° field across a square view: the right edge's middle is 45° to the right.
+        let mut walk = Walk::standing(Vec2::ZERO, 0.0, 0.0);
+        walk.fov = 90_f32.to_radians();
+        let (origin, direction) = ray(walk.view_projection(1.0), Vec2::new(1.0, 0.0));
+        let expected = Vec3::new(1.0, -1.0, 0.0).normalize();
+        assert!(direction.distance(expected) < 1e-4, "{direction}");
+        // The top edge's middle: 45° up.
+        let (_, direction) = ray(walk.view_projection(1.0), Vec2::new(0.0, 1.0));
+        assert!(
+            direction.distance(Vec3::new(1.0, 0.0, 1.0).normalize()) < 1e-4,
+            "{direction}"
+        );
+        // From the near plane, 5 cm ahead of the eye, not behind it.
+        assert!((origin - walk.eye).dot(walk.forward()) > 0.04, "{origin}");
+    }
+
+    #[test]
+    fn the_middle_of_the_view_looks_ahead() {
+        let walk = Walk::standing(Vec2::new(1.0, 1.0), 0.0, 1.0);
+        let (origin, direction) = ray(walk.view_projection(1.5), Vec2::ZERO);
+        assert!(direction.distance(walk.forward()) < 1e-4);
+        assert!(origin.distance(walk.eye) < 0.1);
+        let orbit = Orbit::looking_at(Vec2::new(4.0, 3.0));
+        let (origin, direction) = ray(orbit.view_projection(1.5), Vec2::ZERO);
+        let to_target = orbit.target - origin;
+        assert!(to_target.normalize().distance(direction) < 1e-4);
     }
 
     #[test]

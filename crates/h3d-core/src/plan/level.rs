@@ -64,6 +64,20 @@ pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {
             dashed(roof.outline.points().to_vec()),
         );
     }
+    // Panels (solar panels) by their face's outline seen from above, solid, over the roofs' dashed lines (journal/
+    // D-007, R8).
+    for panel in &level.panels {
+        drawing.push(
+            Layer::Roofs,
+            Some(panel.id),
+            Primitive::Line {
+                points: panel.face.iter().map(|p| p.truncate()).collect(),
+                closed: true,
+                width: HAIRLINE,
+                dashed: false,
+            },
+        );
+    }
     for measurement in &level.measurements {
         dimension(&mut drawing, measurement);
     }
@@ -168,7 +182,8 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
     }
 }
 
-/// Each wall's footprint less its openings, then the outline of all of them merged, without seams between walls.
+/// Each wall's footprint less its openings and the neighbours' reaching into it, then the outline of all of them
+/// merged, without seams between walls.
 /// Openings are drawn as their cut's outline until their symbols exist.
 fn walls(drawing: &mut Drawing, level: &Level) {
     let footprints = footprints(&level.walls);
@@ -185,7 +200,15 @@ fn walls(drawing: &mut Drawing, level: &Level) {
             .filter(|opening| opening.wall == wall.id)
             .filter_map(|opening| cut(wall, opening))
             .collect();
-        for shape in difference(std::slice::from_ref(&region), &own) {
+        // A neighbour's opening cuts this wall too, between that neighbour's faces (a long mitre in front of it), as
+        // the merged outline and the 3D view are cut (journal/D-008, R4).
+        let theirs = level
+            .openings
+            .iter()
+            .filter(|opening| opening.wall != wall.id)
+            .filter_map(|opening| flush(level.wall(opening.wall)?, opening));
+        let cuts_here: Vec<Vec<DVec2>> = own.iter().cloned().chain(theirs).collect();
+        for shape in difference(std::slice::from_ref(&region), &cuts_here) {
             drawing.push(Layer::Walls, Some(wall.id), Primitive::fill(shape));
         }
         regions.push(region);
@@ -202,8 +225,23 @@ fn walls(drawing: &mut Drawing, level: &Level) {
     }
 }
 
+/// The rectangle an opening cuts between its wall's faces, in plan: what it takes of a neighbour reaching into it.
+pub(crate) fn flush(wall: &Wall, opening: &Opening) -> Option<Vec<DVec2>> {
+    let extent = opening.extent()?;
+    let (along, across) = (wall.direction(), wall.direction().perp());
+    let half = wall.thickness.in_metres() / 2.0;
+    let start = wall.start + along * extent.start.in_metres();
+    let end = start + along * extent.width.in_metres();
+    Some(vec![
+        start - across * half,
+        end - across * half,
+        end + across * half,
+        start + across * half,
+    ])
+}
+
 /// The rectangle an opening cuts through its wall, in plan, a little beyond both faces.
-pub(super) fn cut(wall: &Wall, opening: &Opening) -> Option<Vec<DVec2>> {
+pub(crate) fn cut(wall: &Wall, opening: &Opening) -> Option<Vec<DVec2>> {
     let extent = opening.extent()?;
     let (along, across) = (wall.direction(), wall.direction().perp());
     let half = wall.thickness.in_metres() / 2.0 + CUT_MARGIN;
@@ -330,7 +368,7 @@ fn dashed(points: Vec<DVec2>) -> Primitive {
 
 #[cfg(test)]
 mod tests {
-    use glam::DVec2;
+    use glam::{DVec2, DVec3};
 
     use super::{drawing, upright};
     use crate::Id;
@@ -396,6 +434,37 @@ mod tests {
             ..ground.clone()
         };
         assert_eq!(outlines(&closed), 3);
+    }
+
+    #[test]
+    fn a_panel_is_drawn_by_its_outline_and_selected_by_it() {
+        let mut level = Level::default();
+        let id = Id::from_u128(77);
+        level.panels.push(crate::model::Panel {
+            id,
+            name: String::new(),
+            face: vec![
+                DVec3::new(1.0, 1.0, 2.0),
+                DVec3::new(2.5, 1.0, 2.0),
+                DVec3::new(2.5, 1.7, 2.4),
+                DVec3::new(1.0, 1.7, 2.4),
+            ],
+            thickness: crate::units::Length::metres(0.045),
+            materials: crate::model::PanelMaterials::default(),
+        });
+        let drawing = drawing(&level, Symbols::French);
+        let lines: Vec<_> = drawing
+            .items
+            .iter()
+            .filter(|item| item.element == Some(id) && item.layer == Layer::Roofs)
+            .collect();
+        assert_eq!(lines.len(), 1);
+        let Primitive::Line { points, closed, .. } = &lines[0].primitive else {
+            panic!("a line");
+        };
+        assert!(*closed);
+        assert_eq!(points[2], DVec2::new(2.5, 1.7));
+        assert_eq!(drawing.hit(DVec2::new(1.0, 1.35), 0.05, |_| true), Some(id));
     }
 
     #[test]

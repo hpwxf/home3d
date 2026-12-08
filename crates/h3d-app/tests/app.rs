@@ -113,6 +113,25 @@ fn diagnostics_list_the_platform_capabilities() {
 }
 
 #[test]
+fn diagnostics_measure_the_3d_scene() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    harness.get_by_label("Diagnostics").click();
+    harness.run();
+    // How long the scene took to build, what it holds, and its memory, for the iPad's measurements (lot 3i).
+    let bundle = h3d_core::sample::bundle();
+    let triangles: usize = h3d_core::solid::project(&bundle.project, &bundle.files)
+        .iter()
+        .map(h3d_core::solid::Solids::triangles)
+        .sum();
+    harness.get_by_label_contains("3D scene: built in ");
+    harness.get_by_label_contains(&format!(", {triangles} triangles"));
+    harness.get_by_label_contains("MB (buffers ");
+    harness.get_by_label_contains("CPU ");
+}
+
+#[test]
 fn diagnostics_show_the_underlays_decoded() {
     let mut harness = harness(Capabilities::default());
     harness.get_by_label("Sample house").click();
@@ -147,6 +166,75 @@ fn the_sample_house_is_one_click_away() {
     harness.get_by_label("First floor").click();
     harness.run();
     assert!(selected(&harness, "First floor") && !selected(&harness, "Ground floor"));
+    assert!(harness.query_by_label_contains("No project yet").is_none());
+}
+
+#[test]
+fn the_3d_view_draws_the_sample_house() {
+    let mut harness = harness(Capabilities::default());
+    assert_eq!(harness.state_mut().triangles_in_3d(), None);
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let bundle = h3d_core::sample::bundle();
+    let solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+    let triangles = |levels: std::ops::Range<usize>| -> usize {
+        solids[levels]
+            .iter()
+            .map(h3d_core::solid::Solids::triangles)
+            .sum()
+    };
+    // The ground floor: the site and the ground floor's walls and slab.
+    let ground = harness.state_mut().triangles_in_3d().unwrap();
+    assert!(triangles(1..2) > 0);
+    assert_eq!(ground, triangles(0..2));
+    // The first floor: the storeys under it too.
+    harness.get_by_label("First floor").click();
+    harness.run();
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles(0..3)));
+    // Every storey, from the ground floor.
+    harness.get_by_label("Ground floor").click();
+    harness.get_by_label("Every storey in 3D").click();
+    harness.run();
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles(0..3)));
+}
+
+#[test]
+fn the_element_list_finds_an_identifier_and_selects_it() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let house = h3d_core::sample::house();
+    let wall = house.storeys[0].level.walls[2].id.short();
+    harness.get_by_label("Elements").click();
+    harness.run();
+    // Every element of the level listed; the search keeps the one whose identifier holds the text.
+    assert!(harness.query_all_by_label_contains("Wall ").count() > 1);
+    harness.get_by_label("Find").focus();
+    harness.get_by_label("Find").type_text(&wall);
+    harness.run();
+    let found: Vec<_> = harness.query_all_by_label_contains("Wall ").collect();
+    assert_eq!(found.len(), 1, "one wall left");
+    found[0].click();
+    harness.run();
+    harness.get_by_label(&format!("Id: {wall}"));
+}
+
+#[test]
+fn a_file_named_at_start_opens() {
+    let mut harness = Harness::builder()
+        .with_size((1280.0, 800.0))
+        .build_eframe(|cc| {
+            App::new(
+                cc,
+                Box::new(FakePlatform {
+                    capabilities: Capabilities::default(),
+                    picked: None,
+                }),
+            )
+            .with_file(fixture_lhzd())
+        });
+    harness.run();
+    harness.get_by_label("Import report");
     assert!(harness.query_by_label_contains("No project yet").is_none());
 }
 
@@ -281,6 +369,9 @@ fn symbols_follow_the_chosen_convention() {
     let mut harness = harness(Capabilities::default());
     harness.get_by_label("Sample house").click();
     harness.run();
+    // The convention is a setting, across projects.
+    harness.get_by_label("Settings").click();
+    harness.run();
     let chosen = |harness: &Harness<'_, App>, label: &str| {
         harness.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True)
     };
@@ -392,6 +483,167 @@ fn plan_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
         screen.right() - (screen.width() - 248.0) / 4.0,
         screen.center().y + 12.0,
     )
+}
+
+/// The middle of the 3D view: the left half of what the side panel leaves, the window being wider than high.
+fn view_3d_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
+    let screen = harness.ctx.content_rect();
+    egui::pos2(
+        248.0 + (screen.width() - 248.0) / 4.0,
+        screen.center().y + 12.0,
+    )
+}
+
+#[test]
+fn a_tap_in_3d_selects_what_the_plan_selects() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    // The 3D view fits the house: its middle shows an element of it, the selection the plan's panel describes.
+    let centre = view_3d_centre(&harness);
+    tap(&mut harness, centre);
+    let label = harness
+        .query_by_label_contains("Id: ")
+        .expect("a tap in the middle of the house selects")
+        .accesskit_node()
+        .value()
+        .unwrap();
+    let short = label.trim_start_matches("Id: ").to_owned();
+    let house = h3d_core::sample::house();
+    assert!(
+        house
+            .levels()
+            .flat_map(h3d_core::model::Level::ids)
+            .any(|id| id.short() == short),
+        "{short} is an element of the house"
+    );
+    // The plan's selection is the same: a tap in the plan replaces it, a tap on nothing in 3D clears it.
+    let plan = plan_centre(&harness);
+    tap(&mut harness, plan);
+    harness.get_by_label("Living room");
+    let corner = harness.ctx.content_rect().left_top() + egui::vec2(260.0, 60.0);
+    tap(&mut harness, corner);
+    assert!(harness.query_by_label_contains("Id: ").is_none());
+}
+
+/// Where a point of the model shows in the 3D view, as the app fits its orbit to the sample when it opens: the view
+/// the left half of what the side panel and the top bar leave.
+fn in_3d_view(harness: &Harness<'static, App>, point: glam::Vec3) -> egui::Pos2 {
+    let screen = harness.ctx.content_rect();
+    let rect = egui::Rect::from_min_max(
+        egui::pos2(248.0, 24.0),
+        egui::pos2(248.0 + (screen.width() - 248.0) / 2.0, screen.bottom()),
+    );
+    let bundle = h3d_core::sample::bundle();
+    let (low, high) = h3d_core::solid::project(&bundle.project, &bundle.files)
+        .iter()
+        .filter_map(h3d_core::solid::Solids::bounds)
+        .reduce(|(l, h), (a, b)| (l.min(a), h.max(b)))
+        .unwrap();
+    let aspect = rect.width() / rect.height();
+    let orbit = h3d_app::camera::Orbit::fitting(low.as_vec3(), high.as_vec3(), aspect);
+    let ndc = orbit.view_projection(aspect).project_point3(point);
+    rect.center() + egui::vec2(ndc.x * rect.width() / 2.0, -ndc.y * rect.height() / 2.0)
+}
+
+#[test]
+fn a_tap_in_3d_on_a_room_s_floor_selects_the_room() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let house = h3d_core::sample::house();
+    let storey = &house.storeys[0];
+    let room = storey
+        .level
+        .rooms
+        .iter()
+        .find(|room| room.name == "Living room")
+        .unwrap();
+    let points = room.outline.points();
+    #[expect(clippy::cast_precision_loss, reason = "a handful of points")]
+    let middle = points.iter().sum::<glam::DVec2>() / points.len() as f64;
+    let floor = middle
+        .extend(storey.elevation.in_metres() + 0.005)
+        .as_vec3();
+    let pos = in_3d_view(&harness, floor);
+    tap(&mut harness, pos);
+    harness.get_by_label("Living room");
+}
+
+#[test]
+fn walking_stands_on_the_chosen_storey_and_steps_with_the_keys() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("Sample house").click();
+    harness.run();
+    let house = h3d_core::sample::house();
+    let eye_height = 1.6;
+    harness.get_by_label("Walk").click();
+    harness.run();
+    let eye = harness.state().walking_eye().unwrap();
+    let ground = house.storeys[0].elevation.in_metres();
+    assert!(
+        (f64::from(eye[2]) - ground - eye_height).abs() < 1e-4,
+        "{eye:?}"
+    );
+    // Every storey shows: the one above is the ceiling.
+    let levels = house.levels().count();
+    let bundle = h3d_core::sample::bundle();
+    let all: usize = h3d_core::solid::project(&bundle.project, &bundle.files)[..levels]
+        .iter()
+        .map(h3d_core::solid::Solids::triangles)
+        .sum();
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(all));
+    // Another storey chosen: its floor, where it stood in plan.
+    harness.get_by_label("First floor").click();
+    harness.run();
+    let upstairs = harness.state().walking_eye().unwrap();
+    let first = house.storeys[1].elevation.in_metres();
+    assert!(
+        (f64::from(upstairs[2]) - first - eye_height).abs() < 1e-4,
+        "{upstairs:?}"
+    );
+    assert_eq!(upstairs[..2], eye[..2]);
+    // The up arrow held: ahead, on the floor.
+    harness.key_down(egui::Key::ArrowUp);
+    for _ in 0..10 {
+        harness.step();
+    }
+    harness.key_up(egui::Key::ArrowUp);
+    harness.run();
+    let walked = harness.state().walking_eye().unwrap();
+    assert!(walked[..2] != upstairs[..2], "the eye moved");
+    assert!((walked[2] - upstairs[2]).abs() < 1e-6, "on the floor");
+    // On an AZERTY keyboard, Z walks ahead; W does not.
+    harness.get_by_label("Settings").click();
+    harness.run();
+    harness.get_by_label("AZERTY (Z Q S D)").click();
+    harness.run();
+    let hold = |harness: &mut Harness<'static, App>, key| {
+        let before = harness.state().walking_eye().unwrap();
+        harness.key_down(key);
+        for _ in 0..10 {
+            harness.step();
+        }
+        harness.key_up(key);
+        harness.run();
+        let after = harness.state().walking_eye().unwrap();
+        glam::Vec3::from(after).distance(glam::Vec3::from(before)) > 1e-3
+    };
+    assert!(hold(&mut harness, egui::Key::Z));
+    assert!(!hold(&mut harness, egui::Key::W));
+    let walked = harness.state().walking_eye().unwrap();
+    // Typing in the element list's search, the arrows stay in the text.
+    harness.get_by_label("Elements").click();
+    harness.run();
+    harness.get_by_label("Find").focus();
+    harness.run();
+    harness.key_down(egui::Key::ArrowUp);
+    for _ in 0..10 {
+        harness.step();
+    }
+    harness.key_up(egui::Key::ArrowUp);
+    harness.run();
+    assert_eq!(harness.state().walking_eye().unwrap(), walked);
 }
 
 #[test]
@@ -509,4 +761,18 @@ fn the_user_project_opens_and_every_level_draws() {
             "level {index} draws something"
         );
     }
+    // In 3D, from the site, every level with its meshes: as many triangles as the core derives (journal/D-008).
+    harness.get_by_label(&names[0]).click();
+    harness.run();
+    let solids = h3d_core::solid::project(&opened.bundle.project, &opened.bundle.files);
+    let triangles: usize = solids.iter().map(h3d_core::solid::Solids::triangles).sum();
+    let meshes = opened
+        .bundle
+        .project
+        .levels()
+        .flat_map(|level| &level.objects)
+        .filter(|object| object.asset.is_some())
+        .count();
+    assert!(meshes > 0, "the project's objects have meshes");
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles));
 }

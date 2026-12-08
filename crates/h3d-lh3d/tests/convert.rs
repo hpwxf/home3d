@@ -119,6 +119,7 @@ fn rooms_and_roofs() {
     assert_eq!(roof.imported_faces.len(), 1);
     assert!(
         roof.imported_faces[0]
+            .points
             .iter()
             .all(|p| (p.z - 2.5).abs() < 1e-9)
     );
@@ -197,6 +198,10 @@ struct Expectations {
     measurements: Vec<f64>,
     /// How many objects (furniture, the car) the project places.
     objects: usize,
+    /// How many roof windows (windows, glazed bays) its roofs hold.
+    roof_windows: usize,
+    /// How many flat panels (solar panels) it holds.
+    panels: usize,
 }
 
 #[test]
@@ -247,6 +252,22 @@ fn the_user_project_matches_what_lh3d_displays() {
         "every object's mesh converts: {:#?}",
         imported.report.notes
     );
+    let roof_windows: Vec<_> = project
+        .levels()
+        .flat_map(|level| &level.roofs)
+        .flat_map(|roof| &roof.windows)
+        .collect();
+    assert_eq!(roof_windows.len(), expected.roof_windows);
+    assert!(
+        roof_windows.iter().all(|window| window.asset.is_some()),
+        "every roof window's mesh converts: {:#?}",
+        imported.report.notes
+    );
+    let panels = project
+        .levels()
+        .map(|level| level.panels.len())
+        .sum::<usize>();
+    assert_eq!(panels, expected.panels);
     let invalid: Vec<_> = project.validate();
     assert!(invalid.is_empty(), "{invalid:#?}");
 }

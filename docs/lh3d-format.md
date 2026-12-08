@@ -65,7 +65,9 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   inside the building, 1 for most site walls and some low walls, 2 seen once: meaning not established.
 * **Opening**: `place` on the wall's axis; `materialContour` its outline in the wall's plane (`x` along, `y` up, e.g.
   `0 0 0.88 0 0.88 2 0 2`); `thickness` the wall's. Its filling (`Door`, `Window`) has its own `place` and mesh.
-  The filling's `representations` list its views: `viewType="3"` the 3D mesh (`mesh3Dname`), `viewType="4"` the 2D
+    The filling's own `place` is in the storey's frame, as a piece of furniture's, not in its opening's: the
+  opening's rotation, centred on the opening's middle, its `z` the sill; it may scale the mesh unevenly (stretched to
+  the opening). The filling's `representations` list its views: `viewType="3"` the 3D mesh (`mesh3Dname`), `viewType="4"` the 2D
   symbol of the plan, an item with `image2Dname` (an SVG of LH3D's library, copied into `Images/`:
   `shared_door_1.svg`, `shared_door_2_eq.svg`, `shared_door_2_g.svg`, `shared_sliding_door.svg`, `shared_win_2.svg`,
   `shared_win_3.svg`, `shared_win_rect.svg`) and `rect` (`x,y,width,height` in the filling's frame, `x` along the
@@ -105,8 +107,58 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
 * the points are in the object's frame, `z` up; the furniture's 3D item adds a `location`, `direction` and `scale`,
   and the object's `place` a scale.
 
+## Roof windows
+
+* A `Roof`'s products hold, beside its `RoofSide`s, its windows: `Opening`s with a `Window` filling (windows and
+  glazed bays alike), and its wall panels (solar panels, below). The opening's `place` is in the roof's frame, its `direction` a whole quaternion
+  that tilts it onto its slope; its `materialContour` is an opening's outline (`x` along, `y` up before the tilt).
+  The filling's `place` is a piece of furniture's, in the roof's frame too, with the same tilt and a scale that
+  stretches its mesh (`x` its width, `z` its height along the slope).
+* The outline lies halfway through the roof's thickness: the opening's `thickness` (0.15 or 0.2 m on the user's
+  roofs) split by its `thicknessSplitRatio` (0.5), 7.5 to 10 cm from the slope's top and underside.
+* A window in a gable is upright: its `direction` only turns it about `z`, like a wall opening's (seen once, its
+  `flags` with the high bit set; what the bit means is not known).
+
+## Materials (`Materials/scripts/*.mat_json`)
+
+* Ogre-Next HLMS JSON: `samplers`, `macroblocks`, `blendblocks`, and `pbs`, the datablocks, each named by a GUID.
+  A datablock has its library name (`li3d_names`, quoted: `"Glass/Light_blue"`), a `diffuse` with its `value` (an
+  RGB multiplier) and often a `texture` (a path under `Materials/textures/`, its case not always the file's), a
+  `transparency` (`value`, and `mode`: `None`, `Transparent` or `Fade` for glass), `normal`, `roughness`,
+  `metalness`, and a `li3d_tilesize` (the size one copy of the texture covers, metres, `[width, height]`; on most
+  textured datablocks, not only walls'). The importer copies each texture into the bundle (`textures/…`), the
+  material's texture tinted by the diffuse value (lot 3k). `li3d_texscale` (`[sx, sy]`) and `user_values` go
+  together: `user_values` `"0"` and `"1"` are the rows `[a, b, _, c]` of the coordinates' transform, `u' = a·u + b·v
+  + c`, a scale of `1 / texscale` about the picture's middle (`c = -(s - 1) / 2`), the identity without a texture
+  scale; one copy of the picture then covers tile size × texture scale. `alpha_test` (`["greater_equal", 0.5,
+  false]`) cuts the picture's clear pixels out (cars, trees); `transparency.use_alpha_from_textures` goes with it on
+  trees.
+* Meshes (`.mesh`, Ogre's binary format) give their texture coordinates as a vertex element of semantic 7
+  (`VES_TEXTURE_COORDINATES`), two floats, the first set (index 0) the one read; a part's texture is its slot's
+  material's.
+* An element names its materials in its `materials` child, `_0`, `_1`…: a datablock's GUID, or a library name not
+  in the file (`fx/9001_cream_matte_paint`). Read so far (lot 3f), some of it a guess to check against LH3D:
+  * a `Wall` has ten slots: `_0`, `_1`, `_2`, `_3`, `_4` taken as its left face, right face, start, end and top (the
+    top is brick on the walls LH3D shows with a red coping); `_3` not read, its ends taking `_2`; `_5` to `_9`, all
+    one paint on the user's project, not understood; which of `_0` and `_1` is which face is not settled, most walls
+    having the same material on both;
+  * a `RoomSlab`'s `_0` taken as its floor (`_1` differs on one floor of the user's project: not settled); a
+    `BuildingSlab`'s `_0`, `_1`, `_2` taken as its top, edge and underside;
+  * a `RoofSide`'s `_0` its covering (slate, asphalt, or render on gables), `_1` its inside, `_2` to `_4` wood and
+    tiles of its edges; its faces (`roofFaces`) have a `kind`: 2 and 3 only on sloped sides, 4 and 5 the large
+    vertical faces of gables, taken as their outside (`_0`) and inside (`_1`), the others as edges (`_2`);
+  * a piece of furniture's, a door's or a window's slot `_i` dresses its mesh's submesh `i`, whose own material
+    names a library material (`BaseWhite`, or a GUID not in the file).
+
+## Wall panels
+
+* A `WallPanel` is a flat panel: its `materialContour` an outline (`x` along, `y` up, like an opening's), its
+  `thickness`, extruded towards its own `-y` (its `largestMeshPlanes` plane at `y = -thickness`, facing `-y`: its
+  outer face), its `place` a whole quaternion, tilted onto a roof's slope for solar panels; `materials` `_0` its
+  face, `_1` the rest. LH3D's solar panels are wall panels in a "Technical/Solar Panel" material, among a `Roof`'s
+  products, placed in the roof's frame as its windows are (lot 3l).
+
 ## Not yet understood
 
-* Materials (`Materials/scripts/*.mat_json`, Ogre-Next HLMS): not read yet; meshes get a plain material.
 * `flags` bit fields, `wallType`, `slabType` beyond 0 and 1, roof side kinds beyond 0 and 1.
 * The frame of a roof face's `matrix4` and `polyContour`.

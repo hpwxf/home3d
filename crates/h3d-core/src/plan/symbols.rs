@@ -461,6 +461,7 @@ mod tests {
                     thickness: Length::metres(thickness),
                     height_start: Length::metres(2.5),
                     height_end: Length::metres(2.5),
+                    materials: crate::model::WallMaterials::default(),
                 };
                 let mut leaf = Leaf::default();
                 if hinges != flipped {

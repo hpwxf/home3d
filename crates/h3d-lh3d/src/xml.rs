@@ -116,8 +116,11 @@ pub struct Place {
     pub location: DVec3,
     /// The rotation about `z`, counter-clockwise.
     pub rotation: Angle,
-    /// Whether the rotation also tilts out of the plan (its quaternion has `x` or `y` parts): not handled yet.
+    /// Whether the rotation also tilts out of the plan (its quaternion has `x` or `y` parts): what reads only its turn
+    /// about `z` lays the object flat.
     pub tilted: bool,
+    /// The whole rotation, tilt included, for what lies on a slope (roof windows).
+    pub orientation: glam::DQuat,
     /// The scale, `1,1,1` when absent.
     pub scale: DVec3,
 }
@@ -135,24 +138,30 @@ impl Place {
             .attribute("location")
             .map_or(Ok(DVec3::ZERO), point3)?;
         let scale = place.attribute("scale").map_or(Ok(DVec3::ONE), point3)?;
-        let (rotation, tilted) = match place.attribute("direction").map(numbers).as_deref() {
-            None => (Angle::ZERO, false),
-            Some([qx, qy, qz, qw]) => (
-                Angle::radians(2.0 * qz.atan2(*qw)),
-                qx.abs() > 1e-6 || qy.abs() > 1e-6,
-            ),
-            Some(_) => {
-                return Err(Error::Unexpected(format!(
-                    "a {} with direction `{}`",
-                    class(node),
-                    place.attribute("direction").unwrap_or_default()
-                )));
-            }
-        };
+        let (rotation, tilted, orientation) =
+            match place.attribute("direction").map(numbers).as_deref() {
+                None => (Angle::ZERO, false, glam::DQuat::IDENTITY),
+                Some([qx, qy, qz, qw]) => (
+                    Angle::radians(2.0 * qz.atan2(*qw)),
+                    qx.abs() > 1e-6 || qy.abs() > 1e-6,
+                    // A quaternion of no length turns nothing.
+                    glam::DVec4::new(*qx, *qy, *qz, *qw)
+                        .try_normalize()
+                        .map_or(glam::DQuat::IDENTITY, glam::DQuat::from_vec4),
+                ),
+                Some(_) => {
+                    return Err(Error::Unexpected(format!(
+                        "a {} with direction `{}`",
+                        class(node),
+                        place.attribute("direction").unwrap_or_default()
+                    )));
+                }
+            };
         Ok(Self {
             location,
             rotation,
             tilted,
+            orientation,
             scale,
         })
     }
@@ -164,6 +173,7 @@ impl Place {
             location: DVec3::ZERO,
             rotation: Angle::ZERO,
             tilted: false,
+            orientation: glam::DQuat::IDENTITY,
             scale: DVec3::ONE,
         }
     }

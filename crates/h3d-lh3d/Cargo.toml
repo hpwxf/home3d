@@ -15,11 +15,13 @@ flate2.workspace = true
 roxmltree.workspace = true
 thiserror.workspace = true
 zip.workspace = true
+# LH3D's HLMS materials are JSON; their textures' mean colours need the pictures decoded (journal/D-005, R4).
+serde_json.workspace = true
+image.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
 zip.workspace = true
-serde_json.workspace = true
 serde.workspace = true
 toml.workspace = true
 

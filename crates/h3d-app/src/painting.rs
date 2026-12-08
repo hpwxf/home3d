@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, TextureHandle};
+use eframe::egui_wgpu;
 use eframe::epaint::{Mesh, PathShape, PathStroke, TextShape, Vertex};
 use glam::{DVec2, Vec2};
 use h3d_core::plan::{Anchor, Drawing, Layer, Primitive, Size};
@@ -73,11 +74,28 @@ const SELECTED: Color32 = Color32::from_rgb(255, 140, 0);
 /// frames rather than one long stall (lot 2g).
 #[derive(Default)]
 pub(crate) struct Textures {
-    loaded: BTreeMap<String, Option<TextureHandle>>,
+    loaded: BTreeMap<String, Option<Picture>>,
+    /// The GPU, to upload pictures with their mipmaps; `None` without one (the UI tests): egui's textures then.
+    gpu: Option<egui_wgpu::RenderState>,
     /// Whether a picture was decoded since the frame began.
     decoded_this_frame: bool,
     /// What each picture became, in the order decoded, for the diagnostics.
     pub(crate) report: Vec<Decoded>,
+}
+
+/// A picture on the GPU: ours, with its mipmaps, registered with egui; or egui's own, without a GPU of ours.
+enum Picture {
+    Mipmapped(egui::TextureId),
+    Plain(TextureHandle),
+}
+
+impl Picture {
+    fn id(&self) -> egui::TextureId {
+        match self {
+            Picture::Mipmapped(id) => *id,
+            Picture::Plain(handle) => handle.id(),
+        }
+    }
 }
 
 /// A picture of the bundle, decoded into a texture or not: its size in the file and on the GPU, and how long it
@@ -89,8 +107,11 @@ pub(crate) struct Decoded {
     /// Width and height in the file and sent to the GPU (no side beyond `max_texture_side`), pixels; `None` when it
     /// is missing from the bundle or cannot be decoded.
     pub(crate) sizes: Option<([u32; 2], [u32; 2])>,
-    /// The time decoding and downscaling took, milliseconds; the upload to the GPU comes later, in the renderer.
+    /// The time decoding and downscaling took, milliseconds.
     pub(crate) milliseconds: f64,
+    /// The time making the mipmaps and uploading them with the picture took, milliseconds; `None` without a GPU of
+    /// ours, egui's renderer uploading the picture later, without mipmaps.
+    pub(crate) mipmaps_milliseconds: Option<f64>,
 }
 
 impl std::fmt::Debug for Textures {
@@ -100,58 +121,79 @@ impl std::fmt::Debug for Textures {
 }
 
 impl Textures {
+    /// No picture yet; uploaded with their mipmaps on `gpu` when there is one.
+    pub(crate) fn new(gpu: Option<egui_wgpu::RenderState>) -> Self {
+        Self {
+            gpu,
+            ..Self::default()
+        }
+    }
+
     /// A new frame begins: one more picture may be decoded.
     pub(crate) fn new_frame(&mut self) {
         self.decoded_this_frame = false;
     }
 
-    /// The texture of `file`, decoded from `files` at first use, downscaled to what the GPU takes; `None` while
-    /// waiting for its frame, or when it cannot be decoded. (No mipmaps: egui's renderer makes none; a reserve for
-    /// our own renderer, step 3.)
+    /// The texture of `file`, decoded from `files` at first use, downscaled to what the GPU takes, with its mipmaps
+    /// on a GPU of ours (journal/D-007, R7); `None` while waiting for its frame, or when it cannot be decoded.
     fn get(
         &mut self,
         ctx: &egui::Context,
         files: &BTreeMap<String, Vec<u8>>,
         file: &str,
-    ) -> Option<&TextureHandle> {
+    ) -> Option<egui::TextureId> {
         if !self.loaded.contains_key(file) {
             if self.decoded_this_frame {
                 ctx.request_repaint();
                 return None;
             }
             self.decoded_this_frame = true;
-            let begun = crate::stats::since_start_ms();
-            let texture = decode(ctx, files, file);
-            self.report.push(Decoded {
-                file: file.to_owned(),
-                sizes: texture
-                    .as_ref()
-                    .map(|(_, original, uploaded)| (*original, *uploaded)),
-                milliseconds: crate::stats::since_start_ms() - begun,
-            });
+            let (texture, decoded) = decode(ctx, self.gpu.as_ref(), files, file);
+            self.report.push(decoded);
             // Panels drawn earlier in this frame show it at the next.
             ctx.request_repaint();
-            self.loaded
-                .insert(file.to_owned(), texture.map(|(handle, ..)| handle));
+            self.loaded.insert(file.to_owned(), texture);
         }
-        self.loaded.get(file)?.as_ref()
+        self.loaded.get(file)?.as_ref().map(Picture::id)
     }
 
     /// Forgets every texture, for another project.
     pub(crate) fn clear(&mut self) {
+        if let Some(gpu) = &self.gpu {
+            let mut renderer = gpu.renderer.write();
+            for picture in self.loaded.values().flatten() {
+                if let Picture::Mipmapped(id) = picture {
+                    renderer.free_texture(id);
+                }
+            }
+        }
         self.loaded.clear();
         self.report.clear();
     }
 }
 
-/// A picture of `files` as a texture, its size in the file and on the GPU.
+/// A picture of `files` as a texture, with its mipmaps on `gpu`, egui's texture without; and what became of it, for
+/// the diagnostics.
 fn decode(
     ctx: &egui::Context,
+    gpu: Option<&egui_wgpu::RenderState>,
     files: &BTreeMap<String, Vec<u8>>,
     file: &str,
-) -> Option<(TextureHandle, [u32; 2], [u32; 2])> {
-    let bytes = files.get(file)?;
-    let picture = image::load_from_memory(bytes).ok()?;
+) -> (Option<Picture>, Decoded) {
+    let begun = crate::stats::since_start_ms();
+    let mut decoded = Decoded {
+        file: file.to_owned(),
+        sizes: None,
+        milliseconds: 0.0,
+        mipmaps_milliseconds: None,
+    };
+    let Some(picture) = files
+        .get(file)
+        .and_then(|bytes| image::load_from_memory(bytes).ok())
+    else {
+        decoded.milliseconds = crate::stats::since_start_ms() - begun;
+        return (None, decoded);
+    };
     let original = [picture.width(), picture.height()];
     let largest = u32::try_from(ctx.input(|input| input.max_texture_side)).unwrap_or(u32::MAX);
     let picture = if picture.width().max(picture.height()) > largest {
@@ -160,14 +202,76 @@ fn decode(
         picture
     };
     let rgba = picture.to_rgba8();
-    let uploaded = [rgba.width(), rgba.height()];
-    let size = [rgba.width() as usize, rgba.height() as usize];
-    let colours = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-    Some((
-        ctx.load_texture(file, colours, egui::TextureOptions::LINEAR),
-        original,
-        uploaded,
-    ))
+    decoded.sizes = Some((original, [rgba.width(), rgba.height()]));
+    let ready = crate::stats::since_start_ms();
+    decoded.milliseconds = ready - begun;
+    let texture = if let Some(gpu) = gpu {
+        let id = upload(gpu, file, &crate::mipmaps::chain(rgba));
+        decoded.mipmaps_milliseconds = Some(crate::stats::since_start_ms() - ready);
+        Picture::Mipmapped(id)
+    } else {
+        let size = [rgba.width() as usize, rgba.height() as usize];
+        let colours = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+        Picture::Plain(ctx.load_texture(file, colours, egui::TextureOptions::LINEAR))
+    };
+    (Some(texture), decoded)
+}
+
+/// A texture of `levels` (a picture and its mipmaps) on `gpu`, registered with egui, sampled across its levels.
+fn upload(
+    gpu: &egui_wgpu::RenderState,
+    file: &str,
+    levels: &[image::RgbaImage],
+) -> egui::TextureId {
+    use egui_wgpu::wgpu;
+
+    let size = |level: &image::RgbaImage| wgpu::Extent3d {
+        width: level.width(),
+        height: level.height(),
+        depth_or_array_layers: 1,
+    };
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(file),
+        size: size(&levels[0]),
+        mip_level_count: u32::try_from(levels.len()).expect("a few dozen levels at most"),
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        // egui's shader takes its pictures sRGB-encoded in a plain format, decoding them itself.
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (mip_level, level) in (0..).zip(levels) {
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            level.as_raw(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * level.width()),
+                rows_per_image: Some(level.height()),
+            },
+            size(level),
+        );
+    }
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    gpu.renderer
+        .write()
+        .register_native_texture_with_sampler_options(
+            &gpu.device,
+            &view,
+            wgpu::SamplerDescriptor {
+                label: Some(file),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            },
+        )
 }
 
 /// What to paint and how.
@@ -269,7 +373,7 @@ impl Painting<'_> {
                     if let Some(texture) = textures.get(self.painter.ctx(), files, file) {
                         #[expect(clippy::cast_possible_truncation, reason = "an opacity")]
                         let alpha = *opacity as f32 * self.opacity;
-                        self.image(texture.id(), *centre, *size, rotation.in_radians(), alpha);
+                        self.image(texture, *centre, *size, rotation.in_radians(), alpha);
                     }
                 }
             }
@@ -405,7 +509,7 @@ mod tests {
             ("b.png".to_owned(), picture),
         ]
         .into();
-        let mut textures = Textures::default();
+        let mut textures = Textures::new(None);
         textures.new_frame();
         assert!(textures.get(&ctx, &files, "a.png").is_some());
         assert!(

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-07 (last revision, [R5](#r5)) |
+| **Date** | 2026-12-08 (last revision, [R8](#r8)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -96,7 +96,8 @@ What the drawing must handle:
   An **output point** is 1/72 inch on the medium that shows the drawing: a point on paper at print, a point of the
   UI on screen. It is not a pixel: the core knows no screen (D-002).
 
-  Each primitive carries its **layer** (underlays, rooms, slab openings, walls, openings, objects, roofs, dimensions,
+  Each primitive carries its **layer** (underlays, rooms, slab openings, walls, openings, objects, roofs with their
+  panels' solid outlines ([R8](#r8)), dimensions,
   bottom first) and the
   `Id` of its element, for the layers panel and for selection. Colours are chosen by the front end from the layer;
   widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6
@@ -121,8 +122,9 @@ What the drawing must handle:
   * each wall gets its **footprint**, a polygon; LH3D's corners (`wallConnect`) are read by the importer for
     diagnosis only (`h3d_lh3d::joins`, reported by `home3d import`), never kept in the model.
 * **Booleans with `i_overlay`, triangles with `i_triangle`** (both MIT or Apache-2.0, pure Rust, wasm32 clean; a
-  spike merged four walls, cut a door and triangulated the result, with errors below 10 nm). Openings are cut from
-  the footprints; a level's footprints are merged into shapes with holes; each shape is triangulated in the core.
+    spike merged four walls, cut a door and triangulated the result, with errors below 10 nm). Openings are cut from
+  the footprints: each wall's by its own openings, a little beyond its faces, and by its neighbours', between their
+  walls' faces ([R6](#r6)); a level's footprints are merged into shapes with holes; each shape is triangulated in the core.
 * **Door and window symbols are drawn by the core**, on the openings' layer, tied to their opening, in the
   convention the front end chooses (`plan::Symbols`) ([R5](#r5)):
   * **French** (the default): each leaf drawn open at right angles from its hinges, on the side it opens to, and
@@ -142,7 +144,10 @@ What the drawing must handle:
   are `Image` items, painted as textures. The north arrow is the front end's, from the project's north (D-005):
   the drawing is a level's, and north belongs to the project.
 * **Underlays are decoded by `image`**, with only its PNG and JPEG decoders, in the app, and downscaled at load to
-  egui's `max_texture_side` when larger.
+  egui's `max_texture_side` when larger; their mipmaps are made on the CPU by successive halving (each pixel the
+  mean of those under it, premultiplied by alpha as egui blends, in the picture's sRGB-encoded values as egui's
+  plain `Rgba8Unorm` texture filters them), uploaded with the picture into a texture of our own and registered with
+  egui's renderer with a sampler that filters across them, egui painting the underlay as before ([R7](#r7)).
 * **Files reach the app through the `Platform` trait** (D-002): `pick_file`, with `rfd` on the desktop and on the
   web, and dropped files (egui's `dropped_files`) deliver a file's name and bytes, or why it could not be read, into
   an inbox the app reads at each frame ([R3](#r3)): the desktop's dialog holds the frame while it is open, the
@@ -243,3 +248,32 @@ Lot 2d. Door and window symbols follow French architectural drawing by default, 
 an option, for comparing with LH3D by eye. Identifiers got a layer, so that the user can name the element a remark
 is about. The convention is a parameter of the drawing, not a layer: both draw the
 same openings, and the print of step 6 will take the same choice.
+
+<a id="r6"></a>
+### R6 — 2026-12-07
+
+Lot 3c (D-008, R4). A wall's fill was cut by its own openings only, while the merged outline was cut by every
+opening: they differed where an opening reaches into a neighbour (a long mitre in front of it, a joined corner). A
+wall's fill is now cut by its neighbours' openings too, between their walls' faces, as its solid is in 3D.
+
+<a id="r7"></a>
+### R7 — 2026-12-08
+
+Lot 3h, the reserve from 2g: egui's renderer makes no mipmaps, and an underlay of 3300 px shown in 700 shimmered
+while the plan moved. Its mipmaps are now made on the CPU by successive halving, which needs no compute shader
+(WebGL2 has none), and uploaded level by level into a `wgpu` texture registered with egui
+(`register_native_texture_with_sampler_options`, its sampler linear between levels). Rather than a paint callback
+drawing underlays apart, as the step plan first had it: egui keeps painting them under the plan's other items, in
+its order, with its tint for their opacity; only the texture is ours. Without a GPU of ours (the UI tests), egui's
+own texture, without mipmaps. The levels are premultiplied by alpha, as egui's pipeline blends (`One, OneMinusSrcAlpha`) and as its own
+textures are, and averaged in the picture's sRGB-encoded values, as egui's filtering mixes them; a texture sampled
+as sRGB (3k's, in our renderer, if it takes an `*Srgb` format) would want its levels averaged in linear light.
+Cost: a third more texture memory, and the chain on the frame that decodes the picture: 30 ms for a picture of
+3308 × 2338 px natively (release), measured apart from decoding in the diagnostics. After review: the first
+version uploaded straight alpha, which egui would have drawn too bright at a picture's clear pixels.
+
+<a id="r8"></a>
+### R8 — 2026-12-08
+
+Lot 3l: a level's panels (D-005, R7) are drawn in plan by their outer face's outline seen from above, on the roofs'
+layer (solar panels lie on roofs), selectable as their element.

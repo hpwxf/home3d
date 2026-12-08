@@ -1,5 +1,5 @@
 //! The project bundle, `.h3d` (journal/D-003): a zip holding `model.json` (the model, versioned, readable),
-//! `images/` (underlays, photos) and `meshes/` (glTF binary).
+//! `images/` (underlays, photos), `meshes/` (glTF binary) and `textures/` (materials' pictures).
 //!
 //! It works on bytes, not files, so the browser build reads and writes it too (journal/D-002). The same project
 //! always gives the same bytes: entries are sorted, dated and permissioned identically, and the JSON is
@@ -14,8 +14,10 @@ use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::model::{AssetRef, Project};
 
-/// The model's schema version; a reader refuses a newer one rather than misread it.
-pub const SCHEMA_VERSION: u32 = 1;
+/// The model's schema version; a reader refuses a newer one rather than misread it, and an older one too, reading
+/// older bundles not being a goal (journal/D-005, R4). 2: materials, roof faces with theirs. 3: materials' textures
+/// and levels' panels, which an older reader would drop without a word (R6, R7).
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// The bundle's file extension.
 pub const EXTENSION: &str = "h3d";
@@ -23,14 +25,14 @@ pub const EXTENSION: &str = "h3d";
 const MODEL: &str = "model.json";
 const FORMAT: &str = "home3d";
 /// The only directories a bundle may hold files in.
-const DIRECTORIES: [&str; 2] = ["images/", "meshes/"];
+const DIRECTORIES: [&str; 3] = ["images/", "meshes/", "textures/"];
 
 /// A project and the files it refers to.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Bundle {
     /// The model.
     pub project: Project,
-    /// The other files, by their path in the bundle (`images/…`, `meshes/…`).
+    /// The other files, by their path in the bundle (`images/…`, `meshes/…`, `textures/…`).
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
@@ -60,7 +62,12 @@ pub enum BundleError {
     /// Written by a newer home3d.
     #[error("written by a newer home3d (schema {0}, this one reads up to {SCHEMA_VERSION})")]
     NewerVersion(u32),
-    /// A file sits outside `images/` and `meshes/`, or its path is not plain.
+    /// Written by an older home3d, whose bundles this one does not read (journal/D-005, R4).
+    #[error(
+        "written by an older home3d (schema {0}, this one reads {SCHEMA_VERSION}): import its LH3D project again"
+    )]
+    OlderVersion(u32),
+    /// A file sits outside `images/`, `meshes/` and `textures/`, or its path is not plain.
     #[error("unexpected file in the bundle: {0}")]
     BadPath(String),
     /// The model refers to a file the bundle does not hold.
@@ -72,7 +79,7 @@ impl Bundle {
     /// The bundle as zip bytes.
     ///
     /// # Errors
-    /// A file outside `images/` and `meshes/`, or a file the model refers to and the bundle lacks.
+    /// A file outside `images/`, `meshes/` and `textures/`, or a file the model refers to and the bundle lacks.
     pub fn write(&self) -> Result<Vec<u8>, BundleError> {
         self.check_files()?;
         let document = Document {
@@ -128,12 +135,14 @@ impl Bundle {
         if header.get("format").and_then(serde_json::Value::as_str) != Some(FORMAT) {
             return Err(BundleError::NotAProject);
         }
-        if let Some(version) = header.get("version").and_then(serde_json::Value::as_u64)
-            && version > u64::from(SCHEMA_VERSION)
-        {
-            return Err(BundleError::NewerVersion(
-                u32::try_from(version).unwrap_or(u32::MAX),
-            ));
+        if let Some(version) = header.get("version").and_then(serde_json::Value::as_u64) {
+            let version = u32::try_from(version).unwrap_or(u32::MAX);
+            if version > SCHEMA_VERSION {
+                return Err(BundleError::NewerVersion(version));
+            }
+            if version < SCHEMA_VERSION {
+                return Err(BundleError::OlderVersion(version));
+            }
         }
         let Document { project, .. } =
             serde_json::from_value(header).map_err(BundleError::Model)?;
@@ -169,7 +178,6 @@ fn check_path(path: &str) -> Result<(), BundleError> {
     }
 }
 
-/// The bundle files the model refers to: underlay images and meshes.
 /// A mesh's path in the bundle, when it lives there.
 fn in_bundle(asset: Option<&AssetRef>) -> Option<&str> {
     match asset {
@@ -178,25 +186,39 @@ fn in_bundle(asset: Option<&AssetRef>) -> Option<&str> {
     }
 }
 
+/// The bundle files the model refers to: underlay images and meshes (objects', doors' and windows', roof
+/// windows').
 fn referenced_files(project: &Project) -> Vec<&str> {
-    project
-        .levels()
-        .flat_map(|level| {
-            let objects = level
-                .objects
-                .iter()
-                .filter_map(move |object| in_bundle(object.asset.as_ref()));
-            let fillings = level
-                .openings
-                .iter()
-                .filter_map(move |opening| in_bundle(opening.filling.asset.as_ref()));
-            let images = level
-                .underlays
-                .iter()
-                .map(|underlay| underlay.image.as_str());
-            objects.chain(fillings).chain(images)
-        })
+    let textures = project
+        .materials
+        .iter()
+        .filter_map(|material| material.texture.as_ref())
+        .map(|texture| texture.image.as_str());
+    textures
+        .chain(project.levels().flat_map(level_files))
         .collect()
+}
+
+/// The bundle files a level refers to: its underlays' pictures and its meshes.
+fn level_files(level: &crate::model::Level) -> impl Iterator<Item = &str> {
+    let objects = level
+        .objects
+        .iter()
+        .filter_map(|object| in_bundle(object.asset.as_ref()));
+    let fillings = level
+        .openings
+        .iter()
+        .filter_map(|opening| in_bundle(opening.filling.asset.as_ref()));
+    let roof_windows = level
+        .roofs
+        .iter()
+        .flat_map(|roof| &roof.windows)
+        .filter_map(|window| in_bundle(window.asset.as_ref()));
+    let images = level
+        .underlays
+        .iter()
+        .map(|underlay| underlay.image.as_str());
+    objects.chain(fillings).chain(roof_windows).chain(images)
 }
 
 #[cfg(test)]
@@ -254,6 +276,51 @@ mod tests {
     }
 
     #[test]
+    fn a_roof_window_s_mesh_must_be_there() {
+        let mut bundle = sample_bundle();
+        let roof = bundle
+            .project
+            .storeys
+            .iter_mut()
+            .find_map(|storey| storey.level.roofs.first_mut())
+            .expect("the sample's roof");
+        roof.windows.push(crate::model::RoofWindow {
+            id: crate::Id::from_u128(0x5c1),
+            name: String::new(),
+            outline: vec![glam::DVec3::ZERO, glam::DVec3::X, glam::DVec3::Y],
+            asset: Some(crate::model::AssetRef::Bundle(
+                "meshes/skylight.glb".to_owned(),
+            )),
+        });
+        assert!(
+            matches!(bundle.write(), Err(BundleError::MissingFile(path)) if path == "meshes/skylight.glb")
+        );
+    }
+
+    #[test]
+    fn a_material_s_texture_must_be_there() {
+        let mut bundle = sample_bundle();
+        bundle.project.materials[0].texture = Some(crate::model::MaterialTexture {
+            image: "textures/bricks.png".to_owned(),
+            tint: crate::model::Colour::linear([1.0; 4]),
+            size: glam::DVec2::new(0.5, 0.25),
+            transform: crate::model::MaterialTexture::IDENTITY,
+            cut_out: false,
+        });
+        assert!(
+            matches!(bundle.write(), Err(BundleError::MissingFile(path)) if path == "textures/bricks.png")
+        );
+        bundle
+            .files
+            .insert("textures/bricks.png".to_owned(), b"bricks".to_vec());
+        let read = Bundle::read(&bundle.write().unwrap()).unwrap();
+        assert_eq!(
+            read.project.materials[0].texture,
+            bundle.project.materials[0].texture
+        );
+    }
+
+    #[test]
     fn files_stay_in_their_directories() {
         let mut bundle = sample_bundle();
         bundle
@@ -263,6 +330,19 @@ mod tests {
         let mut bundle = sample_bundle();
         bundle.files.insert("notes.txt".to_owned(), Vec::new());
         assert!(matches!(bundle.write(), Err(BundleError::BadPath(_))));
+    }
+
+    #[test]
+    fn an_older_schema_is_refused_and_says_so() {
+        let bytes = sample_bundle().write().unwrap();
+        let text = String::from_utf8_lossy(&unzip_model(&bytes)).replace(
+            &format!("\"version\": {SCHEMA_VERSION}"),
+            &format!("\"version\": {}", SCHEMA_VERSION - 1),
+        );
+        let older = rezip_model(&bytes, text.as_bytes());
+        let error = Bundle::read(&older).unwrap_err();
+        assert!(matches!(error, BundleError::OlderVersion(v) if v == SCHEMA_VERSION - 1));
+        assert!(error.to_string().contains("import its LH3D project again"));
     }
 
     #[test]

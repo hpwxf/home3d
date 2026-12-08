@@ -1,0 +1,324 @@
+//! LH3D's materials (journal/D-005, R4, R6): the HLMS datablocks of `Materials/scripts/*.mat_json`, each a GUID and a
+//! physically based description, read into the model's materials: a name, a colour, the datablock's diffuse times
+//! its texture's mean colour, its opacity below 1 for glass; and its texture, the picture copied into the bundle.
+
+use std::collections::BTreeMap;
+
+use h3d_core::Id;
+use h3d_core::model::{Colour, Material, MaterialTexture};
+
+use crate::Lh3dFile;
+
+/// Where LH3D keeps a project's materials and their textures.
+const SCRIPTS: &str = "Materials/scripts/";
+const TEXTURES: &str = "Materials/textures/";
+
+/// A texture's mean colour from about this many of its pixels, on a grid over it: enough for a mean. The picture
+/// is decoded whole all the same.
+const SAMPLES: u32 = 65_536;
+
+/// Every datablock of the file's material scripts, as materials, sorted by identifier; their pictures, by their path
+/// in the bundle (`textures/…`); and what could not be read, for the report.
+pub(crate) fn read(file: &Lh3dFile) -> (Vec<Material>, BTreeMap<String, Vec<u8>>, Vec<String>) {
+    let textures: BTreeMap<String, &str> = file
+        .paths()
+        .filter(|path| path.starts_with(TEXTURES))
+        .map(|path| (path[TEXTURES.len()..].to_lowercase(), path))
+        .collect();
+    let mut materials = BTreeMap::new();
+    let mut notes = Vec::new();
+    let mut means = BTreeMap::new();
+    let mut pictures = BTreeMap::new();
+    for path in file
+        .paths()
+        .filter(|path| path.starts_with(SCRIPTS) && path.ends_with(".mat_json"))
+    {
+        let Some(json) = file
+            .file(path)
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+        else {
+            notes.push(format!("{path}: not a material script read"));
+            continue;
+        };
+        let Some(blocks) = json.get("pbs").and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        for (guid, block) in blocks {
+            let Ok(id) = guid.parse::<Id>() else {
+                notes.push(format!("{path}: a datablock named `{guid}`, not a GUID"));
+                continue;
+            };
+            let texture = block
+                .pointer("/diffuse/texture")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_lowercase);
+            let picture = texture.and_then(|texture| {
+                let Some(found) = textures.get(&texture) else {
+                    notes.push(format!(
+                        "material {id}: its texture {texture} is not in the file; its diffuse alone"
+                    ));
+                    return None;
+                };
+                let mean = *means
+                    .entry(*found)
+                    .or_insert_with(|| file.file(found).and_then(mean_colour));
+                let Some(mean) = mean else {
+                    notes.push(format!(
+                        "material {id}: its texture {found} does not decode; its diffuse alone"
+                    ));
+                    return None;
+                };
+                let path = format!("textures/{}", &found[TEXTURES.len()..]);
+                if let Some(bytes) = file.file(found) {
+                    pictures
+                        .entry(path.clone())
+                        .or_insert_with(|| bytes.to_vec());
+                }
+                Some((path, mean))
+            });
+            let picture = picture.as_ref().map(|(path, mean)| (path.as_str(), *mean));
+            materials.insert(id, datablock(id, block, picture));
+        }
+    }
+    (materials.into_values().collect(), pictures, notes)
+}
+
+/// A datablock as a material: its colour the diffuse value times its picture's mean colour (linear), and its opacity
+/// the transparency's value when the datablock is see-through; its texture `picture` (its path in the bundle and its
+/// mean), tinted by the diffuse value, one copy covering LH3D's tile size (a square metre when it gives none).
+pub(crate) fn datablock(
+    id: Id,
+    block: &serde_json::Value,
+    picture: Option<(&str, [f32; 3])>,
+) -> Material {
+    let channel = |pointer: &str, default: f64| {
+        block
+            .pointer(pointer)
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(default)
+    };
+    let mean = picture.map_or([1.0; 3], |(_, mean)| mean);
+    let diffuse: [f32; 3] = std::array::from_fn(|i| {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a colour channel, within f32"
+        )]
+        let diffuse = channel(&format!("/diffuse/value/{i}"), 1.0) as f32;
+        diffuse.clamp(0.0, 1.0)
+    });
+    let rgb: [f32; 3] = std::array::from_fn(|i| (diffuse[i] * mean[i]).clamp(0.0, 1.0));
+    let see_through = matches!(
+        block
+            .pointer("/transparency/mode")
+            .and_then(serde_json::Value::as_str),
+        Some("Transparent" | "Fade")
+    );
+    #[expect(clippy::cast_possible_truncation, reason = "an opacity, within f32")]
+    let alpha = if see_through {
+        channel("/transparency/value", 1.0).clamp(0.0, 1.0) as f32
+    } else {
+        1.0
+    };
+    let name = block
+        .get("li3d_names")
+        .and_then(serde_json::Value::as_str)
+        .map_or_else(String::new, |name| name.trim_matches('"').to_owned());
+    let size = glam::DVec2::new(
+        channel("/li3d_tilesize/0", 1.0),
+        channel("/li3d_tilesize/1", channel("/li3d_tilesize/0", 1.0)),
+    );
+    Material {
+        id,
+        name,
+        colour: Colour::linear([rgb[0], rgb[1], rgb[2], alpha]),
+        texture: picture.map(|(image, _)| MaterialTexture {
+            image: image.to_owned(),
+            tint: Colour::linear([diffuse[0], diffuse[1], diffuse[2], alpha]),
+            size: if size.is_finite() && size.min_element() > 0.0 {
+                size
+            } else {
+                glam::DVec2::ONE
+            },
+            transform: transform(block),
+            cut_out: block.get("alpha_test").is_some_and(|test| !test.is_null()),
+        }),
+    }
+}
+
+/// LH3D's UV transform of a datablock (`user_values`: rows `"0"` and `"1"`, each `[a, b, _, c]` for
+/// `a·u + b·v + c`), the identity where it gives none or another shape.
+fn transform(block: &serde_json::Value) -> [[f64; 3]; 2] {
+    let row = |name: &str| -> Option<[f64; 3]> {
+        let values: Vec<f64> = block
+            .pointer(&format!("/user_values/{name}"))?
+            .as_array()?
+            .iter()
+            .map(serde_json::Value::as_f64)
+            .collect::<Option<_>>()?;
+        let [a, b, _, c] = values.as_slice() else {
+            return None;
+        };
+        [*a, *b, *c]
+            .iter()
+            .all(|v| v.is_finite())
+            .then_some([*a, *b, *c])
+    };
+    match (row("0"), row("1")) {
+        (Some(u), Some(v)) => [u, v],
+        _ => MaterialTexture::IDENTITY,
+    }
+}
+
+/// A picture's mean colour, linear: its pixels are sRGB-encoded, and light adds up in linear values. `None` when it
+/// does not decode.
+pub(crate) fn mean_colour(bytes: &[u8]) -> Option<[f32; 3]> {
+    let picture = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (width, height) = picture.dimensions();
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels == 0 {
+        return None;
+    }
+    // A grid, so that a striped texture is not read along one of its stripes.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "a stride of a few pixels, from a count well within f64"
+    )]
+    let step = ((pixels as f64 / f64::from(SAMPLES)).sqrt().ceil() as u32).max(1);
+    let decode = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.040_45 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (mut sum, mut count) = ([0.0_f64; 3], 0_u32);
+    for y in (0..height).step_by(step as usize) {
+        for x in (0..width).step_by(step as usize) {
+            let pixel = picture.get_pixel(x, y).0;
+            // A pixel mostly see-through (a grille's, foliage's gaps) is no part of the surface's colour.
+            if pixel[3] < 128 {
+                continue;
+            }
+            for (total, &channel) in sum.iter_mut().zip(&pixel[..3]) {
+                *total += decode(channel);
+            }
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a colour channel, within f32"
+    )]
+    Some(sum.map(|total| (total / f64::from(count)) as f32))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{datablock, mean_colour};
+
+    fn id() -> h3d_core::Id {
+        "{3160ac65-8627-744c-a483-07c3252fedae}"
+            .parse()
+            .expect("a GUID")
+    }
+
+    #[test]
+    fn a_datablock_gives_its_colour_times_its_texture_s() {
+        let block = serde_json::json!({
+            "li3d_names": "\"Brick/Brick 09\"",
+            "transparency": { "value": 1, "mode": "None" },
+            "diffuse": { "value": [0.5, 1.0, 0.25], "texture": "brick/bricks.png" }
+        });
+        let material = datablock(
+            id(),
+            &block,
+            Some(("textures/brick/bricks.png", [0.5, 0.5, 0.8])),
+        );
+        assert_eq!(material.name, "Brick/Brick 09");
+        assert_eq!(material.colour.to_array(), [0.25, 0.5, 0.2, 1.0]);
+        // Without its texture read, the diffuse alone.
+        assert_eq!(
+            datablock(id(), &block, None).colour.to_array(),
+            [0.5, 1.0, 0.25, 1.0]
+        );
+        // A picture's mean in linear values: the sample's grey site plan.
+        let mean = mean_colour(h3d_core::sample::SITE_PLAN_PNG).expect("a PNG");
+        assert!(mean.iter().all(|c| (0.0..=1.0).contains(c)));
+        assert!(mean_colour(b"not a picture").is_none());
+    }
+
+    #[test]
+    fn a_textured_datablock_keeps_its_texture() {
+        let block = serde_json::json!({
+            "li3d_names": "\"Brick/Brick 09\"",
+            "li3d_tilesize": [7.81, 8.99],
+            "diffuse": { "value": [0.5, 1.0, 0.25], "texture": "brick/bricks.png" }
+        });
+        let material = datablock(
+            id(),
+            &block,
+            Some(("textures/brick/Bricks.png", [0.5, 0.5, 0.8])),
+        );
+        // Its overall colour as before; its texture the picture, tinted by the diffuse, its tile LH3D's.
+        assert_eq!(material.colour.to_array(), [0.25, 0.5, 0.2, 1.0]);
+        let texture = material.texture.expect("a texture");
+        assert_eq!(texture.image, "textures/brick/Bricks.png");
+        assert_eq!(texture.tint.to_array(), [0.5, 1.0, 0.25, 1.0]);
+        assert_eq!(texture.size, glam::DVec2::new(7.81, 8.99));
+        // Without a tile size, a square metre; without its picture, no texture.
+        let block = serde_json::json!({ "diffuse": { "value": [1, 1, 1], "texture": "a.png" } });
+        let material = datablock(id(), &block, Some(("textures/a.png", [1.0; 3])));
+        assert_eq!(material.texture.expect("a texture").size, glam::DVec2::ONE);
+        assert_eq!(datablock(id(), &block, None).texture, None);
+    }
+
+    #[test]
+    fn a_texture_keeps_lh3d_s_scale_and_its_cut_out() {
+        // LH3D's wall tiles: a picture of one tile, a 1.524 m tile size scaled by 0.2 about the picture's middle.
+        let tiles = serde_json::json!({
+            "li3d_tilesize": [1.524, 1.524],
+            "li3d_texscale": [0.2, 0.2],
+            "user_values": { "0": [5, 0, 0, -2], "1": [0, 5, 0, -2] },
+            "diffuse": { "value": [1, 1, 1], "texture": "tiles.png" }
+        });
+        let texture = datablock(id(), &tiles, Some(("textures/tiles.png", [1.0; 3])))
+            .texture
+            .expect("a texture");
+        assert_eq!(texture.transform, [[5.0, 0.0, -2.0], [0.0, 5.0, -2.0]]);
+        assert!(!texture.cut_out);
+        // A car's picture, its clear pixels cut out; no transform, the identity.
+        let car = serde_json::json!({
+            "alpha_test": ["greater_equal", 0.5, false],
+            "diffuse": { "value": [1, 1, 1], "texture": "car.png" }
+        });
+        let texture = datablock(id(), &car, Some(("textures/car.png", [1.0; 3])))
+            .texture
+            .expect("a texture");
+        assert_eq!(
+            texture.transform,
+            h3d_core::model::MaterialTexture::IDENTITY
+        );
+        assert!(texture.cut_out);
+    }
+
+    #[test]
+    fn glass_is_see_through() {
+        let glass = serde_json::json!({
+            "li3d_names": "\"Glass/Light_blue\"",
+            "transparency": { "value": 0.3, "mode": "Transparent", "use_alpha_from_textures": false },
+            "diffuse": { "value": [0.47, 0.97, 0.99], "background": [1, 1, 1, 0.3] }
+        });
+        let material = datablock(id(), &glass, None);
+        assert!(material.colour.is_see_through());
+        assert!((material.colour.a - 0.3).abs() < 1e-6);
+        // A datablock whose transparency mode is none is opaque, whatever its value.
+        let opaque = serde_json::json!({ "transparency": { "value": 0.3, "mode": "None" } });
+        assert!(!datablock(id(), &opaque, None).colour.is_see_through());
+    }
+}

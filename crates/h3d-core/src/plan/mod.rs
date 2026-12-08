@@ -11,5 +11,6 @@ mod symbols;
 pub use drawing::{Anchor, Drawing, Item, Layer, Primitive, Size};
 pub use joins::{Footprint, WallEnd, footprints, untangle};
 pub use level::drawing;
+pub(crate) use level::{cut, flush};
 pub use shapes::{Shape, Triangles};
 pub use symbols::Symbols;

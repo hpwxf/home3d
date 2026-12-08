@@ -32,7 +32,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | **0** — foundation (2026-12-07) | ✅ rules and journal, workspace and CI, egui chosen by spike (D-002), app skeleton native and web, Blender asset pipeline (D-004) | [etape-0](docs/plan/avancement/etape-0.md) |
 | **1** — model and import (2026-12-07) | ✅ domain model (D-005) and `.h3d` bundle, LH3D importer and `home3d import`: structure, measurements, underlays, objects with their meshes | [etape-1](docs/plan/avancement/etape-1.md) |
 | **2** — plan view (2026-12-07) | ✅ plan geometry derived in the core (D-007): wall joins as LH3D makes them, door and window symbols, labels, dimensions, underlays; the app opens a `.h3d` or `.lhzd`, draws and selects, 60 fps on the iPad | [etape-2](docs/plan/avancement/etape-2.md) |
-| **3** — 3D view | walls with openings, slabs, roofs, furniture meshes; orbit and walk cameras | — |
+| **3** — 3D view (2026-12-08) | ✅ meshes derived in the core (D-008): walls cut by their openings, slabs, roofs with their windows, panels, LH3D's meshes; materials, glass and textures; orbit and walk cameras, selection in 3D, 60 fps on the iPad | [etape-3](docs/plan/avancement/etape-3.md) |
 | **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | — |
 | **5** — asset library | Blender sources and export scripts, a first catalogue | — |
 | **6** — drawings | plans to scale with dimensions, elevations, sections; PDF, SVG and DXF export | — |
@@ -45,8 +45,10 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 Parallel lines (`AGENTS.md`, "Parallel work"): one row per open line, removed when it lands or is abandoned.
 
-None.
+| Branch | Work | Areas it rewrites | State |
+|---|---|---|---|
+| `step-3` | step 3, the 3D view: lots 3a–3l, closed | `h3d-core` (a 3D module beside `plan/`), `h3d-lh3d` (door, window and roof window meshes, materials, panels), `h3d-app` (`render.rs`, `scene.rs`, `camera.rs`, `settings.rs`, the 3D view, underlays) | done, landing through a pull request; the row goes once it is merged |
 
 ## Pending lots
 
-Step 3 is not opened yet: its plan (`docs/plan/etape-3-*.md`) comes first, from `docs/plan/roadmap.md`.
+Step 4 is not opened yet: its plan (`docs/plan/etape-4-*.md`) comes first, from `docs/plan/roadmap.md`.

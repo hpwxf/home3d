@@ -21,8 +21,9 @@ Skip what the tools already check (formatting, lints, `cargo xtask arch`): `carg
    up, heights relative to the level). Error paths: a library error keeps its cause, a binary adds context.
 3. **The rules no tool checks.**
    * Geometry derived, never stored as the truth (journal/D-003).
-   * The core free of UI in what it means, not only in its dependencies: no pixels, colours or screen sizes in
-     `h3d-core` (journal/D-002).
+   * The core free of UI in what it means, not only in its dependencies: no pixels, screen sizes or palette
+     colours in `h3d-core` (journal/D-002); a material's colour is model data (journal/D-005, R4), the colours a
+     front end gives what has none are its own.
    * Native and web differences asked of `Platform`, not tested (journal/D-002).
    * Doc comments say why; quantities are newtypes; a silenced lint has a true reason.
    * Personal data: nothing of the user's house in fixtures, docs, snapshots or commit messages, beyond what the

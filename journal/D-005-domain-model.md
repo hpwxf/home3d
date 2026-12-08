@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-07 (last revision, [R2](#r2)) |
+| **Date** | 2026-12-08 (last revision, [R7](#r7)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
 
 ## 1. Context
@@ -77,19 +77,34 @@ GUIDs.
   (`Length`, `Angle`); points are `glam::DVec2` / `DVec3`.
 * **Identifiers**: `Id`, 128 bits, written as a UUID; the importer keeps LH3D's GUIDs, so re-importing finds the same
   elements.
+* **Panels** ([R7](#r7)): a level holds flat panels (LH3D's `WallPanel`s: solar panels on a roof's slope), each
+  its outer face (a polygon in space, in the level's frame, counter-clockwise seen from outside), its thickness, set
+  back from that face, and its materials: its face's, and the rest's (its back and its edges). Imported as they are
+  placed, as roof windows are; parametric panels come with step 4.
+* **Materials** ([R4](#r4)): the project holds a table of materials, each an identifier (LH3D's datablock GUID, so
+  a re-import finds the same), a name, a colour (linear RGBA, its alpha the opacity, below 1 for glass), and possibly
+  a texture ([R6](#r6)): a picture of the bundle (`textures/…`), its tint, the size one copy covers on a derived
+  surface, a transform of the coordinates (LH3D's texture scale), and whether its clear pixels cut out. An element
+  names the materials of its surfaces: a wall its left and right faces, its top and its ends; a room its floor; a
+  floor slab its top, its edge and its underside; each imported roof face its own. A mesh's parts carry their colours
+  in their `.glb`, each glTF material named by the model material's identifier, which the core reads back for its
+  texture. A material named and not in the table draws in the front end's palette.
 * **Elements of a level**:
   * `Wall`: start and end points of its axis, thickness centred on the axis, top height at start and end (linear; a
     middle control point off that line is reported by the importer);
   * `Opening`: its wall, its position along the wall (distance from the wall's start to the opening's left edge), its
     outline in the wall's plane (rectangle in the common case), a sill height, and its filling: door, window or none,
-    with an optional asset, its **leaves** (how many, side by side; swinging or sliding) and how they hang: the end of
+    with an optional asset, whose mesh lies in the opening's frame (`x` along the wall from the opening's position,
+    `y` towards the wall's left face, `z` up from the level's floor) so that it moves with the opening
+    ([R3](#r3)), its **leaves** (how many, side by side; swinging or sliding) and how they hang: the end of
     the opening a single leaf's hinges are at (towards the wall's start or its end) and the wall's face they open
     towards (left or right, looking from the wall's start to its end) ([R2](#r2));
   * `Room`: a name and a floor polygon; its area derived;
-  * `SlabOpening`: a polygon cut in the floor above or below (stair voids);
+  * `SlabOpening`: a polygon cut in its storey's floor (stair voids) ([R3](#r3));
   * `Roof`: an outline, a base height, and per side of the outline a kind (`Slope` with its pitch, `Gable`, or
     `Other` keeping LH3D's code), an overhang and a thickness; and, until our roof generator exists, the faces LH3D
-    computed, as an **imported shape**;
+    computed, as an **imported shape**, with its roof windows (their outline in space and their filling's mesh, in
+    the level's frame) ([R5](#r5));
   * `Measurement`: two end points, an offset of the dimension line, and for each end an optional binding (element and
     point index) besides the last position;
   * `Underlay`: an image in the bundle, its rectangle in plan coordinates, its rotation and opacity;
@@ -159,3 +174,51 @@ shows no swing, so windows take a default.
 The user corrects any opening in the app; the corrections are kept once a project can be saved (step 4). The new
 fields are optional in the bundle: an older bundle reads with one swinging leaf and the default, and the schema
 version stays 1.
+
+<a id="r3"></a>
+### R3 — 2026-12-07
+
+Lot 3e: doors and windows get their meshes, as objects do. LH3D places a filling's mesh as a piece of furniture, by
+its own place in the storey; the importer bakes it into the opening's frame instead, so that the mesh follows the
+opening when it is moved (step 4). A mesh shows LH3D's hanging: flipping a leaf in the app (R2) leaves it as it is,
+until our own door and window assets (step 5). A slab opening cuts its own storey's floor, as D-008 settled at 3b;
+the user's project shows some under rooms of the same storey, left to be corrected by hand (step 4).
+
+<a id="r4"></a>
+### R4 — 2026-12-07
+
+Lot 3f: the 3D view is coloured after LH3D's materials. LH3D keeps them as HLMS datablocks named by GUID, which its
+elements name per surface; the model keeps a table of them (name, colour, opacity) and the elements' references, so
+that a re-import or an edit keeps them, and textures can join them (3k). An imported roof face becomes a polygon and
+its material. The bundle's schema goes to 2: reading an older bundle is not a goal (the user's answer, 2026-12-07).
+
+<a id="r5"></a>
+### R5 — 2026-12-08
+
+Lot 3j: roof windows, LH3D's openings in a roof (windows, solar panels, glazed bays on the user's project), were
+skipped by the importer. They belong to the imported roof: each keeps its outline, a polygon in space, and its
+filling's mesh baked in the level's frame, as the roof's faces are kept; the 3D view cuts the roof's faces under
+each and draws its mesh. Our roof generator (later) will make them parametric.
+
+<a id="r6"></a>
+### R6 — 2026-12-08
+
+Lot 3k: a material may have a texture (`MaterialTexture`): a picture of the bundle (`textures/…`, copied from the
+LH3D file's `Materials/textures/`), the tint it is multiplied by (LH3D's diffuse value), and the size one copy of it
+covers on a surface, metres (LH3D's `li3d_tilesize`; a square metre when the file gives none). The material's
+`colour` stays its overall colour, the tint times the picture's mean, for what draws it untextured (the plan, a
+view without its textures). The schema was then left at 2; R7 takes it to 3. After
+review: LH3D's `user_values` (a transform of the coordinates, its texture scale about the picture's middle) and its
+`alpha_test` (cut-outs: cars, leaves) are kept too, the first having drawn LH3D's wall tiles five times too large.
+
+<a id="r7"></a>
+### R7 — 2026-12-08
+
+Lot 3l, the user's remark: the solar panels on the user's roof were missing. LH3D draws them as `WallPanel`s, flat
+panels of an outline and a thickness with a whole rotation, among a roof's products; the importer skipped them. The
+model keeps a level's panels as their outer face in space, a thickness and two materials, the shape LH3D gives
+them, carried into the level's frame as roof windows are (R5). After review: the schema goes to 3, for this lot's
+panels and 3k's textures, which a reader of schema 2 would drop without a word (the field defaulting to none);
+bundles of schema 2 are refused with a request to import their LH3D project again, reading older bundles not being
+a goal. LH3D's per-element `materialTransforms` (a slot's own scale and turn: the solar panels' cells turned 90°)
+are not read yet (roadmap).
