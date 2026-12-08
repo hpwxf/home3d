@@ -6,7 +6,7 @@
 | **Date** | 2026-12-09 (last revision, [R3](#r3)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r and 4u ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-new-editing (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -48,8 +48,10 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
     west side;
   * the same panel, its tools unfolded in a column of their own beside the plan, which fits again in what is left:
     the plan loses that width, and moves each time the mode is turned on or off (4r);
-  * the panel floating over the plan, **its tools unfolding sideways**, their groups side by side: a strip of the
-    plan's top hidden, a few rows high, the plan never moving.
+  * the panel floating over the plan, its tools unfolding sideways, their groups side by side, four rows high: the
+    space under the header wasted (4u);
+  * the same, **its tools in two rows beside the header**, Select's then Add's, more lines only where the plan is
+    narrow, the house fitted clear of it: a strip of the plan's top, the plan never moving.
 * **Saying what to do** ([R1](#r1)): nothing, the tools' names alone; a word beside a control (Merge with… had one);
   **a status bar** along the window's bottom, one line for whatever tool and gesture.
 * **Where the news goes** ([R2](#r2)), a report or a refusal: the side panel, under the project's state, as before,
@@ -83,9 +85,11 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
   deletes no selection, the walk does not step).
 * **The edit mode's panel**, floating over the plan view's top-left ([R1](#r1)): its header, **Edit mode**, its triangle
   pointing the way the tools open, turns the mode on and unfolds the tools to its right, or off and folds them; the
-  panel takes the taps between its tools; the plan never moves for it. The tools in two groups side by side, going
-  under one another where the plan is narrow: **Select**, with Split and Merge with… under it, and **Add**, in two
-  columns (Wall, Door, Window, Opening; Room, Slab opening, Floor). The Edit menu keeps the name Edit.
+  panel takes the taps between its tools. The tools in two rows beside the header: **Select**, Split and Merge with…;
+  under them **Add**, Wall, Door, Window, Opening, Room, Slab opening, Floor; each row going on to more lines, a name
+  never cut, where the plan is narrow, and the header over them where it is narrower than 360 points. The plan, when
+  fitted, keeps the house clear of a band along its top as high as the panel unfolded at that width, folded or not:
+  it never moves for the panel. The Edit menu keeps the name Edit.
 * **The views** ([R3](#r3)), chosen by three icons on the menu bar after Undo and Redo, drawn by hand (a cube, a
   floor plan, both halves), named for accessibility and on hover: the 3D view alone, the plan alone, or both, the 3D
   view first (left, or above in a window higher than wide), a divider between them dragged to share the room, each
@@ -124,7 +128,13 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
   user found implicit: a tool other than Select adds.
 * **A panel floating and opening sideways rather than a column beside the plan** ([R1](#r1)). The user's choice, at 4u,
   having tried the column: the plan keeps its width and does not move when the mode is turned on; opening sideways,
-  the panel is a few rows high, a strip of the plan's top rather than its west side, and the plan pans from under it.
+  the panel is a strip of the plan's top rather than its west side, and the plan pans from under it.
+* **Two rows beside the header rather than groups side by side** ([R1](#r1)). The user's request at 4w: four rows left
+  the space under the header empty; two rows make the panel as low as the tools allow, and lines are cut by measure
+  rather than by egui's wrapping layout, which stretches to the view's height and would take its taps.
+* **The house fitted clear of the panel rather than under it** ([R1](#r1)). Fitted, a house fills the plan up to its
+  top, where the panel floats: its north side would be under the tools. A band kept whether the panel is folded or
+  not, so that the plan never moves when the mode is turned on.
 * **A status bar rather than words beside controls** ([R1](#r1)). One place to look, whatever the tool, which the
   side panel's length or a window over it cannot push out of view; one line, cut short where the window is narrow.
 * **The news in the status bar rather than the side panel** ([R2](#r2)). The user's request: the line the eye goes to
@@ -139,7 +149,7 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
   so two taps go from one menu to another.
 * The level shown needing to change often enough that two taps are too many: a selector of its own would come back.
 * Windows piling up on the iPad's screen: they would become panels or tabs.
-* The tools over a narrow plan (the iPad's split view) hiding too much of it: two columns of tools, or icons.
+* The tools over a narrow plan (the iPad's split view) hiding too much of it: icons rather than names.
 
 ## Revisions
 
@@ -153,10 +163,11 @@ the import's report in windows.
 <a id="r1"></a>
 ### R1 — 2026-12-08
 
-Lots 4r and 4u, at the user's requests: the edit mode a panel whose header unfolds its tools, in two groups (Select,
-with Split and Merge with… under it; Add), floating over the plan and opening sideways (at 4r, a column beside the
-plan, the plan fitted again beside it: the user preferred the panel floating); a status bar along the window's bottom
-saying what to do with the tool chosen.
+Lots 4r, 4u and 4w, at the user's requests: the edit mode a panel whose header unfolds its tools, in two groups
+(Select, Split and Merge with…; Add), floating over the plan and opening sideways in two rows, the house fitted clear
+of it (at 4r, a column beside the plan, the plan fitted again beside it; at 4u, the groups side by side, four rows
+high: the user preferred the panel floating, then compact); a status bar along the window's bottom saying what to do
+with the tool chosen.
 
 <a id="r2"></a>
 ### R2 — 2026-12-08

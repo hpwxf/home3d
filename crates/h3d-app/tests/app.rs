@@ -4296,8 +4296,10 @@ fn the_edit_mode_unfolds_its_tools_in_two_groups() {
     for tool in ["Select", "Split", "Merge with…", "Add", "Wall", "Floor"] {
         assert!(harness.query_by_label(tool).is_none(), "{tool}");
     }
-    // Unfolded, sideways, floating over the plan, which does not move: Select with Split and Merge with… under it,
-    // then Add, its tools in two columns.
+    // Unfolded, sideways, floating over the plan, which does not move, in two rows beside the header: Select, Split
+    // and Merge with…; then Add's tools.
+    harness.set_size(egui::vec2(1600.0, 800.0));
+    harness.run();
     let corner = harness.state().plan_to_screen([0.0, 0.0]).unwrap();
     harness.get_by_label("Edit mode").click();
     harness.run();
@@ -4311,42 +4313,50 @@ fn the_edit_mode_unfolds_its_tools_in_two_groups() {
     );
     assert_eq!(harness.state().plan_to_screen([0.0, 0.0]).unwrap(), corner);
     let rect = |label: &str| harness.get_by_label(label).rect();
-    let below = |upper: &str, lower: &str| rect(lower).top() >= rect(upper).bottom() - 0.5;
-    for pair in [
-        ["Select", "Split"],
-        ["Split", "Merge with…"],
-        ["Add", "Wall"],
-        ["Wall", "Door"],
-        ["Door", "Window"],
-        ["Window", "Opening"],
-        ["Room", "Slab opening"],
-        ["Slab opening", "Floor"],
-    ] {
-        assert!(below(pair[0], pair[1]), "{pair:?}");
-    }
-    assert!(rect("Split").left() > rect("Select").left());
-    assert!(rect("Wall").left() > rect("Add").left());
-    assert!(rect("Add").left() > rect("Merge with…").right());
-    assert!(rect("Room").left() > rect("Window").right());
-    assert!((rect("Room").top() - rect("Wall").top()).abs() < 0.5);
-    assert!(rect("Select").left() > rect("Edit mode").right());
-    assert!((rect("Select").top() - rect("Edit mode").top()).abs() < 4.0);
+    let row = |labels: &[&str]| {
+        for pair in labels.windows(2) {
+            assert!(rect(pair[1]).left() > rect(pair[0]).right(), "{pair:?}");
+            assert!(
+                (rect(pair[1]).top() - rect(pair[0]).top()).abs() < 1.0,
+                "{pair:?}"
+            );
+        }
+    };
+    row(&["Edit mode", "Select", "Split", "Merge with…"]);
+    row(&[
+        "Add",
+        "Wall",
+        "Door",
+        "Window",
+        "Opening",
+        "Room",
+        "Slab opening",
+        "Floor",
+    ]);
+    assert!(rect("Add").top() >= rect("Select").bottom() - 0.5);
+    assert!((rect("Add").left() - rect("Select").left()).abs() < 1.0);
+    // Two rows high: nothing under the header but the second row.
+    assert!(rect("Floor").bottom() - rect("Edit mode").top() < 3.0 * rect("Select").height());
     assert!(chosen_tool(&harness, "Select"));
-    // A low window: the panel over the north wall. A tap between its tools there selects nothing under it.
-    harness.set_size(egui::vec2(1400.0, 600.0));
-    harness.run();
-    let rect = |label: &str| harness.get_by_label(label).rect();
+    // Fitted, the house clear of the panel.
     let north = harness.state().plan_to_screen([5.0, 7.0]).unwrap();
-    let gap = egui::pos2(
-        f32::midpoint(rect("Merge with…").right(), rect("Add").left()),
-        north.y,
-    );
-    assert!(
-        gap.y > rect("Add").top() && gap.y < rect("Opening").bottom(),
-        "{gap:?}"
-    );
-    tap(&mut harness, gap);
-    assert_eq!(harness.state().selected(), None);
+    assert!(north.y > rect("Floor").bottom(), "{north:?}");
+    // Two taps between its tools with the Wall tool draw nothing: the panel takes them.
+    let between = |a: &str, b: &str| {
+        egui::pos2(
+            f32::midpoint(rect(a).right(), rect(b).left()),
+            rect(a).center().y,
+        )
+    };
+    let (first, second) = (between("Split", "Merge with…"), between("Wall", "Door"));
+    harness.get_by_label("Wall").click();
+    harness.run();
+    let walls = ground_walls(&harness).len();
+    tap(&mut harness, first);
+    tap(&mut harness, second);
+    assert_eq!(ground_walls(&harness).len(), walls);
+    harness.get_by_label("Select").click();
+    harness.run();
     harness.set_size(egui::vec2(1280.0, 800.0));
     harness.run();
     let walls = ground_walls(&harness).len();
@@ -4535,17 +4545,54 @@ fn split_stays_greyed_for_a_wall_the_plan_does_not_show() {
 
 #[test]
 fn a_narrow_plan_keeps_the_tools_over_it() {
-    // The views stacked, the plan narrower than the tools' column and the least plan beside it.
+    // The views stacked, the plan 180 points wide, narrower than the iPad's split view: every tool within the plan, its name
+    // on one line, Add's tools on two lines.
     let mut harness = editing_the_sample();
     harness.set_size(egui::vec2(420.0, 900.0));
     harness.run();
-    harness.get_by_label("Wall");
-    // The plan keeps the view's width: the house across most of it.
+    let [_, plan] = harness.state().view_rects();
+    let plan = plan.unwrap();
+    let rect = |label: &str| harness.get_by_label(label).rect();
+    let line = rect("Select").height();
+    for tool in [
+        "Select",
+        "Split",
+        "Merge with…",
+        "Add",
+        "Wall",
+        "Door",
+        "Window",
+        "Opening",
+        "Room",
+        "Slab opening",
+        "Floor",
+    ] {
+        assert!(
+            plan.contains_rect(rect(tool)),
+            "{tool}: {:?} in {plan:?}",
+            rect(tool)
+        );
+        assert!(
+            rect(tool).height() <= line + 0.5,
+            "{tool}: {:?}",
+            rect(tool)
+        );
+    }
+    assert!(rect("Room").top() >= rect("Wall").bottom() - 0.5);
+    assert!(
+        rect("Room").left() >= rect("Wall").left() - 0.5,
+        "{:?} {:?} {:?}",
+        rect("Add"),
+        rect("Wall"),
+        rect("Room")
+    );
+    // The house clear of the panel, the plan its whole width.
     let (west, east) = (
-        harness.state().plan_to_screen([0.0, 0.0]).unwrap(),
-        harness.state().plan_to_screen([9.0, 0.0]).unwrap(),
+        harness.state().plan_to_screen([0.0, 7.0]).unwrap(),
+        harness.state().plan_to_screen([9.0, 7.0]).unwrap(),
     );
     assert!(east.x - west.x > 100.0, "{west:?} {east:?}");
+    assert!(west.y > rect("Floor").bottom(), "{west:?}");
     harness.get_by_label("Edit mode").click();
     harness.run();
     assert!(harness.query_by_label("Wall").is_none(), "folded");

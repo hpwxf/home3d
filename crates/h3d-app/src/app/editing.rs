@@ -254,7 +254,9 @@ impl Movable {
     }
 }
 
-/// `add` laid out left to right in `ui`, as wide and high as what it adds: `ui.horizontal` would take the whole width.
+/// `add` laid out left to right in `ui`, as wide and high as what it adds, aligned to the top: the panel's tap-taking
+/// background is as large as what it holds, and anything in it stretched across the view (a separator in a row runs
+/// down the whole height, a centred row takes it to centre in) would take the plan's taps there.
 fn row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.scope_builder(
         egui::UiBuilder::new().layout(egui::Layout::left_to_right(egui::Align::Min)),
@@ -262,13 +264,100 @@ fn row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     );
 }
 
-/// `add` laid out top down in `ui`, as wide and high as what it adds: `ui.vertical` in a row would take the whole
-/// height.
+/// `add` laid out top down in `ui`, as wide and high as what it adds.
 fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.scope_builder(
         egui::UiBuilder::new().layout(egui::Layout::top_down(egui::Align::Min)),
         add,
     );
+}
+
+/// The names of the tools acting on the selection, in their order.
+const SELECTING: [&str; 3] = ["Select", "Split", "Merge with…"];
+
+/// The tools that add, in their order. The tools to come (furniture) join these, lot by lot.
+const ADDING: [(Tool, &str); 7] = [
+    (Tool::Wall, "Wall"),
+    (Tool::Opening(FillingKind::Door), "Door"),
+    (Tool::Opening(FillingKind::Window), "Window"),
+    (Tool::Opening(FillingKind::None), "Opening"),
+    (Tool::Region(Region::Room), "Room"),
+    (Tool::Region(Region::SlabOpening), "Slab opening"),
+    (Tool::Region(Region::Floor), "Floor"),
+];
+
+/// The gap between the edit mode's header and its tools beside it (points).
+const HEADER_GAP: f32 = 12.0;
+
+/// How far below the plan view's top the edit mode's panel floats, clear of the view's title (points).
+const PANEL_TOP: f32 = 24.0;
+
+/// The width "Add" takes before Add's tools, its spacing with it (points).
+fn add_label(ui: &egui::Ui) -> f32 {
+    text_width(ui, "Add", &egui::TextStyle::Body) + ui.spacing().item_spacing.x
+}
+
+/// The width of the edit mode's header, its triangle with it (points).
+fn header_width(ui: &egui::Ui) -> f32 {
+    text_width(ui, "Edit mode", &egui::TextStyle::Button) + 22.0
+}
+
+/// The band along the top of a plan view `width` points wide that the edit mode's panel takes unfolded, its offset
+/// from the view's top and a gap under it with it (points): the plan is fitted clear of it, folded or not, so that it
+/// never moves for the panel.
+pub(super) fn tools_band(ui: &egui::Ui, width: f32) -> f32 {
+    let inner = width - 2.0 * 8.0 - 2.0 * PANEL_MARGIN;
+    let stacked = inner < BESIDE_HEADER;
+    let room = if stacked {
+        inner
+    } else {
+        inner - header_width(ui) - HEADER_GAP
+    };
+    let adding = ADDING.map(|(_, name)| name);
+    let rows = lines(ui, &SELECTING, room, 0.0).len()
+        + lines(ui, &adding, room, add_label(ui)).len()
+        + usize::from(stacked);
+    #[expect(clippy::cast_precision_loss, reason = "a handful of rows")]
+    let rows = rows as f32;
+    let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+    PANEL_TOP + 2.0 * PANEL_MARGIN + rows * row + 8.0
+}
+
+/// The edit mode's panel's margin, its frame's, either side (points).
+const PANEL_MARGIN: f32 = 8.0;
+
+/// The room under which the edit mode's header goes over its tools rather than beside them (points).
+const BESIDE_HEADER: f32 = 360.0;
+
+/// The width of `text` in `style`, unwrapped (points).
+fn text_width(ui: &egui::Ui, text: &str, style: &egui::TextStyle) -> f32 {
+    ui.painter()
+        .layout_no_wrap(
+            text.to_owned(),
+            style.resolve(ui.style()),
+            Color32::PLACEHOLDER,
+        )
+        .size()
+        .x
+}
+
+/// `names`, as tool buttons, cut into lines `room` points wide at most, the first starting `first` points in: the
+/// ranges of each line. A name wider than the room has a line of its own.
+fn lines(ui: &egui::Ui, names: &[&str], room: f32, first: f32) -> Vec<std::ops::Range<usize>> {
+    let spacing = ui.spacing().item_spacing.x;
+    let padding = 2.0 * ui.spacing().button_padding.x;
+    let mut lines = Vec::new();
+    let (mut start, mut used) = (0, first);
+    for (index, name) in names.iter().enumerate() {
+        let width = text_width(ui, name, &egui::TextStyle::Button) + padding;
+        if index > start && used + width > room {
+            lines.push(start..index);
+            (start, used) = (index, first);
+        }
+        used += width + spacing;
+    }
+    lines.push(start..names.len());
+    lines
 }
 
 /// The handles of an element of `level`, as the edit mode draws them: a wall's ends, a polygon's corners.
@@ -299,7 +388,7 @@ impl App {
             return;
         }
         let area = Rect::from_min_max(
-            rect.min + egui::vec2(8.0, 24.0),
+            rect.min + egui::vec2(8.0, PANEL_TOP),
             rect.max - egui::vec2(8.0, 8.0),
         );
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
@@ -309,13 +398,24 @@ impl App {
             egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
             |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    let inner = area.width() - 2.0 * PANEL_MARGIN;
+                    if inner < BESIDE_HEADER {
+                        // Narrow, the header over the tools, their lines as wide as the plan.
+                        column(ui, |ui| {
+                            self.edit_header(ui);
+                            if self.editing.on {
+                                self.tool_rows(ui, cuttable, inner);
+                            }
+                        });
+                        return;
+                    }
                     row(ui, |ui| {
-                        self.edit_header(ui);
+                        let header = self.edit_header(ui);
                         if self.editing.on {
                             // A separator in a row would run down the whole view, and the panel with it.
-                            ui.add_space(12.0);
-                            // Where the plan is narrow, the groups go under one another.
-                            row(ui, |ui| self.tool_groups(ui, cuttable));
+                            ui.add_space(HEADER_GAP);
+                            let room = inner - header.width() - HEADER_GAP;
+                            column(ui, |ui| self.tool_rows(ui, cuttable, room));
                         }
                     });
                 });
@@ -325,12 +425,13 @@ impl App {
 
     /// The panel's header, "Edit mode", its triangle pointing the way the tools open: right while folded, back left
     /// while unfolded. A tap turns the mode on or off.
-    fn edit_header(&mut self, ui: &mut egui::Ui) {
+    fn edit_header(&mut self, ui: &mut egui::Ui) -> Rect {
         let on = self.editing.on;
         let galley = ui.painter().layout_no_wrap(
             "Edit mode".to_owned(),
             egui::TextStyle::Button.resolve(ui.style()),
-            ui.visuals().text_color(),
+            // Coloured as the header is hovered, pressed or focused, when painted.
+            Color32::PLACEHOLDER,
         );
         let size = egui::vec2(
             galley.size().x + 22.0,
@@ -367,53 +468,50 @@ impl App {
             self.end_gesture(ui.ctx());
             self.editing.forget_gesture();
         }
+        rect
     }
 
-    /// The edit mode's tools, side by side: Select, with Split and Merge with… under it, greyed until the selection is
-    /// one they act on; then Add, its tools in two columns.
-    fn tool_groups(&mut self, ui: &mut egui::Ui, cuttable: Option<Cuttable>) {
-        column(ui, |ui| {
-            self.tool_button(ui, Tool::Select, "Select", true);
-            ui.indent("on the selection", |ui| {
-                self.tool_button(ui, Tool::Split, "Split", cuttable.is_some())
-                    .on_disabled_hover_text("Select a wall or a room first");
-                self.tool_button(
-                    ui,
-                    Tool::Merge,
-                    "Merge with…",
-                    cuttable == Some(Cuttable::Room),
-                )
-                .on_disabled_hover_text("Select a room first");
-            });
-        });
-        column(ui, |ui| {
-            ui.label("Add");
-            ui.indent("adding", |ui| {
-                row(ui, |ui| {
-                    // The tools to come (furniture) join these, lot by lot.
-                    let columns: [&[(Tool, &str)]; 2] = [
-                        &[
-                            (Tool::Wall, "Wall"),
-                            (Tool::Opening(FillingKind::Door), "Door"),
-                            (Tool::Opening(FillingKind::Window), "Window"),
-                            (Tool::Opening(FillingKind::None), "Opening"),
-                        ],
-                        &[
-                            (Tool::Region(Region::Room), "Room"),
-                            (Tool::Region(Region::SlabOpening), "Slab opening"),
-                            (Tool::Region(Region::Floor), "Floor"),
-                        ],
-                    ];
-                    for tools in columns {
-                        column(ui, |ui| {
-                            for &(tool, name) in tools {
-                                self.tool_button(ui, tool, name, true);
-                            }
-                        });
+    /// The edit mode's tools: Select, then Split and Merge with…, greyed until the selection is one they act on; under
+    /// them, Add's. Each group fills lines `room` points wide at most, a name never cut.
+    fn tool_rows(&mut self, ui: &mut egui::Ui, cuttable: Option<Cuttable>, room: f32) {
+        let selecting = [
+            (Tool::Select, "Select", true),
+            (Tool::Split, "Split", cuttable.is_some()),
+            (Tool::Merge, "Merge with…", cuttable == Some(Cuttable::Room)),
+        ];
+        for line in lines(ui, &SELECTING, room, 0.0) {
+            row(ui, |ui| {
+                for &(tool, name, enabled) in &selecting[line] {
+                    let response = self.tool_button(ui, tool, name, enabled);
+                    match tool {
+                        Tool::Split => {
+                            response.on_disabled_hover_text("Select a wall or a room first");
+                        }
+                        Tool::Merge => {
+                            response.on_disabled_hover_text("Select a room first");
+                        }
+                        _ => {}
                     }
-                });
+                }
             });
-        });
+        }
+        let label = add_label(ui);
+        for (index, line) in lines(ui, &ADDING.map(|(_, name)| name), room, label)
+            .into_iter()
+            .enumerate()
+        {
+            row(ui, |ui| {
+                // Add's name before the first line; the next ones under the first's tools.
+                if index == 0 {
+                    ui.add(egui::Label::new("Add").extend());
+                } else {
+                    ui.add_space(label);
+                }
+                for &(tool, name) in &ADDING[line] {
+                    self.tool_button(ui, tool, name, true);
+                }
+            });
+        }
     }
 
     /// A tool's button: chosen when tapped, if `enabled`.
@@ -426,7 +524,9 @@ impl App {
     ) -> egui::Response {
         let response = ui.add_enabled(
             enabled,
-            egui::Button::selectable(self.editing.tool == tool, name),
+            // A name kept whole: wrapped, a narrow panel would spell it letter by letter.
+            egui::Button::selectable(self.editing.tool == tool, name)
+                .wrap_mode(egui::TextWrapMode::Extend),
         );
         if response.clicked() {
             self.editing.tool = tool;

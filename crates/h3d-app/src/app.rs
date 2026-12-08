@@ -1108,7 +1108,13 @@ impl App {
         {
             self.plan = Some(match bounds {
                 Some((low, high)) => {
-                    PlanView::fitting(low.as_vec2(), high.as_vec2(), to_glam(size))
+                    // Clear of the edit mode's panel, folded or not: the plan never moves for it.
+                    PlanView::fitting_below(
+                        low.as_vec2(),
+                        high.as_vec2(),
+                        to_glam(size),
+                        editing::tools_band(ui, size.x),
+                    )
                 }
                 None => PlanView::new(HOME, rect.width()),
             });
