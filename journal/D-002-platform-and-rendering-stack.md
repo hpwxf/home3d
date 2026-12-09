@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-002 |
-| **Date** | 2026-12-08 (last revision, [R4](#r4)) |
+| **Date** | 2026-12-09 (last revision, [R5](#r5)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R4](#r4)) |
+| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R4](#r4)); saving on demand, saved dates and managing the projects kept, outside a step ([R5](#r5)) |
 | **Relations** | D-003 (the model the stack renders and the bundle it stores); `make_sound` journal/D-007 (egui chosen there too); `pdf-shrinker` journal/D-018 (the same core in the browser, on GitHub Pages) |
 
 ## 1. Context
@@ -22,7 +22,8 @@ Saving arrives at step 4 ([R4](#r4)). Until the repository is public, the iPad r
 over plain HTTP on the local network: the page is not a secure context, and the Origin Private File System and
 `navigator.storage` (its quota, its persistence) need one. A project's bundle is a few megabytes (the user's: 3.6 MB
 of meshes and pictures); its model a few dozen kilobytes (87 KB). The user asked the iPad to save by itself after
-every edit, with an export to Files by hand.
+every edit, with an export to Files by hand; then, using it, to save only on demand, autosave a choice, each
+project kept with the date it was saved, and several removed or one renamed at once ([R5](#r5)).
 
 ## 2. Options considered
 
@@ -48,6 +49,11 @@ every edit, with an export to Files by hand.
 * the Origin Private File System: files, but only in a secure context;
 * **`IndexedDB`**: a database of values, bytes included, in any context;
 * `localStorage`: strings, a few megabytes in all.
+
+**When a browser keeps a project** ([R5](#r5)):
+
+* after every edit, as files would never be;
+* **on demand** (Save), and after every edit only when the user turns autosave on, a setting kept across sessions.
 
 **What is written after an edit** ([R4](#r4)):
 
@@ -86,11 +92,19 @@ every edit, with an export to Files by hand.
 * **Storage on the tablet**: the browser's own storage, with import and export of the bundle (D-003); no server, no
   wrapped build for now ([R1](#r1)). As built ([R4](#r4)):
   * projects kept in `IndexedDB`, each under a name of its own (an import never overwrites a project kept): its
-    bundle, written when it is imported or its files change, and its model, written after every edit, the user's
-    choice, both in one transaction; each request answered with the ticket of the project it is about; a keeping
-    failed said, tried again by the next edit or Keep again, and asked about before another project opens; a list
-    in the app to open them again, or remove one, asked first; Export downloads the bundle, which Safari puts in
-    Files; Open imports one;
+    bundle, written when it is first kept or its files change, and its model, written at each keeping, both in one
+    transaction with the date and time of the keeping; each request answered with the ticket of the project it is
+    about; a keeping failed said, tried again by Save again or, with autosave, the next edit, and asked about
+    before another project opens;
+  * a project is kept when the user asks (Save), or after every edit when autosave is on
+    ([R5](#r5)): autosave a setting, off by default; changes not kept are changes that
+    would be lost, asked about before another project opens (save first, export first, or go on without), and the
+    page asks before its tab closes or reloads (`beforeunload`, through the `Platform` trait), which Safari on the
+    iPad may not show;
+  * a list in the app to open them again, each with the date it was last saved; a window to manage them, several
+    removed at once, asked first, or one renamed, a name taken refused; the name a project is kept under is its
+    name, its heading and its export's, the project open following its renaming;
+    Export downloads the bundle, which Safari puts in Files; Open imports one;
   * on the desktop, projects are files: Save writes the bundle again where it was read or last saved, whole or not
     at all (written beside it, then renamed), Save as asks where, its name ending in `.h3d`, and changes not saved
     are asked about before they are lost (another project opened, the window's close button), save first then go
@@ -123,7 +137,19 @@ every edit, with an export to Files by hand.
   that serves the iPad until the repository is public, a page has no secure context, and Safari gives it no private
   file system; `IndexedDB` holds bytes in any context. Rather than `localStorage`: a few megabytes of strings would
   not hold a bundle.
-* **The model after each edit rather than the whole bundle** ([R4](#r4)). The model is a few
+* **Keeping on demand, autosave a choice, rather than after every edit** ([R5](#r5)). The
+  user, editing the house, wants to try things and keep only what they decide, as with a file; a keeping after
+  every edit wrote over the version they would have gone back to. Autosave stays for those who prefer it.
+* **The date kept by the store, in a store of its own, rather than in the model or the bundle**
+  ([R5](#r5)). It is the browser's record, not the project's: an exported bundle does not
+  carry it, and projects kept before it read as they were, without a date.
+* **The name kept under as the project's name rather than two names** ([R5](#r5)). A
+  project renamed in the list would otherwise show and export its old name. The name is read from the list when the
+  project opens, so a renaming writes nothing else: a model not saved is not saved by it.
+* **The page asking before it closes rather than nothing** ([R5](#r5)). With autosave off,
+  a tab closed or reloaded would lose the changes without a word: the browser tells the app nothing, so the page's
+  own `beforeunload` asks, while changes would be lost.
+* **The model at each keeping rather than the whole bundle** ([R4](#r4)). The model is a few
   dozen kilobytes, written in milliseconds; zipping megabytes of meshes again after each edit would stall the iPad's
   one thread for nothing, the files being the same.
 * **eframe's storage for the settings rather than the projects' database** ([R4](#r4)). It
@@ -201,3 +227,13 @@ takes 1 MB and refuses 6 MB (`QuotaExceededError`); `IndexedDB` writes and reads
 70, 339 and 1150 ms, read in 7, 32 and 187 ms. A project kept there was still in the list, as corrected, after
 Safari was closed and opened again (the user's check of lot 4c). How long Safari keeps it without a visit is not
 measured.
+
+<a id="r5"></a>
+### R5 — 2026-12-09
+
+Outside a step, at the user's request: a browser keeps a project on demand (File > Save), after every edit only when
+autosave is on (a setting, off by default, in File > In this browser); changes not kept are asked about before they
+are lost. Each keeping records its date and time, in a third object store (`saved`), the database's version 2;
+projects kept before read without a date. File > In this browser > Manage… removes several projects at once, asked
+first, and renames one, refusing a name taken; the name kept under is the project's name. The page asks before its
+tab closes or reloads while changes would be lost.
