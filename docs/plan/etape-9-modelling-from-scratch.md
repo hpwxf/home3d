@@ -39,6 +39,10 @@ repository (`projects/reproductions/`), to compare with the same exercise at the
     without a message (not reproduced);
   * the Elements window cannot be resized nor a category deleted at once; the storey's floor slab is neither listed
     nor selectable; walls hide the underlay under them in the edit mode.
+* **Asked by the user since the step opened** (2026-12-09): a storey whose floor lies at several heights (a split
+  level: rooms each one riser above or below a central landing), which neither the model
+  nor the plan held, what stands in a room following its floor; underlays of several levels brought to one scale and
+  one place, the storey below seen through while placing one.
 * **Assets beyond step 5's catalogue**: a carport with a curved glazed roof, a pergola with a tiled roof, a garden
   table, a roof window; a sectional garage door, a kind of leaf the kits lack.
 
@@ -47,7 +51,11 @@ repository (`projects/reproductions/`), to compare with the same exercise at the
 * The model (D-005) already holds most of what is missing in the UI: a storey's name, elevation and height; an
   underlay's image, centre, size, rotation and opacity; a roof's outline and sides (`RoofSide`: kind, overhang,
   thickness) beside LH3D's faces; a room's name; measurements; materials per element (walls' faces, slabs, rooms'
-  floors). What it lacks: a roof's own material (only LH3D's faces carry one), stairs, free text.
+  floors). What it lacks: a roof's own material (only LH3D's faces carry one), stairs, free text, a room's floor
+  above or below its storey's (`Room` has a name, an outline and a material; `Storey` one elevation and at most one
+  floor slab).
+* The edit mode already paints the storey below's walls (`paint_storey_below` in `app.rs`, D-009 R13, a View >
+  Layers toggle); not its underlays, and not outside the edit mode.
 * `snap.rs` steps a direction by `ANGLE_STEP` (15°), returns the `Target` it took (a point or a line of an element),
   and slides an opening along its wall's free stretches (`free_spans`, `within_free_span`); it does not tell an axis
   from a face from a corner, has no forced constraint, never shrinks an opening.
@@ -67,6 +75,9 @@ follow the code every line would otherwise rewrite:
 * the bundle's schema and the core's public enums many lines extend (`Element`, the drawing's `Layer`, `Surface` in
   `solid/mod.rs`): their new fields and variants reserved once, by 9h; `Edit`'s variants (each with its arm in
   `apply`) and the edit mode's `Tool` stay with the lot that gives them a behaviour, merged by the second to land;
+* `solid/slab.rs`: rewritten by 9m (the stair's opening in the slab above), 9u (the floor slab selectable) and 9x
+  (the slab under a raised or lowered room), landing in that order, the later paying the merge; the storey below's
+  painting in `app.rs`: by 9j (its underlays) and 9u (walls see-through), likewise;
 * `plan/level.rs` and `solid/mod.rs` (where a level's drawing and solids are assembled), `app.rs` and `app/menus.rs`:
   a few lines each per line (a match arm, a call, a menu entry), merged by the line that lands second;
 * `assets/MANIFEST`: written again by `cargo xtask assets` on the rebased tip;
@@ -77,8 +88,8 @@ follow the code every line would otherwise rewrite:
 |---|---|---|
 | 0 | 9a, 9b, 9c, 9d: the core only, signatures kept, none of step 5's code (9a's D-005 revision merged with step 5's at the rebase) | at once, from `master` |
 | 1 | 9e → 9f → 9g → 9h, one after the other; G1 beside them, G2 after 9h | step 5 and 9a to 9d landed |
-| 2 | 9i to 9o: six at once at most (9j waits for 9i, 9l for G2) | 9h landed |
-| 3 | 9p to 9u | as wave 2 frees agents |
+| 2 | 9i to 9o: six at once at most (9j waits for 9i, 9l for G2); 9x if an agent is free | 9h landed |
+| 3 | 9p to 9u, 9x | as wave 2 frees agents |
 | 4 | 9v, 9w | the rest landed |
 
 At most about four lines build at once on one machine (each workspace has its own `target/`, which costs CPU and
@@ -97,9 +108,9 @@ disk); more lines at once run on other machines (`AGENTS.md`, "Parallel work").
 | **9e** | **split for the lines**, no behaviour changed: `app/editing.rs` into a module per tool, `edit.rs` into `edit/` by family of edits, `tests/app.rs` by area | step 5 | every test passes unchanged, moved only; the diff moves code without changing it (the review checks it with `git diff --color-moved=dimmed-zebra`) |
 | **9f** | **a stable side panel**: a header of fixed height, each tool's and element's fields in fixed places whatever the count of leaves; every option shown in a narrow panel (the reserves from 4u's and 4w's reviews below) | 9e | UI tests: `the_wall_tool_s_fields_stay_put_after_a_save`, `an_opening_s_fields_stay_put_from_one_leaf_to_two`, `the_sliding_option_shows_in_a_narrow_panel`, `the_edit_mode_s_tools_stay_reachable_in_a_plan_80_points_wide` (the plan alone, and beside a side panel that folds) |
 | **9g** | **the selection a set**: shift or command tap, a rectangle in the plan, several in the Elements list; Delete and the bin on all of them as one edit; `Element` covering roofs, measurements and underlays | 9e | core test `several_elements_removed_as_one_edit_undone_at_once`; UI tests `a_shift_tap_adds_to_the_selection`, `a_rectangle_selects_what_it_holds` |
-| **9h** | **the next schema** (after step 5's): `Stair` (straight, L or U: its flights, width and risers, standing on its storey and reaching the next; its slab opening derived, not stored, D-003) and `Text` (a point, a string, a size, a turn) whole; a roof side's material; a filling's kind of leaf (sectional); a panel layout's parameters on a roof's side (for 9t); the new variants of `Element`, `Layer` and `Surface`, each unused one under `#[expect(dead_code, reason = …)]` until its lot; a synthetic bundle of the schema committed; D-005 and D-003 revised; the glossary's stair, flight, riser and free text | 9g | core test `the_current_schema_s_bundle_holds_every_field` (`every_field()` holding a stair, a text, a side's material, a sectional leaf and a panel layout); the new `schema-N.h3d` read by the existing `every_schema_s_bundle_still_opens` |
+| **9h** | **the next schema** (after step 5's): `Stair` (straight, L or U: its flights, width and risers, standing on its storey and reaching the next; its slab opening derived, not stored, D-003) and `Text` (a point, a string, a size, a turn) whole; a roof side's material; a filling's kind of leaf (sectional); a panel layout's parameters on a roof's side (for 9t); a room's floor offset, up or down from its storey's floor (for 9x), with D-005's rule that an object's, an opening's and a stair's heights are measured from the floor of the room they stand in (an opening: the lower of the floors on its two sides); a `Surface` for a riser, shared by 9m's stairs and 9x; the new variants of `Element`, `Layer` and `Surface`, each unused one under `#[expect(dead_code, reason = …)]` until its lot; a synthetic bundle of the schema committed; D-005 and D-003 revised; the glossary's stair, flight, riser, step (of a stair: *marche*, beside step as a stage of the plan), free text and split level, and its room corrected (a room's floor lies over the storey's floor slab, it has none of its own) | 9g | core test `the_current_schema_s_bundle_holds_every_field` (`every_field()` holding a stair, a text, a side's material, a sectional leaf, a panel layout and a room's floor offset); the new `schema-N.h3d` read by the existing `every_schema_s_bundle_still_opens` |
 | **9i** | **project and storeys**: File > New (the site and one storey, after the question before changes are lost, `app/saving.rs`); a Storeys window: add, remove, rename, elevation and height, the storeys above moved up or down; the history snapshotting the whole project for these edits (D-009 revised); the plan's framing kept per level, and Reset views fitting the underlays when the level draws nothing else (`app.rs`, `plan/drawing.rs`'s bounds) | 9h | core tests: `a_storey_added_then_undone_leaves_the_project_as_it_was`, `raising_a_storey_moves_the_ones_above`; UI tests `file_new_asks_before_losing_changes`, `an_empty_storey_keeps_the_plan_where_it_was` |
-| **9j** | **underlays**: an image picked through the platform's file picker, stored in the bundle's `images/`; placed by two points and the distance between them, turned, its opacity, its level | 9h, 9i | core test `two_points_and_a_distance_scale_an_underlay`; UI test `an_imported_image_becomes_the_level_s_underlay`; on the iPad, recorded |
+| **9j** | **underlays**: an image picked through the platform's file picker, stored in the bundle's `images/`; placed by two points and the distance between them, or by two of its points matched to two points already placed (a wall's corners, a point of the storey below's underlay), which sets its scale, turn and place at once (two coincident points refused); the storey below's underlays seen through beside its walls (already painted in the edit mode), while placing one; turned, its opacity, its level | 9h, 9i | core tests `two_points_and_a_distance_scale_an_underlay`, `two_matched_points_place_an_underlay`; UI tests `an_imported_image_becomes_the_level_s_underlay`, `the_storey_below_shows_through_while_placing_an_underlay`; on the iPad, recorded |
 | **9k** | **materials**: a picker of the project's materials, a picture imported as a new material's texture; set on a wall's face, a slab, a room's floor, a roof's side, a wall's top | 9h | core test `a_material_set_on_a_wall_face_is_undone_alone`; UI test `the_picker_sets_the_selected_face`; by eye in 3D, recorded |
 | **9l** | **the roof tool**: a roof drawn from a storey's walls or rooms, each side set (kind, slope, overhang); roof windows placed on a slope | 9a, 9h, G2 | core test `a_roof_from_four_walls_has_their_outline_and_overhang`; UI test `the_roof_tool_draws_a_gable_roof_on_a_storey`; the user's roof by eye against LH3D, recorded |
 | **9m** | **stairs**: straight, L and U; their slab opening in the storey above derived from them (9h); drawn in plan, built in 3D | 9h | core tests `a_straight_stair_s_risers_share_its_height`, `a_stair_opens_the_slab_above`; UI test `the_stair_tool_places_a_straight_stair` |
@@ -113,6 +124,7 @@ disk); more lines at once run on other machines (`AGENTS.md`, "Parallel work").
 | **9u** | **Elements and the view**: the Elements window resized, a category deleted at once; the storey's floor slab listed and selectable; walls drawn see-through in the edit mode, as a setting | 9g | UI tests: `the_floor_slab_is_listed`, `a_category_is_deleted_at_once`, `walls_see_through_in_the_edit_mode` |
 | **9v** | **the reproduction again**: the user's project from a new project in the web build (underlays imported and placed, storeys made, roofs, materials, our assets), against LH3D, the report's grid filled in its new column | the rest | the report written beside the first one, outside the repository; what it still finds routed to the roadmap |
 | **9w** | **on the iPad**: the step's tools by touch, frame times with roofs and stairs | 9v | the user's check, recorded in the progress file |
+| **9x** | **split levels**: a room's floor raised or lowered within its storey by 9h's offset, its floor following; the floor slab's top under it following, its underside staying (a room lowered deeper than the slab refused; a storey without a slab moving only the room's floor); what stands in the room following its floor (9h's rule: objects, openings' sills, stairs); a riser along every edge of a room that is not on a wall's face where the floor beside it (another room's, or the bare slab's) lies at another height, typically in a doorway, drawn in plan (`Layer::Rooms`) and built in 3D (9h's riser `Surface`); one riser per edge, several steps within a storey (a half storey) and partial floors joined by stairs left to a design with the user (roadmap, open questions); the offset typed in the room's panel; a room's floor height read from LH3D's file if it holds one (`docs/lh3d-format.md`), else said in the progress file; D-005 (by 9h), D-007 (the riser in plan), D-008 (the slab and the riser in 3D) and D-009 (the offset edit and its consequences) revised | 9h | core tests `a_room_raised_one_riser_lifts_its_floor_and_slab`, `a_riser_lies_where_floors_of_two_heights_meet_off_the_walls`, `a_sofa_in_a_raised_room_stands_on_its_floor`, `a_room_s_floor_offset_is_undone_alone`; UI test `a_room_s_floor_offset_typed_is_one_edit`; the user's split level by eye in 3D, recorded |
 
 Each lot starts from the tests named in its row, run once failing, and is reviewed by a fresh context before it
 closes (`docs/plan/review.md`). The test names are the lot's first guess; a lot may rename them, saying so in the
@@ -121,7 +133,7 @@ progress file.
 ## Landing
 
 Step 5 first. Then 9d, 9b, 9c, 9a (9a rebased over step 5); 9e, 9f, 9g, 9h, with G1 when ready and G2 after 9h; 9i, 9n, 9o,
-9j, 9k, 9m, 9l; 9p, 9q, 9r, 9s, 9t, 9u; 9v, 9w. Each line rebases onto `master` and replays `cargo xtask ci` before
+9j, 9k, 9m, 9l; 9p, 9q, 9r, 9s, 9t, 9u, 9x; 9v, 9w. Each line rebases onto `master` and replays `cargo xtask ci` before
 landing; ADR identifiers stay provisional until `cargo xtask adr land`.
 
 ## Reserves treated here
