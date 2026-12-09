@@ -62,7 +62,12 @@ translation always gives the same word. A new term goes here when an entry first
 | slab opening | trémie | a hole in a floor (a stair void) |
 | pitch | pente | a roof side's angle with the horizontal |
 | gable | pignon | a roof side that stays vertical |
-| imported shape | forme importée | geometry kept from LH3D until our own code generates it; read-only (D-005) |
+| hip, hip roof | arêtier, toit en croupe | the edge rising from a corner where two sloped sides meet; a roof sloped on every side (D-008) |
+| shed roof | toit à un pan, appentis | a roof of one sloped side, the others gables (D-008) |
+| ridge | faîtage | the top edge where two sloped sides meet, level (D-008) |
+| valley | noue | the edge falling to an inner corner where two sloped sides meet (D-008) |
+| eaves | égout (de toit) | the lower edge of a sloped side, past the walls by its overhang (D-008) |
+| imported shape | forme importée | geometry kept from LH3D, drawn instead of what our own code generates until its element is edited; read-only (D-005) |
 | footprint | emprise (d'un mur) | a wall's polygon in plan, after its joins (D-007) |
 | join, node | raccord, nœud | where walls meet: L, T, X or Y; corners derived from geometry (D-007) |
 | glazing | vitrage | the glass of a window, drawn in plan as a double line (French drawing) |
@@ -92,8 +97,11 @@ translation always gives the same word. A new term goes here when an entry first
 | menu bar, settings window | barre de menus, fenêtre des réglages | the menus over the views (File, Edit, View, Level); the modal window holding what holds across projects (D-010) |
 | hidden (element) | masqué (élément) | marked by the user to be drawn in no 3D view, and greyed or not drawn in the plan as set (D-005) |
 | cut, merge; the Split tool | couper, fusionner ; l'outil Split | the wall selected cut in two where tapped, the room selected cut along a line from edge to edge (the Split tool); a room touching the one selected merged into it, or a wall in line with the one selected, end to end (Merge with…), D-009 |
+| gap, leak (of a region) | brèche, fuite (d'une région) | where the walls around a tap leave the region open: the narrowest crossing that would close it (D-009) |
 | handle | poignée | a part of the selection a drag moves or turns: a wall's end, a polygon's corner, an object's turning handle (D-009) |
 | snapping, reach | magnétisme, portée | a point drawn or dragged put on a nearby target (an end, a face, a step of angle or length); how far it looks (D-009) |
+| forced direction, square | direction imposée, d'équerre | a direction the front end asks of a point drawn from another, before every target: square to the wall drawn before or to the plan's axes, or along an angle typed (D-009) |
+| free stretch | portion libre | a stretch of a wall where an opening goes through its whole thickness, between the faces of the walls joined to it; less its other openings, where a new one is fitted, shrunk where narrower (D-009) |
 | keep (a project), export | conserver, exporter | a browser holding a project itself, when the user saves it, or after every edit with autosave on; the bundle written as a file the user takes elsewhere, a download into Files on the iPad (D-002) |
 | autosave, saved date, manage (the projects kept) | sauvegarde automatique, date de sauvegarde, gérer | autosave: the browser keeping a project after every edit, a setting off by default; the saved date: when it was last kept, the browser's record, not the project's; Manage: the window removing several projects kept or renaming one (D-002) |
 | cleanup (of walls) | nettoyage (des murs) | an edit putting imported walls right: ends joined, duplicates merged, walls nearly in line aligned, stubs removed (D-009) |

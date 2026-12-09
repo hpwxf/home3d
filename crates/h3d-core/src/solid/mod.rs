@@ -37,7 +37,7 @@ pub enum Surface {
     Slab,
     /// A room's floor, the surface walked on, over its storey's slab.
     Floor,
-    /// A roof's faces, seen from both sides.
+    /// A roof's faces: an imported roof's seen from both sides, a generated roof's closing its slab.
     Roof,
     /// A mesh's part: an object's, a door's or a window's, or the box standing in for an object's mesh.
     Mesh,

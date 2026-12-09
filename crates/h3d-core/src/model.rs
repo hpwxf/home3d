@@ -612,8 +612,8 @@ pub struct Roof {
     pub base: Length,
     /// One per edge of the outline, in the same order.
     pub sides: Vec<RoofSide>,
-    /// The faces LH3D computed, kept until our roof generator exists (journal/D-005): an imported shape, read-only,
-    /// dropped the first time the roof is edited.
+    /// The faces LH3D computed (journal/D-005): an imported shape, read-only, drawn instead of the faces generated
+    /// from the outline and sides while the roof keeps them, dropped the first time it is edited.
     pub imported_faces: Vec<RoofFace>,
     /// Its windows (journal/D-005, R5), part of the imported shape.
     #[serde(default)]
