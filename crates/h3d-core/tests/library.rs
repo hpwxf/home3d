@@ -31,8 +31,12 @@ fn the_repository_s_assets_form_a_library() {
         assert!(asset.picture.is_some(), "{}: no picture", asset.name);
         assert!(!asset.category.is_empty(), "{}: in no category", asset.name);
     }
-    let door = library.get("door").expect("the door");
-    assert_eq!(door.category, ["openings"]);
-    assert_eq!(door.metadata.kind, AssetKind::Kit);
-    assert_eq!(door.metadata.label, "Door");
+    for (kit, label) in [("door-kit", "Door"), ("window-kit", "Window")] {
+        let asset = library.get(kit).unwrap_or_else(|| panic!("{kit}"));
+        assert_eq!(asset.category, ["openings"]);
+        assert_eq!(asset.metadata.kind, AssetKind::Kit);
+        assert_eq!(asset.metadata.label, label);
+        let sizes = asset.metadata.kit.expect("a kit's sizes");
+        assert!(sizes.frame.in_metres() > 0.0, "{kit}: its frame's width");
+    }
 }

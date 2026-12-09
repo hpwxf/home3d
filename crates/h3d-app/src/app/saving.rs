@@ -295,7 +295,8 @@ impl App {
     /// (natively a dialog, in a browser a download).
     pub(super) fn save(&mut self, again: bool, ctx: &egui::Context) {
         let Some(opened) = &self.opened else { return };
-        match opened.bundle.write() {
+        // What no element names is left out of a file, kept in memory for an undo (journal/D-new-asset-library).
+        match opened.bundle.write_pruned() {
             Ok(bytes) => {
                 let place = opened.place.as_ref().filter(|_| again);
                 self.platform

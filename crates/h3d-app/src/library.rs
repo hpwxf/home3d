@@ -11,12 +11,20 @@ pub const BUDGET: usize = 1 << 20;
 /// The embedded assets, as their paths in the repository's library (`assets/`) and their bytes.
 const EMBEDDED: &[(&str, &[u8])] = &[
     (
-        "openings/door.glb",
-        include_bytes!("../../../assets/openings/door.glb"),
+        "openings/door-kit.glb",
+        include_bytes!("../../../assets/openings/door-kit.glb"),
     ),
     (
-        "openings/door.png",
-        include_bytes!("../../../assets/openings/door.png"),
+        "openings/door-kit.png",
+        include_bytes!("../../../assets/openings/door-kit.png"),
+    ),
+    (
+        "openings/window-kit.glb",
+        include_bytes!("../../../assets/openings/window-kit.glb"),
+    ),
+    (
+        "openings/window-kit.png",
+        include_bytes!("../../../assets/openings/window-kit.png"),
     ),
 ];
 
@@ -60,6 +68,11 @@ mod tests {
             assert!(asset.picture.is_some(), "{}: no picture", asset.name);
         }
         // What new doors are built from (journal/D-new-asset-library) is always there.
-        assert!(embedded().get("door").is_some());
+        for kit in ["door-kit", "window-kit"] {
+            let asset = embedded()
+                .get(kit)
+                .unwrap_or_else(|| panic!("{kit} embedded"));
+            assert!(asset.metadata.kit.is_some(), "{kit} is a kit");
+        }
     }
 }

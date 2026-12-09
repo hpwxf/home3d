@@ -70,6 +70,9 @@ translation always gives the same word. A new term goes here when an entry first
 | sliding (leaf) | coulissant | a leaf that slides along the wall rather than swing |
 | jamb | tableau, jambage | the side of an opening, where a leaf hangs or closes |
 | leaf | vantail | the moving part of a door or window |
+| sash | ouvrant | a window's leaf: a frame of a narrow profile holding its glass |
+| profile (of a sash) | profilé | a sash's or frame's member, its width seen from the front, kept when a kit stretches |
+| rail | rail | the track a sliding leaf runs on |
 | pole of inaccessibility | pôle d'inaccessibilité | the point inside a polygon farthest from its outline, where a room's label goes |
 | layer (of a drawing) | couche | a family of primitives shown or hidden together: walls, rooms, dimensions… (not an underlay, « calque ») |
 | reference object | objet de référence | an object placed to size a space (the car in the garage) |

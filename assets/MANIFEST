@@ -1,3 +1,4 @@
 # Written by `cargo xtask assets` (journal/D-004); checked by its test. Do not edit.
 # <asset> <hash of its sources and of _lib> <Blender that exported it>
-door fnv1a64:1b51d69fd76a70fa blender-5.3.0
+door-kit fnv1a64:e719a0490f24d3b0 blender-5.3.0
+window-kit fnv1a64:7e0d6a9b54b53ee7 blender-5.3.0

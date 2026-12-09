@@ -145,13 +145,17 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
 * **A project carries what it uses and is not embedded.** Placing an asset that is not embedded copies its export
   into the bundle, as `library/<name>.glb` (a folder the bundle accepts from then on); the element names it
   `AssetRef::Library(name)`. The copy is the app's doing, outside the edit (D-009): undoing the placement leaves it,
-  and a save drops any `library/` file no element names.
+  and a file saved or exported leaves out any `library/` or `meshes/` file no element names; the browser's keeping
+  holds every file, an undo there naming one again.
 * **Doors and windows are assembled by the core** (`solid`) from a kit, one per kind (`door-kit`, `window-kit`,
   embedded): the nodes of one export, each node's role the prefix of its name before its first `_` or `.` (`jamb`,
-  `head`, `sill`, `leaf`, `sash`, `glass`, `handle`, `rail`, `mullion`), the rest of the name free. Frames are
-  stretched to the opening's outline, leaves and sashes share its width (one to three), a swinging leaf's handle is
-  placed on its latch side at its height, sliding sashes sit on two rails and overlap; the hinges' end and the face
-  it opens to mirror the assembly.
+  `head`, `sill`, `rail`, `leaf`, `sash`, `glass`, `handle`), a part under an unnamed node taking its nearest named
+  ancestor's, the rest of the name free. Frames are stretched to the opening's outline, their width and the sill's
+  height kept; leaves and sashes share its width (one to three), their profile kept; a handle keeps its size on its
+  leaf's latch side, at its height above a door leaf's foot, at a sash's middle; sliding sashes overlap by their
+  profile (plain leaves by the frame's width), each on its own track within the frame's depth, their handles on
+  their outer edges, the rails drawn then only; the hinges' end and the face it opens to mirror the assembly. Mullions
+  wait for a kit that needs them.
   * A door or window **with no asset** is built from the kit of its kind: the kit is implied, never named in a
     bundle, so that one placed under schema 5 gets it too, and a later kit replaces it.
   * An imported door or window keeps LH3D's mesh, **mirrored in its opening's frame** when its hinges or its side
@@ -160,8 +164,8 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
     hanging, nothing is mirrored, and the selection's panel lets the user say that the mesh shows the hanging set;
     flips then mirror it.
   * An imported door or window **switches to our kit**, its asset dropped, when its count of leaves or sliding
-    changes; its LH3D mesh stays in the bundle while an undo may want it, and a save drops it once no element names
-    it.
+    changes; its LH3D mesh stays in the bundle while an undo may want it, and a file saved or exported leaves it out
+    once no element names it.
 * **An object stands by its bounds' bottom centre** at its position, as its box does; the export's origin is
   ignored. A library mesh is **scaled onto its object's box**, per axis, from its own bounds; a placed asset's box is
   its mesh's bounds. An LH3D mesh, baked at its size by the importer, is not scaled.

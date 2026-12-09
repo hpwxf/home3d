@@ -57,4 +57,4 @@ before steps 6 to 8. Pending: every lot; 9a to 9d may start at once from `master
 
 Plan: [etape-5-asset-library.md](docs/plan/etape-5-asset-library.md), on the branch `step-5`. Done: 5a (the asset
 library's ADR, D-new-asset-library), 5b (the library drawn), 5c (LH3D's
-meshes mirrored for their hanging). Pending: 5d to 5j.
+meshes mirrored for their hanging), 5d (our doors and windows). Pending: 5e to 5j.

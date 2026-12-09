@@ -3370,7 +3370,10 @@ fn a_tap_on_a_wall_places_a_window() {
     let window = level.openings.last().unwrap();
     assert_eq!(window.wall, level.walls[2].id);
     assert_eq!(window.filling.kind, h3d_core::model::FillingKind::Window);
-    assert_eq!(window.filling.asset, None, "no mesh until the catalogue");
+    assert_eq!(
+        window.filling.asset, None,
+        "no mesh named: built from our kit"
+    );
     let extent = window.extent().unwrap();
     assert!((extent.start.in_metres() - 4.4).abs() < 1e-4, "{extent:?}");
     assert_eq!(harness.state().selected(), Some(window.id));
@@ -3476,6 +3479,126 @@ fn the_hanging_an_imported_mesh_shows_is_said_in_its_panel() {
     harness.run();
     let door = ground_opening(&harness, sample_door()).unwrap();
     assert_eq!(door.filling.mesh_hanging, None);
+}
+
+#[test]
+fn a_placed_door_has_its_mesh() {
+    // Built from the embedded door kit (journal/D-new-asset-library): no mesh named, a mesh drawn.
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Door").click();
+    harness.run();
+    tap_model(&mut harness, [5.7, 5.0]);
+    let project = harness.state().project().unwrap().clone();
+    let door = project.storeys[0].level.openings.last().unwrap();
+    assert_eq!(door.filling.kind, h3d_core::model::FillingKind::Door);
+    assert_eq!(door.filling.asset, None);
+    let solids = h3d_core::solid::project(
+        &project,
+        &std::collections::BTreeMap::new(),
+        h3d_app::library::embedded(),
+    );
+    assert!(solids[1].of(door.id).count() > 0, "the door drawn in 3D");
+}
+
+#[test]
+fn changing_the_leaves_of_an_imported_window_builds_ours() {
+    // An imported window's mesh shows one leaf: two leaves are ours to build, its mesh dropped
+    // (journal/D-new-asset-library); undone, it comes back.
+    let mut bundle = h3d_core::sample::bundle();
+    let window = bundle.project.storeys[0]
+        .level
+        .openings
+        .iter_mut()
+        .find(|opening| opening.id == sample_window())
+        .unwrap();
+    let mesh = h3d_core::model::AssetRef::Bundle("meshes/window.glb".to_owned());
+    window.filling.asset = Some(mesh.clone());
+    window.filling.mesh_hanging = Some(window.filling.leaf);
+    bundle
+        .files
+        .insert("meshes/window.glb".to_owned(), b"glTF".to_vec());
+    let picked = PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.state_mut().select(Some(sample_window()));
+    harness.run();
+    harness.get_by_label("2 leaves").click();
+    harness.run();
+    let window = ground_opening(&harness, sample_window()).unwrap();
+    assert_eq!(window.filling.leaves, 2);
+    assert_eq!(window.filling.asset, None, "ours to build");
+    assert_eq!(window.filling.mesh_hanging, None);
+    assert_eq!(window.filling.fitted, None);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    let window = ground_opening(&harness, sample_window()).unwrap();
+    assert_eq!(window.filling.asset, Some(mesh));
+}
+
+#[test]
+fn a_project_kept_in_the_browser_opens_after_its_mesh_comes_back() {
+    // An imported window made ours drops its mesh from the model, and an undo names it again: the browser's keeping
+    // must still hold it, or the project no longer opens there (journal/D-new-asset-library).
+    let mut bundle = h3d_core::sample::bundle();
+    let window = bundle.project.storeys[0]
+        .level
+        .openings
+        .iter_mut()
+        .find(|opening| opening.id == sample_window())
+        .unwrap();
+    let mesh = h3d_core::model::AssetRef::Bundle("meshes/window.glb".to_owned());
+    window.filling.asset = Some(mesh.clone());
+    bundle
+        .files
+        .insert("meshes/window.glb".to_owned(), b"glTF".to_vec());
+    let picked = PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let disk = Disk::browser();
+    let mut first = harness_on(Capabilities::default(), Some(picked), disk.clone());
+    open_menu(&mut first, "File");
+    first.get_by_label("Open…").click();
+    first.run();
+    open_menu(&mut first, "File");
+    first.get_by_label("Save").click();
+    first.run();
+    // Opened again from the browser's list in another session, its files not yet kept by this one.
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("In this browser").click();
+    harness.run();
+    harness
+        .query_all_by_label("Sample house")
+        .last()
+        .unwrap()
+        .click();
+    harness.run();
+    harness.state_mut().select(Some(sample_window()));
+    harness.run();
+    harness.get_by_label("2 leaves").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    harness.get_by_label("Undo").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    let kept = disk.kept("Sample house");
+    let window = kept.project.storeys[0]
+        .level
+        .openings
+        .iter()
+        .find(|opening| opening.id == sample_window())
+        .unwrap();
+    assert_eq!(window.filling.asset, Some(mesh));
 }
 
 #[test]

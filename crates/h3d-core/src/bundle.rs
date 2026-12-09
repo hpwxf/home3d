@@ -85,12 +85,40 @@ pub enum BundleError {
 }
 
 impl Bundle {
-    /// The bundle as zip bytes.
+    /// The bundle as zip bytes, every file it holds: what a browser keeps, an undo there naming again a mesh an edit
+    /// dropped (journal/D-002, D-new-asset-library).
     ///
     /// # Errors
     /// A file outside `images/`, `library/`, `meshes/` and `textures/`, or a file the model refers to and the bundle
     /// lacks.
     pub fn write(&self) -> Result<Vec<u8>, BundleError> {
+        self.zipped(|_| true)
+    }
+
+    /// The bundle as zip bytes for a file the user saves or exports: a mesh (`meshes/`) or a copy of one of our
+    /// assets (`library/`) that no element names is left out, one an undo might have wanted while the project was
+    /// open (journal/D-new-asset-library).
+    ///
+    /// # Errors
+    /// As [`Bundle::write`].
+    pub fn write_pruned(&self) -> Result<Vec<u8>, BundleError> {
+        let named: std::collections::BTreeSet<&str> =
+            referenced_files(&self.project).into_iter().collect();
+        let copies: std::collections::BTreeSet<String> = self
+            .project
+            .levels()
+            .flat_map(library_names)
+            .map(|name| format!("library/{name}.glb"))
+            .collect();
+        self.zipped(|path| {
+            !(path.starts_with("meshes/") || path.starts_with("library/"))
+                || named.contains(path)
+                || copies.contains(path)
+        })
+    }
+
+    /// The bundle as zip bytes, its files those `kept` keeps.
+    fn zipped(&self, kept: impl Fn(&str) -> bool) -> Result<Vec<u8>, BundleError> {
         self.check_files()?;
         let json = self.model_json()?;
 
@@ -101,7 +129,7 @@ impl Bundle {
         zip.start_file(MODEL, fixed.compression_method(CompressionMethod::Deflated))?;
         zip.write_all(&json)?;
         // Images and meshes are compressed already: stored as they are.
-        for (path, bytes) in &self.files {
+        for (path, bytes) in self.files.iter().filter(|(path, _)| kept(path)) {
             zip.start_file(
                 path.as_str(),
                 fixed.compression_method(CompressionMethod::Stored),
@@ -213,6 +241,35 @@ fn in_bundle(asset: Option<&AssetRef>) -> Option<&str> {
     }
 }
 
+/// The names of our assets a level's elements name (journal/D-new-asset-library), whose copies a bundle may carry.
+fn library_names(level: &crate::model::Level) -> impl Iterator<Item = &str> {
+    level
+        .objects
+        .iter()
+        .filter_map(|object| named(object.asset.as_ref()))
+        .chain(
+            level
+                .openings
+                .iter()
+                .filter_map(|opening| named(opening.filling.asset.as_ref())),
+        )
+        .chain(
+            level
+                .roofs
+                .iter()
+                .flat_map(|roof| &roof.windows)
+                .filter_map(|window| named(window.asset.as_ref())),
+        )
+}
+
+/// The name of our asset `asset` names, if it names one.
+fn named(asset: Option<&AssetRef>) -> Option<&str> {
+    match asset {
+        Some(AssetRef::Library(name)) => Some(name.as_str()),
+        _ => None,
+    }
+}
+
 /// The bundle files the model refers to: underlay images and meshes (objects', doors' and windows', roof
 /// windows').
 fn referenced_files(project: &Project) -> Vec<&str> {
@@ -295,8 +352,19 @@ mod tests {
 
     #[test]
     fn a_bundle_carries_copies_of_library_assets() {
-        // A copy of one of our assets not embedded in the app (journal/D-new-asset-library), named or not.
+        // A copy of one of our assets not embedded in the app, which an object names (journal/D-new-asset-library).
         let mut bundle = sample_bundle();
+        bundle.project.storeys[0]
+            .level
+            .objects
+            .push(crate::model::Object {
+                id: crate::id::Id::from_u128(9999),
+                name: "Stool".to_owned(),
+                asset: Some(crate::model::AssetRef::Library("stool".to_owned())),
+                position: glam::DVec3::new(2.0, 2.0, 0.0),
+                rotation: crate::units::Angle::degrees(0.0),
+                size: glam::DVec3::splat(0.4),
+            });
         bundle
             .files
             .insert("library/stool.glb".to_owned(), b"glTF".to_vec());
@@ -304,6 +372,23 @@ mod tests {
         assert_eq!(
             read.files.get("library/stool.glb").map(Vec::as_slice),
             Some(&b"glTF"[..])
+        );
+    }
+
+    #[test]
+    fn a_save_drops_meshes_no_element_names() {
+        // A door switched to our kit leaves its LH3D mesh, an undone placement its asset's copy: kept while the
+        // project is open, an undo may want them; not saved (journal/D-new-asset-library).
+        let mut bundle = sample_bundle();
+        for orphan in ["meshes/old-door.glb", "library/stool.glb"] {
+            bundle.files.insert(orphan.to_owned(), b"glTF".to_vec());
+        }
+        let read = Bundle::read(&bundle.write_pruned().unwrap()).unwrap();
+        assert!(!read.files.contains_key("meshes/old-door.glb"));
+        assert!(!read.files.contains_key("library/stool.glb"));
+        assert!(
+            read.files.contains_key("images/site-plan.png"),
+            "pictures are kept"
         );
     }
 

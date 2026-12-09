@@ -3,6 +3,7 @@
 //! top; a storey's floor slab is its outline less its slab openings, extruded down by its thickness.
 
 mod glb;
+mod kit;
 mod mesh;
 mod meshes;
 mod panel;

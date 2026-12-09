@@ -584,9 +584,13 @@ mod tests {
 
     #[test]
     fn see_through_parts_are_drawn_apart() {
+        // The sample without our kits, whose windows are glazed: nothing of it is glass.
         let bundle = h3d_core::sample::bundle();
-        let mut solids =
-            h3d_core::solid::project(&bundle.project, &bundle.files, crate::library::embedded());
+        let mut solids = h3d_core::solid::project(
+            &bundle.project,
+            &bundle.files,
+            &h3d_core::library::Library::default(),
+        );
         let opaque = super::LevelMesh::of(&solids[1], &super::Layers::new(), &BTreeMap::new());
         assert!(
             opaque.see_through.is_empty(),
@@ -605,6 +609,11 @@ mod tests {
         assert_eq!(packed.triangles(), opaque.triangles());
         let glass = packed.vertices[packed.see_through[0] as usize];
         assert_eq!(glass.colour[3], 77);
+        // With our kits, the sample's windows are glazed: their glass seen through.
+        let glazed =
+            h3d_core::solid::project(&bundle.project, &bundle.files, crate::library::embedded());
+        let packed = super::LevelMesh::of(&glazed[1], &super::Layers::new(), &BTreeMap::new());
+        assert!(!packed.see_through.is_empty(), "the windows' glass");
     }
 
     #[test]
@@ -630,7 +639,7 @@ mod tests {
         assert_eq!(scene.selection(wall, &[0]).triangles(), 0);
         assert_eq!(
             scene
-                .selection(h3d_core::Id::from_u128(7), &[0, 1, 2])
+                .selection(h3d_core::Id::from_u128(999_999), &[0, 1, 2])
                 .triangles(),
             0
         );

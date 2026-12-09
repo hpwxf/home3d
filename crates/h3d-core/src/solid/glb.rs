@@ -11,6 +11,8 @@ pub(crate) struct Piece {
     pub(crate) colour: Option<crate::model::Colour>,
     /// The model's material the piece's glTF material names (its name an identifier), if any.
     pub(crate) material: Option<crate::id::Id>,
+    /// The name of the node it hangs from: a kit's part's role (journal/D-new-asset-library).
+    pub(crate) node: Option<String>,
 }
 
 /// The pieces of a `.glb`, every node of its default scene (or its first) carried by its transform; `None` when the
@@ -30,17 +32,23 @@ pub(crate) fn read(bytes: &[u8]) -> Option<Vec<Piece>> {
         0.0, 0.0, 0.0, 1.0,
     ]);
     let mut pieces = Vec::new();
-    let mut stack: Vec<(gltf::Node<'_>, DMat4)> =
-        scene.nodes().map(|node| (node, to_z_up)).collect();
+    // Each node with its transform and the name of the nearest named node from it up: a part under an unnamed
+    // child (Blender's parenting) keeps its parent's role.
+    let mut stack: Vec<(gltf::Node<'_>, DMat4, Option<String>)> =
+        scene.nodes().map(|node| (node, to_z_up, None)).collect();
     // A node met twice (a file listing a node among its own descendants) is read once: a cycle would never end.
     let mut seen = std::collections::HashSet::new();
-    while let Some((node, parent)) = stack.pop() {
+    while let Some((node, parent, named)) = stack.pop() {
         if !seen.insert(node.index()) {
             continue;
         }
         let local = Mat4::from_cols_array_2d(&node.transform().matrix()).as_dmat4();
         let transform = parent * local;
-        stack.extend(node.children().map(|child| (child, transform)));
+        let named = node.name().map(str::to_owned).or(named);
+        stack.extend(
+            node.children()
+                .map(|child| (child, transform, named.clone())),
+        );
         let Some(mesh) = node.mesh() else {
             continue;
         };
@@ -113,6 +121,7 @@ pub(crate) fn read(bytes: &[u8]) -> Option<Vec<Piece>> {
                 },
                 colour,
                 material: material.name().and_then(|name| name.parse().ok()),
+                node: named.clone(),
             });
         }
     }

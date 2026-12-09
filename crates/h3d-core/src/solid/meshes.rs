@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use glam::{DVec2, DVec3};
 
 use crate::library::Library;
-use crate::model::{AssetRef, Level, Opening};
+use crate::model::{AssetRef, FillingKind, Level, Opening};
 use crate::plan::Shape;
 use crate::units::Length;
 
@@ -56,10 +56,28 @@ pub(super) fn meshes(
         }
     }
     for opening in &level.openings {
-        let (Some(wall), Some(pieces)) = (
-            level.wall(opening.wall),
-            pieces(bundled(opening.filling.asset.as_ref()), files, library),
-        ) else {
+        let Some(wall) = level.wall(opening.wall) else {
+            continue;
+        };
+        // A door or window with no mesh, or naming a kit, is assembled from it (journal/D-new-asset-library),
+        // already in its frame and hanging.
+        if let Some(pieces) = from_kit(opening, library) {
+            let (along, across) = (wall.direction(), wall.direction().perp());
+            let origin = (wall.start + along * opening.position.in_metres()).extend(floor);
+            parts.extend(pieces.into_iter().map(|piece| Part {
+                element: Some(opening.id),
+                surface: Surface::Mesh,
+                colour: piece.colour,
+                material: piece.material,
+                mesh: moved(
+                    piece.mesh,
+                    |p| origin + (along * p.x + across * p.y).extend(p.z),
+                    |n| (along * n.x + across * n.y).extend(n.z),
+                ),
+            }));
+            continue;
+        }
+        let Some(pieces) = pieces(bundled(opening.filling.asset.as_ref()), files, library) else {
             continue;
         };
         // The opening's frame (journal/D-005, R3): `x` along the wall from the opening's position, `y` towards its
@@ -172,10 +190,31 @@ fn pieces(
     (!pieces.is_empty()).then_some(pieces)
 }
 
-/// The asset if it is a bundle's mesh: a door, window or roof window naming one of ours is built from its kit, not
-/// drawn as the export is (journal/D-new-asset-library), which lot 5d brings; until then it draws its hole only.
+/// The asset if it is a bundle's mesh: a door, window or roof window naming one of ours draws its hole only, never
+/// the export as an object's (journal/D-new-asset-library); a door or window naming none is built from our kit.
 fn bundled(asset: Option<&AssetRef>) -> Option<&AssetRef> {
     asset.filter(|asset| matches!(asset, AssetRef::Bundle(_)))
+}
+
+/// The kit a door or window is built from, by its kind, when it names no mesh (journal/D-new-asset-library).
+pub(crate) const DOOR_KIT: &str = "door-kit";
+/// The window's kit.
+pub(crate) const WINDOW_KIT: &str = "window-kit";
+
+/// The parts of `opening`'s kit assembled for it, in its frame: the kit of its kind when it names no mesh, kits being
+/// implied, never named; `None` for an empty opening, one naming a mesh, or a kit `library` lacks.
+fn from_kit(opening: &Opening, library: &Library) -> Option<Vec<super::glb::Piece>> {
+    let filling = &opening.filling;
+    let name = match (&filling.asset, filling.kind) {
+        (None, FillingKind::Door) => DOOR_KIT,
+        (None, FillingKind::Window) => WINDOW_KIT,
+        _ => return None,
+    };
+    let asset = library.get(name)?;
+    let sizes = asset.metadata.kit?;
+    let kit = super::glb::read(&asset.export)?;
+    let pieces = super::kit::assemble(&kit, sizes, opening);
+    (!pieces.is_empty()).then_some(pieces)
 }
 
 /// Where a bundle keeps its copies of our assets (journal/D-new-asset-library).
@@ -311,6 +350,17 @@ mod tests {
             ..Level::default()
         };
         solid::level(&level, Length::ZERO, None, &files, &[], &Library::default()).parts
+    }
+
+    #[test]
+    fn a_part_under_an_unnamed_child_keeps_its_parent_s_role() {
+        let pieces = crate::solid::glb::read(&glb(
+            r#"[{"name":"handle_lever","children":[1]},{"mesh":0}]"#,
+            "",
+            "",
+        ))
+        .expect("reads");
+        assert_eq!(pieces[0].node.as_deref(), Some("handle_lever"));
     }
 
     #[test]
@@ -471,9 +521,9 @@ mod tests {
     }
 
     #[test]
-    fn a_door_naming_one_of_our_assets_draws_no_mesh_until_its_kit() {
-        // A door naming the library's door, drawn as an export in its opening's frame, would stand shifted and
-        // unstretched: its kit is assembled at 5d; until then, its hole only.
+    fn a_door_naming_an_asset_that_is_no_kit_draws_its_hole() {
+        // An object's export drawn in a door's frame would stand shifted and unstretched: only a kit builds a door
+        // (journal/D-new-asset-library).
         let wall = Wall {
             id: Id::from_u128(1),
             start: DVec2::ZERO,

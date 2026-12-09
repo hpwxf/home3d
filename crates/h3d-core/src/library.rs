@@ -47,6 +47,18 @@ pub struct Metadata {
     pub symbol: PlanSymbol,
     /// The names it had before, which still lead to it.
     pub aliases: Vec<String>,
+    /// For a kit, the widths its parts keep whatever the opening's size.
+    pub kit: Option<KitSizes>,
+}
+
+/// The widths a door's or window's kit keeps when the core assembles it for an opening (journal/D-new-asset-library):
+/// its frame's and its leaves' or sashes' profiles stay as modelled, what lies between them stretches.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KitSizes {
+    /// The frame's width, seen from the front: its jambs' and its head's.
+    pub frame: Length,
+    /// A sash's profile, seen from the front; zero for a plain leaf, stretched whole. Sliding sashes overlap by it.
+    pub profile: Length,
 }
 
 /// What an asset is.
@@ -256,6 +268,10 @@ struct Described {
     symbol: String,
     /// Former names, separated by commas: Blender's custom properties hold no list of strings.
     aliases: String,
+    /// A kit's frame width, metres.
+    frame: f64,
+    /// A kit's sashes' profile, metres.
+    profile: f64,
 }
 
 /// Why an export's description did not read, before its path is known.
@@ -291,12 +307,17 @@ fn metadata(bytes: &[u8], name: &str) -> Result<Metadata, Unread> {
         }
         None => Described::default(),
     };
+    let kind = match described.kind.as_str() {
+        "kit" => AssetKind::Kit,
+        "tree" => AssetKind::Tree,
+        _ => AssetKind::Object,
+    };
     Ok(Metadata {
-        kind: match described.kind.as_str() {
-            "kit" => AssetKind::Kit,
-            "tree" => AssetKind::Tree,
-            _ => AssetKind::Object,
-        },
+        kit: (kind == AssetKind::Kit).then(|| KitSizes {
+            frame: Length::metres(described.frame.max(0.0)),
+            profile: Length::metres(described.profile.max(0.0)),
+        }),
+        kind,
         label: described
             .label
             .filter(|label| !label.trim().is_empty())

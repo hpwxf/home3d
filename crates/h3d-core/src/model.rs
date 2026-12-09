@@ -280,8 +280,8 @@ const BESIDE: Length = Length::metres(0.1);
 impl Opening {
     /// A new opening of `kind` on `wall`, its middle `centre` from the wall's start, kept within the wall where it
     /// fits, at the size such an opening usually has: a door or an empty opening 0.9 m wide and 2.1 m high, a window
-    /// 1.2 m wide from a sill at 0.9 m to a head at 2.15 m. It has no mesh until step 5's catalogue: its symbol in
-    /// plan, its hole in 3D.
+    /// 1.2 m wide from a sill at 0.9 m to a head at 2.15 m. It names no mesh: the 3D view builds a door or window
+    /// from our kit of its kind (journal/D-new-asset-library).
     #[must_use]
     pub fn new(id: Id, wall: &Wall, kind: FillingKind, centre: Length) -> Self {
         let (width, sill, head, name) = match kind {
@@ -459,6 +459,17 @@ pub struct Filling {
     /// drawn as it is; absent from bundles before schema 6.
     #[serde(default)]
     pub mesh_hanging: Option<Leaf>,
+}
+
+impl Filling {
+    /// Made ours to build: its mesh dropped, with the outline and the hanging it was made for, so that the 3D view
+    /// builds it from the kit of its kind, as its count of leaves and sliding say (journal/D-new-asset-library). The
+    /// mesh's file stays in the bundle while an undo may want it; a save drops it.
+    pub fn make_ours(&mut self) {
+        self.asset = None;
+        self.fitted = None;
+        self.mesh_hanging = None;
+    }
 }
 
 /// An outline's bounds in its opening's frame: `x` along the wall from the opening's position, `y` up from the

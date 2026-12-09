@@ -1,8 +1,10 @@
-"""An interior door: a frame, a leaf and a lever handle on each side (journal/D-004).
+"""The door kit: a frame, a leaf and a lever handle on each side (journal/D-004, D-new-asset-library).
 
-Parametric: `--width` and `--height` are the leaf's, in metres (French standard leaf: 0.83 x 2.04). The origin is on
-the floor at the middle of the opening; the door lies in the x-z plane, its thickness along y, as it sits in a wall
-running along x.
+The core assembles it for any door: its frame stretched to the opening, its width kept (`frame`); the leaf, one to
+three of them, stretched within; each handle at its size on its leaf's latch side. Each object's role is its name's
+prefix (`jamb`, `head`, `leaf`, `handle`). Modelled hinged at its -x end, its handle at +x; the origin on the floor at
+the middle of the opening, the door in the x-z plane, its thickness along y, as it sits in a wall running along x.
+`--width` and `--height` are the leaf's, in metres (French standard leaf: 0.83 x 2.04).
 """
 
 import os
@@ -53,19 +55,19 @@ def build(width, height):
     for side, sign in (("front", -1.0), ("back", 1.0)):
         face = sign * (LEAF_THICKNESS / 2)
         h3d_assets.box(
-            f"rose_{side}",
+            f"handle_rose_{side}",
             (0.05, 0.01, 0.05),
             (lever_x, face + sign * 0.005, HANDLE_HEIGHT),
             handle,
         )
         h3d_assets.box(
-            f"lever_{side}",
+            f"handle_lever_{side}",
             (0.12, 0.018, 0.018),
             (lever_x - 0.05, face + sign * 0.04, HANDLE_HEIGHT),
             handle,
         )
         h3d_assets.box(
-            f"neck_{side}",
+            f"handle_neck_{side}",
             (0.018, 0.035, 0.018),
             (lever_x, face + sign * 0.0225, HANDLE_HEIGHT),
             handle,
@@ -73,10 +75,10 @@ def build(width, height):
 
 
 def main():
-    args = h3d_assets.arguments("An interior door.", options)
+    args = h3d_assets.arguments("The door kit.", options)
     h3d_assets.empty_scene()
     build(args.width, args.height)
-    h3d_assets.describe("Door", kind="kit")
+    h3d_assets.describe("Door", kind="kit", frame=FRAME_WIDTH, profile=0.0)
     h3d_assets.finish(args)
 
 

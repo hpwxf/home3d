@@ -42,16 +42,20 @@ def empty_scene():
         bpy.data.materials.remove(material)
 
 
-def material(name, colour, roughness=0.6, metallic=0.0):
-    """A Principled BSDF material, named for its role (`frame`, `leaf`, `handle`…)."""
+def material(name, colour, roughness=0.6, metallic=0.0, alpha=1.0):
+    """A Principled BSDF material, named for its role (`frame`, `leaf`, `handle`…); seen through below an `alpha` of
+    1, as glass is."""
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     shader = mat.node_tree.nodes.get("Principled BSDF")
     shader.inputs["Base Color"].default_value = (*colour, 1.0)
     shader.inputs["Roughness"].default_value = roughness
     shader.inputs["Metallic"].default_value = metallic
+    if alpha < 1.0:
+        shader.inputs["Alpha"].default_value = alpha
+        mat.surface_render_method = "BLENDED"
     # What the picture's Workbench render shows.
-    mat.diffuse_color = (*colour, 1.0)
+    mat.diffuse_color = (*colour, alpha)
     mat.roughness = roughness
     mat.metallic = metallic
     return mat
@@ -84,11 +88,12 @@ def export_glb(path):
     )
 
 
-def describe(label, kind="object", placement="floor", height=0.0, symbol="box", aliases=()):
+def describe(label, kind="object", placement="floor", height=0.0, symbol="box", aliases=(), frame=0.0, profile=0.0):
     """What the export says of itself, under `home3d` in its glTF scene's extras (journal/D-new-asset-library).
 
     kind: object, kit or tree; placement: floor, wall (`height` of its bottom above the floor, metres), ceiling or
-    site; symbol: box or round, how the plan draws it; aliases: its former names.
+    site; symbol: box or round, how the plan draws it; aliases: its former names; for a kit, frame and profile: the
+    widths its frame and its sashes keep when the core stretches it (metres).
     """
     bpy.context.scene["home3d"] = {
         "kind": kind,
@@ -97,6 +102,8 @@ def describe(label, kind="object", placement="floor", height=0.0, symbol="box", 
         "height": float(height),
         "symbol": symbol,
         "aliases": ",".join(aliases),
+        "frame": float(frame),
+        "profile": float(profile),
     }
 
 

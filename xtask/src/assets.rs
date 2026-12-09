@@ -49,6 +49,8 @@ pub(crate) fn build(root: &Path, names: &[String]) -> Result<()> {
     let blender = find_blender()?;
     let version = blender_version(&blender)?;
     let mut manifest = read_manifest(root)?;
+    // An asset renamed or removed leaves no line behind.
+    manifest.retain(|name, _| all.iter().any(|source| &source.name == name));
     for asset in selected {
         let name = &asset.name;
         let source = root.join(SOURCES).join(&asset.path);

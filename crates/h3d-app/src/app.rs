@@ -587,6 +587,12 @@ impl App {
                 }
             }
         });
+        self.leaf_values(ui, id);
+    }
+
+    /// A door's or window's leaves, set by hand: their hinges, the face they open to, their count and sliding, and
+    /// which hanging its imported mesh shows; each an edit (journal/D-009).
+    fn leaf_values(&mut self, ui: &mut egui::Ui, id: Id) {
         let Some(opened) = &mut self.opened else {
             return;
         };
@@ -634,6 +640,12 @@ impl App {
                     .clicked()
             {
                 filling.mesh_hanging = Some(filling.leaf);
+            }
+            // A count of leaves or a sliding its mesh does not show: ours to build (journal/D-new-asset-library).
+            if (filling.leaves, filling.sliding) != (before.1, before.2)
+                && matches!(filling.asset, Some(h3d_core::model::AssetRef::Bundle(_)))
+            {
+                filling.make_ours();
             }
             let after = (
                 filling.leaf,

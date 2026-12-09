@@ -22,8 +22,72 @@ pub(crate) fn described_glb(extras: &str) -> Vec<u8> {
     glb_described(extras, r#"[{"mesh":0}]"#, "", "")
 }
 
+/// A box of a [`boxes_glb`]: its node's name, its lower and upper corners in our frame, its colour.
+pub(crate) type NamedBox<'a> = (&'a str, [f64; 3], [f64; 3], [f32; 4]);
+
+/// A `.glb` whose scene holds one box per node, each `(name, lower corner, upper corner, colour)` in our frame
+/// (`z` up), its scene carrying `extras`: a kit as Blender exports one (journal/D-new-asset-library), each node's name
+/// its role.
+pub(crate) fn boxes_glb(extras: &str, boxes: &[NamedBox<'_>]) -> Vec<u8> {
+    // glTF's (x, y, z) is ours (x, -z, y): the unit cube's [0, 1]³ scaled and moved onto each box.
+    let nodes: Vec<String> = boxes
+        .iter()
+        .enumerate()
+        .map(|(i, (name, low, high, _))| {
+            format!(
+                r#"{{"name":"{name}","mesh":{i},"translation":[{},{},{}],"scale":[{},{},{}]}}"#,
+                low[0],
+                low[2],
+                -high[1],
+                high[0] - low[0],
+                high[2] - low[2],
+                high[1] - low[1]
+            )
+        })
+        .collect();
+    let meshes: Vec<String> = (0..boxes.len())
+        .map(|i| {
+            format!(
+                r#"{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1,"material":{i}}}]}}"#
+            )
+        })
+        .collect();
+    let materials: Vec<String> = boxes
+        .iter()
+        .map(|(_, _, _, c)| {
+            format!(
+                r#"{{"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}]}}}}"#,
+                c[0], c[1], c[2], c[3]
+            )
+        })
+        .collect();
+    let roots: Vec<String> = (0..boxes.len()).map(|i| i.to_string()).collect();
+    glb_json(
+        extras,
+        &roots.join(","),
+        &format!("[{}]", nodes.join(",")),
+        &format!("[{}]", meshes.join(",")),
+        &format!(r#""materials":[{}],"#, materials.join(",")),
+    )
+}
+
 /// [`glb`], its scene given `extras` when not empty.
 fn glb_described(extras: &str, nodes: &str, primitive: &str, materials: &str) -> Vec<u8> {
+    let separator = if primitive.is_empty() { "" } else { "," };
+    glb_json(
+        extras,
+        "0",
+        nodes,
+        &format!(
+            r#"[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1{separator}{primitive}}}]}}]"#
+        ),
+        materials,
+    )
+}
+
+/// A `.glb` of the unit cube's triangles shared by `meshes`, under `nodes`, its scene's roots `roots`, given
+/// `extras` when not empty and the file `materials`.
+fn glb_json(extras: &str, roots: &str, nodes: &str, meshes: &str, materials: &str) -> Vec<u8> {
     let corners: [[f32; 3]; 8] = [
         [0.0, 0.0, 0.0],
         [1.0, 0.0, 0.0],
@@ -46,15 +110,14 @@ fn glb_described(extras: &str, nodes: &str, primitive: &str, materials: &str) ->
         .collect();
     let positions = binary.len();
     binary.extend(indices.iter().flat_map(|i| i.to_le_bytes()));
-    let separator = if primitive.is_empty() { "" } else { "," };
     let extras = if extras.is_empty() {
         String::new()
     } else {
         format!(r#","extras":{extras}"#)
     };
     let json = format!(
-        r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]{extras}}}],"nodes":{nodes},
-        "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1{separator}{primitive}}}]}}],
+        r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[{roots}]{extras}}}],"nodes":{nodes},
+        "meshes":{meshes},
         {materials}
         "accessors":[{{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[0,0,0],"max":[1,1,1]}},
         {{"bufferView":1,"componentType":5125,"count":36,"type":"SCALAR"}}],
