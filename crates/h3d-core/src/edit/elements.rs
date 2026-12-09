@@ -125,6 +125,17 @@ pub(super) fn remove_several(
     // A roof window goes with its roof: taken by it when its roof is given too, else left.
     let (mut windows, mut kept) = (Vec::new(), Vec::new());
     for &(level_ref, id) in &given {
+        if level_ref == LevelRef::Storey(id) {
+            // A storey's floor slab, by its storey's identifier (journal/D-009, R-new-slab).
+            if !project
+                .storeys
+                .iter()
+                .any(|s| s.id == id && s.floor.is_some())
+            {
+                return Err(EditError::NoElement(id));
+            }
+            continue;
+        }
         let level = level_of(project, level_ref).ok_or(EditError::NoLevel)?;
         if !level.ids().any(|held| held == id) {
             return Err(EditError::NoElement(id));
@@ -142,6 +153,13 @@ pub(super) fn remove_several(
     }
     let mut name = String::new();
     for &(level, id) in &given {
+        if level == LevelRef::Storey(id) {
+            if let Some(storey) = project.storeys.iter_mut().find(|s| s.id == id) {
+                storey.floor = None;
+            }
+            "remove a floor slab".clone_into(&mut name);
+            continue;
+        }
         let level = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
         // What an earlier one took (a wall's openings) is gone already; a roof's windows go with it.
         if !windows.contains(&id) && level.ids().any(|held| held == id) {
@@ -475,6 +493,47 @@ mod tests {
             history.apply(&mut house, &edit),
             Err(EditError::Refused(_))
         ));
+    }
+
+    #[test]
+    fn floor_slabs_among_several_are_removed_in_the_same_edit() {
+        // A storey's floor slab, named by its storey's identifier on its storey's level (lot 9u), with a wall.
+        let mut house = sample::house();
+        let original = house.clone();
+        let (ground_id, upper_id) = (house.storeys[0].id, house.storeys[1].id);
+        let wall = house.storeys[0].level.walls[0].id;
+        let ground_level = LevelRef::Storey(ground_id);
+        let mut history = History::default();
+        let slabs = Edit::RemoveSeveral {
+            elements: vec![
+                (ground_level, ground_id),
+                (LevelRef::Storey(upper_id), upper_id),
+                (ground_level, wall),
+            ],
+        };
+        history.apply(&mut house, &slabs).unwrap();
+        assert!(house.storeys.iter().all(|storey| storey.floor.is_none()));
+        assert!(house.storeys[0].level.wall(wall).is_none());
+        assert_eq!(history.undo_name(), Some("remove 3 elements"));
+        history.undo(&mut house);
+        assert_eq!(house, original);
+        // One alone is named; a storey without a slab, or a storey's identifier on another level, is no element.
+        let one = Edit::RemoveSeveral {
+            elements: vec![(ground_level, ground_id)],
+        };
+        history.apply(&mut house, &one).unwrap();
+        assert_eq!(history.undo_name(), Some("remove a floor slab"));
+        assert_eq!(
+            history.apply(&mut house, &one),
+            Err(EditError::NoElement(ground_id))
+        );
+        let elsewhere = Edit::RemoveSeveral {
+            elements: vec![(LevelRef::Site, upper_id)],
+        };
+        assert_eq!(
+            history.apply(&mut house, &elsewhere),
+            Err(EditError::NoElement(upper_id))
+        );
     }
 
     #[test]

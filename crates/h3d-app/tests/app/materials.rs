@@ -217,3 +217,22 @@ fn the_same_picture_twice_is_one_material() {
         .count();
     assert_eq!(textures, 1, "one file");
 }
+
+#[test]
+fn the_floor_slab_selected_offers_its_surfaces() {
+    // A storey's identifier selects its floor slab since 9u (the Elements list, a tap in 3D): the picker lists that
+    // slab's surfaces first and sets them (at landing, 9k beside 9u).
+    let mut harness = sample_picking(None);
+    let storey = harness.state().project().unwrap().storeys[0].id;
+    harness.state_mut().select(Some(storey));
+    harness.run();
+    open_materials(&mut harness);
+    assert!(chosen(&harness, "Slab top"));
+    harness.get_by_label("Sample/Oak floor").click();
+    harness.run();
+    let floor = harness.state().project().unwrap().storeys[0].floor.clone();
+    assert_eq!(
+        floor.unwrap().materials.top,
+        Some(material("Sample/Oak floor"))
+    );
+}

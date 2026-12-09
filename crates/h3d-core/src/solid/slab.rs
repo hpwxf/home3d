@@ -4,6 +4,7 @@
 
 use glam::{DVec2, DVec3};
 
+use crate::id::Id;
 use crate::model::{FloorSlab, Level, MaterialSlot, SheetFace};
 use crate::plan::Shape;
 use crate::plan::shapes::difference;
@@ -30,11 +31,13 @@ pub(super) fn voids(level: &Level, below: Option<&Level>) -> Vec<Vec<DVec2>> {
 }
 
 /// The floor slab under a level whose floor stands at `elevation`, as its top, its edge and its underside, each in
-/// its material; nothing when nothing is left of it. `cuts`, the level's [`voids`], go through it.
+/// its material; nothing when nothing is left of it. `cuts`, the level's [`voids`], go through it. Its parts carry
+/// `element`: its storey's identifier, which selects it (journal/D-009, R-new-slab), or none.
 pub(super) fn floor(
     floor: &FloorSlab,
     cuts: &[Vec<DVec2>],
     elevation: Length,
+    element: Option<Id>,
     colours: Colours<'_>,
 ) -> Vec<Part> {
     let top = elevation.in_metres();
@@ -83,7 +86,7 @@ pub(super) fn floor(
     .into_iter()
     .filter(|(mesh, _, _)| !mesh.is_empty())
     .map(|(mesh, face, material)| Part {
-        element: None,
+        element,
         surface: Surface::Slab,
         colour: colours.of(material),
         material,

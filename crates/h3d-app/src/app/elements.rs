@@ -1,8 +1,11 @@
 //! The Elements window (journal/D-008, lots 4o and 4q): the level's elements found by identifier or name, as a tree
-//! (a wall's openings under it, a roof's windows under it, as they are hidden with it), by category or the hidden
-//! first; a row's box hides or shows its element, its bin deletes it once confirmed in place; the selection shown,
-//! scrolled to as it changes; a shift or command click, or Select several in the edit mode, adds a row to the
-//! selection, and the bin of a row selected with others deletes them all (lot 9g).
+//! (a roof's windows under it, and with the hidden first a wall's openings under it, as they are hidden with it), by
+//! category or the hidden first; a row's box hides or shows its element, its bin deletes it once confirmed in place;
+//! the selection shown, scrolled to as it changes; a shift or command click, or Select several in the edit mode, adds
+//! a row to the selection, and the bin of a row selected with others deletes them all (lot 9g). By category, each
+//! category under a heading (doors and windows too, apart from their walls) whose bin deletes at once those of its
+//! elements the search finds, confirmed as a row's is; the storey's floor slab first, under its storey's identifier
+//! (lot 9u).
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,17 +27,31 @@ pub(super) enum ElementOrder {
 struct Group {
     head: Element,
     children: Vec<Element>,
+    /// Whether the search finds the head itself, not only one of its children or the selection: what its category's
+    /// heading counts and deletes.
+    found: bool,
 }
 
-/// What a row asks for.
+/// What the list asks to confirm, a bin tapped once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Confirming {
+    /// An element's deletion, or the selection's it is one of.
+    Element(Id),
+    /// A category's, all it lists.
+    Category(ElementKind),
+}
+
+/// What a row or a heading asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ask {
     /// To hide its element, or to show it.
     Hide(Id, bool),
     /// Its bin tapped: to confirm the deletion.
-    Confirm(Id),
+    Confirm(Confirming),
     /// Confirmed: to delete its element, or the selection it is one of.
     Delete(Id),
+    /// Confirmed: to delete what the category lists, as one edit.
+    DeleteCategory(ElementKind),
     /// Its label clicked: to select its element, alone or added to the selection (or taken out) when `true`.
     Select(Id, bool),
 }
@@ -72,20 +89,25 @@ impl App {
             ui.radio_value(order, ElementOrder::ByCategory, "By category");
             ui.radio_value(order, ElementOrder::HiddenFirst, "Hidden first");
         });
-        let groups = arranged(
-            groups(opened.elements(), &hosts(level)),
+        let by_category = *order == ElementOrder::ByCategory;
+        let mut groups = arranged(
+            groups(opened.elements(), &hosts(level, !by_category)),
             |element| element.matches(query) || selection.contains(&element.id),
-            (*order == ElementOrder::HiddenFirst).then_some(&hidden),
+            (!by_category).then_some(&hidden),
         );
+        for group in &mut groups {
+            group.found = group.head.matches(query);
+        }
         let listed = listed(&groups, selected, ROWS);
         let mut asked = None;
         let (scrolled, confirm) = (&mut self.elements_scrolled, &mut self.elements_confirm);
         let (mut shown_selection, mut shown_confirm) = (false, false);
+        // The list fills the window, resized at will (journal/D-010, R-new-resized).
         egui::ScrollArea::vertical()
-            .max_height(360.0)
+            .auto_shrink([false, false])
             .id_salt("elements")
             .show(ui, |ui| {
-                let mut skipped = 0;
+                let (mut skipped, mut heading) = (0, None::<ElementKind>);
                 for (group, listed) in groups.iter().zip(&listed) {
                     if !listed {
                         skipped += 1 + group.children.len();
@@ -96,6 +118,14 @@ impl App {
                         ui.label(format!("{skipped} more: narrow the search"));
                         skipped = 0;
                     }
+                    // A category's heading over its first group listed; none for the floor slab, one a storey.
+                    let kind = group.head.kind;
+                    let first = heading.replace(kind) != Some(kind);
+                    if by_category && first && kind != ElementKind::FloorSlab {
+                        let confirming = *confirm == Some(Confirming::Category(kind));
+                        shown_confirm |= confirming;
+                        asked = category_heading(ui, kind, &groups, confirming).or(asked);
+                    }
                     for (depth, element) in std::iter::once((0, &group.head))
                         .chain(group.children.iter().map(|child| (1, child)))
                     {
@@ -104,7 +134,7 @@ impl App {
                             depth,
                             hidden: hidden.contains(&element.id),
                             marked: marked.contains(&element.id),
-                            confirming: *confirm == Some(element.id),
+                            confirming: *confirm == Some(Confirming::Element(element.id)),
                         };
                         shown_confirm |= row.confirming;
                         if let Some(ask) = row.ui(ui, (&selection, selected, adding), scrolled) {
@@ -132,17 +162,27 @@ impl App {
             *confirm = None;
         }
         if let Some(asked) = asked {
-            self.answer(asked, &selection, ui.ctx());
+            self.answer(asked, (&selection, &groups), ui.ctx());
         }
     }
 
-    /// Does what a row asked: the deletion confirmed (the selection's, when the row is one of several selected), the
-    /// row selected, alone or added, its element hidden or shown.
-    fn answer(&mut self, asked: Ask, selection: &[Id], ctx: &egui::Context) {
+    /// Does what a row or a heading asked: the deletion confirmed (the selection's, when the row is one of several
+    /// selected; what a heading lists of the `groups` listed, as one edit), the row selected, alone or added, its
+    /// element hidden or shown.
+    fn answer(&mut self, asked: Ask, (selection, groups): (&[Id], &[Group]), ctx: &egui::Context) {
         match asked {
-            Ask::Confirm(id) => self.elements_confirm = Some(id),
+            Ask::Confirm(what) => self.elements_confirm = Some(what),
             Ask::Delete(id) if selection.len() > 1 && selection.contains(&id) => self.delete(ctx),
             Ask::Delete(id) => self.remove(id, ctx),
+            Ask::DeleteCategory(kind) => {
+                // Its category's elements the search keeps, what they hold going with them.
+                let ids: Vec<Id> = groups
+                    .iter()
+                    .filter(|group| group.head.kind == kind && group.found)
+                    .map(|group| group.head.id)
+                    .collect();
+                self.remove_several(&ids, ctx);
+            }
             Ask::Select(id, adding) => {
                 if adding {
                     self.toggle_selected(id);
@@ -157,11 +197,12 @@ impl App {
     }
 }
 
-/// Who holds whom in `level`: an opening its wall, a roof window its roof.
-fn hosts(level: &h3d_core::model::Level) -> HashMap<Id, Id> {
+/// Who holds whom in `level`: a roof window its roof, and with `openings` an opening its wall.
+fn hosts(level: &h3d_core::model::Level, openings: bool) -> HashMap<Id, Id> {
     level
         .openings
         .iter()
+        .filter(|_| openings)
         .map(|opening| (opening.id, opening.wall))
         .chain(
             level
@@ -180,6 +221,7 @@ fn hosts(level: &h3d_core::model::Level) -> HashMap<Id, Id> {
 
 /// The groups `wanted` asks for: a head when it or one of its children is wanted, with those of its children wanted
 /// (all, when the head is). With `hidden`, the groups holding anything hidden first; stable, by category within each.
+/// Without, by category: each kind's heads together, the kinds in the order they first come.
 fn arranged(
     mut groups: Vec<Group>,
     wanted: impl Fn(&Element) -> bool,
@@ -198,8 +240,62 @@ fn arranged(
                 .chain(&group.children)
                 .any(|element| hidden.contains(&element.id))
         });
+    } else {
+        // Doors or windows whose wall is elsewhere, listed in the model's order, would come in turns.
+        let mut first: HashMap<ElementKind, usize> = HashMap::new();
+        for (index, group) in groups.iter().enumerate() {
+            first.entry(group.head.kind).or_insert(index);
+        }
+        groups.sort_by_key(|group| first[&group.head.kind]);
     }
     groups
+}
+
+/// A category's heading: its name and the count of its `groups` the search finds, its bin on the right where the
+/// rows' are, asking first, when it finds any; "Sure ?" in its place when `confirming`. What it asks, if anything. A
+/// roof window goes only with its roof: no bin.
+fn category_heading(
+    ui: &mut egui::Ui,
+    kind: ElementKind,
+    groups: &[Group],
+    confirming: bool,
+) -> Option<Ask> {
+    let count = groups
+        .iter()
+        .filter(|group| group.head.kind == kind && group.found)
+        .count();
+    let mut asked = None;
+    let name = kind.name();
+    // The heading and its bin agree: "Door (1)", "Delete the 1 door".
+    let plural = if count == 1 { "" } else { "s" };
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if confirming {
+                ui.add_space(BIN.x);
+                if ui.button("Sure ?").clicked() {
+                    asked = Some(Ask::DeleteCategory(kind));
+                }
+            } else if kind == ElementKind::RoofWindow || count == 0 {
+                ui.add_space(BIN.x);
+            } else if bin(
+                ui,
+                &format!("Delete the {count} {}{plural}", name.to_lowercase()),
+            )
+            .clicked()
+            {
+                asked = Some(Ask::Confirm(Confirming::Category(kind)));
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!("{name}{plural} ({count})")).strong(),
+                    )
+                    .truncate(),
+                );
+            });
+        });
+    });
+    asked
 }
 
 /// The elements as groups, in the model's order: a head for each element no other holds (an opening whose wall is
@@ -226,6 +322,7 @@ fn groups(elements: Vec<Element>, host: &HashMap<Id, Id>) -> Vec<Group> {
         .map(|head| Group {
             head,
             children: Vec::new(),
+            found: true,
         })
         .collect();
     for (parent, element) in held {
@@ -306,18 +403,20 @@ impl Row<'_> {
                 )
                 .clicked()
                 {
-                    asked = Some(Ask::Confirm(element.id));
+                    asked = Some(Ask::Confirm(Confirming::Element(element.id)));
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.add_space(18.0 * f32::from(self.depth));
                     // A box per row: ticked, shown; named after the element for accessibility. Hidden with its
-                    // host, none to tick: showing the host shows it.
+                    // host, none to tick: showing the host shows it. A floor slab, no element of the level, has
+                    // no hidden mark.
                     let mut shown = !self.hidden;
-                    let tick = ui.add_enabled(!with_host, egui::Checkbox::without_text(&mut shown));
+                    let can_hide = !with_host && element.kind != ElementKind::FloorSlab;
+                    let tick = ui.add_enabled(can_hide, egui::Checkbox::without_text(&mut shown));
                     tick.widget_info(|| {
                         egui::WidgetInfo::selected(
                             egui::Role::CheckBox,
-                            !with_host,
+                            can_hide,
                             shown,
                             format!("Shown: {kind} {short}"),
                         )

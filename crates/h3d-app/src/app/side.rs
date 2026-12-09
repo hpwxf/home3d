@@ -145,6 +145,10 @@ impl App {
                 Hidden::WithHost => {
                     ui.add_enabled(false, egui::Button::new("Hidden with its host"));
                 }
+                Hidden::Never => {
+                    ui.add_enabled(false, egui::Button::new("Hide"))
+                        .on_disabled_hover_text("The floor slab: no element to hide");
+                }
             }
         });
         self.wall_values(ui, id);

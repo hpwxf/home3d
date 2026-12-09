@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-09 (last revision, [R-new-stairs](#r-new-stairs)) |
+| **Date** | 2026-12-09 (last revision, [R-new-picked](#r-new-picked)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R-new-sides](#r-new-sides)); stairs built, the void they open in the slab above derived, at 9m ([R-new-stairs](#r-new-stairs)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R-new-sides](#r-new-sides)); stairs built, the void they open in the slab above derived, at 9m ([R-new-stairs](#r-new-stairs)); a storey's floor slab picked, at 9u ([R-new-picked](#r-new-picked)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -217,7 +217,9 @@ What a level's solids need of the levels around it ([R-new-stairs](#r-new-stairs
 * **Picking is a ray in the core** (`Solids::hit`, `Mesh::hit`): from the camera through the tapped point, against
   the shown levels' triangles as the view draws them (an opaque part's front faces, a see-through part's both); the
   nearest hit's element is selected, the same selection as the plan's
-  (D-007); a part of no element (a storey's slab) stops the ray and selects nothing ([R8](#r8)).
+  (D-007); a storey's floor slab, no element of its level, carries its storey's identifier, which selects it
+  (`solid::level_at`, D-009; [R-new-picked](#r-new-picked)); a part of no element stops the ray and selects nothing
+  ([R8](#r8)).
 * **Two cameras**: the orbit (step 0), fitted to the project when it opens; and a **walk** at eye height (1.6 m)
   above the chosen storey's floor, looking round by a drag, moving on the floor (keys on the desktop; on the iPad,
   two fingers, the user's choice ([R1](#r1))), through walls (no collision); walking shows every storey, the one
@@ -457,3 +459,11 @@ review: a flight's last riser is the landing's or the slab's edge, not a face of
 fought in the depth buffer), a landing a riser deep at least so that its edge is the whole riser; a slab thinner
 than a riser leaves a slit under the top riser, which no slab of the user's has. The front end derives the level
 above a level again only when that level's stairs changed.
+
+<a id="r-new-picked"></a>
+### R-new-picked — 2026-12-09
+
+Lot 9u, from step 9's reproduction, where a storey's floor slab could not be selected: a tap on it in 3D stopped and
+selected nothing. Its parts now carry its storey's identifier (`solid::level_at`, which `solid::project` and the
+app's scene use since 9m), the slab's selection key (D-009, [R-new-slab](D-009-editing.md#r-new-slab)); `solid::level`,
+given a floor slab without a storey, still builds it of no element.

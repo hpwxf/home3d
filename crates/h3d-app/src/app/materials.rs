@@ -112,9 +112,14 @@ impl App {
                     .collect();
             }
         }
+        // A storey's identifier selects its floor slab (lot 9u): the slab's surfaces, that storey's.
+        let slab_selected = self
+            .selected
+            .filter(|&id| project.storeys.iter().any(|storey| storey.id == id))
+            .map(LevelRef::Storey);
         let slab_level = match held {
             Some((_, level)) => Some(level),
-            None => LevelRef::at(project, opened.level),
+            None => slab_selected.or_else(|| LevelRef::at(project, opened.level)),
         };
         if let Some(level) = slab_level.filter(|&level| slab(project, level)) {
             offer.slab = SheetFace::ALL

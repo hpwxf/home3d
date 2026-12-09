@@ -273,12 +273,15 @@ impl App {
         let corner = ctx.content_rect().right_top() + egui::vec2(-8.0, 40.0);
         let mut open = self.windows.is_open(Window::Elements);
         egui::Window::new("Elements")
+            .id(egui::Id::unique("elements"))
             .open(&mut open)
-            // Long names cut short rather than the window pushed off the screen.
-            .max_width(440.0)
+            // Resized at will, its list filling it, long names cut short to its width (journal/D-010,
+            // R-new-resized).
+            .resizable(true)
             .pivot(egui::Align2::RIGHT_TOP)
             .default_pos(corner)
             .default_width(320.0)
+            .default_height(460.0)
             .show(ctx, |ui| self.elements_ui(ui));
         self.windows.keep(Window::Elements, open);
         let mut open = self.windows.is_open(Window::Diagnostics);

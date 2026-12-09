@@ -9,7 +9,7 @@ use h3d_lh3d::{Lh3dFile, joins};
 use crate::platform::Place;
 
 /// What an element is, as the element list names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ElementKind {
     /// A wall.
     Wall,
@@ -39,6 +39,8 @@ pub enum ElementKind {
     Stair,
     /// A free text (lot 9h; drawn and selected in the plan from 9q).
     Text,
+    /// A storey's floor slab, under its storey's identifier (journal/D-009, R-new-slab).
+    FloorSlab,
 }
 
 impl ElementKind {
@@ -60,6 +62,7 @@ impl ElementKind {
             Self::Underlay => "Underlay",
             Self::Stair => "Stair",
             Self::Text => "Text",
+            Self::FloorSlab => "Floor slab",
         }
     }
 }
@@ -223,18 +226,64 @@ impl Opened {
     }
 
     /// The elements of the level shown, as the element list shows them: their kind, their name (possibly empty)
-    /// and their identifier, in the level's order, walls first.
+    /// and their identifier; its storey's floor slab first, named after the storey, then in the level's order, walls
+    /// first.
     #[must_use]
     pub fn elements(&self) -> Vec<Element> {
-        elements_of(self.shown())
+        let storey = self
+            .level
+            .checked_sub(1)
+            .and_then(|index| self.bundle.project.storeys.get(index));
+        storey
+            .and_then(slab_of)
+            .into_iter()
+            .chain(elements_of(self.shown()))
+            .collect()
     }
 
     /// The elements of the project's levels, as the element list shows them, each level's in its order: the kinds
     /// of a selection drawn from several levels (lot 9g).
     #[must_use]
     pub fn all_elements(&self) -> Vec<Element> {
-        self.bundle.project.levels().flat_map(elements_of).collect()
+        let project = &self.bundle.project;
+        project
+            .levels()
+            .flat_map(elements_of)
+            .chain(project.storeys.iter().filter_map(slab_of))
+            .collect()
     }
+
+    /// What the selection panel says of the floor slab `id` names (its storey's identifier); `None` for any other.
+    fn describe_slab(&self, id: Id) -> Option<(String, Vec<String>)> {
+        let floor = self.floor_slab(id)?.floor.as_ref()?;
+        Some((
+            "Floor slab".to_owned(),
+            vec![
+                format!("Thickness: {:.2} m", floor.thickness.in_metres()),
+                format!("Area: {:.2} m²", floor.outline.area()),
+            ],
+        ))
+    }
+
+    /// The storey whose floor slab `id` names: a storey's identifier selects its slab (journal/D-009, R-new-slab).
+    /// `None` for any other identifier, or a storey without a slab.
+    #[must_use]
+    pub fn floor_slab(&self, id: Id) -> Option<&h3d_core::model::Storey> {
+        self.bundle
+            .project
+            .storeys
+            .iter()
+            .find(|storey| storey.id == id && storey.floor.is_some())
+    }
+}
+
+/// The floor slab of `storey`, as the element list shows it, if it has one: under the storey's identifier and name.
+fn slab_of(storey: &h3d_core::model::Storey) -> Option<Element> {
+    storey.floor.as_ref().map(|_| Element {
+        id: storey.id,
+        kind: ElementKind::FloorSlab,
+        name: storey.name.clone(),
+    })
 }
 
 /// The elements of `level`, as the element list shows them, in the level's order, walls first.
@@ -394,8 +443,8 @@ impl Opened {
         if let Some(stair) = describe_stair(&self.bundle.project, id) {
             return Some(stair);
         }
-        if let Some(roof) = describe_roof(level, id) {
-            return Some(roof);
+        if let Some(found) = describe_roof(level, id).or_else(|| self.describe_slab(id)) {
+            return Some(found);
         }
         if let Some(measurement) = level.measurements.iter().find(|m| m.id == id) {
             return Some((
@@ -715,10 +764,10 @@ impl Opened {
         opened
     }
 
-    /// Whether the project holds the element `id`, on any level.
+    /// Whether the project holds the element `id`, on any level, or the floor slab `id` names.
     #[must_use]
     pub fn holds(&self, id: Id) -> bool {
-        LevelRef::holding(&self.bundle.project, id).is_some()
+        LevelRef::holding(&self.bundle.project, id).is_some() || self.floor_slab(id).is_some()
     }
 }
 

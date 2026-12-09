@@ -1,5 +1,5 @@
 //! The settings that hold across projects: how the plan draws doors and windows, which keys walk, whether a browser
-//! saves after every edit.
+//! saves after every edit, whether the edit mode draws the walls see-through.
 
 use eframe::egui;
 use h3d_core::plan::Symbols;
@@ -73,7 +73,7 @@ impl HiddenInPlan {
 }
 
 /// The settings that hold across projects, kept from one session to the next (journal/D-002).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// How the plan draws doors and windows (journal/D-007, R5).
@@ -85,6 +85,21 @@ pub struct Settings {
     /// Whether a browser keeps the project after every edit, rather than when the user saves it (journal/D-002); off
     /// by default, and in settings kept before it. Shown in File > In this browser, where it means something.
     pub autosave: bool,
+    /// Whether the edit mode's plan draws the walls' fill see-through, their outline kept, so that the underlay under
+    /// them shows (journal/D-010, R-new-resized); on by default, and in settings kept before it.
+    pub walls_see_through: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            symbols: Symbols::default(),
+            keyboard: Keyboard::default(),
+            hidden_in_plan: HiddenInPlan::default(),
+            autosave: false,
+            walls_see_through: true,
+        }
+    }
 }
 
 impl Settings {
@@ -102,6 +117,10 @@ impl Settings {
         for look in HiddenInPlan::ALL {
             ui.radio_value(&mut self.hidden_in_plan, look, look.name());
         }
+        ui.checkbox(
+            &mut self.walls_see_through,
+            "Walls see-through in the edit mode",
+        );
     }
 }
 

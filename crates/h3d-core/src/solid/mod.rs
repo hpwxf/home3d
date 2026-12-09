@@ -79,7 +79,8 @@ pub fn library_picture<'a>(
 /// A piece of a level's solids: one surface of one element.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
-    /// The element it belongs to; `None` for what is not an element of the level (a storey's floor slab).
+    /// The element it belongs to, or for a storey's floor slab its storey's identifier, which selects the slab
+    /// (journal/D-009, R-new-slab); `None` for a part of no element (a floor slab built without its storey).
     pub element: Option<Id>,
     /// What it is.
     pub surface: Surface,
@@ -123,7 +124,8 @@ impl Solids {
     }
 
     /// What a ray from `origin` along `direction` meets first, and how far, in units of `direction`: the element of
-    /// the part it meets (`None` for a part of no element, a storey's slab, which hides what is behind it), or `None`
+    /// the part it meets (a storey's identifier for its floor slab; `None` for a part of no element, which hides what is
+    /// behind it), or `None`
     /// when it meets nothing. It meets what the view draws (journal/D-008): an opaque part's front faces, its back
     /// ones culled (from inside a wall, as a walk stands, the wall is not seen), a see-through part's both.
     #[must_use]
@@ -154,11 +156,11 @@ impl Solids {
 }
 
 /// The solids of `level`, whose floor stands at `elevation`: its walls, the floor slab under it if any (its outline
-/// less the level's slab openings), its rooms' floors, its roofs, and its objects', doors' and windows' meshes read
-/// from `files` (the bundle's) or, for our assets, from the bundle's copies then `library`
-/// (journal/D-011); coloured after `materials` (the project's). Those of the elements the user hid are
-/// left out (journal/D-005, R11). Alone, a level knows nothing of the storeys around it: its stairs, which climb to
-/// the next storey's floor, and the voids the stairs below open in its floor, are [`level_at`]'s.
+/// less the level's slab openings, of no element: [`level_at`] gives it its storey's), its rooms' floors, its roofs,
+/// and its objects', doors' and windows' meshes read from `files` (the bundle's) or, for our assets, from the bundle's
+/// copies then `library` (journal/D-011); coloured after `materials` (the project's). Those of the elements the user
+/// hid are left out (journal/D-005, R11). Alone, a level knows nothing of the storeys around it: its stairs, which
+/// climb to the next storey's floor, and the voids the stairs below open in its floor, are [`level_at`]'s.
 #[must_use]
 pub fn level(
     level: &Level,
@@ -172,6 +174,7 @@ pub fn level(
         level,
         elevation,
         floor,
+        slab: None,
         rise: None,
         below: None,
     };
@@ -181,7 +184,8 @@ pub fn level(
 /// The solids of the level at `index` among `project`'s levels (0 the site, then the storeys upwards), as [`level`]
 /// derives them, with what the levels around it give: its stairs, climbing to the floor they reach
 /// ([`Project::stair_rise`]), and the voids the stairs of the level below open in its floor slab and its rooms'
-/// floors (journal/D-003, R3). `None` past the last level.
+/// floors (journal/D-003, R3); a storey's floor slab's parts carry the storey's identifier, which selects the slab, no
+/// element of its level (journal/D-009, R-new-slab). `None` past the last level.
 #[must_use]
 pub fn level_at(
     project: &Project,
@@ -194,6 +198,7 @@ pub fn level_at(
             level: &project.site,
             elevation: Length::ZERO,
             floor: None,
+            slab: None,
             rise: project.stair_rise(0),
             below: None,
         },
@@ -204,6 +209,7 @@ pub fn level_at(
                 level: &storey.level,
                 elevation: storey.elevation,
                 floor: storey.floor.as_ref(),
+                slab: Some(storey.id),
                 rise: project.stair_rise(index),
                 below,
             }
@@ -212,11 +218,13 @@ pub fn level_at(
     Some(assembled(&at, files, &project.materials, library))
 }
 
-/// A level placed among the others: its floor's elevation and slab, how high its stairs climb, the level below.
+/// A level placed among the others: its floor's elevation and slab, the identifier its slab's parts carry (its
+/// storey's), how high its stairs climb, the level below.
 struct Placed<'a> {
     level: &'a Level,
     elevation: Length,
     floor: Option<&'a FloorSlab>,
+    slab: Option<Id>,
     rise: Option<Length>,
     below: Option<&'a Level>,
 }
@@ -233,7 +241,7 @@ fn assembled(
     let voids = slab::voids(level, at.below);
     let mut parts = wall::walls(level, elevation, colours);
     if let Some(floor) = at.floor {
-        parts.extend(slab::floor(floor, &voids, elevation, colours));
+        parts.extend(slab::floor(floor, &voids, elevation, at.slab, colours));
     }
     parts.extend(slab::floors(level, &voids, elevation, colours));
     parts.extend(roof::roofs(level, elevation, colours));
@@ -836,7 +844,7 @@ mod tests {
         // Over the walls, nothing; backwards, nothing.
         assert_eq!(solids.hit(DVec3::new(-5.0, 2.0, 3.0), DVec3::X), None);
         assert_eq!(solids.hit(DVec3::new(-5.0, 2.0, 1.0), -DVec3::X), None);
-        // A part of no element (a storey's slab) stops the ray, and is no element.
+        // A part of no element (a floor slab built without its storey) stops the ray, and is no element.
         let mut covered = solids.clone();
         covered.parts.insert(
             0,
@@ -966,6 +974,27 @@ mod tests {
             p.x > 1.0 + 1e-9 && p.x < 3.0 - 1e-9 && p.y > 1.0 + 1e-9 && p.y < 2.0 - 1e-9
         };
         assert!(!slab.positions.iter().any(inside_void));
+    }
+
+    #[test]
+    fn a_storey_s_floor_slab_is_hit_as_its_storey() {
+        // No element of its level: its parts carry its storey's identifier, which selects it (lot 9u).
+        let house = sample::house();
+        let all = project(&house, &BTreeMap::new(), &Library::default());
+        for (storey, solids) in house.storeys.iter().zip(&all[1..]) {
+            let slab: Vec<_> = solids
+                .parts
+                .iter()
+                .filter(|part| part.surface == Surface::Slab)
+                .collect();
+            assert_ne!(slab.len(), 0, "a slab under {}", storey.name);
+            assert!(slab.iter().all(|part| part.element == Some(storey.id)));
+        }
+        // From under the ground floor, upwards: its slab's underside, which a tap selects as its storey.
+        let (hit, _) = all[1]
+            .hit(DVec3::new(4.5, 3.5, -5.0), DVec3::Z)
+            .expect("the slab");
+        assert_eq!(hit, Some(house.storeys[0].id));
     }
 
     #[test]

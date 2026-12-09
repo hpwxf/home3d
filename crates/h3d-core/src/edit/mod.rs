@@ -158,7 +158,8 @@ pub enum Edit {
     },
     /// Removes several elements at once, each as [`Edit::Remove`] removes it, as one edit undone at once (lot 9g): the
     /// selection deleted. An element already taken by another of them (a wall's opening, a roof's window) is passed
-    /// over; one its level does not hold refuses the whole edit.
+    /// over; one its level does not hold refuses the whole edit. A storey's floor slab is given as its storey's
+    /// identifier on that storey's level (journal/D-009, R-new-slab).
     RemoveSeveral {
         /// The elements, each with its level: a storey's and the site's objects drawn under it may go together.
         elements: Vec<(LevelRef, Id)>,

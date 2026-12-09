@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-fitting](#r-new-fitting)) |
+| **Date** | 2026-12-09 (last revision, [R-new-slab](#r-new-slab)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R-new-fitting](#r-new-fitting)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R-new-fitting](#r-new-fitting)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R-new-slab](#r-new-slab)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -178,6 +178,14 @@ What editing must handle:
   underlay): scale, turn and place at once, as two pins put a sheet in place; its turn, its width and its opacity
   typed besides.
 
+**How a storey's floor slab is selected** ([R-new-slab](#r-new-slab)): the slab is the storey's, beside its level, with
+no identifier.
+
+* an identifier of its own, in the schema;
+* a selection key beside the identifiers, which every place holding the selection learns;
+* **its storey's identifier**, which names no element of any level.
+
+**Snapping:**
 
 * in the app, against what is painted, in pixels;
 * **in the core** (`h3d_core::snap`), against the model's geometry, within a reach in metres that the app converts
@@ -458,6 +466,13 @@ What editing must handle:
   underlays, which no tap selects; a tap on nothing clears it. Selecting several, one finger draws the rectangle
   wherever it starts and the selection shows no handles, two fingers pan; it goes back to one when the edit mode is left
   or the selection deleted. What was tapped in 3D stays selected when a plan layer hides it, each element its own.
+  A storey's floor slab, held by the storey and no element of its level, is selected by its storey's identifier,
+  which names no element ([R-new-slab](#r-new-slab)): from the Elements list, where it comes first, and by a tap in
+  3D; Delete removes it, alone or among several, in the same `Edit::RemoveSeveral`, where it is given as its
+  storey's identifier on that storey's level. The Elements list by category deletes a category at once, its
+  heading's bin asking first as a row's does: the elements of that kind the search finds, as one
+  `Edit::RemoveSeveral`; doors, windows and openings have their headings, apart from their walls (the tree, an
+  opening under its wall, stays in the hidden-first order).
   Delete, Backspace, the side panel's Delete and the bin of a row selected with others remove them all as one edit,
   undone at once. With several, the side panel shows their count and kinds, Delete, and Copy id and Hide greyed;
   there are no handles, Split and Merge with… are greyed, Duplicate is one element's, and a drag moves what it
@@ -1235,3 +1250,21 @@ opening are one gesture of the history, named a move. After its review: the drag
 carried it onto the wall beside), back to its own wall over none, the gap beyond the wall's faces after what the plan
 draws there, the head fitted on a drag as by the tools, the gesture limited to openings.
 Free stretches still ignore sills and heads: a window tapped over a door goes beside it.
+
+<a id="r-new-slab"></a>
+### R-new-slab — 2026-12-09
+
+Lot 9u, from step 9's reproduction, where the storey's floor slab was neither listed nor selectable, the Elements
+list deleted a category one row at a time, and the walls hid the underlay under them in the edit mode. A storey's
+floor slab is selected by its storey's identifier (field 3), rather than by an identifier of its own, which the
+schema would have to carry, or a selection key beside the identifiers, which every place that holds the selection
+would have to learn: a storey's identifier names no element of any level, the slab is the storey's alone, and its
+3D parts carry it (D-008, [R-new-picked](D-008-3d-geometry-and-rendering.md#r-new-picked)). The side panel describes
+it (its thickness, its area), Hide greyed: the hidden mark is a level's, for its elements. It is deleted by
+`Edit::RemoveSeveral`, alone or with others, given as its storey's identifier on its storey's level (the snapshot of
+a storey holds its slab), named "remove a floor slab" alone; an empty removal changes nothing and is not applied. The
+Elements list by category gives each kind a heading, its count and its bin, doors, windows and openings apart from
+their walls; the heading counts and the bin deletes the elements of its kind the search finds (not a wall listed for
+an opening found), what they hold going with them, as one edit; a heading of one reads "Door (1)" as its bin "Delete
+the 1 door". No heading in the hidden-first order, which keeps the tree, nor for the floor slab, one per storey. The walls' fill drawn see-through in the
+edit mode, their outline kept, is the app's painting (D-010, [R-new-resized](D-010-menus.md#r-new-resized)).

@@ -44,6 +44,7 @@ translation always gives the same word. A new term goes here when an entry first
 | wall | mur | a parametric element: an axis, a thickness, a height |
 | opening | ouverture, baie | a hole in a wall, possibly filled by a door or a window |
 | slab | dalle | a floor or ceiling element bounded by a polygon |
+| floor slab | dalle de plancher | a storey's structural slab under its floor, held by the storey rather than its level; selected by its storey's identifier (D-009) |
 | room | pièce | a named region of a storey; its floor lies over the storey's floor slab, at the storey's floor or a floor offset above or below it, and it has no slab of its own (D-005) |
 | roof, roof side | toit, pan de toit | |
 | panel | panneau | a flat panel of an outline and a thickness, as LH3D's `WallPanel`: a solar panel on a roof (`Panel`) |
@@ -111,6 +112,7 @@ translation always gives the same word. A new term goes here when an entry first
 | views, divider | vues, séparateur | the 3D view and the plan, shown alone or both; the bar between both, dragged to share the room (D-010) |
 | menu bar, settings window | barre de menus, fenêtre des réglages | the menus over the views (File, Edit, View, Level); the modal window holding what holds across projects (D-010) |
 | hidden (element) | masqué (élément) | marked by the user to be drawn in no 3D view, and greyed or not drawn in the plan as set (D-005) |
+| see-through (walls), category (of the Elements list) | transparents (murs), catégorie (de la liste des éléments) | the walls' fill drawn translucent in the edit mode, a setting, their outline kept (D-010); the elements of one kind, under a heading whose bin deletes them at once (D-009) |
 | cut, merge; the Split tool | couper, fusionner ; l'outil Split | the wall selected cut in two where tapped, the room selected cut along a line from edge to edge (the Split tool); a room touching the one selected merged into it, or a wall in line with the one selected, end to end (Merge with…), D-009 |
 | gap, leak (of a region) | brèche, fuite (d'une région) | where the walls around a tap leave the region open: the narrowest crossing that would close it (D-009) |
 | handle | poignée | a part of the selection a drag moves or turns: a wall's end, a polygon's corner, an object's turning handle (D-009) |

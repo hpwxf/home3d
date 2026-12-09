@@ -168,8 +168,8 @@ pub struct App {
     element_order: elements::ElementOrder,
     /// The element the list last scrolled to, to scroll again only when the selection changes.
     elements_scrolled: Option<Id>,
-    /// The element whose deletion the list asks to confirm, its bin tapped once.
-    elements_confirm: Option<Id>,
+    /// The element or the category whose deletion the list asks to confirm, its bin tapped once.
+    elements_confirm: Option<elements::Confirming>,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
     backend: Option<String>,
     /// The 3D view's camera; `None` until the view fits it to the project, at its next frame, knowing its shape.
@@ -242,6 +242,9 @@ enum Hidden {
     /// Hidden with what holds it: an opening with its wall, a roof window with its roof. It carries no mark of its
     /// own, and shows again with it.
     WithHost,
+    /// Never hidden: a storey's floor slab, no element of a level, whose marks are its elements' (journal/D-009,
+    /// R-new-slab).
+    Never,
 }
 
 /// What the menus take of the input, seen as each frame begins (journal/D-010).
@@ -925,6 +928,9 @@ impl App {
         let Some(opened) = &self.opened else {
             return Hidden::Shown;
         };
+        if opened.floor_slab(id).is_some() {
+            return Hidden::Never;
+        }
         let Some(level) = opened
             .bundle
             .project
@@ -970,27 +976,41 @@ impl App {
         }
     }
 
-    /// Removes the elements `ids`, each with what goes with it, as one edit undone at once; or says why not.
+    /// Removes the elements `ids`, each with what goes with it, as one edit undone at once; or says why not. A storey's
+    /// identifier among them removes its floor slab in the same edit (journal/D-009, R-new-slab); none the project
+    /// holds, nothing changes.
     fn remove_several(&mut self, ids: &[Id], ctx: &egui::Context) {
+        use h3d_core::edit::LevelRef;
         let Some(opened) = &mut self.opened else {
             return;
         };
-        let project = &opened.bundle.project;
-        let elements = ids
+        let elements: Vec<(LevelRef, Id)> = ids
             .iter()
-            .filter_map(|&id| Some((h3d_core::edit::LevelRef::holding(project, id)?, id)))
+            .filter_map(|&id| {
+                let level = LevelRef::holding(&opened.bundle.project, id)
+                    .or_else(|| opened.floor_slab(id).map(|_| LevelRef::Storey(id)))?;
+                Some((level, id))
+            })
             .collect();
+        if elements.is_empty() {
+            return;
+        }
         match opened.apply(&h3d_core::edit::Edit::RemoveSeveral { elements }) {
             Ok(levels) => self.changed(ctx, &levels),
             Err(error) => self.error = Some(error.to_string()),
         }
     }
 
-    /// Removes the element `id`, with what goes with it, as an edit; or says why not.
+    /// Removes the element `id`, with what goes with it, as an edit; or says why not. A storey's identifier removes
+    /// its floor slab (journal/D-009, R-new-slab).
     fn remove(&mut self, id: Id, ctx: &egui::Context) {
         let Some(opened) = &mut self.opened else {
             return;
         };
+        if opened.floor_slab(id).is_some() {
+            self.remove_several(&[id], ctx);
+            return;
+        }
         let Some(level) = h3d_core::edit::LevelRef::holding(&opened.bundle.project, id) else {
             return;
         };
@@ -1579,6 +1599,7 @@ impl App {
                 selected: &selection,
                 opacity: SITE_UNDER,
                 hidden: &site_hidden,
+                walls_see_through: self.editing.on && self.settings.walls_see_through,
             };
             // Placing an underlay, the storey below's seen through beside its walls, the site's under the lowest
             // storey (lot 9j).

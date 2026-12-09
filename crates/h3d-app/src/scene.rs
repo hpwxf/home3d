@@ -524,8 +524,9 @@ impl Scene {
     }
 
     /// What a ray from `origin` along `direction` meets first among the levels `shown`: the level's index, the
-    /// element (`None` for a part of no element, a storey's slab, which hides what is behind it) and the surface whose
-    /// material dresses the part, for the materials' picker; `None` when it meets nothing.
+    /// element (a storey's identifier for its floor slab, lot 9u; `None` for a part of no element, which hides what is
+    /// behind it) and the surface whose material dresses the part, for the materials' picker; `None` when it meets
+    /// nothing.
     pub(crate) fn pick_part(
         &self,
         shown: &[usize],
