@@ -27,6 +27,7 @@ mod kept;
 mod menus;
 mod objects;
 mod openings;
+mod panel;
 mod projects;
 mod regions;
 mod saving;

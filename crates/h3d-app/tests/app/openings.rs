@@ -127,7 +127,13 @@ fn a_window_flips_and_slides_from_the_selection_panel() {
     harness.run();
     harness.get_by_label("Leaves: 1, sliding");
     assert_eq!(arcs(&mut harness), []);
-    assert!(harness.query_by_label("Flip side").is_none());
+    // Greyed where it was, the fields after it unmoved (lot 9f).
+    assert!(
+        harness
+            .get_by_label("Flip side")
+            .accesskit_node()
+            .is_disabled()
+    );
 }
 
 #[test]

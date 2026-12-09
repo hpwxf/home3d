@@ -294,9 +294,9 @@ impl Movable {
 }
 
 impl App {
-    /// The tool's own settings in the side panel: the Wall tool's thickness and height; and, while a chain is under
-    /// way, the next wall's length and angle (degrees, counter-clockwise from the plan's `x` axis), typed: Enter on a
-    /// length draws the wall that way, on an angle aims it.
+    /// The tool's own settings in the side panel: the Wall tool's thickness and height; and the next wall's length
+    /// and angle (degrees, counter-clockwise from the plan's `x` axis), greyed until a chain is under way, typed: Enter
+    /// on a length draws the wall that way, on an angle aims it.
     pub(super) fn tool_panel(&mut self, ui: &mut egui::Ui) {
         if !self.editing.on {
             return;

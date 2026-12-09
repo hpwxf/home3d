@@ -394,7 +394,7 @@ fn a_finger_aims_then_types_the_length_and_the_angle() {
     drag_in_plan(&mut harness, [1.5, 2.5], [3.0, 2.0]);
     // The aim shown: 2 m east.
     let shown = harness
-        .get_by_label("Length (m)")
+        .get_by_label("Next length (m)")
         .accesskit_node()
         .value()
         .unwrap_or_default();
@@ -407,7 +407,7 @@ fn a_finger_aims_then_types_the_length_and_the_angle() {
         harness.key_press(egui::Key::Enter);
         harness.run();
     };
-    type_in(&mut harness, "Length (m)", "1.5");
+    type_in(&mut harness, "Next length (m)", "1.5");
     let walls = ground_walls(&harness);
     assert_eq!(walls.len(), before + 1);
     // The first point a tap's, through the screen's f32 points.
@@ -417,8 +417,8 @@ fn a_finger_aims_then_types_the_length_and_the_angle() {
         walls[before]
     );
     // An angle typed aims the next wall: 90°, north.
-    type_in(&mut harness, "Angle (°)", "90");
-    type_in(&mut harness, "Length (m)", "2");
+    type_in(&mut harness, "Next angle (°)", "90");
+    type_in(&mut harness, "Next length (m)", "2");
     let walls = ground_walls(&harness);
     assert_eq!(walls.len(), before + 2);
     assert!(
@@ -570,7 +570,7 @@ fn drawing_a_wall_a_drag_aims_it_rather_than_pans() {
     );
     // Aimed: the side panel shows the wall the drag aims, 2 m east; a tap where the finger lifted draws it.
     let shown = harness
-        .get_by_label("Length (m)")
+        .get_by_label("Next length (m)")
         .accesskit_node()
         .value()
         .unwrap_or_default();

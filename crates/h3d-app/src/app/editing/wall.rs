@@ -32,24 +32,28 @@ impl App {
                 *value = Length::metres(metres);
                 ui.end_row();
             }
-            let Some(chain) = self.editing.chain else {
-                return;
-            };
-            let aimed = self
-                .editing
-                .preview
-                .map(|p| p.point)
-                .filter(|p| p.distance(chain.last) > 1e-9);
-            let length = aimed.map_or(0.0, |point| point.distance(chain.last));
-            let angle = chain.aim.map_or(0.0, |aim| aim.y.atan2(aim.x).to_degrees());
+            // The next wall's fields, greyed until a chain starts: in their places all the while, the selection's
+            // under them does not move when it does (lot 9f).
+            let chain = self.editing.chain;
+            let aimed = chain.and_then(|chain| {
+                self.editing
+                    .preview
+                    .map(|p| p.point)
+                    .filter(|p| p.distance(chain.last) > 1e-9)
+                    .map(|point| point.distance(chain.last))
+            });
+            let length = aimed.unwrap_or(0.0);
+            let angle = chain
+                .and_then(|chain| chain.aim)
+                .map_or(0.0, |aim| aim.y.atan2(aim.x).to_degrees());
             for (name, field, shown) in [
                 (
-                    "Length (m)",
+                    "Next length (m)",
                     &mut self.editing.length_field,
                     format!("{length:.3}"),
                 ),
                 (
-                    "Angle (°)",
+                    "Next angle (°)",
                     &mut self.editing.angle_field,
                     format!("{angle:.1}"),
                 ),
@@ -60,7 +64,10 @@ impl App {
                     *field = shown;
                 }
                 let response = ui
-                    .add(egui::TextEdit::singleline(field).id(id).desired_width(80.0))
+                    .add_enabled(
+                        chain.is_some(),
+                        egui::TextEdit::singleline(field).id(id).desired_width(80.0),
+                    )
                     .labelled_by(label.id);
                 let entered =
                     response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
@@ -72,7 +79,7 @@ impl App {
             }
         });
         match drawn {
-            Some(("Length (m)", length)) => self.draw_length(length, ui.ctx()),
+            Some(("Next length (m)", length)) => self.draw_length(length, ui.ctx()),
             Some((_, degrees)) => {
                 if let Some(chain) = &mut self.editing.chain {
                     chain.aim = Some(DVec2::from_angle(degrees.to_radians()));

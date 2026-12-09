@@ -122,7 +122,7 @@ fn an_object_s_angle_and_height_are_typed() {
     harness.state_mut().select(Some(table().id));
     harness.run();
     type_into(&mut harness, "Angle (°)", "100");
-    type_into(&mut harness, "Height above the floor (m)", "0.75");
+    type_into(&mut harness, "Above floor (m)", "0.75");
     let object = ground_object(&harness, table().id);
     assert!((object.rotation.in_radians() - 100f64.to_radians()).abs() < 1e-9);
     assert!((object.position.z - 0.75).abs() < 1e-9);

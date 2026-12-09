@@ -51,5 +51,5 @@ Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Every lot done, the iP
 ### Step 9 — modelling from scratch
 
 Plan: [etape-9-modelling-from-scratch.md](docs/plan/etape-9-modelling-from-scratch.md). Opened 2026-12-09, worked
-before steps 6 to 8. Done: 9a, 9b, 9d ([etape-9](docs/plan/avancement/etape-9.md)); 9c on its branch; 9e (the split for the lines) on its branch, awaiting its review; the rest from
+before steps 6 to 8. Done: 9a, 9b, 9d ([etape-9](docs/plan/avancement/etape-9.md)); 9c on its branch; 9e (the split for the lines) on its branch, awaiting its review; 9f (a stable side panel) on its branch, awaiting its review; the rest from
 `master`, step 5 having landed.

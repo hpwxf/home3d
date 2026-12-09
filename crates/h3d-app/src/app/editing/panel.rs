@@ -1,11 +1,13 @@
 //! The edit mode's panel floating over the plan (lot 4r): its header, which turns the mode on or off, and its tools
-//! in two groups, Select's and Add's, cut into lines as wide as the plan allows.
+//! in two groups, Select's and Add's, cut into lines as wide as the plan allows; over what lies beside a plan too
+//! narrow or too short for them (lot 9f).
 
-use eframe::egui::{self, Color32, Rect, Stroke};
+use eframe::egui::{self, Color32, Rect};
 use h3d_core::model::FillingKind;
 
 use super::{App, Tool};
 use crate::app::regions::Region;
+use crate::app::side::triangle;
 use crate::app::splits::Cuttable;
 
 /// `add` laid out left to right in `ui`, as wide and high as what it adds, aligned to the top: the panel's tap-taking
@@ -64,27 +66,74 @@ fn header_width(ui: &egui::Ui) -> f32 {
     text_width(ui, "Edit mode", &egui::TextStyle::Body) + 22.0
 }
 
+/// How the edit mode's panel lays its tools out over a plan view `width` points wide.
+#[derive(Debug, Clone, Copy)]
+struct Layout {
+    /// The panel's width inside its margins: what the plan leaves, and never less than the tools need on their
+    /// narrowest lines (points).
+    inner: f32,
+    /// Whether the header goes over the tools rather than beside them.
+    stacked: bool,
+    /// The room for the tools' lines (points).
+    room: f32,
+}
+
+impl Layout {
+    /// The panel's layout over a plan `width` points wide.
+    fn over(ui: &egui::Ui, width: f32) -> Self {
+        let inner = (width - 2.0 * 8.0 - 2.0 * PANEL_MARGIN).max(least_room(ui));
+        let stacked = inner < BESIDE_HEADER;
+        let room = if stacked {
+            inner
+        } else {
+            inner - header_width(ui) - HEADER_GAP - ui.spacing().item_spacing.x
+        };
+        Self {
+            inner,
+            stacked,
+            room,
+        }
+    }
+
+    /// The panel's size unfolded, its margins with it, Align with below among the tools if `aligning` (points).
+    fn size(self, ui: &egui::Ui, aligning: bool) -> egui::Vec2 {
+        let adding: Vec<&str> = ADDING.iter().map(|&(_, name)| name).collect();
+        let selecting = if aligning {
+            &SELECTING_ALL[..]
+        } else {
+            &SELECTING[..]
+        };
+        let rows = lines(ui, selecting, self.room, 0.0).len()
+            + lines(ui, &adding, self.room, add_label(ui)).len()
+            + usize::from(self.stacked);
+        #[expect(clippy::cast_precision_loss, reason = "a handful of rows")]
+        let rows = rows as f32;
+        let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+        egui::vec2(self.inner, rows * row) + egui::Vec2::splat(2.0 * PANEL_MARGIN)
+    }
+}
+
+/// The least room the tools' lines take: the widest name alone on its line, Add's after "Add", the header (points).
+/// Narrower, a name would run past the panel.
+fn least_room(ui: &egui::Ui) -> f32 {
+    let padding = 2.0 * ui.spacing().button_padding.x;
+    let widest = |names: &mut dyn Iterator<Item = &str>| {
+        names
+            .map(|name| text_width(ui, name, &egui::TextStyle::Body) + padding)
+            .fold(0.0, f32::max)
+    };
+    let selecting = widest(&mut SELECTING_ALL.into_iter().chain(["Force merge"]));
+    let adding = add_label(ui) + widest(&mut ADDING.iter().map(|&(_, name)| name));
+    selecting.max(adding).max(header_width(ui))
+}
+
 /// The band along the top of a plan view `width` points wide that the edit mode's panel takes unfolded, its offset
 /// from the view's top and a gap under it with it (points): the plan is fitted clear of it, folded or not, so that it
 /// never moves for the panel.
 pub(in crate::app) fn tools_band(ui: &egui::Ui, width: f32) -> f32 {
-    let inner = width - 2.0 * 8.0 - 2.0 * PANEL_MARGIN;
-    let stacked = inner < BESIDE_HEADER;
-    let room = if stacked {
-        inner
-    } else {
-        inner - header_width(ui) - HEADER_GAP - ui.spacing().item_spacing.x
-    };
-    let adding: Vec<&str> = ADDING.iter().map(|&(_, name)| name).collect();
-    // Without Align with below: a row more for it would push the house under a narrow panel; it comes only with a wall
-    // selected, over the plan's top when it wraps.
-    let rows = lines(ui, &SELECTING, room, 0.0).len()
-        + lines(ui, &adding, room, add_label(ui)).len()
-        + usize::from(stacked);
-    #[expect(clippy::cast_precision_loss, reason = "a handful of rows")]
-    let rows = rows as f32;
-    let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
-    PANEL_TOP + 2.0 * PANEL_MARGIN + rows * row + 8.0
+    // Align with below left out: a row more for it would push the house under a narrow panel; it comes only with a
+    // wall selected, over the plan's top when it wraps.
+    PANEL_TOP + Layout::over(ui, width).size(ui, false).y + 8.0
 }
 
 /// The edit mode's panel's margin, its frame's, either side (points).
@@ -126,51 +175,80 @@ fn lines(ui: &egui::Ui, names: &[&str], room: f32, first: f32) -> Vec<std::ops::
 
 impl App {
     /// The edit mode's panel, floating over the plan's top-left corner: its header turns the mode on, unfolding its
-    /// tools sideways, or off, folding them (journal/D-010).
+    /// tools sideways, or off, folding them (journal/D-010). Where the plan is too narrow or too short for the tools
+    /// on their narrowest lines, the panel goes over what lies beside the plan (the side panel past its field column,
+    /// the 3D view), within the window, its header where it stays when the tools fold; taller than the views, its tools scroll.
     pub(in crate::app) fn edit_panel(&mut self, ui: &mut egui::Ui, rect: Rect) {
         if self.opened.is_none() {
             return;
         }
-        let area = Rect::from_min_max(
-            rect.min + egui::vec2(8.0, PANEL_TOP),
-            rect.max - egui::vec2(8.0, 8.0),
-        );
-        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        let layout = Layout::over(ui, rect.width());
         let cuttable = self.cuttable();
+        let size = layout.size(ui, self.aligning(cuttable));
+        // The views and the side panel's room beside them, under the menu bar and over the status bar.
+        let views = self
+            .view_rects()
+            .into_iter()
+            .flatten()
+            .fold(rect, Rect::union);
+        let bounds = Rect::from_min_max(
+            egui::pos2(
+                // Less the margin taken off below: the panel's edge at the side panel's field column.
+                ui.ctx().content_rect().left() + self.side_taken() - 8.0,
+                views.top(),
+            ),
+            views.max,
+        )
+        .shrink(8.0);
+        let mut corner = rect.min + egui::vec2(8.0, PANEL_TOP);
+        corner.x = corner.x.min(bounds.right() - size.x).max(bounds.left());
+        corner.y = corner.y.min(bounds.bottom() - size.y).max(bounds.top());
+        let area = Rect::from_min_max(corner, bounds.max.max(corner));
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        ui.set_clip_rect(bounds.expand(8.0));
+        let scrolled = size.y > bounds.height();
         // The panel takes the taps between its tools: none reaches the plan under it.
         ui.scope_builder(
             egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
             |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    let inner = area.width() - 2.0 * PANEL_MARGIN;
-                    if inner < BESIDE_HEADER {
-                        // Narrow, the header over the tools, their lines as wide as the plan.
-                        column(ui, |ui| {
-                            self.edit_header(ui);
-                            if self.editing.on {
-                                self.tool_rows(ui, cuttable, inner);
-                            }
-                        });
+                    if !scrolled {
+                        self.panel_contents(ui, layout, cuttable);
                         return;
                     }
-                    row(ui, |ui| {
-                        let header = self.edit_header(ui);
-                        if self.editing.on {
-                            // A separator in a row would run down the whole view, and the panel with it.
-                            ui.add_space(HEADER_GAP);
-                            let room =
-                                inner - header.width() - HEADER_GAP - ui.spacing().item_spacing.x;
-                            column(ui, |ui| self.tool_rows(ui, cuttable, room));
-                        }
-                    });
+                    egui::ScrollArea::vertical()
+                        .max_height(bounds.height() - 2.0 * PANEL_MARGIN)
+                        .show(ui, |ui| self.panel_contents(ui, layout, cuttable));
                 });
             },
         );
     }
 
+    /// The panel's header and, the mode on, its tools: under the header in a narrow plan, beside it otherwise.
+    fn panel_contents(&mut self, ui: &mut egui::Ui, layout: Layout, cuttable: Option<Cuttable>) {
+        if layout.stacked {
+            // Narrow, the header over the tools, their lines as wide as the panel.
+            column(ui, |ui| {
+                self.edit_header(ui);
+                if self.editing.on {
+                    self.tool_rows(ui, cuttable, layout.room);
+                }
+            });
+            return;
+        }
+        row(ui, |ui| {
+            self.edit_header(ui);
+            if self.editing.on {
+                // A separator in a row would run down the whole view, and the panel with it.
+                ui.add_space(HEADER_GAP);
+                column(ui, |ui| self.tool_rows(ui, cuttable, layout.room));
+            }
+        });
+    }
+
     /// The panel's header, "Edit mode", its triangle pointing the way the tools open: right while folded, back left
     /// while unfolded. A tap turns the mode on or off.
-    fn edit_header(&mut self, ui: &mut egui::Ui) -> Rect {
+    fn edit_header(&mut self, ui: &mut egui::Ui) {
         let on = self.editing.on;
         let galley = ui.painter().layout_no_wrap(
             "Edit mode".to_owned(),
@@ -195,16 +273,7 @@ impl App {
         if ui.is_rect_visible(rect) {
             let visuals = ui.style().interact(&response);
             let centre = rect.left_center() + egui::vec2(8.0, 0.0);
-            let (tip, back) = if on { (-3.0, 3.0) } else { (3.0, -3.0) };
-            ui.painter().add(egui::Shape::convex_polygon(
-                vec![
-                    centre + egui::vec2(back, -5.0),
-                    centre + egui::vec2(tip, 0.0),
-                    centre + egui::vec2(back, 5.0),
-                ],
-                visuals.fg_stroke.color,
-                Stroke::NONE,
-            ));
+            triangle(ui.painter(), centre, !on, visuals.fg_stroke.color);
             let text = rect.left_center() + egui::vec2(18.0, -galley.size().y / 2.0);
             ui.painter().galley(text, galley, visuals.text_color());
         }
@@ -213,7 +282,6 @@ impl App {
             self.end_gesture(ui.ctx());
             self.editing.forget_gesture();
         }
-        rect
     }
 
     /// The edit mode's tools: Select, then Split and Merge with…, greyed until the selection is one they act on; under
@@ -225,8 +293,7 @@ impl App {
             (Tool::Merge, "Merge with…", cuttable.is_some()),
         ];
         // Shown only when it applies (`tools_band` leaves it out).
-        let aligning = cuttable == Some(Cuttable::Wall) && self.storey_under().is_some();
-        let names = if aligning {
+        let names = if self.aligning(cuttable) {
             &SELECTING_ALL[..]
         } else {
             &SELECTING[..]
@@ -287,6 +354,11 @@ impl App {
                 }
             });
         }
+    }
+
+    /// Whether Align with below shows: a wall selected on a storey with one below.
+    fn aligning(&self, cuttable: Option<Cuttable>) -> bool {
+        cuttable == Some(Cuttable::Wall) && self.storey_under().is_some()
     }
 
     /// A tool's button: chosen when tapped, if `enabled`.

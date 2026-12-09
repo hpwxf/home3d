@@ -135,7 +135,8 @@ impl App {
             };
             self.field_edit(ui.ctx(), &edit, touched);
         }
-        let names = ["Height above the floor (m)"];
+        // Short, its field within the side panel's field column (lot 9f).
+        let names = ["Above floor (m)"];
         if let Some(touched) =
             length_fields(ui, ("object height", id), &names, &[object.position.z], 0.0)
         {
