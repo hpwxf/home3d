@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-twice](#r-new-twice)) |
+| **Date** | 2026-12-09 (last revision, [R-new-follow](#r-new-follow)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R-new-follow](#r-new-follow)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -37,8 +37,9 @@ What editing must handle:
   elements they are bound to;
 * the user's project (lot 4a, natively, release build, progress file): its largest level 27 KB of model JSON (27
   walls, 12 openings), cloned in 3 µs; its plan drawn in 0.6 ms and its solids built in 1.9 ms;
-* the user's answers (2026-12-08): rooms stay as drawn when a wall moves; editing is a mode of its own; the cleanup
-  of imported walls runs on demand;
+* the user's answers (2026-12-08): rooms stay as drawn when a wall moves (until step 9's plan had them follow,
+  [R-new-follow](#r-new-follow)); editing is a mode of its own; the cleanup of imported
+  walls runs on demand;
 * the user's project reproduced by hand in the app (2026-12-09, [R16](#r16)): the snap took a storey below's outer
   corner or its axis without saying which, leaving walls 5 to 10 cm askew; a window tapped beside a door was refused,
   its default width wider than the stretch left between them.
@@ -103,7 +104,9 @@ What editing must handle:
 **Rooms against the walls that bound them** (the user's choice):
 
 * rooms follow the walls, recomputed from their faces (LH3D's way);
-* **rooms stay as drawn**; a tap inside walls makes a room again.
+* rooms stay as drawn; a tap inside walls makes a room again (the choice until [R-new-follow](#r-new-follow));
+* **an outline's edges lying on a wall's face or axis follow that wall** ([R-new-follow](#r-new-follow)); the rest of
+  the outline as drawn.
 
 **Measurements bound to elements:**
 
@@ -248,7 +251,25 @@ What editing must handle:
     duplicated keeps its mesh and its leaves, placed beside it where there is room;
   * a wall put in place of itself (its thickness, its heights) keeps its openings' distances from its start and
     carries nothing joined to it; a length typed moves an end, as a drag does ([R1](#r1));
-  * rooms stay as drawn (the user's choice), and so does the floor slab;
+  * rooms, slab openings and the floor slab follow the walls that bound them ([R-new-follow](#r-new-follow),
+    `edit/follow.rs`), whatever the edit that moved the walls (a wall's end or a wall moved, a wall put with another
+    thickness, a storey or a wall aligned, walls merged, the cleanup): an edge of their outline whose two ends lay
+    within 1 cm of a wall's face or axis, the edge overlapping the wall along it by 1 cm at least, lies on that face
+    or axis after it, moved and turned with it. A face reaches half the wall's thickness past an end joined to
+    another wall, where it meets the other's face at a corner, and stops square at a free end: a room touching a
+    free end at its corner only does not follow it. An edge along several walls in line is cut where one wall's
+    axis gives way to the next's, when their lines are no longer one; of walls over the same stretch, the one along
+    the most of the edge holds it, then the first by identifier. A wall merged into another takes its edges onto
+    the other's lines; an edge on a wall removed stays. A corner of the outline is found again where the lines of
+    its two edges cross; at under 1° they are parallel, and the corner is put on both, a step between them when
+    they lie apart. Edges on no wall keep their lines, their ends sliding along them, but by no more than ten times
+    as far as the wall moved there: an edge on no wall meeting a wall's line at under about 6° is turned onto it
+    instead, rather than its corner slide far along it. An outline that would cross itself or turn over stays as
+    drawn rather than refuse the edit, and the edit's name says so ("move a wall; 1 room left as drawn"). Rooms
+    follow their storey's walls; the floor slab and its openings follow them too, and the storey below's walls, on
+    which they rest, only when those moved themselves (the cleanup): an edge on both a wall below that stayed and
+    a wall of the storey that moved goes with the storey's. A storey's walls moved leave the floor slab of the
+    storey above as drawn: an edit changes the levels it names;
   * measurements keep their points; their bindings go stale when a bound element moves, and an end bound to a
     removed element is unbound. Dimensions that follow their elements are step 6's.
 * **An edit is refused** when it names a level or an element that is not there, or when it adds an issue to
@@ -457,8 +478,8 @@ What editing must handle:
     below is within reach), its joints seated and its neighbours carried as above. The walls in line with it at a
     joint, over the same wall below, line up with it, and theirs in turn: a façade drawn in pieces lines up whole.
     Refused, saying why, when no wall below lies within reach, or when lined up the wall would leave a joint open or
-    overlap another wall. Rooms and the floor slab stay as drawn (above): after a move of some centimetres, a room's
-    outline lags its wall until a tap makes it again (a reserve in the roadmap).
+    overlap another wall. Rooms, slab openings and the floor slab follow the walls that bound them (above,
+    [R-new-follow](#r-new-follow)).
 * **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
   level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
   anything:
@@ -499,8 +520,23 @@ What editing must handle:
   would otherwise slide every opening along it; a projection would leave them behind when a wall moves along itself.
 * **An edit refused rather than openings slid or removed.** Nothing changes beyond what the user touched and what
   is joined to it, but a wall's own openings when the wall goes.
-* **Rooms as drawn rather than following their walls.** The user's choice; it keeps rooms the data (D-005), and the
-  import gives no link between a room and its walls.
+* **An outline's edges following the faces they lie on rather than rooms as drawn, or recomputed from the walls.**
+  As drawn, a room lagged its wall after every move and every alignment, until a tap made it again (the reserve of
+  the alignment's review). Recomputed from the walls' regions, it would lose what was drawn by hand off the walls,
+  and a room in a region left open would vanish. Edges on faces keep rooms the data (D-005) and need no stored link
+  between a room and its walls, which the import does not give: the link is read, before each edit, from where the
+  edge lies. 1 cm rather than less: a fill lays the edge on the face, and most of the user's imported rooms lie
+  within micrometres of their walls; rather than more: a room drawn a little off a wall (the sample's living room,
+  2.5 cm off its partition) stays as drawn, and a face is never taken for the axis of a wall thicker than 2 cm.
+  What it leaves behind: on the user's largest imported storey, 3 room edges lie 1 to 5 cm off a face or axis and
+  lag their walls, until a tap makes the room again (9s's review).
+* **A floor slab following the storey's own wall that moved rather than the wall below it also lies on.** Outside
+  the cleanup the storey below's walls never move with the storey's, so a wall below that stayed holding the edge
+  would only ever pin the slab: a façade dragged out would stand off its slab, its room overhanging it. The walls
+  below hold an edge when they moved (a cleanup of both storeys), the slab resting on them.
+* **The edit kept and named rather than refused when an outline would turn over.** A wall dragged across a room
+  is a gesture the user makes on the walls; refusing it for a room would forbid it, while the name, in the
+  history, says which outlines were left to correct.
 * **Measurements keeping their points rather than following.** Their bindings are LH3D's point indices, whose meaning
   per kind of element is not read; dimensions are drawn anew at step 6, where bindings come back.
 * **Levels derived again rather than everything.** An edit changes one level; the textures, the costly part, depend
@@ -623,7 +659,10 @@ What editing must handle:
   snapshots, or inverse edits.
 * A drag that drops under 30 fps on the iPad while the plan follows it: a lighter preview.
 * Solids built fast enough on the iPad: the 3D view following a drag each frame.
-* The user wanting rooms to follow their walls: rooms derived from the walls that bound them.
+* Rooms found following walls they only touched (a room drawn against a wall by chance): a link from an edge to
+  its wall, stored and shown. The storey above's slab wanted to follow the walls below: the edit naming the storey
+  above. Outlines left as drawn too often, or missed in the history's name: the edit refused instead, or the news
+  shown in the status bar.
 * Refused edits found awkward in use: openings slid within their wall.
 * A wall to be pulled away from its join: a way to move one end alone.
 * Editing needed in 3D (heights, roofs): tools in the 3D view.
@@ -823,3 +862,16 @@ At the user's check of 9g in a web build ("I don't much like the Several button;
 chosen, could do the job"): the Several toggle removed; Select tapped again, chosen already, selects several, its
 name Select several and still chosen, tapped again back to one; another tool chosen, one. What selecting several does
 is unchanged (fields 2, 3, 4).
+
+<a id="r-new-follow"></a>
+### R-new-follow — 2026-12-09
+
+Lot 9s, the reserve from the alignment's review (rooms and floor slabs stayed as drawn when a wall lined up, lagging
+it): rooms, slab openings and the floor slab now follow the walls that bound them, in every edit's consequences
+(`edit/follow.rs`). An edge of an outline lying on a wall's face or axis before the edit (both ends within 1 cm, the
+edge overlapping the wall) lies on it after, moved and turned with it; an edge along walls in line no longer in line
+is cut where one gives way to the next; corners are found again where the edges' lines cross, a step where they lie
+parallel and apart; an outline that would cross itself stays as drawn, the edit's name saying so. A face reaches
+past a wall's end only where another wall joins it; a wall merged takes its edges onto the wall it went into. The
+floor slab and its openings follow the storey below's walls only when those moved. Undone with the walls, in the
+one edit.

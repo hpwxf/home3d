@@ -82,7 +82,7 @@ user to check on the iPad.
 | Question | Answer |
 |---|---|
 | Saving on the iPad: an explicit Save, or the app saving after every edit? | the app saves after every edit, in the browser's storage; Export to Files by hand |
-| When a wall moves, do the rooms it bounds follow, as in LH3D? | no: rooms stay as drawn, made again by a tap |
+| When a wall moves, do the rooms it bounds follow, as in LH3D? | no: rooms stay as drawn, made again by a tap (turned round at step 9, lot 9s: an edge on a wall's face follows it, D-009, R-new-follow) |
 | On the iPad, one finger dragging what it starts on and panning elsewhere, or an edit mode? | an edit mode of its own |
 | The cleanup of imported walls: on demand, or at each import? | on demand, undone at will |
 | At 4f: a jog shorter than its thickness between walls nearly in line, which makes footprints overlap: removed by the cleanup, or kept? | removed, its neighbours joined across it |

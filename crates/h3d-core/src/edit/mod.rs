@@ -4,7 +4,7 @@
 //!
 //! Here, the edits, their errors and [`apply`]; each family of edits in a module of its own (lot 9e): `elements`
 //! (put, removed, moved), `walls` (an end moved, a wall cut, walls merged), `regions` (rooms cut and merged),
-//! `history` ([`History`]).
+//! `follow` (rooms, slab openings and floor slabs following the walls an edit moved), `history` ([`History`]).
 
 use std::collections::HashMap;
 
@@ -18,6 +18,7 @@ use crate::model::{
 use crate::units::Length;
 
 mod elements;
+mod follow;
 mod history;
 mod regions;
 mod walls;
@@ -134,7 +135,8 @@ pub enum AxisEnd {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {
     /// Adds `element` to `level`, or replaces the element there with its identifier, which must be of its kind. A
-    /// wall replaced keeps its openings' distances from its start, and carries nothing joined to it.
+    /// wall replaced keeps its openings' distances from its start, and carries nothing joined to it; the rooms, slab
+    /// openings and floor slab on its faces follow them.
     Put {
         /// The level.
         level: LevelRef,
@@ -159,7 +161,8 @@ pub enum Edit {
     },
     /// Moves one end of the wall `wall` to `to`, in plan. The other walls' ends at that end's node move by as much,
     /// and those standing on the wall (a T) as the point of its axis they stand at does; each wall's openings keep
-    /// their distance from its end that does not move.
+    /// their distance from its end that does not move. The rooms, slab openings and floor slab on the faces of the
+    /// walls moved follow them.
     MoveWallEnd {
         /// The level.
         level: LevelRef,
@@ -171,8 +174,8 @@ pub enum Edit {
         to: DVec2,
     },
     /// Moves the element `id` by `by`, in plan: a wall with its openings and the walls' ends joined to it, as
-    /// [`Edit::MoveWallEnd`] carries them; a room's or a slab opening's outline; an object; an opening slides along
-    /// its wall by the part of `by` along it.
+    /// [`Edit::MoveWallEnd`] carries them, and the rooms, slab openings and floor slab on their faces; a room's or a
+    /// slab opening's outline; an object; an opening slides along its wall by the part of `by` along it.
     Move {
         /// The level.
         level: LevelRef,
@@ -431,6 +434,7 @@ pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     };
     let refused = match changed {
         Ok(name) => {
+            let name = follow::follow(project, &before, edit, name);
             // A mark names an element: gone with it (a wall removed takes its openings', a merge the walls').
             for level in edit.levels() {
                 if let Some(level) = level_of_mut(project, level) {
