@@ -45,4 +45,4 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ### Step 4 — editing
 
-Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending, in this order: 4k (LH3D's per-element texture transforms), 4l (on the iPad, last).
+Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending: 4l (on the iPad, last).

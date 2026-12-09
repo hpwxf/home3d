@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-08 (last revision, [R-new-hidden](#r-new-hidden)) |
+| **Date** | 2026-12-09 (last revision, [R-new-dressed](#r-new-dressed)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R-new-panels](#r-new-panels)); new elements' identifiers, at 4g ([R-new-ids](#r-new-ids)); a resized opening's mesh, at 4h ([R-new-fit](#r-new-fit)); hidden elements, at 4o ([R-new-hidden](#r-new-hidden)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R-new-panels](#r-new-panels)); new elements' identifiers, at 4g ([R-new-ids](#r-new-ids)); a resized opening's mesh, at 4h ([R-new-fit](#r-new-fit)); hidden elements, at 4o ([R-new-hidden](#r-new-hidden)); an element's own texture scale and turn, at 4k ([R-new-dressed](#r-new-dressed)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
 
 ## 1. Context
@@ -127,6 +127,13 @@ GUIDs.
 * **Crates**: the model, its derived geometry and the bundle format (D-003) in `h3d-core`; the LH3D reader and the
   conversion in a new `h3d-lh3d`, which works on bytes (no file system) so the browser can import too, with the
   command-line converter as its binary. Both build for wasm32.
+
+* **An element's own texture transform** ([R-new-dressed](#r-new-dressed)): where an element dresses a slot of a
+  surface the core derives (a wall's face, a slab's, a roof's, a panel's) with its own scale, shift or turn of the
+  material's texture (LH3D's `materialTransforms`), the importer makes a variant of the material: its tile times the
+  scale, the picture turned and shifted before the material's own transform, its identifier derived from the
+  material's and the transform's, the same at every import; the element names the variant. The model is unchanged.
+  A mesh's parts (furniture, doors, windows) keep the material as it is.
 
 ## 4. Why
 
@@ -266,3 +273,12 @@ mark is saved with the project (the user's answer), as a set of identifiers on e
 the snapshots that undo edits, so that hiding is an edit undone as any (`Edit::SetHidden`), and ready to become named
 sets for views. The schema goes to 5; older bundles read with nothing hidden. In the plan, a setting (the user's
 answer) draws hidden elements greyed and still selectable, or not at all.
+
+<a id="r-new-dressed"></a>
+### R-new-dressed — 2026-12-09
+
+Lot 4k, a reserve of 3l's review: LH3D's per-element `materialTransforms` read, as variants of the materials rather
+than a transform kept by each slot: the core and the front end already lay a material's texture by its tile and
+transform, and a slot of the model stays one identifier. Its reading (the scale a share of the tile, as the material's
+own texture scale; the turn in degrees, counter-clockwise; the shift in copies of the picture) is a guess, to be checked
+by eye against LH3D on the user's solar panels and walls; meshes left out.

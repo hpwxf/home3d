@@ -149,6 +149,11 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
     vertical faces of gables, taken as their outside (`_0`) and inside (`_1`), the others as edges (`_2`);
   * a piece of furniture's, a door's or a window's slot `_i` dresses its mesh's submesh `i`, whose own material
     names a library material (`BaseWhite`, or a GUID not in the file).
+* An element's `materialTransforms` gives, slot by slot as its `materials`, `sx,sy,ox,oy,angle`: read (lot 4k) as
+  the share of the material's tile one copy of the picture covers (as `li3d_texscale`), a shift in copies, a turn in
+  degrees counter-clockwise; `1,1,0,0,0` the identity. On the user's project: walls (scales from 0.5 to 2.56, no turn),
+  roofs, slabs, doors, windows, furniture (down to 0.01), and the solar panels' faces turned 90°. Read for surfaces the
+  core derives; a mesh's parts ignore it (what 0.01 means on a mesh is not known).
 
 ## Wall panels
 

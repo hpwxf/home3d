@@ -271,3 +271,39 @@ fn the_user_project_matches_what_lh3d_displays() {
     let invalid: Vec<_> = project.validate();
     assert!(invalid.is_empty(), "{invalid:#?}");
 }
+
+#[test]
+fn a_slot_s_own_texture_transform_is_read() {
+    // The fixture's east wall dresses both faces in its one textured material (2 m tiles): its left face at half by a
+    // quarter of the tile, turned a quarter; its right face as the material is.
+    let imported = fixture();
+    let project = &imported.bundle.project;
+    let tiles: h3d_core::Id = "{00000000-0000-4000-8000-0000000000b1}".parse().unwrap();
+    let east = &project.storeys[0].level.walls[1];
+    assert_eq!(east.materials.right, Some(tiles));
+    let left = east.materials.left.unwrap();
+    assert_ne!(left, tiles, "its own variant");
+    let variant = project.materials.iter().find(|m| m.id == left).unwrap();
+    let texture = variant.texture.as_ref().unwrap();
+    assert!(
+        (texture.size - glam::DVec2::new(1.0, 0.5)).length() < 1e-12,
+        "{texture:?}"
+    );
+    // Turned a quarter: along the face, the picture runs down.
+    let [u, v] = texture.transform;
+    assert!(
+        u[0].abs() < 1e-12 && (v[0] - 1.0).abs() < 1e-12,
+        "{texture:?}"
+    );
+    // Both kept: the material, its variant; the report counts the variant.
+    assert!(project.materials.iter().any(|m| m.id == tiles));
+    assert!(
+        imported
+            .report
+            .converted
+            .get("Material (an element's own texture scale or turn)")
+            == Some(&1),
+        "{:#?}",
+        imported.report
+    );
+}

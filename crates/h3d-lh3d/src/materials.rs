@@ -218,9 +218,85 @@ pub(crate) fn mean_colour(bytes: &[u8]) -> Option<[f32; 3]> {
     Some(sum.map(|total| (total / f64::from(count)) as f32))
 }
 
+/// An element's own transform of the texture in one of its slots, as LH3D's `materialTransforms` gives it
+/// (`sx,sy,ox,oy,angle`): the share of the material's tile one copy of the picture covers, across and down it; a
+/// shift of the picture, in copies; a turn, degrees counter-clockwise.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SlotTransform {
+    scale: [f64; 2],
+    offset: [f64; 2],
+    degrees: f64,
+}
+
+impl SlotTransform {
+    /// The transform `text` gives (`sx,sy,ox,oy,angle`); `None` when it is no transform, or the identity.
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        let values: Vec<f64> = text
+            .split(',')
+            .map(|value| value.trim().parse::<f64>().ok())
+            .collect::<Option<_>>()?;
+        let [sx, sy, ox, oy, degrees] = values[..] else {
+            return None;
+        };
+        let transform = Self {
+            scale: [sx, sy],
+            offset: [ox, oy],
+            degrees,
+        };
+        let identity = [sx - 1.0, sy - 1.0, ox, oy, degrees]
+            .iter()
+            .all(|value| value.abs() < 1e-12);
+        (!identity && sx > 0.0 && sy > 0.0).then_some(transform)
+    }
+
+    /// `material` as this transform dresses it: one copy of its picture over its tile times the scale, the picture
+    /// turned and shifted, then as the material transforms it (LH3D's `user_values`); its own identifier, derived
+    /// from the material's and the transform's, the same at every import. `None` for a material without a texture,
+    /// which a transform leaves as it is.
+    pub(crate) fn dress(self, material: &Material) -> Option<Material> {
+        let texture = material.texture.as_ref()?;
+        let (sin, cos) = self.degrees.to_radians().sin_cos();
+        // The picture's coordinates turned, then shifted, then the material's transform: its rows times this one's.
+        let own = [[cos, -sin, self.offset[0]], [sin, cos, self.offset[1]]];
+        let composed = texture.transform.map(|row| {
+            [
+                row[0] * own[0][0] + row[1] * own[1][0],
+                row[0] * own[0][1] + row[1] * own[1][1],
+                row[0] * own[0][2] + row[1] * own[1][2] + row[2],
+            ]
+        });
+        let key = format!(
+            "{} {:?} {:?} {}",
+            material.id, self.scale, self.offset, self.degrees
+        );
+        Some(Material {
+            id: Id::from_u128(fnv(&key)),
+            name: format!(
+                "{} ({}×{}, {}°)",
+                material.name, self.scale[0], self.scale[1], self.degrees
+            ),
+            texture: Some(MaterialTexture {
+                size: texture.size * glam::DVec2::from(self.scale),
+                transform: composed,
+                ..texture.clone()
+            }),
+            ..material.clone()
+        })
+    }
+}
+
+/// FNV-1a over `text`, 128 bits: an identifier derived the same at every import, whatever the compiler.
+fn fnv(text: &str) -> u128 {
+    const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+    text.bytes().fold(OFFSET, |hash, byte| {
+        (hash ^ u128::from(byte)).wrapping_mul(PRIME)
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{datablock, mean_colour};
+    use super::{SlotTransform, datablock, mean_colour};
 
     fn id() -> h3d_core::Id {
         "{3160ac65-8627-744c-a483-07c3252fedae}"
@@ -320,5 +396,37 @@ mod tests {
         // A datablock whose transparency mode is none is opaque, whatever its value.
         let opaque = serde_json::json!({ "transparency": { "value": 0.3, "mode": "None" } });
         assert!(!datablock(id(), &opaque, None).colour.is_see_through());
+    }
+
+    #[test]
+    fn a_slot_s_transform_turns_its_texture() {
+        let block = serde_json::json!({
+            "li3d_names": "\"Technical/Solar panel\"",
+            "li3d_tilesize": [2.0, 1.0],
+            "diffuse": { "value": [1, 1, 1], "texture": "solar.png" }
+        });
+        let material = datablock(id(), &block, Some(("textures/solar.png", [1.0; 3])));
+        // As LH3D gives a solar panel's face: a fifth by a quarter of the tile, turned a quarter, a little shifted.
+        let slot = SlotTransform::parse("0.2,0.25,0.004,-0.002,90").expect("a transform");
+        let dressed = slot.dress(&material).expect("a textured material");
+        let texture = dressed.texture.as_ref().expect("its texture");
+        assert!((texture.size - glam::DVec2::new(0.4, 0.25)).length() < 1e-12);
+        // Along the surface, the picture now runs down: u' = -v + 0.004, v' = u - 0.002.
+        let [u, v] = texture.transform;
+        let apply = |x: f64, y: f64| (u[0] * x + u[1] * y + u[2], v[0] * x + v[1] * y + v[2]);
+        let (along, down) = apply(1.0, 0.0);
+        assert!(
+            (along - 0.004).abs() < 1e-12 && (down - 0.998).abs() < 1e-12,
+            "{along} {down}"
+        );
+        // The same at every import, and none of the material's own.
+        assert_eq!(slot.dress(&material).expect("again").id, dressed.id);
+        assert_ne!(dressed.id, material.id);
+        assert!(dressed.name.starts_with("Technical/Solar panel ("));
+        // The identity, no transform, or one of no texture: nothing to dress.
+        assert_eq!(SlotTransform::parse("1,1,0,0,0"), None);
+        assert_eq!(SlotTransform::parse("not,a,transform"), None);
+        let plain = serde_json::json!({ "diffuse": { "value": [1, 1, 1] } });
+        assert_eq!(slot.dress(&datablock(id(), &plain, None)), None);
     }
 }
