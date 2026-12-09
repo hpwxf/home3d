@@ -23,7 +23,7 @@ pub(super) struct Editing {
     /// Whether the plan is in the edit mode.
     pub(super) on: bool,
     /// Whether the storey below's walls are left out of the edit mode: neither drawn under the storey's nor snapped
-    /// to (journal/D-009, R-new-plumb); shown by default.
+    /// to (journal/D-009, R13); shown by default.
     pub(super) without_storey_below: bool,
     /// The tool a tap or a drag in the plan uses.
     tool: Tool,
@@ -292,7 +292,7 @@ fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 /// The names of the tools acting on the selection, in their order.
 const SELECTING: [&str; 3] = ["Select", "Split", "Merge with…"];
 
-/// The action after them, shown when the selection is a wall of a storey with one below (journal/D-009, R-new-plumb):
+/// The action after them, shown when the selection is a wall of a storey with one below (journal/D-009, R13):
 /// it lines that wall up on the storey below, the Edit menu's Align with the storey below for one wall.
 const ALIGN_WALL: &str = "Align with below";
 
@@ -1097,7 +1097,7 @@ impl App {
     }
 
     /// The targets of the level shown ([`Targets::of`]), and the walls of the storey below while the plan draws them
-    /// (journal/D-009, R-new-plumb): what a wall drawn or dragged lines up on.
+    /// (journal/D-009, R13): what a wall drawn or dragged lines up on.
     fn targets(
         &self,
         opened: &crate::project::Opened,

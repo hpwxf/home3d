@@ -53,7 +53,7 @@ fn tap_tolerance(touch: bool) -> f32 {
 const SITE_UNDER: f32 = 0.35;
 
 /// How strongly the storey below's walls show under the storey shown, in the edit mode (journal/D-009,
-/// R-new-plumb): fainter than the site, its walls a grey the storey's own dark walls stand out from.
+/// R13): fainter than the site, its walls a grey the storey's own dark walls stand out from.
 const STOREY_BELOW: f32 = 0.3;
 
 /// The drawings of the level shown, of the site and of the storey below it, kept until one of them changes.
@@ -778,13 +778,13 @@ impl App {
     }
 
     /// Lines the walls of the storey shown up on those of the storey below, as one edit (journal/D-009,
-    /// R-new-plumb): the Edit menu's.
+    /// R13): the Edit menu's.
     fn align_with_below(&mut self, ctx: &egui::Context) {
         self.align(None, ctx);
     }
 
     /// Lines the wall selected up on the wall of the storey below under it, as one edit (journal/D-009,
-    /// R-new-plumb): the edit mode panel's, the wall chosen, within a wall's thickness or so.
+    /// R13): the edit mode panel's, the wall chosen, within a wall's thickness or so.
     fn align_wall_with_below(&mut self, ctx: &egui::Context) {
         if let Some(wall) = self.selected {
             self.align(Some(wall), ctx);
@@ -999,7 +999,7 @@ impl App {
     }
 
     /// Whether the plan draws the storey below's walls under the storey shown: in the edit mode, on a storey with one
-    /// below it, unless View > Layers leaves them out (journal/D-009, R-new-plumb).
+    /// below it, unless View > Layers leaves them out (journal/D-009, R13).
     pub fn storey_below_drawn(&mut self) -> bool {
         self.plans().is_some_and(|plans| plans.below.is_some())
     }
@@ -1375,7 +1375,7 @@ fn paint_under(
     paint_storey_below(painting, plans.below.as_ref(), hidden, files, textures);
 }
 
-/// The storey below's walls, faint under the storey's own, to line them up on (journal/D-009, R-new-plumb): its
+/// The storey below's walls, faint under the storey's own, to line them up on (journal/D-009, R13): its
 /// walls layer alone, none selected, its hidden elements `hidden` greyed. Nothing without one.
 fn paint_storey_below(
     painting: &Painting<'_>,

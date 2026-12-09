@@ -1,4 +1,4 @@
-//! The user's storeys aligned with those below (journal/D-009, R-new-plumb): the walls each storey has within reach
+//! The user's storeys aligned with those below (journal/D-009, R13): the walls each storey has within reach
 //! of the one below lined up on it, one edit per storey, nothing left to align afterwards, nothing moved farther than
 //! the reach twice over (a wall carried by two neighbours). Skips without `projects/`; its counts live in
 //! `projects/expectations.toml`.

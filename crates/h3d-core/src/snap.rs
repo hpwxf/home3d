@@ -58,7 +58,7 @@ pub struct Snapped {
 pub struct Targets {
     points: Vec<(Id, DVec2)>,
     lines: Vec<(Id, DVec2, DVec2)>,
-    /// The storey below's (journal/D-009, R-new-plumb): ranked after the level's own of their kind, so that a wall
+    /// The storey below's (journal/D-009, R13): ranked after the level's own of their kind, so that a wall
     /// drawn upstairs joins its own storey's walls before it lines up on those below.
     under_points: Vec<(Id, DVec2)>,
     /// The storey below's lines, ranked after the level's own.
@@ -94,7 +94,7 @@ impl Targets {
         targets
     }
 
-    /// These targets and the walls of `level`, the storey below the one shown (journal/D-009, R-new-plumb): their
+    /// These targets and the walls of `level`, the storey below the one shown (journal/D-009, R13): their
     /// ends, footprint corners, axes and faces, those `except` left out. A point below ranks after the level's own
     /// points, a line below after its own lines: points first still.
     #[must_use]

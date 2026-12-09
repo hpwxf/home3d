@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-plumb](#r-new-plumb)) |
+| **Date** | 2026-12-09 (last revision, [R13](#r13)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R-new-plumb](#r-new-plumb)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -137,7 +137,7 @@ What editing must handle:
 * a grid to snap to, as LH3D offers;
 * **no grid**: the house's own geometry.
 
-**Walls out of plumb between storeys** (the user's choice, 2026-12-09, [R-new-plumb](#r-new-plumb)):
+**Walls out of plumb between storeys** (the user's choice, 2026-12-09, [R13](#r13)):
 
 * the storey below's walls drawn faintly in the edit mode, and snapped to, each wall corrected by hand;
 * a command aligning the walls nearly over those below at once;
@@ -158,7 +158,7 @@ What editing must handle:
 
 * **An edit is a value** (`h3d_core::edit::Edit`) in the model's terms: put an element (added, or replacing the one
   with its identifier), remove an element, move a wall's end, move an element, set a storey's floor slab, clean up
-  the walls, align a storey's walls with the storey below's ([R-new-plumb](#r-new-plumb)). An edit names the levels
+  the walls, align a storey's walls with the storey below's ([R13](#r13)). An edit names the levels
   it changes, each by `Site` or its storey's identifier: one level for all but the cleanup, which runs on every
   level. One function applies it with its consequences; the app builds edits from the user's gestures and never
   changes the model otherwise.
@@ -233,7 +233,7 @@ What editing must handle:
   The element dragged is no target for itself, nor are the walls it carries ([R2](#r2)): their old places are no
   longer theirs. The snap returns what it snapped to, which the app draws as a
   guide. On a storey with one below, in the edit mode, the walls of the storey below are drawn faintly under the
-  level's own, unless View > Layers leaves them out, and are targets too ([R-new-plumb](#r-new-plumb)): their ends
+  level's own, unless View > Layers leaves them out, and are targets too ([R13](#r13)): their ends
   and footprint corners after the level's own points, their axes and faces after its own lines, so that a wall
   drawn upstairs joins its own storey's walls, a centimetre or two off those below, before it lines up on them. Its
   hidden elements are greyed, or gone and no targets, as the level's own are. The reach is the tap's tolerance (8
@@ -285,7 +285,7 @@ What editing must handle:
   object itself, which a drag moves however far out the plan is zoomed) turning it about its middle by 15° steps, its
   angle from -180° to 180°, one edit. The selection panel types its angle (degrees) and its height above the floor
   (metres); Duplicate puts its copy beside it along its width, 10 cm apart, with its mesh, size, angle and height.
-* **A storey's walls aligned with the storey below's** ([R-new-plumb](#r-new-plumb)), an edit on demand
+* **A storey's walls aligned with the storey below's** ([R13](#r13)), an edit on demand
   (`Edit::AlignWithBelow`, `h3d_core::align`), on the storey shown when a storey lies below it, one entry of the
   history, with the count of walls it moved:
   * a wall lines up on a wall of the storey below parallel to it within 2°, overlapping it along their lengths by
@@ -527,8 +527,8 @@ copy beside it.
 Lots 4x and 4y, at the user's requests: Merge with… on a wall, the inverse of Split's cut (`Edit::MergeWalls`); walls
 out of line, apart or unlike merged once confirmed by Force merge, within 1 m and 45°.
 
-<a id="r-new-plumb"></a>
-### R-new-plumb — 2026-12-09
+<a id="r13"></a>
+### R13 — 2026-12-09
 
 Outside a step, at the user's request: walls of a storey not plumb over those of the storey below. The storey below's
 walls drawn faintly in the edit mode and snapped to; `Edit::AlignWithBelow` lining the storey's walls up on those

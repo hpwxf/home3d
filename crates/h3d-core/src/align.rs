@@ -1,4 +1,4 @@
-//! A storey's walls aligned with the storey below's (journal/D-009, R-new-plumb): LH3D's projects leave the walls of
+//! A storey's walls aligned with the storey below's (journal/D-009, R13): LH3D's projects leave the walls of
 //! one storey a centimetre or two off those they stand on, out of reach of an eye on the plan. The alignment lines each
 //! one up on the wall under it, as an edit the user asks for and undoes at will:
 //!
