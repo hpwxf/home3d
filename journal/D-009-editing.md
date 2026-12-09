@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-squaring](#r-new-squaring)) |
+| **Date** | 2026-12-09 (last revision, [R17](#r17)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R-new-squaring](#r-new-squaring)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -44,7 +44,7 @@ What editing must handle:
   its default width wider than the stretch left between them.
 * walls drawn by hand over a storey below, a few centimetres askew, one end snapped to a corner below and the other
   to an axis: Align with the storey below left them askew, out of its reach at one end (step 9's reproduction,
-  [R-new-squaring](#r-new-squaring)).
+  [R17](#r17)).
 
 ## 2. Options considered
 
@@ -166,7 +166,7 @@ What editing must handle:
 * a command aligning the walls nearly over those below at once;
 * **both**: the command for what lies within a few centimetres, the snapping for the rest.
 
-**Walls nearly square, aligned with the storey below** ([R-new-squaring](#r-new-squaring)):
+**Walls nearly square, aligned with the storey below** ([R17](#r17)):
 
 * left as drawn, the user correcting each by hand;
 * squared to their neighbours at their joints: local, but a room's walls squared to each other may stay askew to
@@ -377,9 +377,9 @@ What editing must handle:
     wall carried), the walls with one at its joints, which carried it (a lining against a façade's inner face, its
     axis over the axis below);
   * of two walls in line meeting at a joint, over two walls below, the first keeps its line (by identifier,
-    [R-new-squaring](#r-new-squaring)); the other keeps its far end, its end at the joint seated on the first's line:
+    [R17](#r17)); the other keeps its far end, its end at the joint seated on the first's line:
     both cannot be lined up;
-  * with the storey's command, a wall that lines up on none below is squared ([R-new-squaring](#r-new-squaring)),
+  * with the storey's command, a wall that lines up on none below is squared ([R17](#r17)),
     turned about its middle onto its frame. The storey's walls joined to each other (a room, a house; not rooms
     apart) are clustered by direction, a direction and its right angles alike, two walls within 2° of each other in
     one cluster and those within 2° of either. A cluster's direction is the storey below's bearing within 2° of its
@@ -532,7 +532,7 @@ What editing must handle:
   while the wall stays selected.
 * **5 cm and 2°** rather than more: more than the offsets an import leaves, far less than a room's width, so that a
   wall lines up on the wall it stands on and never on its neighbour.
-* **Squared to the storey's frame rather than to its neighbours** ([R-new-squaring](#r-new-squaring)). The storey
+* **Squared to the storey's frame rather than to its neighbours** ([R17](#r17)). The storey
   below sets the frame the house is built on, so that a storey drawn over it comes out square to it, not only
   square within itself. A wall over a wall below follows that wall rather than the frame: an imported storey's walls
   may lie a degree off square to each other, and a wall squared to the frame would come out a degree off the wall it
@@ -754,8 +754,8 @@ direction, or along an angle) comes before every target, the targets then giving
 level's own before the storey below's; an opening is fitted to the stretch free of walls and openings it is tapped in, shrunk where narrower, else moved to the
 nearest stretch wide enough. The front end takes them up at 9n and 9o.
 
-<a id="r-new-squaring"></a>
-### R-new-squaring — 2026-12-09
+<a id="r17"></a>
+### R17 — 2026-12-09
 
 Lot 9c, from step 9's reproduction, where walls drawn by hand over the storey below stayed a few centimetres askew:
 `Edit::AlignWithBelow` (`h3d_core::align::with_below`, and `squared_with_below`, which says whether it squared) also

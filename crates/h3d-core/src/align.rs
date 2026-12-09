@@ -1,4 +1,4 @@
-//! A storey's walls aligned with the storey below's (journal/D-009, R13, R-new-squaring): LH3D's projects leave the
+//! A storey's walls aligned with the storey below's (journal/D-009, R13, R17): LH3D's projects leave the
 //! walls of one storey a centimetre or two off those they stand on, out of reach of an eye on the plan, and walls drawn
 //! by hand lie a few centimetres askew. The alignment lines each one up on the wall under it, or squares it, as an edit
 //! the user asks for and undoes at will:
@@ -14,7 +14,7 @@
 //!   would come to overlap another;
 //! * of two walls in line meeting at a joint on two lines, the first by identifier keeps its line (a wall squared gives
 //!   its up before one lined up); the other keeps its far end, its end at the joint seated on the first's line;
-//! * with the storey's command, not one wall alone, a wall that lines up on none below is squared (R-new-squaring):
+//! * with the storey's command, not one wall alone, a wall that lines up on none below is squared (R17):
 //!   the walls joined to each other clustered by direction (within [`SQUARE`] of each other), each cluster onto the
 //!   storey below's bearing within [`SQUARE`] of its mean (the bearing carrying the most length below first), else
 //!   onto its mean when two of its walls meet at a corner, else left as drawn (a bay, a wall alone at its angle); a

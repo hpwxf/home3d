@@ -1,4 +1,4 @@
-//! The user's storeys aligned with those below (journal/D-009, R13, R-new-squaring): the walls each storey has
+//! The user's storeys aligned with those below (journal/D-009, R13, R17): the walls each storey has
 //! within reach of the one below lined up on it, the others nearly square squared (none falling back to lining up
 //! only), one edit per storey, nothing left to align afterwards, the farthest move the project's own (no rule bounds
 //! it: a squared wall's ends turn with its length, its neighbours carried along). Skips without `projects/`; its

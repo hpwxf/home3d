@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-09 (last revision, [R-new-steady](#r-new-steady)) |
+| **Date** | 2026-12-09 (last revision, [R6](#r6)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R-new-steady](#r-new-steady)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -23,7 +23,7 @@ the plan, for a panel floating over the drawing and opening sideways. At 4s ([R2
 also say what the last action did, the cleanup's report for one. At 4v ([R3](#r3)) the user asked to choose the 3D
 view alone, the plan alone, or both with a divider to drag, by three icons on the menu bar.
 
-At 9f ([R-new-steady](#r-new-steady)) the user found the side panel's fields moving under the finger: its header one
+At 9f ([R6](#r6)) the user found the side panel's fields moving under the finger: its header one
 line or three as the project was saved, an opening's lines more or fewer with its count of leaves, so that a value
 typed landed in the wrong field; Sliding ran past the panel's edge. The reviews of 4u and 4w had left the edit mode's
 tools running past a plan narrower than about 140 points or shorter than about 180, as the iPad's narrowest split
@@ -67,13 +67,13 @@ view gives it beside the side panel.
   message comes and goes; **one line of a fixed height**, the news cut short where long and read whole on a tap.
 * **Which views** ([R3](#r3)): both, half and half, as before; **a choice of the 3D view, the plan or both**, both
   sharing the room by a divider; chosen in the View menu (two taps), or **by three icons on the menu bar** (one).
-* **The side panel's fields** ([R-new-steady](#r-new-steady)):
+* **The side panel's fields** ([R6](#r6)):
   * each widget after those before it, as egui lays them out: the header wrapping and the element's lines coming and
     going move every field under them;
   * **in fixed places**: a header of a fixed height, its lines cut short; the element's fields and actions first,
     each kind's rows the same whatever the element, a control that does not apply greyed where it is; what the
     element says of itself last, as many lines as it has.
-* **A plan too narrow or too short for the edit mode's tools** ([R-new-steady](#r-new-steady)):
+* **A plan too narrow or too short for the edit mode's tools** ([R6](#r6)):
   * the tools running past it, off the window or under the status bar, as before;
   * the tools scrolled within the plan: out of sight, and a scroll in a strip of 80 points;
   * icons rather than names: narrower, but a set of icons to draw, and the names the tests find gone;
@@ -100,7 +100,7 @@ view gives it beside the side panel.
     right.
 * **The side panel** keeps the project's name and state (saved in the browser and when, changes not saved, Save again
   after a failure), the tool's settings and the selection; the news of the last action is the status bar's
-  ([R2](#r2)). Its fields stay in their places ([R-new-steady](#r-new-steady), `app/side.rs`): with a project, its
+  ([R2](#r2)). Its fields stay in their places ([R6](#r6), `app/side.rs`): with a project, its
   header is three lines of a fixed height whatever they say (the name, the state, when it was saved or Save again),
   each cut short where long and read whole on a tap (in a popup under it, a finger having no hover) or on hover, and
   stays in view over the rest, which scrolls; a tool's rows are the same while it is chosen (the Wall tool's Next
@@ -124,7 +124,7 @@ view gives it beside the side panel.
   lines, a name never cut, where the plan is narrow, and the header over them in a plan narrower than about 390
   points. Where the plan is narrower than the tools on their narrowest lines (about 140 points) or shorter than the
   panel unfolded, the panel goes over what lies beside it, the side panel past its field column or the 3D view, within
-  the window ([R-new-steady](#r-new-steady)); its header where it is whether the tools are folded or not; taller than
+  the window ([R6](#r6)); its header where it is whether the tools are folded or not; taller than
   that room, its tools scroll, by a finger's drag, the wheel or the scroll bar (egui's scrolling by a drag is for
   touch: a mouse's drag scrolls nothing). The plan, when fitted, keeps the house clear of a band along its top as high
   as the panel unfolded at that width, folded or not, Align with below left out: it never moves for the panel. The
@@ -189,11 +189,11 @@ view gives it beside the side panel.
   the selection's fields grew.
 * **A fixed height rather than a bar that grows** ([R2](#r2)). The views keep their size, the plan its fit, whatever
   the bar says; a long message, cut short, reads whole on a tap, which a finger can do where a hover cannot.
-* **Fields in fixed places rather than laid out one after another** ([R-new-steady](#r-new-steady)). A field that
+* **Fields in fixed places rather than laid out one after another** ([R6](#r6)). A field that
   moves between the moment the eye finds it and the tap takes a value meant for another; on the iPad there is no
   hover to see it coming. A greyed control says what does not apply where the user looks for it; what an element
   says of itself, which varies, comes after what the user acts on.
-* **The edit mode's panel past the plan rather than scrolled in it** ([R-new-steady](#r-new-steady)). Every tool stays
+* **The edit mode's panel past the plan rather than scrolled in it** ([R6](#r6)). Every tool stays
   one tap away; over the side panel it stays right of its field column, so that it hides no field, and folding the
   side panel gives the plan the room back. A side panel that folds is the remedy this entry named for the narrowest
   split view.
@@ -255,8 +255,8 @@ Outside a step, at the user's request: Edit's Align with the storey below (journ
 switch for the storey below drawn faintly in the edit mode, and the edit mode's Align with below after Merge with…,
 shown with a wall selected upstairs.
 
-<a id="r-new-steady"></a>
-### R-new-steady — 2026-12-09
+<a id="r6"></a>
+### R6 — 2026-12-09
 
 Lot 9f, at the user's report: the side panel's header of a fixed height, its lines cut short and read whole on a tap;
 the selection's actions on a row of their own under its kind and id, its fields before what the element says of

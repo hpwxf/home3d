@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-004 |
-| **Date** | 2026-12-09 (last revision, [R-new-settled](#r-new-settled)) |
+| **Date** | 2026-12-09 (last revision, [R3](#r3)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 0e; exports in a tree of categories, describing themselves, with a picture, at 5a ([R1](#r1)); a detailed export built locally, textured, at 5m and 5n ([R2](#r2)); an asset's hash following the shared modules it imports, and the same source exporting the same bytes, at step 9's G1 ([R-new-settled](#r-new-settled)) |
+| **Changes** | lot 0e; exports in a tree of categories, describing themselves, with a picture, at 5a ([R1](#r1)); a detailed export built locally, textured, at 5m and 5n ([R2](#r2)); an asset's hash following the shared modules it imports, and the same source exporting the same bytes, at step 9's G1 ([R3](#r3)) |
 | **Relations** | D-001 (every Blender asset keeps its source); D-002 (Blender also renders the photorealistic images); D-003 (`.glb` meshes in the bundle); D-011 (the library the exports make, and how the app holds it) |
 
 ## 1. Context
@@ -64,9 +64,9 @@ its categories, each asset's label and placement, and a picture for the catalogu
   ([R1](#r1)).
 * **`cargo xtask assets [<name>…]`** runs Blender headless (`--background --factory-startup`) on each source and
   rewrites the manifest `assets/MANIFEST`: one line per asset with the hash of its sources and of the shared modules
-  they import, directly or through one another, read from their text ([R-new-settled](#r-new-settled)), and the
+  they import, directly or through one another, read from their text ([R3](#r3)), and the
   Blender version that exported it.
-* **The same source exports the same bytes** ([R-new-settled](#r-new-settled)): a picture carries no metadata (no
+* **The same source exports the same bytes** ([R3](#r3)): a picture carries no metadata (no
   date, no render time); a solid built with bmesh has its faces cut into triangles and sorted before it is exported;
   the low level exports no texture coordinates, having no picture to lay, so that a textured material set on a low
   export would draw in its colour only (D-011).
@@ -75,7 +75,7 @@ its categories, each asset's label and placement, and a picture for the catalogu
   to notice a change; it is not a security measure. An edited shared module is seen through the imports the hash
   reads (`import a, b`, `from a import b`, each alone on its line); a test on the tree refuses the other forms (an
   import after `;` or `:`, continued by `\`, `importlib`, `__import__`), any file in `_lib` but its top-level
-  modules, and a module no asset imports ([R-new-settled](#r-new-settled)).
+  modules, and a module no asset imports ([R3](#r3)).
 * **Conventions of an export**: metres; the model's `z` up in Blender, glTF's `y` up in the file (the exporter
   converts, the app converts back at load); an object stands by its bounds' bottom centre, its origin ignored
   (D-011), its front facing `-y` (Blender's front view, the pictures' side), a kit's origin on the
@@ -102,9 +102,9 @@ its categories, each asset's label and placement, and a picture for the catalogu
   catalogue's categories, with no file to keep in step, and `assets/` reads as any library the user fills.
 * **A manifest test rather than trust or a CI re-export.** It catches the one failure tracked exports invite, a
   source edited without re-exporting, with no Blender in CI.
-* **The shared modules imported rather than all of `_lib`** ([R-new-settled](#r-new-settled)). A module added for
+* **The shared modules imported rather than all of `_lib`** ([R3](#r3)). A module added for
   a few assets would otherwise make every export stale, and each re-export rewrites files nothing changed.
-* **The same bytes rather than the same content** ([R-new-settled](#r-new-settled)). An export or a picture that
+* **The same bytes rather than the same content** ([R3](#r3)). An export or a picture that
   differs only by its noise still lands in the history, a few megabytes each time the shared code changes; settled
   at the source, a changed file means a changed asset.
 
@@ -114,7 +114,7 @@ its categories, each asset's label and placement, and a picture for the catalogu
   settled there: bmesh's order of faces, a bevel's texture coordinates, the pictures' dates): compare the glTF
   content rather than the bytes.
 * Imports the hash cannot read wanted in the scripts (a module loaded by name, a package in `_lib`, data files
-  beside the shared code): hash all of `_lib` again, as before [R-new-settled](#r-new-settled), each change to it
+  beside the shared code): hash all of `_lib` again, as before [R3](#r3), each change to it
   then exporting every asset.
 * The tracked `.glb` growing past a few megabytes in total: move them to Git LFS, or build them in a CI job that has
   Blender.
@@ -146,8 +146,8 @@ Lot 5m: a level of detail for each script, `low` committed as before, `high` exp
 bounds; its procedural materials baked by Cycles into pictures it embeds (lot 5n). No manifest for the detailed
 exports: they are never committed, and are built again by hand when a source changes.
 
-<a id="r-new-settled"></a>
-### R-new-settled — 2026-12-09
+<a id="r3"></a>
+### R3 — 2026-12-09
 
 Step 9's lot G1: a shared module for the garden's structures, which 39 other assets do not import, made all of them
 stale, since an asset's hash covered the whole of `_lib`; the hash now covers the shared modules the asset's scripts
