@@ -71,6 +71,19 @@ pub(super) fn is_asset(name: &str) -> bool {
         })
 }
 
+/// The assets `file` holds, an export or a zip of a tree of them, with the files left out and why; why it does not
+/// read at all.
+fn read(file: &PickedFile) -> Result<(Library, Vec<h3d_core::library::LibraryIssue>), String> {
+    let zipped = std::path::Path::new(&file.name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"));
+    if zipped {
+        Library::read_zip(&file.bytes).map_err(|error| error.to_string())
+    } else {
+        Ok(Library::read([(file.name.clone(), file.bytes.clone())]))
+    }
+}
+
 /// An asset's category as the catalogue shows it: its folders, or Imported for an export picked alone.
 fn category(asset: &Asset) -> String {
     if asset.category.is_empty() {
@@ -93,18 +106,38 @@ impl App {
         }
     }
 
-    /// Imports `file`, an export or a zip of a tree of them, for this session; the news says how many and what was
-    /// left out.
-    pub(super) fn import_assets(&mut self, file: &PickedFile) {
-        let zipped = std::path::Path::new(&file.name)
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"));
-        let read = if zipped {
-            Library::read_zip(&file.bytes).map_err(|error| error.to_string())
-        } else {
-            Ok(Library::read([(file.name.clone(), file.bytes.clone())]))
-        };
-        let (imported, issues) = match read {
+    /// The assets kept from earlier sessions and those of the settings' directory, imported for this session; the
+    /// news says only what was left out.
+    pub(super) fn assets_kept(&mut self, kept: &[PickedFile], directory: Vec<(String, Vec<u8>)>) {
+        let mut news = Vec::new();
+        for file in kept {
+            match read(file) {
+                Ok((assets, issues)) => {
+                    self.imported.merge(&assets);
+                    news.extend(issues.iter().map(|issue| format!("{}: {issue}", file.name)));
+                }
+                Err(why) => news.push(format!("{}: cannot be read: {why}", file.name)),
+            }
+        }
+        if !directory.is_empty() {
+            let (assets, issues) = Library::read(directory);
+            self.imported.merge(&assets);
+            news.extend(
+                issues
+                    .iter()
+                    .map(|issue| format!("the assets directory: {issue}")),
+            );
+        }
+        self.library_for = None;
+        if !news.is_empty() {
+            self.saving.notice = Some(news.join("; "));
+        }
+    }
+
+    /// Imports `file`, an export or a zip of a tree of them, for this session and, where the platform keeps them, the
+    /// next ones; the news says how many and what was left out.
+    pub(super) fn import_assets(&mut self, file: &PickedFile, ctx: &egui::Context) {
+        let (imported, issues) = match read(file) {
             Ok(read) => read,
             Err(why) => {
                 self.error = Some(format!("{}: cannot be read: {why}", file.name));
@@ -117,6 +150,9 @@ impl App {
         let hidden = before.clone().merge(&imported);
         self.imported.merge(&imported);
         self.library_for = None;
+        if !imported.is_empty() {
+            self.platform.keep_asset(file, &self.inbox, ctx);
+        }
         let taken = imported.len() - hidden.len();
         let mut news = format!("{}: {taken} assets imported", file.name);
         if !hidden.is_empty() {
@@ -130,6 +166,35 @@ impl App {
             let _ = write!(news, "; {issue}");
         }
         self.saving.notice = Some(news);
+    }
+
+    /// Asks the platform for the assets kept and those of the settings' directory: at start, and when the directory
+    /// changes. What was imported before is read again: the platform delivers it all.
+    pub(super) fn read_assets(&mut self, ctx: &egui::Context) {
+        self.imported = Library::default();
+        self.asset_directory_read.clone_from(&self.asset_directory);
+        let directory = Some(self.asset_directory.trim()).filter(|path| !path.is_empty());
+        self.platform.kept_assets(directory, &self.inbox, ctx);
+    }
+
+    /// The settings' directory of assets, natively: a path typed, read again when the settings close or on demand.
+    pub(super) fn asset_directory_ui(&mut self, ui: &mut egui::Ui) -> bool {
+        if !self.platform.capabilities().file_system {
+            return false;
+        }
+        let mut read = false;
+        ui.horizontal(|ui| {
+            let label = ui.label("Assets directory");
+            let field = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.asset_directory)
+                        .hint_text("a folder of .glb exports"),
+                )
+                .labelled_by(label.id);
+            read |= field.lost_focus() && self.asset_directory != self.asset_directory_read;
+            read |= ui.button("Read again").clicked();
+        });
+        read
     }
 
     /// The catalogue's window: a search, the assets by category, each with its picture; a tap chooses one to place,

@@ -193,6 +193,10 @@ pub struct App {
     library_version: u64,
     /// The catalogue's window and what it chose.
     catalogue: catalogue::Catalogue,
+    /// The directory of assets the settings name (natively), read in place at each start; empty for none.
+    asset_directory: String,
+    /// The directory of assets last read, to read again once the settings name another.
+    asset_directory_read: String,
 }
 
 /// Whether an element is hidden, and how (journal/D-005, R11).
@@ -289,10 +293,14 @@ impl App {
             library_for: None,
             library_version: 0,
             catalogue: catalogue::Catalogue::default(),
+            asset_directory: String::new(),
+            asset_directory_read: String::new(),
         };
         if let Some(storage) = storage {
             app.restore_settings(storage);
         }
+        // Our assets imported in earlier sessions, and the settings' directory of them (journal/D-new-asset-library).
+        app.read_assets(&cc.egui_ctx);
         if let Some(store) = app.platform.store() {
             store.list(&app.inbox, &cc.egui_ctx);
         }
@@ -1691,6 +1699,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.time_frame();
         let settings = self.settings;
+        let directory_read = self.asset_directory_read.clone();
         self.take_menu_input(ui.ctx());
         // Split and Merge with… go with the selection they act on.
         self.keep_tool_fitting();
@@ -1716,7 +1725,7 @@ impl eframe::App for App {
         self.ask(&ui.ctx().clone());
         self.guard_unload();
         self.loading_overlay(&ui.ctx().clone());
-        if self.settings != settings
+        if (self.settings != settings || self.asset_directory_read != directory_read)
             && let Some(storage) = frame.storage_mut()
         {
             self.keep_settings(storage);

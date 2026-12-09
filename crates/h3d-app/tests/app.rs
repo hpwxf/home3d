@@ -39,6 +39,9 @@ struct Saved {
     asked: bool,
 }
 
+/// A file of a directory of assets: its path below the directory, and its bytes.
+type AssetFile = (String, Vec<u8>);
+
 /// What the test platform wrote, shared with the test to look at, and with a later app to read back.
 #[derive(Debug, Clone, Default)]
 struct Disk {
@@ -48,6 +51,10 @@ struct Disk {
     kept: Option<FakeStore>,
     /// Whether the page asks before it is closed or reloaded, as the app last set it.
     guarded: Arc<Mutex<bool>>,
+    /// The assets the user imported, kept by the platform for the next session.
+    assets: Arc<Mutex<Vec<PickedFile>>>,
+    /// Directories of assets on the desktop, by their path: each file's path below it, and its bytes.
+    directories: Arc<Mutex<BTreeMap<String, Vec<AssetFile>>>>,
 }
 
 impl Disk {
@@ -326,6 +333,21 @@ impl Platform for FakePlatform {
 
     fn guard_unload(&self, on: bool) {
         *self.disk.guarded.lock().unwrap() = on;
+    }
+
+    fn keep_asset(&self, file: &PickedFile, _inbox: &Inbox, _ctx: &egui::Context) {
+        self.disk.assets.lock().unwrap().push(file.clone());
+    }
+
+    fn kept_assets(&self, directory: Option<&str>, inbox: &Inbox, ctx: &egui::Context) {
+        let read = directory
+            .and_then(|path| self.disk.directories.lock().unwrap().get(path).cloned())
+            .unwrap_or_default();
+        inbox.deliver(Delivery::Assets {
+            kept: self.disk.assets.lock().unwrap().clone(),
+            directory: read,
+        });
+        ctx.request_repaint();
     }
 }
 
@@ -2094,7 +2116,13 @@ fn the_settings_are_kept_between_sessions() {
     eframe::App::save(first.state_mut(), &mut storage);
     // Settings kept before autosave was: read without it, off.
     let mut older = storage.clone();
-    let key = older.0.keys().next().unwrap().clone();
+    // The settings' key, beside the directory of assets' (lot 5k).
+    let key = older
+        .0
+        .keys()
+        .find(|key| *key != "assets_directory")
+        .unwrap()
+        .clone();
     let kept = older.0[&key].clone();
     let without = kept.replace(",autosave:true", "");
     assert_ne!(without, kept, "autosave kept: {kept}");
@@ -6052,7 +6080,7 @@ fn asset(name: &str, extras: &str) -> PickedFile {
 fn socket() -> PickedFile {
     asset(
         "socket",
-        r#"{"home3d":{"label":"Socket","placement":"wall","height":0.3}}"#,
+        r#"{"home3d":{"label":"Test socket","placement":"wall","height":0.3}}"#,
     )
 }
 
@@ -6062,14 +6090,17 @@ fn assets_zip() -> PickedFile {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
     for (path, extras) in [
-        ("furniture/stool.glb", r#"{"home3d":{"label":"Stool"}}"#),
+        (
+            "furniture/stool.glb",
+            r#"{"home3d":{"label":"Test stool"}}"#,
+        ),
         (
             "lights/lamp.glb",
-            r#"{"home3d":{"label":"Lamp","placement":"ceiling","symbol":"round"}}"#,
+            r#"{"home3d":{"label":"Test lamp","placement":"ceiling","symbol":"round"}}"#,
         ),
         (
             "electrical/socket.glb",
-            r#"{"home3d":{"label":"Socket","placement":"wall","height":0.3}}"#,
+            r#"{"home3d":{"label":"Test socket","placement":"wall","height":0.3}}"#,
         ),
     ] {
         zip.start_file(path, options).unwrap();
@@ -6112,18 +6143,18 @@ fn the_catalogue_lists_its_categories_and_searches() {
     harness.get_by_label("garden / trees");
     harness.get_by_label("Broadleaf tree");
     harness.get_by_label("Imported");
-    harness.get_by_label("Socket");
+    harness.get_by_label("Test socket");
     assert!(harness.query_by_label("openings").is_none());
     type_into(&mut harness, "Search", "tree");
     harness.get_by_label("Broadleaf tree");
-    assert!(harness.query_by_label("Socket").is_none());
+    assert!(harness.query_by_label("Test socket").is_none());
 }
 
 #[test]
 fn a_tap_places_the_chosen_object_on_the_floor() {
     let mut harness = editing_with_an_import(assets_zip(), Capabilities::default());
     let before = ground_level(&harness).objects.len();
-    choose_in_catalogue(&mut harness, "Stool");
+    choose_in_catalogue(&mut harness, "Test stool");
     tap_model(&mut harness, [3.0, 3.0]);
     let level = ground_level(&harness);
     assert_eq!(level.objects.len(), before + 1);
@@ -6146,7 +6177,7 @@ fn a_tap_places_the_chosen_object_on_the_floor() {
         "{}",
         stool.size
     );
-    assert_eq!(stool.name, "Stool");
+    assert_eq!(stool.name, "Test stool");
     assert_eq!(harness.state().selected(), Some(stool.id));
     harness.get_by_label("Undo").click();
     harness.run();
@@ -6176,7 +6207,7 @@ fn a_tree_goes_on_the_site_whatever_the_storey_shown() {
 #[test]
 fn a_lamp_hangs_under_its_storey_s_ceiling() {
     let mut harness = editing_with_an_import(assets_zip(), Capabilities::default());
-    choose_in_catalogue(&mut harness, "Lamp");
+    choose_in_catalogue(&mut harness, "Test lamp");
     tap_model(&mut harness, [3.0, 3.0]);
     let project = harness.state().project().unwrap();
     let lamp = project.storeys[0].level.objects.last().unwrap();
@@ -6187,7 +6218,7 @@ fn a_lamp_hangs_under_its_storey_s_ceiling() {
 #[test]
 fn a_socket_placed_on_a_wall_stands_on_its_face() {
     let mut harness = editing_with_an_import(socket(), Capabilities::default());
-    choose_in_catalogue(&mut harness, "Socket");
+    choose_in_catalogue(&mut harness, "Test socket");
     // Near the north wall's inner face, which runs west from (9, 7).
     tap_model(&mut harness, [4.0, 6.85]);
     let level = ground_level(&harness);
@@ -6246,7 +6277,7 @@ fn replace_with_keeps_the_place_and_the_turn() {
 fn a_project_using_an_imported_asset_opens_without_it() {
     // Saved with its copy of the lamp, opened where the lamp was never imported: listed, and round in plan.
     let mut harness = editing_with_an_import(assets_zip(), desktop());
-    choose_in_catalogue(&mut harness, "Lamp");
+    choose_in_catalogue(&mut harness, "Test lamp");
     tap_model(&mut harness, [3.0, 3.0]);
     let id = ground_level(&harness).objects.last().unwrap().id;
     let bytes = {
@@ -6289,5 +6320,82 @@ fn a_project_using_an_imported_asset_opens_without_it() {
     again.run();
     again.get_by_label("Object").click();
     again.run();
-    again.get_by_label("Lamp");
+    again.get_by_label("Test lamp");
+}
+
+#[test]
+fn an_imported_asset_is_listed_in_the_next_session() {
+    // In a browser, kept in its storage; on the desktop, in the app's data folder (journal/D-new-asset-library).
+    for (disk, capabilities) in [
+        (Disk::browser(), Capabilities::default()),
+        (Disk::default(), desktop()),
+    ] {
+        let mut first = harness_on(capabilities, Some(socket()), disk.clone());
+        open_menu(&mut first, "File");
+        first.get_by_label("Import assets…").click();
+        first.run();
+        let mut next = harness_on(capabilities, None, disk.clone());
+        open_menu(&mut next, "File");
+        next.get_by_label("Open the sample house").click();
+        next.run();
+        next.get_by_label("Edit mode").click();
+        next.run();
+        next.get_by_label("Object").click();
+        next.run();
+        next.get_by_label("Test socket");
+    }
+}
+
+#[test]
+fn a_directory_of_assets_is_read_at_start() {
+    // Natively, a directory named in the settings, read in place: kept as its name, read again at each start.
+    let disk = Disk::default();
+    disk.directories.lock().unwrap().insert(
+        "/home/assets".to_owned(),
+        vec![(
+            "lights/lamp.glb".to_owned(),
+            box_glb(r#"{"home3d":{"label":"Test lamp","placement":"ceiling"}}"#),
+        )],
+    );
+    let mut first = harness_on(desktop(), None, disk.clone());
+    open_menu(&mut first, "File");
+    first.get_by_label("Settings…").click();
+    first.run();
+    type_into(&mut first, "Assets directory", "/home/assets");
+    first.get_by_label("Close").click();
+    first.run();
+    // Read on Close, this session already.
+    open_menu(&mut first, "File");
+    first.get_by_label("Open the sample house").click();
+    first.run();
+    first.get_by_label("Edit mode").click();
+    first.run();
+    first.get_by_label("Object").click();
+    first.run();
+    first.get_by_label("Test lamp");
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(first.state_mut(), &mut storage);
+    let mut next = Harness::builder()
+        .with_size((1280.0, 800.0))
+        .build_eframe(move |cc| {
+            App::with_storage(
+                cc,
+                Box::new(FakePlatform {
+                    capabilities: desktop(),
+                    picked: None,
+                    disk: disk.clone(),
+                }),
+                Some(&storage),
+            )
+        });
+    next.run();
+    open_menu(&mut next, "File");
+    next.get_by_label("Open the sample house").click();
+    next.run();
+    next.get_by_label("Edit mode").click();
+    next.run();
+    next.get_by_label("Object").click();
+    next.run();
+    next.get_by_label("lights");
+    next.get_by_label("Test lamp");
 }

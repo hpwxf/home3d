@@ -223,14 +223,20 @@ impl App {
     pub(super) fn windows(&mut self, ctx: &egui::Context) {
         self.manage_window(ctx);
         if self.windows.is_open(Window::Settings) {
+            let mut read = false;
             let modal = egui::Modal::new(egui::Id::unique("settings")).show(ctx, |ui| {
                 ui.heading("Settings");
                 self.settings.ui(ui);
+                read = self.asset_directory_ui(ui);
                 ui.separator();
                 ui.button("Close").clicked()
             });
-            if modal.inner || modal.should_close() {
+            let closed = modal.inner || modal.should_close();
+            if closed {
                 self.windows.keep(Window::Settings, false);
+            }
+            if read || (closed && self.asset_directory != self.asset_directory_read) {
+                self.read_assets(ctx);
             }
         }
         // Over the views' top right, clear of the side panel and the menu bar.
