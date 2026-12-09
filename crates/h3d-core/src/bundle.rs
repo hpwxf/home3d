@@ -14,10 +14,16 @@ use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::model::{AssetRef, Project};
 
-/// The model's schema version; a reader refuses a newer one rather than misread it, and an older one too, reading
-/// older bundles not being a goal (journal/D-005, R4). 2: materials, roof faces with theirs. 3: materials' textures
-/// and levels' panels, which an older reader would drop without a word (R6, R7).
-pub const SCHEMA_VERSION: u32 = 3;
+/// The model's schema version; a reader refuses a newer one rather than misread it. 2: materials, roof faces with
+/// theirs. 3: materials' textures and levels' panels, which an older reader would drop without a word (journal/D-005,
+/// R6, R7). 4: the outline a resized door's or window's mesh was made for (journal/D-005, R10). 5: the
+/// elements marked hidden (journal/D-005, R11).
+pub const SCHEMA_VERSION: u32 = 5;
+
+/// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
+/// with defaults or migrating the one before (journal/D-003, R2). Older ones came before the user saved any
+/// work, and are refused.
+pub const KEPT_SINCE: u32 = 3;
 
 /// The bundle's file extension.
 pub const EXTENSION: &str = "h3d";
@@ -62,9 +68,9 @@ pub enum BundleError {
     /// Written by a newer home3d.
     #[error("written by a newer home3d (schema {0}, this one reads up to {SCHEMA_VERSION})")]
     NewerVersion(u32),
-    /// Written by an older home3d, whose bundles this one does not read (journal/D-005, R4).
+    /// Written by a home3d older than the bundles kept (journal/D-003, R2).
     #[error(
-        "written by an older home3d (schema {0}, this one reads {SCHEMA_VERSION}): import its LH3D project again"
+        "written by an older home3d (schema {0}, this one reads from {KEPT_SINCE}): import its LH3D project again"
     )]
     OlderVersion(u32),
     /// A file sits outside `images/`, `meshes/` and `textures/`, or its path is not plain.
@@ -82,12 +88,7 @@ impl Bundle {
     /// A file outside `images/`, `meshes/` and `textures/`, or a file the model refers to and the bundle lacks.
     pub fn write(&self) -> Result<Vec<u8>, BundleError> {
         self.check_files()?;
-        let document = Document {
-            format: FORMAT.to_owned(),
-            version: SCHEMA_VERSION,
-            project: self.project.clone(),
-        };
-        let json = serde_json::to_vec_pretty(&document).map_err(BundleError::Model)?;
+        let json = self.model_json()?;
 
         let fixed = SimpleFileOptions::default()
             .last_modified_time(DateTime::default())
@@ -104,6 +105,46 @@ impl Bundle {
             zip.write_all(bytes)?;
         }
         Ok(zip.finish()?.into_inner())
+    }
+
+    /// The bundle's `model.json`, its model under the header that says what it is: what the browser keeps after each
+    /// edit, apart from the files, which edits do not change (journal/D-002).
+    ///
+    /// # Errors
+    /// The model cannot be written as JSON (a map with keys that are not strings: never, for this model).
+    pub fn model_json(&self) -> Result<Vec<u8>, BundleError> {
+        let document = Document {
+            format: FORMAT.to_owned(),
+            version: SCHEMA_VERSION,
+            project: self.project.clone(),
+        };
+        serde_json::to_vec_pretty(&document).map_err(BundleError::Model)
+    }
+
+    /// A bundle from its `model.json` and its files, as [`Bundle::model_json`] and the bundle's files give them.
+    ///
+    /// # Errors
+    /// Not a home3d model, a schema older than [`KEPT_SINCE`] or newer than this one, an unexpected or missing file.
+    pub fn from_parts(model: &[u8], files: BTreeMap<String, Vec<u8>>) -> Result<Self, BundleError> {
+        let header: serde_json::Value =
+            serde_json::from_slice(model).map_err(BundleError::Model)?;
+        if header.get("format").and_then(serde_json::Value::as_str) != Some(FORMAT) {
+            return Err(BundleError::NotAProject);
+        }
+        if let Some(version) = header.get("version").and_then(serde_json::Value::as_u64) {
+            let version = u32::try_from(version).unwrap_or(u32::MAX);
+            if version > SCHEMA_VERSION {
+                return Err(BundleError::NewerVersion(version));
+            }
+            if version < KEPT_SINCE {
+                return Err(BundleError::OlderVersion(version));
+            }
+        }
+        let Document { project, .. } =
+            serde_json::from_value(header).map_err(BundleError::Model)?;
+        let bundle = Self { project, files };
+        bundle.check_files()?;
+        Ok(bundle)
     }
 
     /// A bundle from zip bytes.
@@ -130,25 +171,7 @@ impl Bundle {
             }
         }
         let document = document.ok_or(BundleError::NotAProject)?;
-        let header: serde_json::Value =
-            serde_json::from_slice(&document).map_err(BundleError::Model)?;
-        if header.get("format").and_then(serde_json::Value::as_str) != Some(FORMAT) {
-            return Err(BundleError::NotAProject);
-        }
-        if let Some(version) = header.get("version").and_then(serde_json::Value::as_u64) {
-            let version = u32::try_from(version).unwrap_or(u32::MAX);
-            if version > SCHEMA_VERSION {
-                return Err(BundleError::NewerVersion(version));
-            }
-            if version < SCHEMA_VERSION {
-                return Err(BundleError::OlderVersion(version));
-            }
-        }
-        let Document { project, .. } =
-            serde_json::from_value(header).map_err(BundleError::Model)?;
-        let bundle = Self { project, files };
-        bundle.check_files()?;
-        Ok(bundle)
+        Self::from_parts(&document, files)
     }
 
     /// Every file is in an allowed directory, and every file the model refers to is there.
@@ -223,7 +246,7 @@ fn level_files(level: &crate::model::Level) -> impl Iterator<Item = &str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bundle, BundleError, SCHEMA_VERSION};
+    use super::{Bundle, BundleError, KEPT_SINCE, SCHEMA_VERSION};
     use crate::sample;
 
     fn sample_bundle() -> Bundle {
@@ -337,11 +360,11 @@ mod tests {
         let bytes = sample_bundle().write().unwrap();
         let text = String::from_utf8_lossy(&unzip_model(&bytes)).replace(
             &format!("\"version\": {SCHEMA_VERSION}"),
-            &format!("\"version\": {}", SCHEMA_VERSION - 1),
+            &format!("\"version\": {}", KEPT_SINCE - 1),
         );
         let older = rezip_model(&bytes, text.as_bytes());
         let error = Bundle::read(&older).unwrap_err();
-        assert!(matches!(error, BundleError::OlderVersion(v) if v == SCHEMA_VERSION - 1));
+        assert!(matches!(error, BundleError::OlderVersion(v) if v == KEPT_SINCE - 1));
         assert!(error.to_string().contains("import its LH3D project again"));
     }
 

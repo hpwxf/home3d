@@ -230,6 +230,8 @@ struct Gpu {
     levels: Vec<Option<LevelBuffers>>,
     /// The scene's generation uploaded, if any.
     uploaded: Option<u64>,
+    /// The project opened whose textures are uploaded, if any: an edit keeps them (journal/D-009).
+    uploaded_textures: Option<u64>,
     /// The selection's tinted parts, and the scene's generation, the element and the levels they were made for.
     selection: Option<(SelectionKey, Option<LevelBuffers>)>,
 }
@@ -704,6 +706,7 @@ pub(crate) fn install(render_state: &egui_wgpu::RenderState) {
             targets: None,
             levels: Vec::new(),
             uploaded: None,
+            uploaded_textures: None,
             selection: None,
         });
 }
@@ -763,18 +766,22 @@ impl Gpu {
         });
     }
 
-    /// Uploads the scene's levels and its textures when its generation is not the one on the GPU.
+    /// Uploads the scene's levels when its generation is not the one on the GPU, and its textures when they were
+    /// built for another project opened.
     fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
         if self.uploaded == Some(scene.generation) {
             return;
         }
-        self.bind_group = scene_bind_group(
-            device,
-            &self.scene_layout,
-            &self.uniforms,
-            &texture_array(device, queue, &scene.textures),
-            &self.texture_sampler,
-        );
+        if self.uploaded_textures != Some(scene.textures.opened) {
+            self.bind_group = scene_bind_group(
+                device,
+                &self.scene_layout,
+                &self.uniforms,
+                &texture_array(device, queue, &scene.textures.pictures),
+                &self.texture_sampler,
+            );
+            self.uploaded_textures = Some(scene.textures.opened);
+        }
         self.levels = scene
             .levels
             .iter()

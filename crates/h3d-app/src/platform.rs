@@ -29,34 +29,141 @@ pub struct PickedFile {
     pub bytes: Vec<u8>,
 }
 
-/// Where picked files arrive, or why one could not be read. On the web the file picker answers after the frame that
-/// opened it, so the app reads its inbox at each frame.
+/// Where a project was read from or written to, so that Save writes it there again: a file's path on the desktop. A
+/// browser hands over no path, so the web never has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place(std::path::PathBuf);
+
+impl Place {
+    /// The place of the file at `path`.
+    #[must_use]
+    pub fn path(path: &std::path::Path) -> Self {
+        Self(path.to_owned())
+    }
+}
+
+/// What the platform hands the app, now or at a later frame: the browser does everything asynchronously.
+#[derive(Debug, Clone)]
+pub enum Delivery {
+    /// A file chosen, its name, being read: a browser reads it after the frame that chose it.
+    Reading(String),
+    /// A file picked or dropped, to open, and where it lies when Save may write it there again.
+    File(PickedFile, Option<Place>),
+    /// A file chosen that could not be read: a message for the user.
+    Unreadable(String),
+    /// A project written as a file: its name, and where it went when Save may write there again (natively).
+    Saved {
+        /// The file's name.
+        name: String,
+        /// Where Save writes it again, if anywhere.
+        place: Option<Place>,
+    },
+    /// A project kept by the platform's [`Store`]: the ticket of the request it answers, the name kept under.
+    Kept {
+        /// What the request said of itself: the project open when it was made.
+        ticket: u64,
+        /// The name the project is kept under.
+        name: String,
+    },
+    /// A project the platform's [`Store`] could not keep: the ticket of the request, and why, for the user.
+    NotKept {
+        /// What the request said of itself: the project open when it was made.
+        ticket: u64,
+        /// Why, for the user.
+        why: String,
+    },
+    /// A project that could not be written: a message for the user.
+    NotSaved(String),
+    /// The projects the browser keeps, by name.
+    Listed(Vec<String>),
+    /// A project the browser kept, read back as kept: made a project at a step of its opening, once shown (lot 4m).
+    Fetched {
+        /// The name it is kept under.
+        name: String,
+        /// Its whole bundle, for its files.
+        bundle: Vec<u8>,
+        /// Its `model.json`, newer than the bundle's.
+        model: Vec<u8>,
+    },
+}
+
+/// Where the platform's deliveries arrive. On the web the file picker and the browser's storage answer after the
+/// frame that asked, so the app reads its inbox at each frame.
 #[derive(Debug, Clone, Default)]
-pub struct Inbox(Arc<Mutex<Vec<Result<PickedFile, String>>>>);
+pub struct Inbox(Arc<Mutex<Vec<Delivery>>>);
 
 impl Inbox {
-    /// Delivers a file.
+    /// Delivers a file to open.
     pub fn push(&self, file: PickedFile) {
-        self.deliver(Ok(file));
+        self.deliver(Delivery::File(file, None));
     }
 
     /// Reports that the file `name` was chosen but could not be read, and `why`, for the user.
     pub fn refuse(&self, name: &str, why: &str) {
-        self.deliver(Err(format!("{name}: cannot be read: {why}")));
+        self.deliver(Delivery::Unreadable(format!(
+            "{name}: cannot be read: {why}"
+        )));
     }
 
-    fn deliver(&self, delivery: Result<PickedFile, String>) {
+    /// Delivers anything.
+    pub fn deliver(&self, delivery: Delivery) {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(delivery);
     }
 
-    /// What arrived since the last call, in order: files, or messages for those that could not be read.
+    /// What arrived since the last call, in order.
     #[must_use]
-    pub fn take(&self) -> Vec<Result<PickedFile, String>> {
+    pub fn take(&self) -> Vec<Delivery> {
         std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
+}
+
+/// The projects a platform keeps itself, apart from the user's files: the browser's storage (journal/D-002). A
+/// project is kept as its bundle, written when its files change (once, as edits do not change them), and its model,
+/// written after every edit: the model is small, the files large.
+pub trait Store: Debug {
+    /// Lists the projects kept, into `inbox` ([`Delivery::Listed`]).
+    fn list(&self, inbox: &Inbox, ctx: &egui::Context);
+
+    /// Keeps the project `name`: its model (`model.json`), and its whole bundle when given, both at once or neither.
+    /// `new` asks for a name no project kept has yet, `name` with a number when taken, chosen in the same step, so
+    /// that an import never overwrites a project corrected since. The answer carries `ticket`, for the app to know
+    /// which project it is about: the name kept under ([`Delivery::Kept`]), or why not ([`Delivery::NotKept`]).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a request and its answer's address; a struct would only rename them"
+    )]
+    fn keep(
+        &self,
+        ticket: u64,
+        name: &str,
+        new: bool,
+        model: Vec<u8>,
+        bundle: Option<Vec<u8>>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    );
+
+    /// Forgets the project `name`, its bundle and its model, then lists what is left into `inbox`.
+    fn forget(&self, name: &str, inbox: &Inbox, ctx: &egui::Context);
+
+    /// Reads the project `name` back into `inbox` ([`Delivery::Fetched`]), or why not ([`Delivery::Unreadable`]).
+    fn fetch(&self, name: &str, inbox: &Inbox, ctx: &egui::Context);
+}
+
+/// A kept project's bundle and model put together: the files from the one, the model from the other.
+///
+/// # Errors
+///
+/// A message for the user: either does not read.
+pub fn fetched(name: &str, bundle: &[u8], model: &[u8]) -> Result<h3d_core::Bundle, String> {
+    let files = h3d_core::Bundle::read(bundle)
+        .map_err(|error| format!("{name}: its files cannot be read: {error}"))?
+        .files;
+    h3d_core::Bundle::from_parts(model, files)
+        .map_err(|error| format!("{name}: its model cannot be read: {error}"))
 }
 
 /// The platform the app runs on.
@@ -78,6 +185,24 @@ pub trait Platform: Debug {
     /// Puts `text` on the system clipboard, as egui does where it can.
     fn copy_text(&self, text: &str, ctx: &egui::Context) {
         ctx.copy_text(text.to_owned());
+    }
+
+    /// Writes `bytes`, a bundle named `name`, to `place` when given, else where the user chooses: natively through
+    /// the system's dialog, on the web as a download (into Files on the iPad). What happened arrives in `inbox`
+    /// ([`Delivery::Saved`] or [`Delivery::NotSaved`]); nothing when the user cancels.
+    fn save_file(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        place: Option<&Place>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    );
+
+    /// The projects the platform keeps itself, where it does (a browser's storage); `None` where projects are files
+    /// the user handles (the desktop).
+    fn store(&self) -> Option<&dyn Store> {
+        None
     }
 }
 
@@ -117,10 +242,13 @@ impl Platform for Native {
             return;
         };
         match std::fs::read(&path) {
-            Ok(bytes) => inbox.push(PickedFile {
-                name: file_name(&path),
-                bytes,
-            }),
+            Ok(bytes) => inbox.deliver(Delivery::File(
+                PickedFile {
+                    name: file_name(&path),
+                    bytes,
+                },
+                saved_here(&path),
+            )),
             Err(error) => inbox.refuse(&file_name(&path), &error.to_string()),
         }
         ctx.request_repaint();
@@ -129,6 +257,76 @@ impl Platform for Native {
     fn receive_drop(&self, file: egui::DroppedFileHandle, inbox: &Inbox, ctx: &egui::Context) {
         read_dropped_now(&file, inbox, ctx);
     }
+
+    /// To `place` without asking, else through the system's dialog, which holds the frame while it is open.
+    fn save_file(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        place: Option<&Place>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
+        let path = if let Some(Place(path)) = place {
+            path.clone()
+        } else {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("home3d project", &[h3d_core::bundle::EXTENSION])
+                .set_file_name(name)
+                .save_file()
+            else {
+                return;
+            };
+            with_extension(path)
+        };
+        inbox.deliver(match write_whole(&path, &bytes) {
+            Ok(()) => Delivery::Saved {
+                name: file_name(&path),
+                place: Some(Place::path(&path)),
+            },
+            Err(error) => {
+                Delivery::NotSaved(format!("{}: cannot be written: {error}", path.display()))
+            }
+        });
+        ctx.request_repaint();
+    }
+}
+
+/// `path`, ending with the bundle's extension: where a dialog does not add it (GTK, Windows), a name typed without it
+/// would give a file home3d refuses, and `x.lhzd` would make Save write over an LH3D project.
+#[cfg(not(target_arch = "wasm32"))]
+fn with_extension(path: std::path::PathBuf) -> std::path::PathBuf {
+    if saved_here(&path).is_some() {
+        return path;
+    }
+    let mut name = path.into_os_string();
+    name.push(".");
+    name.push(h3d_core::bundle::EXTENSION);
+    name.into()
+}
+
+/// Writes `bytes` to `path` whole or not at all: into a file beside it, renamed over it once written, so that a full
+/// disk or a crash never leaves the only copy of the user's house cut short.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut beside = path.as_os_str().to_owned();
+    beside.push(".saving");
+    let beside = std::path::PathBuf::from(beside);
+    let written = std::fs::write(&beside, bytes).and_then(|()| std::fs::rename(&beside, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    written
+}
+
+/// Where Save may write a file read from `path` again: a bundle's place, not an LH3D project's, which home3d never
+/// writes.
+#[must_use]
+pub fn saved_here(path: &std::path::Path) -> Option<Place> {
+    let bundle = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(h3d_core::bundle::EXTENSION));
+    bundle.then(|| Place::path(path))
 }
 
 /// A dropped file read at once, as a desktop can.
@@ -171,13 +369,42 @@ impl Platform for Web {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         wasm_bindgen_futures::spawn_local(async move {
             if let Some(handle) = rfd::AsyncFileDialog::new().pick_file().await {
-                inbox.push(PickedFile {
-                    name: handle.file_name(),
-                    bytes: handle.read().await,
-                });
+                let name = handle.file_name();
+                inbox.deliver(Delivery::Reading(name.clone()));
+                ctx.request_repaint();
+                // Read by the file's own promise, which fails when the browser cannot read it; rfd's `read` would
+                // then never answer, and the opening would wait for good.
+                match wasm_bindgen_futures::JsFuture::from(handle.inner().array_buffer()).await {
+                    Ok(buffer) => inbox.push(PickedFile {
+                        name,
+                        bytes: js_sys::Uint8Array::new(&buffer).to_vec(),
+                    }),
+                    Err(why) => inbox.refuse(&name, &format!("{why:?}")),
+                }
                 ctx.request_repaint();
             }
         });
+    }
+
+    /// A download, which Safari on the iPad puts in Files: the page cannot choose where.
+    fn save_file(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        _place: Option<&Place>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
+        h3d_download(name, &bytes);
+        inbox.deliver(Delivery::Saved {
+            name: name.to_owned(),
+            place: None,
+        });
+        ctx.request_repaint();
+    }
+
+    fn store(&self) -> Option<&dyn Store> {
+        Some(&WebStore)
     }
 
     /// egui's way, the asynchronous clipboard, exists only in a secure context (HTTPS, localhost); on the plain
@@ -196,6 +423,8 @@ impl Platform for Web {
 
     fn receive_drop(&self, file: egui::DroppedFileHandle, inbox: &Inbox, ctx: &egui::Context) {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
+        inbox.deliver(Delivery::Reading(dropped_name(&file)));
+        ctx.request_repaint();
         wasm_bindgen_futures::spawn_local(async move {
             match file.bytes_async().await {
                 Ok(bytes) => inbox.push(PickedFile {
@@ -204,6 +433,214 @@ impl Platform for Web {
                 }),
                 Err(why) => inbox.refuse(&dropped_name(&file), &why),
             }
+            ctx.request_repaint();
+        });
+    }
+}
+
+/// The page's own script for what `web-sys` makes long-winded: `IndexedDB`'s requests turned into promises, and a
+/// download. A project is kept in two object stores under its name: `bundles` (its whole bundle, written when its
+/// files change) and `models` (its `model.json`, written after every edit), both in one transaction, a new name
+/// chosen in it too (two tabs importing at once cannot take the same). Bytes are copied before anything waits,
+/// while the view on the module's memory is still valid; a failure comes back as its message.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(inline_js = r#"
+const DB = 'home3d';
+const STORES = ['bundles', 'models'];
+function why(error) {
+  return error && error.name ? `${error.name}: ${error.message}` : String(error);
+}
+function open() {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject('the browser storage does not answer'), 20000);
+    const request = indexedDB.open(DB, 1);
+    request.onupgradeneeded = () => {
+      for (const store of STORES) request.result.createObjectStore(store);
+    };
+    request.onsuccess = () => { clearTimeout(timer); resolve(request.result); };
+    request.onerror = () => { clearTimeout(timer); reject(why(request.error)); };
+    request.onblocked = () => { clearTimeout(timer); reject('the browser storage is held by another tab'); };
+  });
+}
+async function run(stores, mode, act) {
+  const db = await open();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(stores, mode);
+      let result, failed;
+      const watch = (request) => {
+        request.onerror = () => { failed = why(request.error); };
+        return request;
+      };
+      act(tx, watch, (value) => { result = value; });
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(failed || why(tx.error) || 'aborted');
+    });
+  } finally {
+    db.close();
+  }
+}
+export function h3d_names() {
+  return run(['models'], 'readonly', (tx, watch, done) => {
+    watch(tx.objectStore('models').getAllKeys()).onsuccess = (e) => done(e.target.result.join('\n'));
+  });
+}
+export function h3d_keep(name, fresh, model, bundle) {
+  const m = model.slice();
+  const b = bundle.slice();
+  return run(STORES, 'readwrite', (tx, watch, done) => {
+    const put = (chosen) => {
+      if (b.length > 0) watch(tx.objectStore('bundles').put(b, chosen));
+      watch(tx.objectStore('models').put(m, chosen));
+      done(chosen);
+    };
+    if (!fresh) { put(name); return; }
+    watch(tx.objectStore('models').getAllKeys()).onsuccess = (e) => {
+      const taken = new Set(e.target.result);
+      let chosen = name;
+      for (let n = 2; taken.has(chosen); n++) chosen = `${name} (${n})`;
+      put(chosen);
+    };
+  });
+}
+export function h3d_get(store, name) {
+  return run([store], 'readonly', (tx, watch, done) => {
+    watch(tx.objectStore(store).get(name)).onsuccess = (e) => done(e.target.result);
+  });
+}
+export function h3d_forget(name) {
+  return run(STORES, 'readwrite', (tx, watch) => {
+    for (const store of STORES) watch(tx.objectStore(store).delete(name));
+  });
+}
+export function h3d_download(name, bytes) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+"#)]
+extern "C" {
+    fn h3d_names() -> js_sys::Promise;
+    fn h3d_keep(name: &str, fresh: bool, model: &[u8], bundle: &[u8]) -> js_sys::Promise;
+    fn h3d_get(store: &str, name: &str) -> js_sys::Promise;
+    fn h3d_forget(name: &str) -> js_sys::Promise;
+    fn h3d_download(name: &str, bytes: &[u8]);
+}
+
+/// The projects the browser keeps, in `IndexedDB`: the one storage Safari gives a page over plain HTTP (journal/D-002).
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WebStore;
+
+/// What a promise of the page's script gave, or a message for the user.
+#[cfg(target_arch = "wasm32")]
+async fn settled(promise: js_sys::Promise) -> Result<wasm_bindgen::JsValue, String> {
+    wasm_bindgen_futures::JsFuture::from(promise)
+        .await
+        .map_err(|error| error.as_string().unwrap_or_else(|| format!("{error:?}")))
+}
+
+/// The names of the projects kept.
+#[cfg(target_arch = "wasm32")]
+async fn names() -> Result<Vec<String>, String> {
+    let names = settled(h3d_names()).await?.as_string().unwrap_or_default();
+    Ok(names
+        .split('\n')
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+/// The bytes kept in `store` under `name`.
+#[cfg(target_arch = "wasm32")]
+async fn get(store: &str, name: &str) -> Result<Vec<u8>, String> {
+    let value = settled(h3d_get(store, name)).await?;
+    if value.is_undefined() {
+        return Err(format!("nothing kept in {store}"));
+    }
+    Ok(js_sys::Uint8Array::new(&value).to_vec())
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Store for WebStore {
+    fn list(&self, inbox: &Inbox, ctx: &egui::Context) {
+        let (inbox, ctx) = (inbox.clone(), ctx.clone());
+        wasm_bindgen_futures::spawn_local(async move {
+            inbox.deliver(match names().await {
+                Ok(names) => Delivery::Listed(names),
+                Err(why) => {
+                    Delivery::Unreadable(format!("the projects kept cannot be listed: {why}"))
+                }
+            });
+            ctx.request_repaint();
+        });
+    }
+
+    fn keep(
+        &self,
+        ticket: u64,
+        name: &str,
+        new: bool,
+        model: Vec<u8>,
+        bundle: Option<Vec<u8>>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
+        let (inbox, ctx, name) = (inbox.clone(), ctx.clone(), name.to_owned());
+        let promise = h3d_keep(&name, new, &model, bundle.as_deref().unwrap_or_default());
+        wasm_bindgen_futures::spawn_local(async move {
+            inbox.deliver(match settled(promise).await {
+                Ok(kept) => Delivery::Kept {
+                    ticket,
+                    name: kept.as_string().unwrap_or(name),
+                },
+                Err(why) => Delivery::NotKept {
+                    ticket,
+                    why: format!("{name}: not kept in this browser: {why}"),
+                },
+            });
+            ctx.request_repaint();
+        });
+    }
+
+    fn forget(&self, name: &str, inbox: &Inbox, ctx: &egui::Context) {
+        let (inbox, ctx, name) = (inbox.clone(), ctx.clone(), name.to_owned());
+        let promise = h3d_forget(&name);
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(why) = settled(promise).await {
+                inbox.deliver(Delivery::Unreadable(format!("{name}: not removed: {why}")));
+            }
+            inbox.deliver(match names().await {
+                Ok(names) => Delivery::Listed(names),
+                Err(why) => {
+                    Delivery::Unreadable(format!("the projects kept cannot be listed: {why}"))
+                }
+            });
+            ctx.request_repaint();
+        });
+    }
+
+    fn fetch(&self, name: &str, inbox: &Inbox, ctx: &egui::Context) {
+        let (inbox, ctx, name) = (inbox.clone(), ctx.clone(), name.to_owned());
+        wasm_bindgen_futures::spawn_local(async move {
+            let read = async {
+                let bundle = get("bundles", &name).await?;
+                let model = get("models", &name).await?;
+                Ok::<_, String>((bundle, model))
+            };
+            inbox.deliver(match read.await {
+                Ok((bundle, model)) => Delivery::Fetched {
+                    name,
+                    bundle,
+                    model,
+                },
+                Err(why) => Delivery::Unreadable(format!("{name}: cannot be read back: {why}")),
+            });
             ctx.request_repaint();
         });
     }

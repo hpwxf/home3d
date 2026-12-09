@@ -5,6 +5,7 @@ pub mod drawing;
 pub mod joins;
 pub mod label;
 mod level;
+pub mod regions;
 pub mod shapes;
 mod symbols;
 

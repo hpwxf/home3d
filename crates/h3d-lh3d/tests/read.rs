@@ -13,7 +13,8 @@ use h3d_lh3d::{CONVERTED, Error, Lh3dFile, SKIPPED};
 fn the_fixture_reads() {
     let file = Lh3dFile::read(&common::fixture_lhzd()).unwrap();
     assert!(file.xml().contains("serializeVersion=\"335\""));
-    assert_eq!(file.paths().count(), 3);
+    // Two images, the car's mesh, a material script and its texture.
+    assert_eq!(file.paths().count(), 5);
     assert!(
         file.file("Images/plan_{00000000-0000-4000-8000-0000000000a3}.png")
             .is_some()

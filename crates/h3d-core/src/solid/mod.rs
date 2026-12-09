@@ -107,7 +107,8 @@ impl Solids {
 
 /// The solids of `level`, whose floor stands at `elevation`: its walls, the floor slab under it if any (its outline
 /// less the level's slab openings), its rooms' floors, its roofs, and its objects', doors' and windows' meshes read
-/// from `files` (the bundle's); coloured after `materials` (the project's).
+/// from `files` (the bundle's); coloured after `materials` (the project's). Those of the elements the user hid are
+/// left out (journal/D-005, R11).
 #[must_use]
 pub fn level(
     level: &Level,
@@ -125,6 +126,14 @@ pub fn level(
     parts.extend(roof::roofs(level, elevation, colours));
     parts.extend(meshes::meshes(level, elevation, files));
     parts.extend(panel::panels(level, elevation, colours));
+    // What the user hid is drawn in no 3D view (journal/D-005, R11).
+    let hidden = level.hidden_ids();
+    if !hidden.is_empty() {
+        parts.retain(|part| {
+            part.element
+                .is_none_or(|element| !hidden.contains(&element))
+        });
+    }
     Solids { parts }
 }
 
@@ -208,6 +217,10 @@ mod tests {
                 let (Some(e), Some(owner)) = (opening.extent(), level.wall(opening.wall)) else {
                     continue;
                 };
+                // Wholly past its wall's ends: it cuts nothing.
+                if !opening.lies_along(owner) {
+                    continue;
+                }
                 let heights = (e.sill.in_metres(), e.head.in_metres());
                 // Its own wall a centimetre past both faces; a neighbour only between the owner's faces.
                 let reach = owner.thickness.in_metres() / 2.0
@@ -327,6 +340,7 @@ mod tests {
                 leaf: Leaf::default(),
                 leaves: 1,
                 sliding: false,
+                fitted: None,
             },
         }
     }
@@ -370,6 +384,41 @@ mod tests {
                 .collect(),
             ..Level::default()
         }
+    }
+
+    #[test]
+    fn a_wall_cut_a_hair_from_its_door_s_side_stays_closed() {
+        use crate::edit::{Edit, History, LevelRef};
+        // The door a few micrometres off, as LH3D's numbers are; the cut at its side, as a tap gives it.
+        for shift in [-8e-6, -4e-6, -2e-6, 4e-6] {
+            let mut house = sample::house();
+            let door = &mut house.storeys[0].level.openings[0];
+            door.position = door.position + Length::metres(shift);
+            let south = house.storeys[0].level.walls[0].id;
+            let edit = Edit::SplitWall {
+                level: LevelRef::Storey(house.storeys[0].id),
+                wall: south,
+                at: Length::metres(1.93),
+                new: Id::from_u128(0xc0_0001),
+            };
+            History::default().apply(&mut house, &edit).unwrap();
+            let solids = project(&house, &BTreeMap::new());
+            for wall in [south, Id::from_u128(0xc0_0001)] {
+                assert_closed(&whole(&solids[1], wall), &format!("{wall} shifted {shift}"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_hidden_element_has_no_solid() {
+        let mut house = sample::house();
+        let level = &house.storeys[0].level;
+        let (south, east, living) = (level.walls[0].id, level.walls[1].id, level.rooms[0].id);
+        house.storeys[0].level.hidden.extend([south, living]);
+        let solids = project(&house, &BTreeMap::new());
+        assert_eq!(solids[1].of(south).count(), 0, "a wall");
+        assert_eq!(solids[1].of(living).count(), 0, "a room's floor");
+        assert!(solids[1].of(east).count() > 0, "the others drawn");
     }
 
     #[test]

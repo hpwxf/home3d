@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use glam::{DVec2, DVec3};
 
-use crate::model::{AssetRef, Level};
+use crate::model::{AssetRef, Level, Opening};
 use crate::plan::Shape;
 use crate::units::Length;
 
@@ -60,8 +60,15 @@ pub(super) fn meshes(
         // left face, `z` up from the level's floor.
         let (along, across) = (wall.direction(), wall.direction().perp());
         let origin = (wall.start + along * opening.position.in_metres()).extend(floor);
-        let place = |p: DVec3| origin + (along * p.x + across * p.y).extend(p.z);
-        let normal = |n: DVec3| (along * n.x + across * n.y).extend(n.z);
+        let (scale, shift) = stretch(opening);
+        let place = |p: DVec3| {
+            let p = DVec3::new(p.x * scale.x + shift.x, p.y, p.z * scale.y + shift.y);
+            origin + (along * p.x + across * p.y).extend(p.z)
+        };
+        let normal = |n: DVec3| {
+            let n = DVec3::new(n.x / scale.x, n.y, n.z / scale.y).normalize_or_zero();
+            (along * n.x + across * n.y).extend(n.z)
+        };
         parts.extend(pieces.into_iter().map(|piece| Part {
             element: Some(opening.id),
             surface: Surface::Mesh,
@@ -85,6 +92,22 @@ pub(super) fn meshes(
         }));
     }
     parts
+}
+
+/// How an opening's mesh is stretched in its frame, along the wall (`x`) and up (`y` here, the frame's `z`): from the
+/// outline it was made for onto the one the opening has (journal/D-005, R10), as a scale then a shift; none for a
+/// mesh made for the outline it has.
+fn stretch(opening: &Opening) -> (DVec2, DVec2) {
+    let none = (DVec2::ONE, DVec2::ZERO);
+    let (Some(fit), Some((min, max))) = (opening.filling.fitted, opening.outline.bounds()) else {
+        return none;
+    };
+    let (from, to) = (fit.max - fit.min, max - min);
+    if from.x <= 0.0 || from.y <= 0.0 || !from.is_finite() {
+        return none;
+    }
+    let scale = to / from;
+    (scale, min - fit.min * scale)
 }
 
 /// The pieces of the mesh an asset names, when the bundle holds it and it reads into triangles; our library's are
@@ -445,6 +468,7 @@ mod tests {
                 leaf: Leaf::default(),
                 leaves: 1,
                 sliding: false,
+                fitted: None,
             },
         };
         let files = BTreeMap::from([("meshes/w.glb".to_owned(), cube_glb([1.0; 4]))]);
@@ -461,6 +485,85 @@ mod tests {
         let (low, high) = parts[0].mesh.bounds().expect("a cube");
         assert!(low.distance(DVec3::new(0.0, 1.0, 2.0)) < 1e-6, "{low}");
         assert!(high.distance(DVec3::new(1.0, 2.0, 3.0)) < 1e-6, "{high}");
+        assert!(parts[0].mesh.normals_agree());
+    }
+
+    #[test]
+    fn a_hidden_wall_s_window_has_no_mesh() {
+        let wall = Wall {
+            id: Id::from_u128(1),
+            start: DVec2::ZERO,
+            end: DVec2::new(0.0, 5.0),
+            thickness: Length::metres(0.2),
+            height_start: Length::metres(2.5),
+            height_end: Length::metres(2.5),
+            materials: crate::model::WallMaterials::default(),
+        };
+        let mut window = Opening::new(
+            Id::from_u128(2),
+            &wall,
+            FillingKind::Window,
+            Length::metres(1.5),
+        );
+        window.filling.asset = Some(AssetRef::Bundle("meshes/w.glb".to_owned()));
+        let files = BTreeMap::from([("meshes/w.glb".to_owned(), cube_glb([1.0; 4]))]);
+        let mut level = Level {
+            walls: vec![wall],
+            openings: vec![window],
+            ..Level::default()
+        };
+        let meshes = |level: &Level| {
+            solid::level(level, Length::ZERO, None, &files, &[])
+                .of(Id::from_u128(2))
+                .count()
+        };
+        assert_eq!(meshes(&level), 1);
+        // The wall hidden, its window goes with it.
+        level.hidden.insert(Id::from_u128(1));
+        assert_eq!(meshes(&level), 0);
+    }
+
+    #[test]
+    fn a_resized_opening_stretches_its_mesh() {
+        // The window above, its sill raised by 0.5 m and its width doubled from its first side.
+        let wall = Wall {
+            id: Id::from_u128(1),
+            start: DVec2::ZERO,
+            end: DVec2::new(0.0, 5.0),
+            thickness: Length::metres(0.2),
+            height_start: Length::metres(2.5),
+            height_end: Length::metres(2.5),
+            materials: crate::model::WallMaterials::default(),
+        };
+        let mut opening = Opening::new(
+            Id::from_u128(2),
+            &wall,
+            FillingKind::Window,
+            Length::metres(1.5),
+        );
+        opening.outline = Polygon::rectangle(DVec2::new(0.0, 0.5), DVec2::new(1.0, 1.0));
+        opening.position = Length::metres(1.0);
+        opening.filling.asset = Some(AssetRef::Bundle("meshes/w.glb".to_owned()));
+        let opening = opening
+            .reshaped(crate::model::OpeningExtent {
+                start: Length::metres(1.0),
+                width: Length::metres(2.0),
+                sill: Length::metres(1.0),
+                head: Length::metres(2.0),
+            })
+            .expect("a size");
+        let files = BTreeMap::from([("meshes/w.glb".to_owned(), cube_glb([1.0; 4]))]);
+        let level = Level {
+            walls: vec![wall],
+            openings: vec![opening],
+            ..Level::default()
+        };
+        let solids = solid::level(&level, Length::metres(2.0), None, &files, &[]);
+        let parts: Vec<_> = solids.of(Id::from_u128(2)).collect();
+        // Made for x from 0 to 1 and a sill at 0.5: now from 0 to 2, raised by 0.5, as tall.
+        let (low, high) = parts[0].mesh.bounds().expect("a cube");
+        assert!(low.distance(DVec3::new(0.0, 1.0, 2.5)) < 1e-6, "{low}");
+        assert!(high.distance(DVec3::new(1.0, 3.0, 3.5)) < 1e-6, "{high}");
         assert!(parts[0].mesh.normals_agree());
     }
 }

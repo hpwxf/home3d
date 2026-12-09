@@ -2,10 +2,12 @@
 
 use eframe::egui;
 use h3d_core::plan::Symbols;
+use serde::{Deserialize, Serialize};
 
 /// The keyboard's layout, for the walk's letter keys: the same four keys under the left hand whatever the letters on
 /// them (the arrow keys walk on every layout).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Keyboard {
     /// W, A, S, D.
     #[default]
@@ -44,13 +46,41 @@ impl Keyboard {
     }
 }
 
-/// The settings that hold across projects.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// How the plan draws the elements the user hid (journal/D-005, R11); the 3D view never draws them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HiddenInPlan {
+    /// Greyed, and still selected by a tap: to find them again.
+    #[default]
+    Greyed,
+    /// Not drawn, nor selected by a tap; the element list finds them.
+    Gone,
+}
+
+impl HiddenInPlan {
+    /// Both, for a choice.
+    pub const ALL: [HiddenInPlan; 2] = [HiddenInPlan::Greyed, HiddenInPlan::Gone];
+
+    /// The choice's name, for the user.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Greyed => "Greyed, still selectable",
+            Self::Gone => "Gone from the plan",
+        }
+    }
+}
+
+/// The settings that hold across projects, kept from one session to the next (journal/D-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     /// How the plan draws doors and windows (journal/D-007, R5).
     pub symbols: Symbols,
     /// Which letter keys walk.
     pub keyboard: Keyboard,
+    /// How the plan draws hidden elements; absent from settings kept before it.
+    pub hidden_in_plan: HiddenInPlan,
 }
 
 impl Settings {
@@ -63,6 +93,10 @@ impl Settings {
         ui.label("Keyboard:");
         for keyboard in Keyboard::ALL {
             ui.radio_value(&mut self.keyboard, keyboard, keyboard.name());
+        }
+        ui.label("Hidden elements in the plan:");
+        for look in HiddenInPlan::ALL {
+            ui.radio_value(&mut self.hidden_in_plan, look, look.name());
         }
     }
 }

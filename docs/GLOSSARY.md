@@ -73,3 +73,16 @@ translation always gives the same word. A new term goes here when an entry first
 | texture, tile size | texture, taille du motif | a picture repeated over a surface; the size one copy of it covers, metres (D-005, R6) |
 | surface (of a solid) | surface | what a part of a solid is (a wall's face, a reveal, a slab, a room's floor, a roof…), for its colour (D-008) |
 | orbit camera, walk camera | caméra orbitale, caméra de visite | turning round the house from outside; walking at eye height through it (D-008) |
+| edit | modification | a change of the model, a value the core applies with its consequences, undone as one step (D-009) |
+| history, undo, redo | historique, annuler, rétablir | the edits applied, taken back and applied again in order (D-009) |
+| edit mode, tool | mode édition, outil | the plan's state where gestures change the model; what a gesture does in it: select, draw a wall… (D-009); the tools that are not Select grouped under Add (Ajouter) |
+| status bar | barre d'état | the line along the window's bottom saying what the last action did and what to do with the tool chosen (D-010) |
+| views, divider | vues, séparateur | the 3D view and the plan, shown alone or both; the bar between both, dragged to share the room (D-010) |
+| menu bar, settings window | barre de menus, fenêtre des réglages | the menus over the views (File, Edit, View, Level); the modal window holding what holds across projects (D-010) |
+| hidden (element) | masqué (élément) | marked by the user to be drawn in no 3D view, and greyed or not drawn in the plan as set (D-005) |
+| cut, merge; the Split tool | couper, fusionner ; l'outil Split | the wall selected cut in two where tapped, the room selected cut along a line from edge to edge (the Split tool); a room touching the one selected merged into it, or a wall in line with the one selected, end to end (Merge with…), D-009 |
+| handle | poignée | a part of the selection a drag moves or turns: a wall's end, a polygon's corner, an object's turning handle (D-009) |
+| snapping, reach | magnétisme, portée | a point drawn or dragged put on a nearby target (an end, a face, a step of angle or length); how far it looks (D-009) |
+| keep (a project), export | conserver, exporter | a browser holding a project itself, after every edit; the bundle written as a file the user takes elsewhere, a download into Files on the iPad (D-002) |
+| cleanup (of walls) | nettoyage (des murs) | an edit putting imported walls right: ends joined, duplicates merged, walls nearly in line aligned, stubs removed (D-009) |
+| stub (wall) | tronçon | a wall shorter than its thickness between two others, as LH3D leaves a jog in a façade (D-009) |

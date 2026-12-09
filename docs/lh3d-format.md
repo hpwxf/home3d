@@ -149,6 +149,15 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
     vertical faces of gables, taken as their outside (`_0`) and inside (`_1`), the others as edges (`_2`);
   * a piece of furniture's, a door's or a window's slot `_i` dresses its mesh's submesh `i`, whose own material
     names a library material (`BaseWhite`, or a GUID not in the file).
+* An element's `materialTransforms` gives, slot by slot as its `materials`, `sx,sy,ox,oy,angle`: read (lot 4k) as the
+  size one copy of the picture covers, metres, in place of the material's `li3d_tilesize` (201 of the 219 textured slots
+  the importer reads on the user's project give exactly the material's tile size: LH3D writes it unless the element's
+  differs), a shift in copies, a turn in degrees counter-clockwise; `1,1,0,0,0` is a 1 m tile, the identity only on a
+  1 m material. On the user's project: walls (tiles of 0.5 to 2.56 m, no turn), roofs, slabs, rooms' floors, doors,
+  windows, furniture (down to 0.01), and the solar panels' faces turned 90°. Read for the slots the conversion reads of
+  surfaces the core derives; a mesh's parts ignore it (what 0.01 means on a mesh is not known). Turned and shifted about
+  the project's origin, not the element's: LH3D's pivot is not known, so a panel's cells may not line up with its edges
+  as LH3D draws them.
 
 ## Wall panels
 

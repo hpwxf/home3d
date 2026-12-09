@@ -13,12 +13,17 @@ use std::path::{Path, PathBuf};
 /// The fixture's `project.xml`, an invented house.
 pub const FIXTURE_XML: &str = include_str!("../fixtures/house.xml");
 
-/// The fixture as `.lhzd` bytes, with an image per underlay and a mesh for the car.
+/// The fixture's material script: one textured datablock.
+const MATERIALS: &str = r#"{ "pbs": { "{00000000-0000-4000-8000-0000000000b1}": {
+    "li3d_names": "\"Tiles/Fixture\"", "li3d_tilesize": [2.0, 2.0],
+    "diffuse": { "value": [1, 1, 1], "texture": "tiles/tiles.png" } } } }"#;
+
+/// The fixture as `.lhzd` bytes, with an image per underlay, a mesh for the car and a textured material.
 pub fn fixture_lhzd() -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let stored =
         zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    let entries: [(&str, &[u8]); 4] = [
+    let entries: [(&str, &[u8]); 6] = [
         ("project.xml", FIXTURE_XML.as_bytes()),
         (
             "Images/site_{00000000-0000-4000-8000-0000000000a1}.png",
@@ -31,6 +36,12 @@ pub fn fixture_lhzd() -> Vec<u8> {
         (
             "Meshes/car_{00000000-0000-4000-8000-0000000000a2}.mesh",
             b"not an Ogre mesh",
+        ),
+        // One textured material, 2 m tiles, which the south wall dresses its faces in.
+        ("Materials/scripts/fixture.mat_json", MATERIALS.as_bytes()),
+        (
+            "Materials/textures/tiles/tiles.png",
+            h3d_core::sample::SITE_PLAN_PNG,
         ),
     ];
     for (name, bytes) in entries {

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-08 (last revision, [R7](#r7)) |
+| **Date** | 2026-12-09 (last revision, [R12](#r12)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
 
 ## 1. Context
@@ -76,11 +76,18 @@ GUIDs.
   North is a project property (the compass), not a rotation of the data. Lengths and angles are newtypes
   (`Length`, `Angle`); points are `glam::DVec2` / `DVec3`.
 * **Identifiers**: `Id`, 128 bits, written as a UUID; the importer keeps LH3D's GUIDs, so re-importing finds the same
-  elements.
+  elements. An element the user draws takes one past the greatest identifier the project holds (`Project::fresh_id`),
+  unique within the project ([R9](#r9)).
+* **Hidden elements** ([R11](#r11)): a level holds the identifiers of the elements the user marked
+  hidden, saved with the project; a hidden wall hides its openings, a hidden roof its windows, which carry no mark of
+  their own meanwhile. The core builds no solid for them (`solid::level`): drawn in no 3D view, tapped in none; in
+  the plan greyed or not at all, as a setting says. Hiding leaves the rest as it was: a hidden door's hole stays in
+  its wall, a hidden slab opening still opens the slab, panels stay on a hidden roof. The mark goes with its element
+  when it is removed; a hidden element stays selected, to be shown again.
 * **Panels** ([R7](#r7)): a level holds flat panels (LH3D's `WallPanel`s: solar panels on a roof's slope), each
   its outer face (a polygon in space, in the level's frame, counter-clockwise seen from outside), its thickness, set
   back from that face, and its materials: its face's, and the rest's (its back and its edges). Imported as they are
-  placed, as roof windows are; parametric panels come with step 4.
+  placed, as roof windows are; parametric panels come later ([R8](#r8)).
 * **Materials** ([R4](#r4)): the project holds a table of materials, each an identifier (LH3D's datablock GUID, so
   a re-import finds the same), a name, a colour (linear RGBA, its alpha the opacity, below 1 for glass), and possibly
   a texture ([R6](#r6)): a picture of the bundle (`textures/…`), its tint, the size one copy covers on a derived
@@ -96,7 +103,8 @@ GUIDs.
     outline in the wall's plane (rectangle in the common case), a sill height, and its filling: door, window or none,
     with an optional asset, whose mesh lies in the opening's frame (`x` along the wall from the opening's position,
     `y` towards the wall's left face, `z` up from the level's floor) so that it moves with the opening
-    ([R3](#r3)), its **leaves** (how many, side by side; swinging or sliding) and how they hang: the end of
+    ([R3](#r3)), and follows it when resized: the outline it was made for kept, the mesh stretched from it onto the
+    outline the opening has ([R10](#r10)); its **leaves** (how many, side by side; swinging or sliding) and how they hang: the end of
     the opening a single leaf's hinges are at (towards the wall's start or its end) and the wall's face they open
     towards (left or right, looking from the wall's start to its end) ([R2](#r2));
   * `Room`: a name and a floor polygon; its area derived;
@@ -120,6 +128,16 @@ GUIDs.
   conversion in a new `h3d-lh3d`, which works on bytes (no file system) so the browser can import too, with the
   command-line converter as its binary. Both build for wasm32.
 
+* **An element's own texture transform** ([R12](#r12)): where an element dresses a slot of a
+  surface the core derives (a wall's face, a slab's, a room's floor, a roof's, a panel's) with its own scale, shift or
+  turn of the material's texture (LH3D's `materialTransforms`), the importer makes a variant of the material: the
+  element's own tile size (metres) in place of the material's, the picture turned on the surface (in metres, a copy
+  keeping its tile's shape) and shifted, in copies, before the material's own transform; none where the slot gives the
+  material's own tile, unturned and unshifted, as LH3D writes it unless the element differs; its identifier derived from
+  the material's and the transform's numbers, the same at every import; made only for the slots the conversion reads, so
+  that every variant is named. The model is unchanged. A mesh's parts (furniture, doors, windows) keep the material as
+  it is. The turn and the shift are about the project's origin, a surface's texture coordinates being metres from it.
+
 ## 4. Why
 
 * **Levels rather than a flat list or an ECS.** Storeys are how a house is drawn, edited and printed (a plan per
@@ -135,7 +153,9 @@ GUIDs.
 * **The binding and the position for measurements.** The position draws the dimension without solving anything; the
   binding lets an edit move it later.
 * **UUIDs, kept from LH3D.** No allocator to share between importer and editor, and a second import of the same file
-  maps onto the same elements.
+  maps onto the same elements. A new element takes one past the greatest identifier of its project rather than a
+  random one ([R9](#r9)): no randomness to bring into the core on both targets, and the project is
+  where an identifier must be unique.
 * **`f64` in the model.** Areas and sums of lengths across a site of tens of metres keep millimetre precision; the
   renderer converts to `f32` at its edge.
 * **The importer on bytes, in its own crate.** The web build imports a `.lhzd` too (D-002: native extras are never
@@ -222,3 +242,47 @@ panels and 3k's textures, which a reader of schema 2 would drop without a word (
 bundles of schema 2 are refused with a request to import their LH3D project again, reading older bundles not being
 a goal. LH3D's per-element `materialTransforms` (a slot's own scale and turn: the solar panels' cells turned 90°)
 are not read yet (roadmap).
+
+<a id="r8"></a>
+### R8 — 2026-12-08
+
+Lot 4a. Step 4 edits walls, openings, rooms, slab openings, floor slabs and objects (D-009); a panel is
+only removed whole. Parametric panels, said to come with step 4, are left to the roadmap: field 3 corrected.
+
+<a id="r9"></a>
+### R9 — 2026-12-08
+
+Lot 4g: the user draws walls, whose identifiers no import gives. A new element takes one past the greatest identifier
+of the project, still 128 bits written as a UUID. Random UUIDs would need a source of randomness in the core on both
+targets (a dependency, and the browser's own in wasm); uniqueness within the project is what the model asks, and
+identity across imports concerns imported elements only, which keep LH3D's. The integer identifiers set aside at 1a
+were another type, allocated for every element; this one serves new elements only, from the identifiers there are.
+
+<a id="r10"></a>
+### R10 — 2026-12-08
+
+Lot 4h: the user types a door's or window's width, height and sill. Its mesh, made for the outline it had, follows
+(the user's choice, over dropping the mesh or refusing the sizes of an opening that has one): the filling keeps the
+outline its mesh was made for (`Filling::fitted`, the bounds in the opening's frame, set at the first resize), and
+the 3D view stretches the mesh from it onto the outline the opening has, along the wall and up, its thickness
+unchanged. The position stays where it was, the mesh being placed from it; the outline moves instead. The schema
+goes to 4; schema 3 bundles read with no outline kept.
+
+<a id="r11"></a>
+### R11 — 2026-12-08
+
+Lot 4o, at the user's request: elements marked hidden, to simplify editing and, later, for views of their own. The
+mark is saved with the project (the user's answer), as a set of identifiers on each level (`Level::hidden`): taken in
+the snapshots that undo edits, so that hiding is an edit undone as any (`Edit::SetHidden`), and ready to become named
+sets for views. The schema goes to 5; older bundles read with nothing hidden. In the plan, a setting (the user's
+answer) draws hidden elements greyed and still selectable, or not at all.
+
+<a id="r12"></a>
+### R12 — 2026-12-09
+
+Lot 4k, a reserve of 3l's review: LH3D's per-element `materialTransforms` read, as variants of the materials rather
+than a transform kept by each slot: the core and the front end already lay a material's texture by its tile and
+transform, and a slot of the model stays one identifier. Its scale is the element's own tile size, metres, in place of
+the material's: first read as a share of the tile, which made the user's main roof's tiles 2.56 times too large (the
+user saw it); 201 of the 219 textured slots the importer reads on the user's project give the material's own tile
+size. The turn in degrees, counter-clockwise, the shift in copies of the picture; meshes left out.

@@ -69,6 +69,9 @@ fn style(layer: Layer) -> Style {
 /// The selected element's colour, over its own.
 const SELECTED: Color32 = Color32::from_rgb(255, 140, 0);
 
+/// What a hidden element is drawn in, when the plan keeps it (journal/D-005, R11): a light grey.
+const HIDDEN: Color32 = Color32::from_rgb(190, 190, 190);
+
 /// Underlay pictures as textures, decoded once, by their path in the bundle; `None` when one cannot be decoded. One
 /// picture is decoded per frame at most, so that a storey of several scans spreads their decoding over as many
 /// frames rather than one long stall (lot 2g).
@@ -285,6 +288,8 @@ pub(crate) struct Painting<'a> {
     pub(crate) selected: Option<h3d_core::Id>,
     /// 1 for the level looked at; less for the site under a storey.
     pub(crate) opacity: f32,
+    /// The elements the user hid, with what goes with them: greyed where the drawing still holds them.
+    pub(crate) hidden: &'a BTreeSet<h3d_core::Id>,
 }
 
 impl Painting<'_> {
@@ -320,6 +325,11 @@ impl Painting<'_> {
                 continue;
             }
             let mut style = style(item.layer);
+            if item.element.is_some_and(|id| self.hidden.contains(&id)) {
+                style.stroke = HIDDEN;
+                style.fill = HIDDEN.gamma_multiply(0.25);
+                style.text = HIDDEN;
+            }
             if item.element.is_some() && item.element == self.selected {
                 style.stroke = SELECTED;
                 style.fill = SELECTED.gamma_multiply(0.6);
@@ -372,7 +382,11 @@ impl Painting<'_> {
                 } => {
                     if let Some(texture) = textures.get(self.painter.ctx(), files, file) {
                         #[expect(clippy::cast_possible_truncation, reason = "an opacity")]
-                        let alpha = *opacity as f32 * self.opacity;
+                        let mut alpha = *opacity as f32 * self.opacity;
+                        // An underlay hidden, kept in the plan: faint.
+                        if item.element.is_some_and(|id| self.hidden.contains(&id)) {
+                            alpha *= 0.3;
+                        }
                         self.image(texture, *centre, *size, rotation.in_radians(), alpha);
                     }
                 }

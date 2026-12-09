@@ -105,8 +105,58 @@ fn info_describes_a_bundle() {
         text.contains("Ground floor") && text.contains("4 walls"),
         "{text}"
     );
+
     // Sizes depend on the zip library's compression, not on home3d: left out of the snapshot.
     insta::assert_snapshot!(without_sizes(&text));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn info_counts_roof_windows_and_panels() {
+    // A reserve from lots 3j and 3l: the sample's roof given two windows, its first floor a panel.
+    let dir = workspace("info-roofs");
+    let mut bundle = h3d_core::sample::bundle();
+    let level = bundle
+        .project
+        .storeys
+        .iter_mut()
+        .map(|storey| &mut storey.level)
+        .find(|level| !level.roofs.is_empty())
+        .unwrap();
+    // A triangle of the roof's first face: in its plane, as a roof window or a panel lies.
+    let triangle = level.roofs[0].imported_faces[0].points[..3].to_vec();
+    for n in 0..2 {
+        level.roofs[0].windows.push(h3d_core::model::RoofWindow {
+            id: h3d_core::Id::from_u128(0x5c0 + n),
+            name: String::new(),
+            outline: triangle.clone(),
+            asset: None,
+        });
+    }
+    level.panels.push(h3d_core::model::Panel {
+        id: h3d_core::Id::from_u128(0x9a0),
+        name: String::new(),
+        face: triangle,
+        thickness: h3d_core::Length::metres(0.04),
+        materials: h3d_core::model::PanelMaterials::default(),
+    });
+    std::fs::write(dir.join("sample.h3d"), bundle.write().unwrap()).unwrap();
+    let out = home3d(&dir, &["info", "sample.h3d"]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    // Each level its own: the roof's level two windows and a panel, the others none.
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains(" walls, "))
+        .collect();
+    let roof = lines
+        .iter()
+        .filter(|line| line.contains("1 roofs, 2 roof windows, ") && line.ends_with(" 1 panels"));
+    assert_eq!(roof.count(), 1, "{text}");
+    let others = lines
+        .iter()
+        .filter(|line| line.contains(" 0 roof windows, ") && line.ends_with(" 0 panels"));
+    assert_eq!(others.count(), lines.len() - 1, "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

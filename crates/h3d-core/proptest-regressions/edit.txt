@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 45ce4980c2d2cf7f8f1e1aa4ad4243dd1fc0b2c86410c1b81bac6cb8b43596e7 # shrinks to level = Index(6148914691236517206), wall = Index(0), dx = 0.0, dy = 0.943795152704843
+cc 06f062dde8a4c3d1b5c61075782c67a40749e155e1288aba8d7aa443f135403d # shrinks to choices = [(8, Index(6148914691236517206), Index(0), 0.0, -1.7100383400443306, false, 1), (0, Index(0), Index(0), 0.0, 0.0, false, 115)]
+cc fd055ba7350bd95d35651b714659df5a0368386f1997204c61a36e3f03a9d68a # shrinks to west = 1.0, east = 3.6475458642887655, along = 0.19616029843065882, slant = 0.0

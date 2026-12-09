@@ -1,9 +1,12 @@
 //! The project open in the app: read from a `.h3d` bundle, imported on the fly from a `.lhzd` (journal/D-007), or
 //! the sample house. Everything works on bytes: the browser hands over no path (journal/D-002).
 
-use h3d_core::model::{Filling, FillingKind, HingeEnd, Level, WallFace};
+use h3d_core::edit::{Edit, EditError, Element as Edited, History, LevelRef};
+use h3d_core::model::{FillingKind, HingeEnd, Level, Opening, WallFace};
 use h3d_core::{Bundle, Id, Length};
 use h3d_lh3d::{Lh3dFile, joins};
+
+use crate::platform::Place;
 
 /// What an element is, as the element list names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +90,22 @@ pub struct Opened {
     pub report: Option<Vec<String>>,
     /// The level shown: 0 is the site, then the storeys upwards.
     pub level: usize,
+    /// The edits made since it opened, to undo and redo them (journal/D-009).
+    pub history: History,
+    /// Where Save writes it again, natively: the bundle it was read from or last saved to.
+    pub place: Option<Place>,
+    /// The name the browser keeps it under, once kept (journal/D-002).
+    pub kept_as: Option<String>,
+    /// Its first keeping in the browser, while under way, and whether edits came meanwhile: they wait for its name.
+    pub first_keeping: Option<bool>,
+    /// Whether it has changes not saved (natively) or not yet kept (in a browser).
+    pub unsaved: bool,
+    /// How many keepings of it the browser has not answered yet.
+    pub in_flight: u32,
+    /// Whether its last keeping failed: its changes are not kept until one succeeds.
+    pub failed: bool,
+    /// The files of the bundle last kept whole, by path: the bundle is kept again when they change.
+    pub kept_files: Option<Vec<String>>,
 }
 
 impl Opened {
@@ -102,25 +121,30 @@ impl Opened {
     ///
     /// A message for the user when the file is neither, or cannot be read.
     pub fn read(name: &str, bytes: &[u8]) -> Result<Self, String> {
-        let extension = name
-            .rsplit_once('.')
-            .map(|(_, extension)| extension.to_ascii_lowercase());
-        match extension.as_deref() {
-            Some(h3d_core::bundle::EXTENSION) => {
-                let bundle = Bundle::read(bytes).map_err(|error| refused(name, &error))?;
-                Ok(Self::showing_ground(bundle))
-            }
-            Some("lhzd") => {
-                let file = Lh3dFile::read(bytes).map_err(|error| refused(name, &error))?;
-                let mut imported =
-                    h3d_lh3d::import(&file).map_err(|error| refused(name, &error))?;
-                let report = report(&imported);
-                let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-                stem.clone_into(&mut imported.bundle.project.name);
-                let mut opened = Self::showing_ground(imported.bundle);
-                opened.report = Some(report);
-                Ok(opened)
-            }
+        Self::readable(name)?;
+        if extension(name).as_deref() == Some("lhzd") {
+            let file = Lh3dFile::read(bytes).map_err(|error| refused(name, &error))?;
+            let mut imported = h3d_lh3d::import(&file).map_err(|error| refused(name, &error))?;
+            let report = report(&imported);
+            let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+            stem.clone_into(&mut imported.bundle.project.name);
+            let mut opened = Self::showing_ground(imported.bundle);
+            opened.report = Some(report);
+            Ok(opened)
+        } else {
+            let bundle = Bundle::read(bytes).map_err(|error| refused(name, &error))?;
+            Ok(Self::showing_ground(bundle))
+        }
+    }
+
+    /// Whether the file `name` may be a project, by its extension alone: a bundle or an LH3D project.
+    ///
+    /// # Errors
+    ///
+    /// A message for the user when it is neither.
+    pub fn readable(name: &str) -> Result<(), String> {
+        match extension(name).as_deref() {
+            Some(h3d_core::bundle::EXTENSION | "lhzd") => Ok(()),
             _ => Err(format!(
                 "{name}: not a project (a .{} bundle or a Live Home 3D .lhzd)",
                 h3d_core::bundle::EXTENSION
@@ -135,6 +159,14 @@ impl Opened {
             bundle,
             report: None,
             level,
+            history: History::default(),
+            place: None,
+            kept_as: None,
+            first_keeping: None,
+            unsaved: false,
+            in_flight: 0,
+            failed: false,
+            kept_files: None,
         }
     }
 
@@ -155,15 +187,6 @@ impl Opened {
                 }
             });
         std::iter::once("Site".to_owned()).chain(storeys).collect()
-    }
-
-    /// The level shown, to change it.
-    pub fn shown_mut(&mut self) -> &mut Level {
-        let storeys = self.bundle.project.storeys.len();
-        match self.level.checked_sub(1) {
-            Some(storey) if storey < storeys => &mut self.bundle.project.storeys[storey].level,
-            _ => &mut self.bundle.project.site,
-        }
     }
 
     /// The elements of the level shown, as the element list shows them: their kind, their name (possibly empty)
@@ -386,14 +409,89 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
 }
 
 impl Opened {
-    /// The filling of the door or window `id` on the level shown, to flip its leaves or count them; `None` for any
-    /// other element.
-    pub fn filling_mut(&mut self, id: Id) -> Option<&mut Filling> {
-        self.shown_mut()
-            .openings
-            .iter_mut()
+    /// The door or window `id`, on whichever level holds it (a tap in 3D may select one of a storey below the one
+    /// shown), to change its leaves through an edit; `None` for any other element.
+    #[must_use]
+    pub fn door_or_window(&self, id: Id) -> Option<&Opening> {
+        self.bundle
+            .project
+            .levels()
+            .flat_map(|level| &level.openings)
             .find(|o| o.id == id && o.filling.kind != FillingKind::None)
-            .map(|o| &mut o.filling)
+    }
+
+    /// Puts `opening` in place of the one with its identifier, on the level holding it, as an edit of the history.
+    ///
+    /// # Errors
+    ///
+    /// The edit refused, the project left as it was (journal/D-009).
+    pub fn put_opening(&mut self, opening: Opening) -> Result<Vec<LevelRef>, EditError> {
+        let level = LevelRef::holding(&self.bundle.project, opening.id)
+            .ok_or(EditError::NoElement(opening.id))?;
+        self.apply(&Edit::Put {
+            level,
+            element: Edited::Opening(opening),
+        })
+    }
+
+    /// Applies `edit` and records it in the history; the levels it changed.
+    ///
+    /// # Errors
+    ///
+    /// The edit refused, the project left as it was (journal/D-009).
+    pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
+        self.history.apply(&mut self.bundle.project, edit)
+    }
+
+    /// Takes back the last edit; the levels it changed, or `None` when there was none.
+    pub fn undo(&mut self) -> Option<Vec<LevelRef>> {
+        self.history.undo(&mut self.bundle.project)
+    }
+
+    /// Applies again the last edit taken back; the levels it changed, or `None` when there was none.
+    pub fn redo(&mut self) -> Option<Vec<LevelRef>> {
+        self.history.redo(&mut self.bundle.project)
+    }
+
+    /// The index of `level` among the project's levels (0 the site), if it is there.
+    #[must_use]
+    pub fn index_of(&self, level: LevelRef) -> Option<usize> {
+        match level {
+            LevelRef::Site => Some(0),
+            LevelRef::Storey(id) => self
+                .bundle
+                .project
+                .storeys
+                .iter()
+                .position(|storey| storey.id == id)
+                .map(|index| index + 1),
+        }
+    }
+
+    /// The name its file takes when saved: the project's name with the bundle's extension.
+    #[must_use]
+    pub fn file_name(&self) -> String {
+        let name = &self.bundle.project.name;
+        let stem = if name.trim().is_empty() {
+            "project"
+        } else {
+            name.as_str()
+        };
+        format!("{stem}.{}", h3d_core::bundle::EXTENSION)
+    }
+
+    /// The bundle opened from what the browser kept under `name`.
+    #[must_use]
+    pub fn kept(name: String, bundle: Bundle) -> Self {
+        let mut opened = Self::showing_ground(bundle);
+        opened.kept_as = Some(name);
+        opened
+    }
+
+    /// Whether the project holds the element `id`, on any level.
+    #[must_use]
+    pub fn holds(&self, id: Id) -> bool {
+        LevelRef::holding(&self.bundle.project, id).is_some()
     }
 }
 
@@ -438,6 +536,12 @@ fn report(imported: &h3d_lh3d::Import) -> Vec<String> {
     ));
     lines.extend(report.notes.iter().cloned());
     lines
+}
+
+/// A file name's extension, lower case.
+fn extension(name: &str) -> Option<String> {
+    name.rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
 }
 
 #[cfg(test)]

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-003 |
-| **Date** | 2026-12-07 (last revision, [R1](#r1)) |
+| **Date** | 2026-12-08 (last revision, [R2](#r2)) |
 | **Author** | Pascal Havé |
-| **Status** | adopted |
-| **Changes** | the change recording the framing answers |
+| **Status** | adopted, revised |
+| **Changes** | the change recording the framing answers; bundles kept readable, at 4c ([R2](#r2)) |
 | **Relations** | D-002 (the stack that reads it, the storage on the tablet); `docs/lh3d-format.md` (the observed LH3D format) |
 
 ## 1. Context
@@ -19,6 +19,10 @@ and HLMS JSON materials (`docs/lh3d-format.md`).
 The import is needed once: after it, the house is edited in `home3d` only. A project holds a few dozen photos, for a
 single user ([R1](#r1)).
 
+From step 4 the user corrects and edits their house in `home3d` and saves it ([R2](#r2)): their
+bundles then hold work that no re-import gives back. Until then the model's schema changed freely, an older bundle
+refused with a request to import its LH3D project again (D-005, R4).
+
 ## 2. Options considered
 
 **Native format:**
@@ -30,6 +34,12 @@ single user ([R1](#r1)).
 * **SQLite**: transactional, incremental saves, good for many photos; opaque to diff, heavier in wasm.
 * **IFC** (the BIM standard: storeys, walls, openings, MEP distribution systems): rich and interoperable, but a very
   large schema for a native editing format.
+
+**Bundles across versions** ([R2](#r2)):
+
+* each schema reads only its own bundles, an older one imported again from LH3D;
+* **every later version reads the bundles of a schema kept**, a change of schema adding fields with defaults or
+  migrating the schema before.
 
 **Converter direction:**
 
@@ -44,6 +54,10 @@ single user ([R1](#r1)).
   structure first (storeys, walls, slabs, openings, roofs, furniture placements), then meshes (Ogre-Next → glTF) and
   materials ([R1](#r1)).
 * **No IFC** for now; it is not a requested output ([R1](#r1)).
+* **Bundles kept readable** ([R2](#r2)): from schema 3, every later version of `home3d` reads every
+  schema's bundles. A change of schema adds fields with defaults or migrates the schema before it; a synthetic
+  bundle of each schema is committed and read by a test. Bundles of schemas 1 and 2, before the user saved any work,
+  are still refused.
 
 ## 4. Why
 
@@ -52,6 +66,8 @@ single user ([R1](#r1)).
 * **A zip of JSON rather than SQLite** ([R1](#r1)). A few dozen photos rewrite in a fraction of a second; JSON diffs
   and reads in any tool, and stays light in wasm.
 * **A zip of JSON rather than IFC.** IFC's schema is far larger than what the editor needs, and nobody asked for it.
+* **Bundles kept readable rather than one schema at a time** ([R2](#r2)). Once the house lives in
+  `home3d`, a refused bundle would lose the user's corrections; re-importing gives back only LH3D's state.
 * **One-way rather than a round trip** ([R1](#r1)). The user stops using LH3D after the import; writing an
   undocumented format would be cost with no use.
 
@@ -60,6 +76,8 @@ single user ([R1](#r1)).
 * Projects with hundreds of photos, or saves that become slow on the iPad: SQLite, or a bundle with incremental
   writes.
 * An architect or a tool that only reads IFC: add an IFC export, not a change of native format.
+* Migrations piling up beyond what a test per schema keeps honest: a schema rewritten once, with a converter for the
+  user's bundles.
 
 ## Revisions
 
@@ -73,3 +91,11 @@ Proposed at the opening of the repository, after reading the user's `.lhzd`.
 
 Adopted on the user's framing answers: the import is one-shot, a project holds a few dozen photos for a single user,
 IFC is not requested.
+
+<a id="r2"></a>
+### R2 — 2026-12-08
+
+Lot 4c: the user saves their corrected house from now on, in the browser's storage on the iPad and as files on the
+desktop. Reading older bundles, not a goal while the house lived in LH3D (the framing answer of 2026-12-07, D-005
+R4), becomes one from schema 3, the schema in force when saving arrives: a later schema reads it, and a synthetic
+bundle per schema is read by a test.

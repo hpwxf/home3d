@@ -84,7 +84,7 @@ mod tests {
     use super::FrameStats;
 
     #[test]
-    fn p95_ignores_a_single_spike_in_a_long_run() {
+    fn frame_times_give_their_95th_percentile() {
         let mut stats = FrameStats::default();
         for _ in 0..119 {
             stats.push(16.0);

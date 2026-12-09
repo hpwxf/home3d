@@ -95,6 +95,7 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
         files: pictures,
         corners: Vec::new(),
         materials,
+        variants: HashMap::new(),
     };
     for note in notes {
         importer.report.note(note);
@@ -102,6 +103,7 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
     for _ in &importer.materials {
         importer.report.converted("Material");
     }
+    importer.dress_slots(&document);
     let site_frame = Frame::IDENTITY.then(&Place::of(site_node)?);
     let mut project = Project {
         north: north(project_node),
@@ -155,8 +157,11 @@ struct Importer<'f> {
     files: BTreeMap<String, Vec<u8>>,
     /// LH3D's wall corners, for diagnosis.
     corners: Vec<WallCorners>,
-    /// The file's materials, which the elements name (journal/D-005, R4).
+    /// The file's materials, which the elements name (journal/D-005, R4), and their variants an element's own
+    /// texture transform makes (lot 4k).
     materials: Vec<h3d_core::model::Material>,
+    /// The variant of a material an element's slot transform makes, by the material and the transform's text.
+    variants: HashMap<(Id, String), Id>,
 }
 
 /// North, from `projectSetup`'s `worldOrientationAngle`, as LH3D stores it (`docs/lh3d-format.md`).
@@ -552,6 +557,7 @@ impl Importer<'_> {
                 leaf: Leaf::default(),
                 leaves: 1,
                 sliding: false,
+                fitted: None,
             },
             |item| {
                 let kind = if class(item) == "Door" {
@@ -570,6 +576,7 @@ impl Importer<'_> {
                         .map_or_else(Leaf::default, |symbol| symbol.leaf(sense, mirrored)),
                     leaves: symbol.as_ref().map_or(1, Symbol::leaves),
                     sliding: symbol.as_ref().is_some_and(Symbol::sliding),
+                    fitted: None,
                 }
             },
         );
@@ -904,9 +911,23 @@ fn host_by_geometry<'w>(
 }
 
 impl Importer<'_> {
-    /// The material an element names in its slot `index`, when it is one of the file's (a GUID); `None` for a
-    /// library's name (`fx/…`) or a slot it lacks.
+    /// The material an element names in its slot `index`, when it is one of the file's (a GUID), or its variant the
+    /// element's own texture transform of the slot makes (`materialTransforms`, lot 4k); `None` for a library's name
+    /// (`fx/…`) or a slot it lacks. For a surface the core derives: a mesh's parts keep the material as it is.
     fn slot(&self, node: Node<'_, '_>, index: usize) -> Option<Id> {
+        let id = self.plain_slot(node, index)?;
+        let transform = child(node, "materialTransforms")
+            .and_then(|transforms| transforms.attribute(format!("_{index}").as_str()));
+        Some(
+            transform
+                .and_then(|text| self.variants.get(&(id, text.to_owned())))
+                .copied()
+                .unwrap_or(id),
+        )
+    }
+
+    /// The material an element names in its slot `index`, as the file has it.
+    fn plain_slot(&self, node: Node<'_, '_>, index: usize) -> Option<Id> {
         let materials = node
             .children()
             .find(|child| child.has_tag_name("materials"))?;
@@ -918,6 +939,75 @@ impl Importer<'_> {
             .iter()
             .any(|material| material.id == id)
             .then_some(id)
+    }
+
+    /// The variants of the file's textured materials its elements' slot transforms make (`materialTransforms`:
+    /// `sx,sy,ox,oy,angle` by slot), each once, among the materials, sorted by identifier: of the elements whose
+    /// surfaces the core derives and whose slots [`Importer::slot`] reads, so that every variant is named.
+    fn dress_slots(&mut self, document: &roxmltree::Document<'_>) {
+        // The slots each class's conversion reads ([`Importer::wall`], `building`, `room`, `roof`, `panel`).
+        let read = |class: &str| -> &[usize] {
+            match class {
+                "Wall" => &[0, 1, 2, 4],
+                "BuildingSlab" | "RoofSide" => &[0, 1, 2],
+                "RoomSlab" => &[0],
+                "WallPanel" => &[0, 1],
+                _ => &[],
+            }
+        };
+        let mut dressed = Vec::new();
+        for node in document.descendants() {
+            let slots = read(class(node));
+            let (Some(named), Some(transforms)) =
+                (child(node, "materials"), child(node, "materialTransforms"))
+            else {
+                continue;
+            };
+            for attribute in transforms.attributes() {
+                let (name, text) = (attribute.name(), attribute.value());
+                let read_here = name
+                    .strip_prefix('_')
+                    .and_then(|index| index.parse::<usize>().ok())
+                    .is_some_and(|index| slots.contains(&index));
+                let Some(transform) = read_here
+                    .then(|| crate::materials::SlotTransform::parse(text))
+                    .flatten()
+                else {
+                    continue;
+                };
+                let Some(id) = named
+                    .attribute(name)
+                    .and_then(|guid| guid.parse::<Id>().ok())
+                else {
+                    continue;
+                };
+                let key = (id, text.to_owned());
+                if self.variants.contains_key(&key) {
+                    continue;
+                }
+                let Some(variant) = self
+                    .materials
+                    .iter()
+                    .find(|material| material.id == id)
+                    .and_then(|material| transform.dress(material))
+                else {
+                    continue;
+                };
+                self.variants.insert(key, variant.id);
+                if !dressed
+                    .iter()
+                    .any(|m: &h3d_core::model::Material| m.id == variant.id)
+                {
+                    dressed.push(variant);
+                }
+            }
+        }
+        for _ in &dressed {
+            self.report
+                .converted("Material (an element's own texture scale or turn)");
+        }
+        self.materials.extend(dressed);
+        self.materials.sort_by_key(|material| material.id);
     }
 
     /// The materials of an element's mesh's parts: the one its slot of the same index names, or the one the part
@@ -932,7 +1022,8 @@ impl Importer<'_> {
             .enumerate()
             .map(|(index, part)| {
                 let named = part.material.parse::<Id>().ok();
-                self.slot(node, index)
+                // A mesh's own coordinates: an element's transform of the slot is not read for them.
+                self.plain_slot(node, index)
                     .or(named)
                     .and_then(|id| self.materials.iter().find(|m| m.id == id))
                     .cloned()

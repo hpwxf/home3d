@@ -3,11 +3,14 @@
 //! implementation.
 
 pub mod bundle;
+pub mod cleanup;
+pub mod edit;
 pub mod geometry;
 pub mod id;
 pub mod model;
 pub mod plan;
 pub mod sample;
+pub mod snap;
 pub mod solid;
 pub mod units;
 

@@ -1,0 +1,448 @@
+# D-009 — Editing the model: edits as values applied by the core, undone by snapshots of the levels they change
+
+| | |
+|---|---|
+| **Identifier** | D-009 |
+| **Date** | 2026-12-09 (last revision, [R12](#r12)) |
+| **Author** | Pascal Havé |
+| **Status** | adopted, revised |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)) |
+| **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
+
+## 1. Context
+
+Step 4 lets the user correct and edit their house, on the desktop and on the iPad: walls drawn, moved and deleted,
+doors and windows placed, rooms, floors and slab openings redrawn where the import gave them loosely, furniture
+moved; every edit undone and redone; the result saved.
+
+What exists:
+
+* the model (D-005): levels of parametric elements; an opening names its wall and sits at a distance along it;
+  rooms, slab openings and a storey's floor slab are polygons, the floor slab held by the storey, beside its level;
+  `Project::validate` lists what breaks the invariants, but checks neither floor slabs nor objects' sizes, and
+  refuses only walls of no length where joins ignore walls under a millimetre;
+* everything drawn is derived (D-003): the plan's drawing (D-007) and the solids (D-008), per level. Joins are not
+  stored: walls join where their ends lie within half the thicker wall of each other, or where an end lies on
+  another wall (a T), so moving one end of a corner alone breaks the corner;
+* the app changes a door's or window's leaves in place (lot 2d), and derives everything again when a counter of
+  changes for the whole project moves: the plan, the solids, and the textures (decoded, resized, with their
+  mipmaps), about 150 ms on the iPad for the user's project (lot 3i), for a flipped hinge. Nothing records an edit;
+  nothing undoes one.
+
+What editing must handle:
+
+* undo and redo of every edit, on an iPad that has no keys;
+* a drag, which moves an element through many positions before the finger lifts;
+* references between elements: an opening and its wall, walls joined by their ends, a measurement's ends and the
+  elements they are bound to;
+* the user's project (lot 4a, natively, release build, progress file): its largest level 27 KB of model JSON (27
+  walls, 12 openings), cloned in 3 µs; its plan drawn in 0.6 ms and its solids built in 1.9 ms;
+* the user's answers (2026-12-08): rooms stay as drawn when a wall moves; editing is a mode of its own; the cleanup
+  of imported walls runs on demand.
+
+## 2. Options considered
+
+**What an edit is:**
+
+* the app changing the model in place, as lot 2d's leaf corrections do;
+* **a value in the core** (`h3d_core::edit`), saying what changes in the model's terms, applied by one function
+  that also applies its consequences.
+
+**How an edit names a level:**
+
+* by its place in the list of levels, as the app's level selector does;
+* **by `Site` or its storey's identifier**, which stays right when storeys are added, removed or reordered.
+
+**How an edit is undone:**
+
+* inverse edits: applying an edit returns the edit that undoes it; the least memory, but an inverse to write, and to
+  get right, for every kind of edit (a wall removed with its openings must come back with them, in their order);
+* a snapshot of the whole project before and after each edit: exact by construction, a whole project per step;
+* **a snapshot of the levels an edit changes**, before and after: exact by construction, a level per step.
+
+**How far back:**
+
+* every edit since the project opened;
+* **the last 200 edits**, the memory bounded.
+
+**When an edit is refused:**
+
+* when the project has any issue afterwards: an imported project with one flaw could not be edited at all;
+* **when the edit adds an issue** the project did not have.
+
+**A drag:**
+
+* an edit per frame, each recorded;
+* **one edit, previewed**: applied from the state before the drag at each frame, recorded once when the drag ends,
+  dropped if it is cancelled.
+
+**What follows a wall's end that moves:**
+
+* that end alone: the walls joined to it come apart;
+* **what is joined to it**: the other walls' ends at the same node move with it, and the ends standing on the wall
+  (its T's) move as the point of the wall they stand on does.
+
+**Where a wall's openings go when the wall changes:**
+
+* they keep their distance from the wall's start;
+* **they keep their distance from the end that does not move**, and move with the wall when both ends move by the
+  same amount;
+* they keep their place in plan, projected onto the new axis.
+
+**A wall shortened past one of its openings:**
+
+* the opening slid back within the wall, or removed;
+* **the edit refused**: a drag shows its last position that held.
+
+**Rooms against the walls that bound them** (the user's choice):
+
+* rooms follow the walls, recomputed from their faces (LH3D's way);
+* **rooms stay as drawn**; a tap inside walls makes a room again.
+
+**Measurements bound to elements:**
+
+* a bound end follows its element (D-005 kept the bindings for that);
+* **a measurement keeps its points**, its bindings going stale when a bound element moves, and unbound when it is
+  removed.
+
+**How the app follows an edit:**
+
+* everything derived again, as now;
+* **the levels the edit changed derived again**: their plan, and their solids; the textures only when a project
+  opens.
+
+**Where editing happens** (the user's choice for the mode):
+
+* anywhere, always: a drag on an element moves it;
+* **an edit mode in the plan**, holding the tools; outside it the plan is viewed as now.
+
+**Where the selection lives:**
+
+* in the model, saved with it and undone with it;
+* **in the app**, a matter of what the user looks at.
+
+**Snapping:**
+
+* in the app, against what is painted, in pixels;
+* **in the core** (`h3d_core::snap`), against the model's geometry, within a reach in metres that the app converts
+  once from screen points.
+
+**What a point snaps to:**
+
+* the nearest target of any kind;
+* **targets by class, in priority**: points first, then lines, then steps of direction and length.
+
+**A grid:**
+
+* a grid to snap to, as LH3D offers;
+* **no grid**: the house's own geometry.
+
+**The cleanup of imported walls** (the user's choice):
+
+* at each import, in the importer;
+* **an edit on demand**, in the core, undone at will.
+
+## 3. Decision
+
+* **An edit is a value** (`h3d_core::edit::Edit`) in the model's terms: put an element (added, or replacing the one
+  with its identifier), remove an element, move a wall's end, move an element, set a storey's floor slab, clean up
+  the walls. An edit names the levels it changes, each by `Site` or its storey's identifier: one level for all but
+  the cleanup, which runs on every level. One function applies it with its consequences; the app builds edits from
+  the user's gestures and never changes the model otherwise.
+* **What the edits act on:** walls, openings, rooms, slab openings, objects, storeys' floor slabs, and any
+  element's hidden mark ([R7](#r7)). A wall is cut in two, a room cut along a line or merged with a room it touches
+  ([R8](#r8)). A removal also takes measurements, underlays, panels and whole roofs, and the
+  marks of what it takes. Roofs, their windows and panels are not otherwise edited in
+  this step; removing a roof window alone is refused, since it would change the roof's imported shape (D-005).
+* **What an edit keeps:**
+  * a wall's end that moves carries what is joined to it: the other walls' ends at the same node (by the rule of
+    D-007: within half the thicker wall) move by the same amount, and the other walls' ends standing on the wall
+    (a T) move as the point of its axis they stand at does, each end's move weighted by that point's place along the
+    axis; a wall moved whole carries them all alike. The walls carried are not carried further;
+  * a wall's openings keep their distance from its end that does not move, and move with it when it moves whole; a
+    wall removed takes its openings with it; an opening moves along its wall only (onto another wall by a put), and
+    no further than its wall's ends; dragged, it snaps and stays within the wall's free stretches ([R5](#r5)); its
+    width typed keeps its middle, its height its sill, its sill its height, and its mesh follows; a door or window
+    duplicated keeps its mesh and its leaves, placed beside it where there is room;
+  * a wall put in place of itself (its thickness, its heights) keeps its openings' distances from its start and
+    carries nothing joined to it; a length typed moves an end, as a drag does ([R1](#r1));
+  * rooms stay as drawn (the user's choice), and so does the floor slab;
+  * measurements keep their points; their bindings go stale when a bound element moves, and an end bound to a
+    removed element is unbound. Dimensions that follow their elements are step 6's.
+* **An edit is refused** when it names a level or an element that is not there, or when it adds an issue to
+  `Project::validate`'s: the issues after it, as a multiset of their element and problem, against those before;
+  issues the project already had (an import's) do not refuse it. A refused edit leaves the project as it was.
+  `validate` grows with the edits (lot 4b): a floor slab's outline and thickness, an object's size, a wall shorter
+  than the joins' tolerance, points that are not numbers; two openings of a wall overlapping, an opening below its
+  level's floor ([R5](#r5)). An opening's head above its wall is no issue: LH3D allows it, and the user's project
+  has such doors.
+* **A history** (`h3d_core::edit::History`) records, for each edit applied, its name and the levels it changed,
+  before and after; a level's snapshot is the site's level, or the storey with its floor slab and its level. Undo
+  puts the levels before back, redo the levels after; a new edit drops what could be redone. It keeps the last 200
+  edits: about 11 MB of the user's largest level, by its JSON's size, at most; its memory is measured at 4b.
+* **A drag is one edit**: the history keeps the state before it; at each frame the edit is applied again from that
+  state, and when it is refused the last state that held stays shown; the drag is recorded once when it ends, and
+  not at all when every step was refused. An edit of another element, another wall's end or other levels ends the
+  drag under way and begins its own ([R1](#r1)).
+  Escape, or a second finger landing (two fingers pan), cancels it and puts the state before back; an undo during a
+  drag records it first, then takes it back. Only recorded states are saved (lot 4c).
+* **The app derives again only the levels an edit changed**: a counter per level, their plan and their solids built
+  again. The textures are built when a project opens; no edit of this step changes the materials. While a drag
+  moves, the plan follows each frame, the 3D view when the drag ends.
+* **An edit mode in the plan** (the user's choice). Outside it, one finger pans and a tap selects, as now. In it,
+  tools:
+  * Select: a tap selects; a drag moves what it starts on: a handle of the selection (a wall's end, a polygon's corner, an
+    object's turning handle), else a wall, an opening or an object under the finger, which it selects; a room's,
+    a slab opening's or the floor's inside is no handle, and a drag there pans. Split and Merge with…, under it, act
+    on the selection (below, [R9](#r9));
+  * Add: Wall, Door, Window, Opening, Room, Slab opening, Floor, each drawing its element; while one is being drawn, a
+    one-finger drag aims the next point (a finger has no hover), and pans otherwise ([R4](#r4)). The Wall tool: a
+    tap starts a chain, each next tap ends a wall and starts the next, a tap on the last point ends the chain, on the
+    first closes it from two walls on; a length typed on the keyboard with the pointer over the plan, or in the side
+    panel with an angle, draws the next wall along the aim; any other edit, another level, tool or project, an undo
+    or Escape ends the chain. The Door, Window and Opening tools: a tap on a wall shown places one at the size such
+    an opening usually has, its middle as near where tapped as the wall's free stretches allow; it has no mesh until
+    step 5's catalogue ([R5](#r5));
+  * two fingers pan and zoom, in every tool.
+
+  The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not: values typed
+  (lengths in metres, angles in degrees, converted once), applied once when typed (on Enter or when the field is
+  left), a drag of a value one edit, a value shown never edited ([R2](#r2)), a door's leaves, Delete and Duplicate; so do the keys
+  (Delete, Backspace, the usual Duplicate). Undo and Redo are buttons, with the usual shortcuts on a keyboard. The
+  cleanup is a button of the project. The 3D view's gestures only select and look.
+* **The selection is the app's**, not the model's: an edit or an undo that removes the selected element clears it.
+* **Snapping in the core** (`h3d_core::snap`), within a reach: points first (walls' ends and footprint corners,
+  rooms', slabs' and floors' corners), the nearest within reach; else lines (walls' axes and faces), the nearest;
+  else, or along a line found, steps from the point drawn or dragged from (the wall's other end for a dragged end,
+  the last point for a chain being drawn): a direction by 15° from the plan's `x` axis, a length by the centimetre.
+  An opening snaps along its wall to the ends of its wall's free stretches and its neighbours' sides ([R5](#r5)); an
+  object's box to walls' faces.
+  The element dragged is no target for itself, nor are the walls it carries ([R2](#r2)): their old places are no
+  longer theirs. The snap returns what it snapped to, which the app draws as a
+  guide. The reach is the tap's tolerance (8 points with a mouse, 12 under a finger), converted to metres by the
+  plan's scale.
+* **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
+  not counting as gaps, the innermost of nested ones, a block of walls standing inside it (a pillar) not taken out;
+  a tap in a region not closed, or in a wall, makes nothing and says so; the room overlapping the region most (by at
+  least half the smaller) is made again, keeping its identifier, its name and its floor's material. The Floor tool
+  fills the storey's floor slab along the outer faces of its walls and of those of the storey below, on which it
+  rests (the user's imported floors follow the walls below), keeping its thickness and materials; the site has
+  none. Either draws corner by corner instead, the user's choice in the side panel for each tool, as the Slab
+  opening tool always does: each tap a corner, snapped as a wall's end is; a tap on the first corner closes the
+  outline from three corners on, on the last ends it, as Escape does; Backspace takes back a corner; an outline
+  whose sides cross is refused and kept, to be corrected. The Floor tool drags the floor's corners ([R6](#r6)).
+* **The Split and Merge with… tools act on the selection** ([R8](#r8), [R9](#r9)), greyed until it is one they act
+  on (a wall or a room of the level shown, not hidden; for Merge with… too since [R12](#r12)). With a wall selected, a tap
+  on it (within the tap's reach of its faces) cuts it there, to the centimetre along it, away from its ends: the wall
+  keeps its identifier from its start to the cut, a new wall runs on to its end, each with the openings it holds, a
+  dimension's end bound to it with the part it lies on, its hidden mark on both; a cut through an opening is refused.
+  With a room selected, a tap on its edge begins a cut, taps inside add its points, a tap on its edge again ends it and
+  cuts the room: the larger part keeps its identifier and name, the other is a new room with the same floor and hidden
+  mark; a cut closing on its start cuts nothing. Backspace takes back a point, Escape ends the cut. Merge with…: a tap
+  on another room shown merges it into the selected one: one outline over both, the first's identifier, name and floor
+  kept. The rooms must share an edge or face each other across at most the level's thickest wall and 2 cm, edges
+  parallel within a degree and facing along that much at least: the strip between the edges that face, where their
+  lengths overlap, joins them, a hole no wider than that (where the wall turns between them) is filled, and the floor
+  then runs under the wall, which stays, its footprint counted in the room's area ([R10](#r10)); what lies in a strip
+  (another room, no wall at all) is not looked at. A wider hole is refused. A seam's corner one room has and the other
+  lacks is put in both. With a wall selected ([R12](#r12)), a tap on another wall shown (one running its way first, near
+  a joint) merges it in: in line within a degree and a centimetre, measured from either, end to end within a
+  centimetre, of one thickness within a millimetre, their tops meeting within a centimetre; one wall from the outer
+  end of one to the other's, the first's identifier, thickness and materials kept, the heights at those ends, running
+  the first's way unless only the other holds doors or windows drawn by meshes (turned with a wall, a mesh would turn
+  round in 3D; both holding some, running opposite ways, is refused); the openings of both where they are in plan,
+  turned where their wall changed way; a dimension's end bound to the other unbound, as when a wall is removed.
+  Walls out of line, apart, unlike or stepped are merged only once the user confirms: the status bar says why, the
+  wall tapped is outlined as the selection is, and Merge with… becomes Force merge, dark on the warning's colour,
+  offered only if forcing would merge them: a forced merge runs straight from the far end of one to the far end of
+  the other, the first's thickness kept, refused beyond 1 m between their nearest ends, when the second turns more
+  than 45° from the first's way going on from their joint (a wall folding back, a piece within the first), or when
+  another wall stands at their joint (it would be left apart); a tap elsewhere, another tool, Escape or another
+  selection forgets it. Either tool goes back to Select once it has cut or merged, when the selection no longer fits
+  it, or on Escape (a cut under way ended first); a refused tap keeps it, saying why.
+* **Furniture** ([R11](#r11)): with Select, a drag on an object moves it in plan, its height kept, a side of its box
+  within the tap's reach of a wall's face, parallel within a degree and facing it, standing on that face (along each
+  of the box's axes, on each side the face it would meet first, so that walls in line of two thicknesses take it
+  into neither, then the nearer side; into a corner, on both; outside a wall too: `h3d_core::snap::against_walls`);
+  selected, its turning handle stands ahead of it, 0.4 m past its front along its own `y`, a drag of it (not on the
+  object itself, which a drag moves however far out the plan is zoomed) turning it about its middle by 15° steps, its
+  angle from -180° to 180°, one edit. The selection panel types its angle (degrees) and its height above the floor
+  (metres); Duplicate puts its copy beside it along its width, 10 cm apart, with its mesh, size, angle and height.
+* **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
+  level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
+  anything:
+  * a wall drawn over another (parallel within 1°, axes within a centimetre, overlapping it by more than both
+    walls' thickness and half the shorter) merged into the longer, its openings moved onto it where they lie in
+    plan; a door or window with a mesh on a wall running the other way leaves the pair alone (its mesh would turn
+    round);
+  * a stub removed: a jog shorter than its thickness, without opening, joined at both ends and running along a wall
+    at each (within 15°), its neighbours joined across it (the user's choice);
+  * the ends of each joint brought to one point: a T's stem slid along its own axis onto the axis of the wall it
+    stands on, other joints where their axes cross (pairs the joins take as parallel left out, and crossings farther
+    than half the thickest wall there), else their centre; never turning a wall round nor shrinking it to nothing;
+  * each run of walls meeting nearly straight (within 2°) put in line at once, its two far ends kept, unless that
+    would move a joint farther than its thickest wall;
+  * every opening kept where it lies in plan along its wall, or slid back within a wall shortened past it.
+
+  Afterwards each wall's footprint is a plain shape: a simple polygon overlapping none of its neighbours' (one at a
+  node of three walls may be concave, by its centre point).
+
+## 4. Why
+
+* **An edit as a value in the core rather than the app changing the model.** Tests replay edits without a UI, the
+  consequences live in one place, and the app cannot leave the model half changed; lot 2d's in-place corrections are
+  the case that does not scale.
+* **Levels named by identifier rather than by place.** A place in the list goes wrong as soon as a storey is added
+  before another one; an edit recorded earlier would then change the wrong storey.
+* **Snapshots of the levels changed rather than inverse edits.** Undo is exact by construction, with no inverse to
+  write and get wrong for each kind of edit, and cheap: the user's largest level is 27 KB of JSON, cloned in 3 µs.
+* **Snapshots of levels rather than of the whole project.** Every edit but the cleanup changes one level; a project
+  per step would cost several times as much for nothing.
+* **The last 200 edits rather than all.** A day's corrections fit, and the memory is bounded on the iPad.
+* **Refused when it adds an issue rather than when any remains.** The user's project comes from an import with its
+  own flaws; they must not forbid correcting it.
+* **One previewed edit per drag rather than one per frame.** One undo takes back one gesture.
+* **A wall's end carrying what is joined to it rather than coming apart.** Joins are derived from where ends lie;
+  moving one end of a corner alone would open the corner, the opposite of a correction.
+* **Openings kept from the end that does not move rather than from the start, or projected.** Dragging a wall's start
+  would otherwise slide every opening along it; a projection would leave them behind when a wall moves along itself.
+* **An edit refused rather than openings slid or removed.** Nothing changes beyond what the user touched and what
+  is joined to it, but a wall's own openings when the wall goes.
+* **Rooms as drawn rather than following their walls.** The user's choice; it keeps rooms the data (D-005), and the
+  import gives no link between a room and its walls.
+* **Measurements keeping their points rather than following.** Their bindings are LH3D's point indices, whose meaning
+  per kind of element is not read; dimensions are drawn anew at step 6, where bindings come back.
+* **Levels derived again rather than everything.** An edit changes one level; the textures, the costly part, depend
+  on the materials only. The 3D view follows when the drag ends rather than each frame: the largest level's solids
+  take 1.9 ms natively, about three times as much on the iPad, before they are packed and uploaded.
+* **An edit mode rather than editing always live.** The user's choice: one finger keeps one meaning in each mode,
+  and viewing the plan cannot move a wall by mistake. A room's inside is no handle, since rooms fill the house and a
+  drag inside it could never pan.
+* **The selection in the app rather than the model.** What the user looks at is not the house; undoing a selection
+  would be noise.
+* **Snapping in the core rather than in the app.** The same rules for the tests, the plan and, later, sections; the
+  app gives only a reach.
+* **Targets by class rather than the nearest of any kind.** A length step is always within half a centimetre: taken
+  as the nearest, it would beat every end and face.
+* **15° and the centimetre** rather than finer steps: the angles a house uses (right angles, 45°) and the precision
+  of a correction by hand; a typed value gives any other.
+* **No grid rather than a grid.** Corrections snap to the house's own geometry; a grid can come later.
+* **The cleanup on demand rather than at each import.** The user's choice: the import stays what LH3D holds, and the
+  cleanup is seen, reported and undone at will, in one undo for the whole project.
+
+## 5. What would change our mind
+
+* Levels far larger than the user's, or the history's memory noticed on the iPad: structural sharing between
+  snapshots, or inverse edits.
+* A drag that drops under 30 fps on the iPad while the plan follows it: a lighter preview.
+* Solids built fast enough on the iPad: the 3D view following a drag each frame.
+* The user wanting rooms to follow their walls: rooms derived from the walls that bound them.
+* Refused edits found awkward in use: openings slid within their wall.
+* A wall to be pulled away from its join: a way to move one end alone.
+* Editing needed in 3D (heights, roofs): tools in the 3D view.
+
+## Revisions
+
+<a id="r0"></a>
+### R0 — 2026-12-08
+
+Initial decision, lot 4a, after measuring the user's project (a level's size and clone, its plan and solids) and the
+user's answers on rooms, the edit mode and the cleanup. After review: joins carried by a moved end, the snapshot of
+a storey with its floor slab, a cleanup over every level in one entry, snapping by class, what a drag shows when
+refused, the tools and where the selection panel edits.
+
+<a id="r1"></a>
+### R1 — 2026-12-08
+
+Lot 4b, after review. A drag goes on only with edits of the same gesture (one element moved, one wall's end): a
+step of another element on the same level would have been applied from the first drag's state before, losing it. A
+drag whose every step was refused records nothing. A wall put in place of itself keeps its openings from its start
+and carries nothing, which field 3 did not say; lengths typed at 4e go through a wall's end.
+
+<a id="r2"></a>
+### R2 — 2026-12-08
+
+Lot 4e, after review. Snapping leaves out the walls an edit carries with the one dragged (the other walls' ends at
+its node, those standing on it): their old places held a dragged corner still. A value typed in the selection panel
+applies once, on Enter or when the field is left, not at each key, which made a wall a millimetre thick on the way to
+0.3 m; a value shown is never edited, where a range would have clamped a wall it does not hold.
+
+<a id="r3"></a>
+### R3 — 2026-12-08
+
+Lot 4f: the cleanup's rules, after measuring the user's project and review. As imported, 12 pairs of its walls'
+footprints overlapped; ends a hair apart, joints bending by about a degree, and on two storeys a jog thicker than
+long in a run of walls nearly in line caused them. The user chose to remove such jogs. A crossing of axes nearly
+parallel is no corner, nor one far from its joint; a T's stem slides along itself; a run of walls is put in line at
+once and the steps run again until they settle, so that a second cleanup finds nothing; merging asks a real overlap,
+so that a wall overshooting its neighbour in line is joined, not swallowed; an opening a shortened wall no longer
+holds slides back within it rather than refusing the whole cleanup. Afterwards no footprint overlaps another;
+convexity is not asked, a node of three walls giving a concave footprint by right.
+
+<a id="r4"></a>
+### R4 — 2026-12-08
+
+Lot 4g, after review. Drawing walls: on the iPad, with no hover, a one-finger drag aims the next wall while a chain
+is under way (a drawing tool's drag aims; without a chain it pans, as in Select on nothing); the next wall's length
+is typed on the keyboard over the plan, the pointer left where it aims, or in the side panel with an angle, the
+pointer having left the plan; any change not the tool's own ends the chain, whose last point is no longer sure.
+
+<a id="r5"></a>
+### R5 — 2026-12-08
+
+Lot 4h. Doors, windows and empty openings: placed on a wall by a tap, at default sizes, within the wall's free
+stretches (between its joined neighbours' faces, and on either side of a wall standing on it), where they cut into no
+other wall; a slide snapped to those stretches' ends and the neighbours' sides, kept within them, stopped at the
+wall's ends by the core rather than refused; width, height and sill typed, each keeping what the user did not type,
+the mesh following (D-005, R10); duplicated beside themselves, by a button or ⌘D. With these tools, nothing
+being drawn, a drag pans. `validate` refuses two openings of a wall overlapping and an opening below its floor. A
+check of heads against their wall was tried and left out: the user's project, as LH3D holds it, has seven doors and
+windows rising above their wall.
+
+<a id="r6"></a>
+### R6 — 2026-12-08
+
+Lot 4i. Rooms, slab openings and floor slabs: the Room tool fills from the walls or draws corners, the user's
+choice in the side panel; the Floor tool does the same along the walls' outer faces, the storey's and those of the
+storey below, and drags the floor's corners; the Slab opening tool draws corners. The regions come from the union of
+the walls' footprints (`plan::regions`), its points brought back to the footprints' exact corners. A room tapped is
+the one overlapping its region most; an outline whose sides cross is kept, Backspace taking back a corner.
+
+<a id="r7"></a>
+### R7 — 2026-12-08
+
+Lot 4o. Hiding an element, or showing it again, is an edit (`Edit::SetHidden`), recorded and undone as any: the mark
+lives in the level's snapshot (D-005, R11). An edit that removes an element removes its mark.
+
+<a id="r8"></a>
+### R8 — 2026-12-08
+
+Lot 4p, at the user's request: a wall cut in two where tapped, a room cut along a line drawn edge to edge (from a wall
+that stops short, say), two rooms merged; three edits (`SplitWall`, `SplitRoom`, `MergeRooms`), the Split tool and
+Merge with…, the user's choice of gestures.
+
+<a id="r9"></a>
+### R9 — 2026-12-08
+
+Lot 4r, at the user's request: Split and Merge with… are tools under Select, greyed until a wall or a room (Split) or
+a room (Merge with…) is selected, then acting on it alone; back to Select once done. A tap no longer chooses between a
+wall and the room beyond it, the selection saying which; Merge with… leaves the room's panel for the tools.
+
+<a id="r10"></a>
+### R10 — 2026-12-08
+
+Lot 4t, at the user's request: Merge with… joins rooms facing each other across a wall, or drawn a little apart or
+askew, the strip between them filled (the floor under the wall, the wall kept); before, rooms had to share an edge,
+and two rooms a wall kept apart never merged (a reserve of 4p's review).
+
+<a id="r11"></a>
+### R11 — 2026-12-09
+
+Lot 4j: furniture moved standing against a wall's face, turned by a handle by 15°, its angle and height typed, its
+copy beside it.
+
+<a id="r12"></a>
+### R12 — 2026-12-09
+
+Lots 4x and 4y, at the user's requests: Merge with… on a wall, the inverse of Split's cut (`Edit::MergeWalls`); walls
+out of line, apart or unlike merged once confirmed by Force merge, within 1 m and 45°.

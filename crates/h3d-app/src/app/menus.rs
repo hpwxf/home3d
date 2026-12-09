@@ -1,0 +1,252 @@
+//! The menu bar over the views and the windows it opens (lot 4n, journal/D-010): the project's actions in File,
+//! the edits' in Edit, the views' in View, the level shown in Level, Undo and Redo a tap away; the settings in a window
+//! of their own; the side panel kept for the project's state, the tool's settings and the selection.
+
+use eframe::egui;
+
+use super::App;
+use crate::project::Opened;
+
+/// A window the menus open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Window {
+    /// The settings, a modal window.
+    Settings,
+    /// The level's elements, to find one.
+    Elements,
+    /// The diagnostics: frame times, the 3D scene, the platform's capabilities.
+    Diagnostics,
+    /// What the LH3D import converted, approximated or left out.
+    Report,
+}
+
+/// The windows the menus opened, still open.
+#[derive(Debug, Default)]
+pub(super) struct Windows(std::collections::BTreeSet<Window>);
+
+impl Windows {
+    fn open(&mut self, window: Window) {
+        self.0.insert(window);
+    }
+
+    fn is_open(&self, window: Window) -> bool {
+        self.0.contains(&window)
+    }
+
+    /// Keeps `window` open or closes it, as its own close button or a tap outside left it.
+    fn keep(&mut self, window: Window, open: bool) {
+        if open {
+            self.0.insert(window);
+        } else {
+            self.0.remove(&window);
+        }
+    }
+}
+
+impl App {
+    /// Whether the settings window is open: the keys are its own.
+    pub(super) fn settings_open(&self) -> bool {
+        self.windows.is_open(Window::Settings)
+    }
+
+    /// The menu bar: File, Edit, View, Level, then Undo and Redo; home3d's version, the platform and the renderer's
+    /// backend on the right.
+    pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui) {
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.menu_button("File", |ui| self.file_menu(ui));
+            ui.add_enabled_ui(self.opened.is_some(), |ui| {
+                ui.menu_button("Edit", |ui| self.edit_menu(ui));
+            });
+            ui.menu_button("View", |ui| self.view_menu(ui));
+            self.level_menu(ui);
+            ui.separator();
+            self.history_buttons(ui);
+            ui.separator();
+            self.view_buttons(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if let Some(backend) = &self.backend {
+                    ui.label(backend);
+                    ui.separator();
+                }
+                ui.label(self.platform.name());
+                ui.separator();
+                ui.label(format!("v{}", h3d_core::version()));
+                ui.strong("home3d");
+            });
+        });
+    }
+
+    /// Opening, the sample, saving or exporting, the projects the browser keeps, the import's report, the settings.
+    fn file_menu(&mut self, ui: &mut egui::Ui) {
+        if ui.button("Open…").clicked() {
+            self.platform.pick_file(&self.inbox, ui.ctx());
+        }
+        if ui.button("Open the sample house").clicked() {
+            self.request_open(Opened::sample(), ui.ctx());
+        }
+        self.kept_menu(ui);
+        if let Some(opened) = &self.opened {
+            ui.separator();
+            let unsaved = opened.unsaved;
+            let report = opened.report.is_some();
+            let (save, save_as) = if self.platform.capabilities().file_system {
+                (
+                    ui.add_enabled(unsaved, egui::Button::new("Save")).clicked(),
+                    ui.button("Save as…").clicked(),
+                )
+            } else {
+                (false, ui.button("Export…").clicked())
+            };
+            if save || save_as {
+                self.save(save, ui.ctx());
+            }
+            if report && ui.button("Import report…").clicked() {
+                self.windows.open(Window::Report);
+            }
+        }
+        ui.separator();
+        if ui.button("Settings…").clicked() {
+            self.windows.open(Window::Settings);
+        }
+    }
+
+    /// The edits that act on the project or the selection rather than through a tool.
+    fn edit_menu(&mut self, ui: &mut egui::Ui) {
+        let selected = self.selected;
+        // Doors, windows, openings and objects have a copy beside them.
+        let opening = selected.is_some_and(|id| {
+            self.opened.as_ref().is_some_and(|opened| {
+                opened.bundle.project.levels().any(|level| {
+                    level.openings.iter().any(|o| o.id == id)
+                        || level.objects.iter().any(|o| o.id == id)
+                })
+            })
+        });
+        if ui
+            .add_enabled(
+                selected.is_some(),
+                egui::Button::new("Delete the selection"),
+            )
+            .clicked()
+        {
+            self.delete(ui.ctx());
+        }
+        if ui
+            .add_enabled(opening, egui::Button::new("Duplicate the selection"))
+            .clicked()
+            && let Some(id) = selected
+        {
+            self.duplicate(id, ui.ctx());
+        }
+        ui.separator();
+        if ui.button("Clean up walls").clicked() {
+            self.clean_up(ui.ctx());
+        }
+    }
+
+    /// The views: reset, orbit or walk, every storey in 3D, the plan's layers, the elements and diagnostics windows.
+    fn view_menu(&mut self, ui: &mut egui::Ui) {
+        if ui.button("Reset views").clicked() {
+            self.orbit = None;
+            self.walk = None;
+            self.refit();
+        }
+        if ui.radio(self.walk.is_none(), "Orbit").clicked() {
+            self.walk = None;
+        }
+        if ui.radio(self.walk.is_some(), "Walk").clicked() && self.walk.is_none() {
+            self.walk = Some(self.walk_in());
+        }
+        ui.add_enabled(
+            self.walk.is_none(),
+            egui::Checkbox::new(&mut self.all_storeys, "Every storey in 3D"),
+        );
+        ui.separator();
+        // Several layers in a row: the submenu stays open until a click outside it.
+        egui::containers::menu::SubMenuButton::new("Layers")
+            .config(
+                egui::containers::menu::MenuConfig::new()
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
+            )
+            .ui(ui, |ui| self.layers_ui(ui));
+        ui.separator();
+        if ui.button("Elements…").clicked() {
+            self.windows.open(Window::Elements);
+            // Opened, it scrolls to the selection.
+            self.elements_scrolled = None;
+        }
+        if ui.button("Diagnostics…").clicked() {
+            self.windows.open(Window::Diagnostics);
+        }
+    }
+
+    /// The level shown, named in the menu's title: the site or a storey.
+    fn level_menu(&mut self, ui: &mut egui::Ui) {
+        let Some(opened) = &self.opened else {
+            ui.add_enabled(false, egui::Button::new("Level"));
+            return;
+        };
+        let names = opened.level_names();
+        let shown = opened.level;
+        let title = format!("Level: {}", names.get(shown).map_or("", String::as_str));
+        let mut chosen = None;
+        ui.menu_button(title, |ui| {
+            for (index, name) in names.iter().enumerate() {
+                if ui.selectable_label(index == shown, name).clicked() {
+                    chosen = Some(index);
+                }
+            }
+        });
+        if let Some(index) = chosen {
+            self.show_level(index);
+        }
+    }
+
+    /// The windows the menus opened: the settings (modal), the elements, the diagnostics, the import's report.
+    pub(super) fn windows(&mut self, ctx: &egui::Context) {
+        if self.windows.is_open(Window::Settings) {
+            let modal = egui::Modal::new(egui::Id::unique("settings")).show(ctx, |ui| {
+                ui.heading("Settings");
+                self.settings.ui(ui);
+                ui.separator();
+                ui.button("Close").clicked()
+            });
+            if modal.inner || modal.should_close() {
+                self.windows.keep(Window::Settings, false);
+            }
+        }
+        // Over the views' top right, clear of the side panel and the menu bar.
+        let corner = ctx.content_rect().right_top() + egui::vec2(-8.0, 40.0);
+        let mut open = self.windows.is_open(Window::Elements);
+        egui::Window::new("Elements")
+            .open(&mut open)
+            // Long names cut short rather than the window pushed off the screen.
+            .max_width(440.0)
+            .pivot(egui::Align2::RIGHT_TOP)
+            .default_pos(corner)
+            .default_width(320.0)
+            .show(ctx, |ui| self.elements_ui(ui));
+        self.windows.keep(Window::Elements, open);
+        let mut open = self.windows.is_open(Window::Diagnostics);
+        egui::Window::new("Diagnostics")
+            .open(&mut open)
+            .pivot(egui::Align2::RIGHT_TOP)
+            .default_pos(corner)
+            .vscroll(true)
+            .show(ctx, |ui| self.diagnostics_ui(ui));
+        self.windows.keep(Window::Diagnostics, open);
+        let mut open = self.windows.is_open(Window::Report)
+            && self.opened.as_ref().is_some_and(|o| o.report.is_some());
+        egui::Window::new("Import report")
+            .open(&mut open)
+            .pivot(egui::Align2::RIGHT_TOP)
+            .default_pos(corner)
+            .vscroll(true)
+            .show(ctx, |ui| {
+                for line in self.opened.iter().flat_map(|o| o.report.iter().flatten()) {
+                    ui.label(line);
+                }
+            });
+        self.windows.keep(Window::Report, open);
+    }
+}

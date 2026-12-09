@@ -8,7 +8,15 @@
 <title>home3d</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #f4f4f0; overscroll-behavior: none; }
-  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; outline: none; }
+  /* Kept off the screen's edges: Safari's toolbars and the home indicator cover the bottom of a 100vh page, and with
+     viewport-fit=cover the page runs under them; the status bar along the app's bottom would be hidden there.
+     100dvh is the height left by the toolbars shown now; browsers without it keep 100vh. */
+  body { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right)
+         env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  canvas { display: block; touch-action: none; outline: none;
+           width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right));
+           height: calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+           height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #555; pointer-events: none; }
 </style>
 </head>

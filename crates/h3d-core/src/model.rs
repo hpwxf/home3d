@@ -180,6 +180,10 @@ pub struct Level {
     /// written before them.
     #[serde(default)]
     pub panels: Vec<Panel>,
+    /// The elements the user marked hidden (journal/D-005, R11): drawn in no 3D view, and in the plan as
+    /// a setting says. Absent from bundles written before the mark.
+    #[serde(default)]
+    pub hidden: std::collections::BTreeSet<Id>,
 }
 
 /// A flat panel, as LH3D placed it (a `WallPanel`: a solar panel on a roof's slope), journal/D-005, R7.
@@ -270,7 +274,136 @@ pub struct Opening {
     pub filling: Filling,
 }
 
+/// How far apart a duplicated door or window stands from the one it copies.
+const BESIDE: Length = Length::metres(0.1);
+
 impl Opening {
+    /// A new opening of `kind` on `wall`, its middle `centre` from the wall's start, kept within the wall where it
+    /// fits, at the size such an opening usually has: a door or an empty opening 0.9 m wide and 2.1 m high, a window
+    /// 1.2 m wide from a sill at 0.9 m to a head at 2.15 m. It has no mesh until step 5's catalogue: its symbol in
+    /// plan, its hole in 3D.
+    #[must_use]
+    pub fn new(id: Id, wall: &Wall, kind: FillingKind, centre: Length) -> Self {
+        let (width, sill, head, name) = match kind {
+            FillingKind::Window => (1.2, 0.9, 2.15, "Window"),
+            FillingKind::Door => (0.9, 0.0, 2.1, "Door"),
+            FillingKind::None => (0.9, 0.0, 2.1, "Opening"),
+        };
+        let (width, sill, head) = (
+            Length::metres(width),
+            Length::metres(sill),
+            Length::metres(head),
+        );
+        let start = Length::metres(centre.in_metres() - width.in_metres() / 2.0)
+            .min(wall.length() - width)
+            .max(Length::ZERO);
+        Self {
+            id,
+            wall: wall.id,
+            position: start,
+            outline: Polygon::rectangle(
+                DVec2::new(0.0, sill.in_metres()),
+                DVec2::new(width.in_metres(), (head - sill).in_metres()),
+            ),
+            filling: Filling {
+                kind,
+                name: name.to_owned(),
+                asset: None,
+                leaf: Leaf::default(),
+                leaves: 1,
+                sliding: false,
+                fitted: None,
+            },
+        }
+    }
+
+    /// Reshaped to `extent`: its outline stretched from its bounds onto the extent's, so that an arch stays an arch;
+    /// its position kept, its mesh placed from it. A door's or window's mesh then follows: the outline it was made
+    /// for is kept, to stretch it onto the new one. `None` without an outline, or for an extent of no width or no
+    /// height.
+    #[must_use]
+    pub fn reshaped(&self, extent: OpeningExtent) -> Option<Self> {
+        let (min, max) = self.outline.bounds()?;
+        let size = max - min;
+        let target = DVec2::new(
+            extent.width.in_metres(),
+            (extent.head - extent.sill).in_metres(),
+        );
+        let positive = |v: DVec2| v.x > 0.0 && v.y > 0.0 && v.is_finite();
+        if !positive(size) || !positive(target) {
+            return None;
+        }
+        // The extent's lower corner, in the opening's frame.
+        let corner = DVec2::new(
+            (extent.start - self.position).in_metres(),
+            extent.sill.in_metres(),
+        );
+        let outline = self
+            .outline
+            .points()
+            .iter()
+            .map(|point| (*point - min) * target / size + corner)
+            .collect();
+        let mut reshaped = Self {
+            outline: Polygon::new(outline),
+            ..self.clone()
+        };
+        if self.filling.asset.is_some() && self.filling.fitted.is_none() {
+            reshaped.filling.fitted = Some(MeshFit { min, max });
+        }
+        Some(reshaped)
+    }
+
+    /// A copy of it, under the identifier `id`, beside it along its wall, 10 cm apart: after it where it fits within
+    /// one of `spans` (the wall's free stretches, [`crate::snap::free_spans`]) and overlaps none of `others` (the
+    /// level's openings), else before. `None` where neither fits, or without an outline. The copy keeps its mesh and
+    /// its leaves.
+    #[must_use]
+    pub fn beside(&self, id: Id, spans: &[(Length, Length)], others: &[Opening]) -> Option<Self> {
+        let extent = self.extent()?;
+        let step = extent.width + BESIDE;
+        [extent.start + step, extent.start - step]
+            .into_iter()
+            .filter(|start| {
+                spans
+                    .iter()
+                    .any(|(first, last)| *start >= *first && *start + extent.width <= *last)
+            })
+            .map(|start| Self {
+                id,
+                position: self.position + (start - extent.start),
+                ..self.clone()
+            })
+            .find(|copy| others.iter().all(|other| !copy.overlaps(other)))
+    }
+
+    /// Whether it and `other` overlap in their wall's plane, by more than the slack; on different walls, never.
+    #[must_use]
+    pub fn overlaps(&self, other: &Opening) -> bool {
+        let (Some(mine), Some(theirs)) = (self.extent(), other.extent()) else {
+            return false;
+        };
+        let across = (mine.start + mine.width).min(theirs.start + theirs.width)
+            - mine.start.max(theirs.start);
+        let up = mine.head.min(theirs.head) - mine.sill.max(theirs.sill);
+        self.wall == other.wall
+            && across.in_metres() > OPENING_SLACK
+            && up.in_metres() > OPENING_SLACK
+    }
+
+    /// Whether it lies along `wall`, its own, overlapping it or within the slack of its ends: only then does it cut
+    /// walls, in plan and in 3D (journal/D-008, R11). One wholly past them is in no wall, as `validate` says.
+    #[must_use]
+    pub fn lies_along(&self, wall: &Wall) -> bool {
+        self.extent().is_some_and(|extent| {
+            let (first, last) = (
+                extent.start.in_metres(),
+                (extent.start + extent.width).in_metres(),
+            );
+            last > -OPENING_SLACK && first < wall.length().in_metres() + OPENING_SLACK
+        })
+    }
+
     /// The width along the wall, the height of the sill and of the head, from the outline's bounds.
     #[must_use]
     pub fn extent(&self) -> Option<OpeningExtent> {
@@ -316,7 +449,24 @@ pub struct Filling {
     /// Whether its leaves slide along the wall rather than swing.
     #[serde(default)]
     pub sliding: bool,
+    /// The outline its mesh was made for, once the opening was resized: the mesh is stretched from it onto the
+    /// outline the opening has (the user's choice, journal/D-005, R10). `None`: made for the outline it has.
+    #[serde(default)]
+    pub fitted: Option<MeshFit>,
 }
+
+/// An outline's bounds in its opening's frame: `x` along the wall from the opening's position, `y` up from the
+/// level's floor.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MeshFit {
+    /// The lower corner: the first side along the wall, and the sill.
+    pub min: DVec2,
+    /// The upper corner: the last side along the wall, and the head.
+    pub max: DVec2,
+}
+
+/// How far an opening may reach past its wall's ends, metres: LH3D places some on the joined corner.
+pub const OPENING_SLACK: f64 = 0.01;
 
 /// The most leaves a door or window has, side by side.
 pub const MAX_LEAVES: u8 = 3;
@@ -580,14 +730,39 @@ pub struct Issue {
 }
 
 impl Project {
+    /// An identifier no element, storey or material of the project has: one past the greatest it holds, or, should
+    /// that be the last there is, the first free one. New elements drawn by the user take it (journal/D-005,
+    /// R9); imported ones keep LH3D's.
+    #[must_use]
+    pub fn fresh_id(&self) -> Id {
+        let taken: HashSet<u128> = self
+            .levels()
+            .flat_map(Level::ids)
+            .chain(self.storeys.iter().map(|storey| storey.id))
+            .chain(self.materials.iter().map(|material| material.id))
+            .map(Id::as_u128)
+            .collect();
+        let greatest = taken.iter().copied().max().unwrap_or(0);
+        let fresh = greatest.checked_add(1).unwrap_or_else(|| {
+            // Among as many numbers as identifiers taken, and one more, one is free.
+            let candidates = u128::try_from(taken.len()).map_or(u128::MAX, |n| n.saturating_add(1));
+            (1..=candidates)
+                .find(|n| !taken.contains(n))
+                .unwrap_or_default()
+        });
+        Id::from_u128(fresh)
+    }
+
     /// The levels, the site first, then the storeys upwards.
     pub fn levels(&self) -> impl Iterator<Item = &Level> {
         std::iter::once(&self.site).chain(self.storeys.iter().map(|storey| &storey.level))
     }
 
     /// What breaks the model's invariants: duplicate identifiers (materials' included), an opening without its wall
-    /// or outside it, a polygon that is not simple, a non-positive size, an opacity or a material's colour outside
-    /// `[0, 1]` (or not a number).
+    /// or outside it, a wall too short to join ([`NODE_TOLERANCE`](crate::plan::joins::NODE_TOLERANCE)), a polygon
+    /// that is not simple (a floor slab's included), a non-positive size or thickness (an object may be flat), an
+    /// opacity or a material's colour outside `[0, 1]`, a value that is not a number. An edit is refused when it adds
+    /// one (journal/D-009).
     #[must_use]
     pub fn validate(&self) -> Vec<Issue> {
         let mut issues = Vec::new();
@@ -621,8 +796,22 @@ impl Project {
         }
         for storey in &self.storeys {
             once(storey.id, &mut issues);
-            if storey.height <= Length::ZERO {
+            if !positive(storey.height) {
                 issues.push(issue(storey.id, "a storey must have a positive height"));
+            }
+            if !storey.elevation.in_metres().is_finite() {
+                issues.push(issue(storey.id, NOT_A_NUMBER));
+            }
+            if let Some(floor) = &storey.floor {
+                if !floor.outline.is_simple() || !finite(floor.outline.points()) {
+                    issues.push(issue(
+                        storey.id,
+                        "its floor slab's outline is not a simple polygon",
+                    ));
+                }
+                if !positive(floor.thickness) {
+                    issues.push(issue(storey.id, "a floor slab must have a thickness"));
+                }
             }
         }
         for level in self.levels() {
@@ -633,6 +822,19 @@ impl Project {
         }
         issues
     }
+}
+
+/// Whether every coordinate of `points` is a number, and finite.
+fn finite(points: &[DVec2]) -> bool {
+    points.iter().all(|point| point.is_finite())
+}
+
+/// The problem said when a coordinate or a length is not a number.
+const NOT_A_NUMBER: &str = "it holds a value that is not a number";
+
+/// Whether `length` is more than nothing; a length that is not a number is not.
+fn positive(length: Length) -> bool {
+    length.in_metres() > 0.0
 }
 
 fn issue(element: Id, problem: &str) -> Issue {
@@ -659,6 +861,26 @@ impl Level {
             .chain(self.panels.iter().map(|e| e.id))
     }
 
+    /// The elements hidden, with what goes with them: a hidden wall's openings, a hidden roof's windows.
+    #[must_use]
+    pub fn hidden_ids(&self) -> std::collections::BTreeSet<Id> {
+        let mut ids = self.hidden.clone();
+        ids.extend(
+            self.openings
+                .iter()
+                .filter(|opening| self.hidden.contains(&opening.wall))
+                .map(|opening| opening.id),
+        );
+        ids.extend(
+            self.roofs
+                .iter()
+                .filter(|roof| self.hidden.contains(&roof.id))
+                .flat_map(|roof| &roof.windows)
+                .map(|window| window.id),
+        );
+        ids
+    }
+
     /// The wall with this identifier, in this level.
     #[must_use]
     pub fn wall(&self, id: Id) -> Option<&Wall> {
@@ -666,38 +888,16 @@ impl Level {
     }
 
     fn validate(&self, issues: &mut Vec<Issue>) {
-        /// An opening may reach this far past its wall's ends: LH3D places some on the joined corner.
-        const SLACK: f64 = 0.01;
-        for wall in &self.walls {
-            if wall.length() <= Length::ZERO {
-                issues.push(issue(wall.id, "a wall must have a length"));
-            }
-            if wall.thickness <= Length::ZERO {
-                issues.push(issue(wall.id, "a wall must have a thickness"));
-            }
-        }
-        for opening in &self.openings {
-            let Some(wall) = self.wall(opening.wall) else {
-                issues.push(issue(opening.id, "its wall is not in this level"));
-                continue;
-            };
-            match opening.extent() {
-                None => issues.push(issue(opening.id, "an opening needs an outline")),
-                Some(extent) => {
-                    let end = (extent.start + extent.width).in_metres();
-                    if extent.start.in_metres() < -SLACK || end > wall.length().in_metres() + SLACK
-                    {
-                        issues.push(issue(opening.id, "it does not fit along its wall"));
-                    }
-                }
-            }
-            if !(1..=MAX_LEAVES).contains(&opening.filling.leaves) {
+        let held: HashSet<Id> = self.ids().collect();
+        for id in &self.hidden {
+            if !held.contains(id) {
                 issues.push(issue(
-                    opening.id,
-                    "a door or window has one to three leaves",
+                    *id,
+                    "it is marked hidden, and is no element of its level",
                 ));
             }
         }
+        self.validate_walls(issues);
         let polygons = self
             .rooms
             .iter()
@@ -709,11 +909,23 @@ impl Level {
             )
             .chain(self.roofs.iter().map(|roof| (roof.id, &roof.outline)));
         for (id, outline) in polygons {
-            if !outline.is_simple() {
+            if !outline.is_simple() || !finite(outline.points()) {
                 issues.push(issue(id, "its outline is not a simple polygon"));
             }
         }
         for roof in &self.roofs {
+            let sides = roof.sides.iter().all(|side| {
+                let pitch = match side.kind {
+                    RoofSideKind::Slope { pitch } => pitch.in_radians(),
+                    RoofSideKind::Gable | RoofSideKind::Other { .. } => 0.0,
+                };
+                [pitch, side.overhang.in_metres(), side.thickness.in_metres()]
+                    .iter()
+                    .all(|value| value.is_finite())
+            });
+            if !roof.base.in_metres().is_finite() || !sides {
+                issues.push(issue(roof.id, NOT_A_NUMBER));
+            }
             if roof.sides.len() != roof.outline.points().len() {
                 issues.push(issue(
                     roof.id,
@@ -739,12 +951,90 @@ impl Level {
                 ));
             }
         }
+        for object in &self.objects {
+            if !object.position.is_finite() || !object.rotation.in_radians().is_finite() {
+                issues.push(issue(object.id, NOT_A_NUMBER));
+            }
+            // Flat is allowed: a rug, a picture on a wall.
+            if !(object.size.is_finite() && object.size.min_element() >= 0.0) {
+                issues.push(issue(object.id, "an object's size cannot be negative"));
+            }
+        }
+        for measurement in &self.measurements {
+            if !(measurement.start.is_finite()
+                && measurement.end.is_finite()
+                && measurement.offset.in_metres().is_finite())
+            {
+                issues.push(issue(measurement.id, NOT_A_NUMBER));
+            }
+        }
         for underlay in &self.underlays {
             if !(0.0..=1.0).contains(&underlay.opacity) {
                 issues.push(issue(underlay.id, "an opacity lies between 0 and 1"));
             }
-            if underlay.size.min_element() <= 0.0 {
+            if !(underlay.size.is_finite() && underlay.size.min_element() > 0.0) {
                 issues.push(issue(underlay.id, "an underlay must have a size"));
+            }
+            if !underlay.centre.is_finite() || !underlay.rotation.in_radians().is_finite() {
+                issues.push(issue(underlay.id, NOT_A_NUMBER));
+            }
+        }
+    }
+
+    /// The walls' and the openings' issues.
+    fn validate_walls(&self, issues: &mut Vec<Issue>) {
+        const SLACK: f64 = OPENING_SLACK;
+        for wall in &self.walls {
+            let numbers = [wall.thickness, wall.height_start, wall.height_end];
+            if !finite(&[wall.start, wall.end])
+                || !numbers.iter().all(|length| length.in_metres().is_finite())
+            {
+                issues.push(issue(wall.id, NOT_A_NUMBER));
+            } else if wall.length().in_metres() < crate::plan::joins::NODE_TOLERANCE {
+                issues.push(issue(wall.id, "a wall must be long enough to join"));
+            }
+            if !positive(wall.thickness) {
+                issues.push(issue(wall.id, "a wall must have a thickness"));
+            }
+        }
+        for opening in &self.openings {
+            let Some(wall) = self.wall(opening.wall) else {
+                issues.push(issue(opening.id, "its wall is not in this level"));
+                continue;
+            };
+            if !opening.position.in_metres().is_finite() || !finite(opening.outline.points()) {
+                issues.push(issue(opening.id, NOT_A_NUMBER));
+                continue;
+            }
+            match opening.extent() {
+                None => issues.push(issue(opening.id, "an opening needs an outline")),
+                Some(extent) => {
+                    let end = extent.start + extent.width;
+                    if extent.start.in_metres() < -SLACK
+                        || end.in_metres() > wall.length().in_metres() + SLACK
+                    {
+                        issues.push(issue(opening.id, "it does not fit along its wall"));
+                    }
+                    // Its head may rise above the wall: LH3D allows it, and the import keeps it.
+                    if extent.sill.in_metres() < -SLACK {
+                        issues.push(issue(opening.id, "it reaches below its level's floor"));
+                    }
+                }
+            }
+            if !(1..=MAX_LEAVES).contains(&opening.filling.leaves) {
+                issues.push(issue(
+                    opening.id,
+                    "a door or window has one to three leaves",
+                ));
+            }
+        }
+        // Two openings of a wall overlapping in its plane: the later one is said.
+        for (index, opening) in self.openings.iter().enumerate() {
+            if self.openings[..index]
+                .iter()
+                .any(|other| opening.overlaps(other))
+            {
+                issues.push(issue(opening.id, "it overlaps another opening of its wall"));
             }
         }
     }
@@ -752,9 +1042,332 @@ impl Level {
 
 #[cfg(test)]
 mod tests {
+    use super::Level;
     use crate::id::Id;
     use crate::sample;
     use crate::units::Length;
+
+    /// A straight wall 4 m long, along `x`.
+    fn four_metres() -> super::Wall {
+        let mut wall = sample::house().storeys[0].level.walls[0].clone();
+        (wall.start, wall.end) = (glam::DVec2::ZERO, glam::DVec2::new(4.0, 0.0));
+        wall
+    }
+
+    #[test]
+    fn a_hidden_roof_hides_its_windows_and_a_hidden_wall_its_openings() {
+        let mut house = sample::house();
+        let window = super::RoofWindow {
+            id: Id::from_u128(77),
+            name: String::new(),
+            outline: vec![glam::DVec3::ZERO, glam::DVec3::X, glam::DVec3::Y],
+            asset: None,
+        };
+        let level = &mut house.storeys[1].level;
+        level.roofs[0].windows.push(window);
+        let roof = level.roofs[0].id;
+        level.hidden.insert(roof);
+        assert!(level.hidden_ids().contains(&Id::from_u128(77)));
+        let ground = &mut house.storeys[0].level;
+        let (wall, door) = (ground.walls[0].id, ground.openings[0].id);
+        assert!(!ground.hidden_ids().contains(&door));
+        ground.hidden.insert(wall);
+        assert!(ground.hidden_ids().contains(&door));
+    }
+
+    #[test]
+    fn a_hidden_mark_names_an_element_of_its_level() {
+        let mut house = sample::house();
+        house.storeys[0].level.hidden.insert(Id::from_u128(999_999));
+        let issues = house.validate();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].element, Id::from_u128(999_999));
+    }
+
+    #[test]
+    fn a_new_opening_takes_its_kind_s_size_within_its_wall() {
+        use super::{FillingKind, Opening};
+        let wall = four_metres();
+        let window = Opening::new(
+            Id::from_u128(1),
+            &wall,
+            FillingKind::Window,
+            Length::metres(1.0),
+        );
+        let extent = window.extent().unwrap();
+        assert_eq!(
+            (extent.start, extent.width, extent.sill, extent.head),
+            (
+                Length::metres(0.4),
+                Length::metres(1.2),
+                Length::metres(0.9),
+                Length::metres(2.15)
+            )
+        );
+        assert_eq!(
+            (window.filling.asset.as_ref(), window.filling.leaves),
+            (None, 1)
+        );
+        // Near an end, kept within the wall.
+        let door = Opening::new(
+            Id::from_u128(2),
+            &wall,
+            FillingKind::Door,
+            Length::metres(3.9),
+        );
+        let extent = door.extent().unwrap();
+        assert!(((extent.start + extent.width).in_metres() - 4.0).abs() < 1e-12);
+        assert_eq!(extent.sill, Length::ZERO);
+    }
+
+    #[test]
+    fn a_reshaped_opening_stretches_its_outline() {
+        use super::{FillingKind, Opening, OpeningExtent};
+        use crate::geometry::Polygon;
+        let wall = four_metres();
+        let mut arch = Opening::new(
+            Id::from_u128(1),
+            &wall,
+            FillingKind::Window,
+            Length::metres(2.0),
+        );
+        // A pointed top: five points.
+        arch.outline = Polygon::new(vec![
+            glam::DVec2::new(0.0, 1.0),
+            glam::DVec2::new(1.0, 1.0),
+            glam::DVec2::new(1.0, 2.0),
+            glam::DVec2::new(0.5, 2.5),
+            glam::DVec2::new(0.0, 2.0),
+        ]);
+        let target = OpeningExtent {
+            start: Length::metres(1.0),
+            width: Length::metres(2.0),
+            sill: Length::metres(0.5),
+            head: Length::metres(3.5),
+        };
+        let reshaped = arch.reshaped(target).unwrap();
+        assert_eq!(reshaped.extent(), Some(target));
+        assert_eq!(reshaped.outline.points().len(), 5);
+        // Its position kept, 1.4 m: the top, in the middle of 1.0 to 3.0, is 0.6 m from it.
+        assert_eq!(reshaped.position, arch.position);
+        assert!(
+            reshaped
+                .outline
+                .points()
+                .iter()
+                .any(|p| p.distance(glam::DVec2::new(0.6, 3.5)) < 1e-12),
+            "the top, in the middle: {:?}",
+            reshaped.outline
+        );
+        assert_eq!(reshaped.filling.fitted, None, "no mesh to fit");
+        let empty = OpeningExtent {
+            width: Length::ZERO,
+            ..target
+        };
+        assert_eq!(arch.reshaped(empty), None);
+    }
+
+    #[test]
+    fn a_door_running_back_from_its_origin_keeps_its_position_and_its_mesh_s_outline() {
+        use super::{AssetRef, FillingKind, MeshFit, Opening, OpeningExtent};
+        use crate::geometry::Polygon;
+        // As LH3D writes some: the outline from -0.9 to 0, the position at its last side.
+        let wall = four_metres();
+        let mut door = Opening::new(
+            Id::from_u128(1),
+            &wall,
+            FillingKind::Door,
+            Length::metres(1.5),
+        );
+        door.position = Length::metres(2.0);
+        door.outline = Polygon::rectangle(glam::DVec2::new(-0.9, 0.0), glam::DVec2::new(0.9, 2.1));
+        door.filling.asset = Some(AssetRef::Bundle("meshes/door.glb".to_owned()));
+        let extent = door.extent().unwrap();
+        let raised = door
+            .reshaped(OpeningExtent {
+                sill: Length::metres(0.1),
+                head: Length::metres(2.2),
+                ..extent
+            })
+            .unwrap();
+        assert_eq!(raised.position, door.position, "its mesh placed from it");
+        assert_eq!(raised.extent().unwrap().start, extent.start);
+        let made_for = MeshFit {
+            min: glam::DVec2::new(-0.9, 0.0),
+            max: glam::DVec2::new(0.0, 2.1),
+        };
+        assert_eq!(raised.filling.fitted, Some(made_for));
+        // Resized again: still the outline its mesh was made for.
+        let wider = raised
+            .reshaped(OpeningExtent {
+                width: Length::metres(1.0),
+                ..raised.extent().unwrap()
+            })
+            .unwrap();
+        assert_eq!(wider.filling.fitted, Some(made_for));
+    }
+
+    #[test]
+    fn a_copy_stands_beside_where_it_fits() {
+        use super::{FillingKind, Opening};
+        let wall = four_metres();
+        let door = |id, centre| {
+            Opening::new(
+                Id::from_u128(id),
+                &wall,
+                FillingKind::Door,
+                Length::metres(centre),
+            )
+        };
+        let first = door(1, 1.0);
+        // After it: 0.55 + 0.9 + 0.1.
+        let spans = [(Length::ZERO, wall.length())];
+        let copy = first.beside(Id::from_u128(2), &spans, &[]).unwrap();
+        assert_eq!(copy.extent().unwrap().start, Length::metres(1.55));
+        assert_eq!((copy.id, &copy.filling), (Id::from_u128(2), &first.filling));
+        // Near the end: before it; 3.05 - 0.9 - 0.1.
+        let last = door(3, 3.5);
+        let before = last.beside(Id::from_u128(4), &spans, &[]).unwrap();
+        assert!((before.extent().unwrap().start.in_metres() - 2.05).abs() < 1e-12);
+        // Another opening after it: before it; none before either: nowhere.
+        let middle = door(5, 2.0);
+        let after = middle.beside(Id::from_u128(6), &spans, &[]).unwrap();
+        let other = middle
+            .beside(Id::from_u128(7), &spans, std::slice::from_ref(&after))
+            .unwrap();
+        assert!(other.extent().unwrap().start < middle.extent().unwrap().start);
+        assert_eq!(
+            middle.beside(Id::from_u128(8), &spans, &[after, other]),
+            None
+        );
+        // A wall too short for two.
+        let mut short = wall.clone();
+        short.end = glam::DVec2::new(1.5, 0.0);
+        let only = Opening::new(
+            Id::from_u128(9),
+            &short,
+            FillingKind::Door,
+            Length::metres(0.75),
+        );
+        assert_eq!(
+            only.beside(Id::from_u128(10), &[(Length::ZERO, short.length())], &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn openings_overlapping_on_their_wall_or_below_the_floor_are_issues() {
+        let mut house = sample::house();
+        let level = &mut house.storeys[0].level;
+        let mut copy = level.openings[0].clone();
+        copy.id = Id::from_u128(u128::MAX);
+        copy.position = copy.position + Length::metres(0.1);
+        level.openings.push(copy.clone());
+        let issues = house.validate();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(
+            (issues[0].element, issues[0].problem.as_str()),
+            (copy.id, "it overlaps another opening of its wall")
+        );
+        // Lowered below the floor, apart from the other.
+        let level = &mut house.storeys[0].level;
+        let last = level.openings.last_mut().unwrap();
+        last.position = last.position + Length::metres(5.0);
+        last.outline = last.outline.translated(glam::DVec2::new(0.0, -0.5));
+        let issues: Vec<_> = house
+            .validate()
+            .into_iter()
+            .map(|issue| issue.problem)
+            .collect();
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue == "it reaches below its level's floor"),
+            "{issues:?}"
+        );
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue == "it overlaps another opening of its wall"),
+            "{issues:?}"
+        );
+    }
+
+    #[test]
+    fn a_floor_slab_must_be_simple_and_thick() {
+        let mut house = sample::house();
+        let storey = house.storeys[0].id;
+        let floor = house.storeys[0]
+            .floor
+            .as_mut()
+            .expect("the sample's ground slab");
+        floor.thickness = Length::ZERO;
+        let mut points = floor.outline.points().to_vec();
+        points.swap(0, 1);
+        floor.outline = crate::geometry::Polygon::new(points);
+        let issues = house.validate();
+        assert_eq!(issues.len(), 2, "{issues:?}");
+        assert!(issues.iter().all(|issue| issue.element == storey));
+    }
+
+    #[test]
+    fn an_object_needs_a_size_none_of_it_negative() {
+        let mut house = sample::house();
+        let object = house.site.objects.first_mut().expect("the sample's car");
+        let id = object.id;
+        // Flat is fine: a rug, a picture.
+        object.size.z = 0.0;
+        assert_eq!(house.validate(), []);
+        let object = house.site.objects.first_mut().expect("the sample's car");
+        object.size.x = -0.1;
+        let issues = house.validate();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].element, id);
+    }
+
+    #[test]
+    fn a_wall_too_short_to_join_is_an_issue() {
+        let mut house = sample::house();
+        let wall = &mut house.storeys[0].level.walls[4];
+        wall.end = wall.start + glam::DVec2::new(0.0, crate::plan::joins::NODE_TOLERANCE / 2.0);
+        let id = wall.id;
+        assert!(house.validate().iter().any(|issue| issue.element == id));
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_number_is_an_issue() {
+        let cases: [fn(&mut Level); 4] = [
+            |level| level.walls[0].start.x = f64::NAN,
+            |level| {
+                level.rooms[0].outline = crate::geometry::Polygon::new(vec![glam::DVec2::NAN; 3]);
+            },
+            |level| level.measurements[0].end.z = f64::INFINITY,
+            |level| level.openings[0].position = Length::metres(f64::NAN),
+        ];
+        for case in cases {
+            let mut house = sample::house();
+            case(&mut house.storeys[0].level);
+            assert_ne!(house.validate(), Vec::new());
+        }
+        let projects: [fn(&mut super::Project); 5] = [
+            |project| project.storeys[0].height = Length::metres(f64::NAN),
+            |project| project.storeys[1].elevation = Length::metres(f64::INFINITY),
+            |project| project.site.underlays[0].size.x = f64::NAN,
+            |project| project.site.underlays[0].rotation = crate::units::Angle::radians(f64::NAN),
+            |project| {
+                let roof = project
+                    .storeys
+                    .iter_mut()
+                    .find_map(|s| s.level.roofs.first_mut());
+                roof.expect("the sample's roof").base = Length::metres(f64::NAN);
+            },
+        ];
+        for case in projects {
+            let mut house = sample::house();
+            case(&mut house);
+            assert_ne!(house.validate(), Vec::new());
+        }
+    }
 
     #[test]
     fn a_count_of_leaves_out_of_range_is_an_issue() {
@@ -854,6 +1467,27 @@ mod tests {
         let issues = house.validate();
         assert_eq!(issues.len(), 2, "{issues:?}");
         assert!(issues.iter().all(|i| i.element == house.materials[0].id));
+    }
+
+    #[test]
+    fn a_fresh_identifier_is_no_one_else_s() {
+        let mut house = sample::house();
+        let fresh = house.fresh_id();
+        assert!(house.levels().flat_map(Level::ids).all(|id| id != fresh));
+        assert!(house.materials.iter().all(|m| m.id != fresh));
+        assert!(house.storeys.iter().all(|s| s.id != fresh));
+        // Taken by a new wall, the next is another.
+        let mut wall = house.storeys[0].level.walls[0].clone();
+        wall.id = fresh;
+        house.storeys[0].level.walls.push(wall);
+        assert_ne!(house.fresh_id(), fresh);
+        // The greatest identifier there is taken: the first free one.
+        house.materials[0].id = Id::from_u128(u128::MAX);
+        let fresh = house.fresh_id();
+        assert!(
+            house.levels().flat_map(Level::ids).all(|id| id != fresh)
+                && fresh != Id::from_u128(u128::MAX)
+        );
     }
 
     #[test]

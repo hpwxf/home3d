@@ -36,6 +36,18 @@ impl Length {
     pub fn abs(self) -> Self {
         Self(self.0.abs())
     }
+
+    /// The shorter of the two; the other if one is not a number, as [`f64::min`].
+    #[must_use]
+    pub fn min(self, other: Self) -> Self {
+        Self(self.0.min(other.0))
+    }
+
+    /// The longer of the two; the other if one is not a number, as [`f64::max`].
+    #[must_use]
+    pub fn max(self, other: Self) -> Self {
+        Self(self.0.max(other.0))
+    }
 }
 
 impl Add for Length {

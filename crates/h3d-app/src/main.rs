@@ -13,7 +13,7 @@ fn main() -> std::process::ExitCode {
 }
 
 /// Opens the window and runs the app until it closes, with the project named on the command line if any
-/// (`h3d-app [project.h3d | project.lhzd]`).
+/// (`h3d-app [project.h3d | project.lhzd]`), which Save writes again when it is a bundle.
 #[cfg(not(target_arch = "wasm32"))]
 fn run_native() -> anyhow::Result<()> {
     use anyhow::Context as _;
@@ -27,7 +27,7 @@ fn run_native() -> anyhow::Result<()> {
         Box::new(|cc| {
             let app = h3d_app::App::new(cc, h3d_app::platform::current());
             Ok(Box::new(match file {
-                Some(file) => app.with_file(file),
+                Some((file, place)) => app.with_file(file, place),
                 None => app,
             }))
         }),
@@ -41,7 +41,12 @@ fn run_native() -> anyhow::Result<()> {
 #[cfg(not(target_arch = "wasm32"))]
 fn project(
     args: impl Iterator<Item = std::ffi::OsString>,
-) -> anyhow::Result<Option<h3d_app::platform::PickedFile>> {
+) -> anyhow::Result<
+    Option<(
+        h3d_app::platform::PickedFile,
+        Option<h3d_app::platform::Place>,
+    )>,
+> {
     use anyhow::Context as _;
     const USAGE: &str = "usage: h3d-app [project.h3d | project.lhzd]";
     let mut paths = args.filter(|arg| !arg.to_string_lossy().starts_with("-psn_"));
@@ -59,7 +64,8 @@ fn project(
     let name = path
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-    Ok(Some(h3d_app::platform::PickedFile { name, bytes }))
+    let place = h3d_app::platform::saved_here(&path);
+    Ok(Some((h3d_app::platform::PickedFile { name, bytes }, place)))
 }
 
 /// Started by the page (`crates/h3d-app/web/index.html`): draws into its `<canvas id="canvas">`.
@@ -113,11 +119,17 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("house.lhzd");
         std::fs::write(&file, b"bytes").unwrap();
-        let picked = project(args(&[file.to_str().unwrap()])).unwrap().unwrap();
+        let (picked, place) = project(args(&[file.to_str().unwrap()])).unwrap().unwrap();
         assert_eq!(
             (picked.name.as_str(), picked.bytes.as_slice()),
             ("house.lhzd", &b"bytes"[..])
         );
+        // Save writes a bundle again where it lies, never an LH3D project.
+        assert_eq!(place, None);
+        let bundle = dir.join("house.h3d");
+        std::fs::write(&bundle, b"bytes").unwrap();
+        let (_, place) = project(args(&[bundle.to_str().unwrap()])).unwrap().unwrap();
+        assert_eq!(place, Some(h3d_app::platform::Place::path(&bundle)));
         // What cannot be one, each with its reason.
         let message = |list: &[&str]| format!("{:#}", project(args(list)).unwrap_err());
         assert!(message(&["--help"]).starts_with("usage:"));

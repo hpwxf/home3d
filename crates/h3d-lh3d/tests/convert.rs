@@ -202,6 +202,10 @@ struct Expectations {
     roof_windows: usize,
     /// How many flat panels (solar panels) it holds.
     panels: usize,
+    /// How many materials its elements' own texture transforms make (lot 4k): their tile sizes differing from their
+    /// materials', or turned; absent, not checked.
+    #[serde(default)]
+    texture_variants: Option<usize>,
 }
 
 #[test]
@@ -245,6 +249,19 @@ fn the_user_project_matches_what_lh3d_displays() {
         imported.bundle.write().is_ok(),
         "the import saves as a bundle"
     );
+    // An element's own texture scale read as its tile size: a factor once made the main roof's tiles 2.56 times too
+    // large, with four variants more.
+    if let Some(variants) = expected.texture_variants {
+        assert_eq!(
+            imported
+                .report
+                .converted
+                .get("Material (an element's own texture scale or turn)")
+                .copied()
+                .unwrap_or_default(),
+            variants
+        );
+    }
     let objects: Vec<_> = project.levels().flat_map(|level| &level.objects).collect();
     assert_eq!(objects.len(), expected.objects);
     assert!(
@@ -270,4 +287,44 @@ fn the_user_project_matches_what_lh3d_displays() {
     assert_eq!(panels, expected.panels);
     let invalid: Vec<_> = project.validate();
     assert!(invalid.is_empty(), "{invalid:#?}");
+}
+
+#[test]
+fn a_slot_s_own_texture_transform_is_read() {
+    // The fixture's east wall dresses both faces in its one textured material (2 m tiles): its left face in tiles of
+    // 0.5 by 0.25 m, turned a quarter; its right face in the material's own tile, as LH3D writes it: as it is.
+    let imported = fixture();
+    let project = &imported.bundle.project;
+    let tiles: h3d_core::Id = "{00000000-0000-4000-8000-0000000000b1}".parse().unwrap();
+    let east = &project.storeys[0].level.walls[1];
+    assert_eq!(east.materials.right, Some(tiles));
+    let left = east.materials.left.unwrap();
+    assert_ne!(left, tiles, "its own variant");
+    let variant = project.materials.iter().find(|m| m.id == left).unwrap();
+    let texture = variant.texture.as_ref().unwrap();
+    assert!(
+        (texture.size - glam::DVec2::new(0.5, 0.25)).length() < 1e-12,
+        "{texture:?}"
+    );
+    // Turned a quarter on the face: along it, the picture runs down, one copy (0.25 m down the picture) for each
+    // 0.25 m along the face; the front end divides the face's metres by the tile (0.5 m across) first.
+    let [u, v] = texture.transform;
+    let down_per_metre = v[0] / texture.size.x;
+    assert!(
+        u[0].abs() < 1e-12 && (down_per_metre - 4.0).abs() < 1e-12,
+        "{texture:?}"
+    );
+    // Both kept: the material, its variant, and no other (slot `_5`, transformed too, is not read); the report counts
+    // the variant.
+    assert_eq!(project.materials.len(), 2, "{:#?}", project.materials);
+    assert!(project.materials.iter().any(|m| m.id == tiles));
+    assert!(
+        imported
+            .report
+            .converted
+            .get("Material (an element's own texture scale or turn)")
+            == Some(&1),
+        "{:#?}",
+        imported.report
+    );
 }

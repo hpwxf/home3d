@@ -119,6 +119,7 @@ fn opening(
             leaf: Leaf::default(),
             leaves: 1,
             sliding: false,
+            fitted: None,
         },
     }
 }

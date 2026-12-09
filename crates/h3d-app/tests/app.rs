@@ -13,14 +13,183 @@ use eframe::egui::accesskit::Toggled;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use h3d_app::App;
-use h3d_app::platform::{Capabilities, Inbox, PickedFile, Platform};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use h3d_app::platform::{Capabilities, Delivery, Inbox, PickedFile, Place, Platform, Store};
 use h3d_core::plan::{Layer, Primitive};
 
-/// A platform whose capabilities the test chooses, and whose file picker hands over a chosen file.
+/// A platform whose capabilities the test chooses, whose file picker hands over a chosen file (from `/picked`, where
+/// Save may write a bundle again, as the desktop's would), and which writes into memory: the files saved, and the
+/// projects kept when it acts as a browser.
 #[derive(Debug)]
 struct FakePlatform {
     capabilities: Capabilities,
     picked: Option<PickedFile>,
+    disk: Disk,
+}
+
+/// A file the test platform saved: what, where, and whether it asked where (a dialog).
+#[derive(Debug, Clone)]
+struct Saved {
+    file: PickedFile,
+    place: Place,
+    asked: bool,
+}
+
+/// What the test platform wrote, shared with the test to look at, and with a later app to read back.
+#[derive(Debug, Clone, Default)]
+struct Disk {
+    /// The files saved, in order.
+    saved: Arc<Mutex<Vec<Saved>>>,
+    /// A browser's storage, when the platform acts as one.
+    kept: Option<FakeStore>,
+}
+
+impl Disk {
+    /// A browser's: projects kept by the app itself.
+    fn browser() -> Self {
+        Self {
+            kept: Some(FakeStore::default()),
+            ..Self::default()
+        }
+    }
+
+    /// The last file saved.
+    fn last_saved(&self) -> Saved {
+        self.saved
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .expect("a file saved")
+    }
+
+    /// The browser's storage.
+    fn store(&self) -> &FakeStore {
+        self.kept.as_ref().expect("a browser")
+    }
+
+    /// The names of the projects kept.
+    fn names(&self) -> Vec<String> {
+        self.store().kept.lock().unwrap().keys().cloned().collect()
+    }
+
+    /// The project kept under `name`, read back as the browser would.
+    fn kept(&self, name: &str) -> h3d_core::Bundle {
+        let kept = self.store().kept.lock().unwrap();
+        let (bundle, model) = &kept[name];
+        h3d_app::platform::fetched(name, bundle, model).unwrap()
+    }
+}
+
+/// A project as a browser keeps it: its bundle, and its model.
+type KeptProject = (Vec<u8>, Vec<u8>);
+
+/// Answers held back, each with the inbox it goes to and the context to wake.
+type Held = Vec<(Inbox, egui::Context, Delivery)>;
+
+/// A browser's storage in memory. It writes at once; its answers come at once, or when the test releases them
+/// (`hold`), as a browser's come later; it fails while told to.
+#[derive(Debug, Clone, Default)]
+struct FakeStore {
+    kept: Arc<Mutex<BTreeMap<String, KeptProject>>>,
+    held: Arc<Mutex<Option<Held>>>,
+    failing: Arc<Mutex<Option<String>>>,
+}
+
+impl FakeStore {
+    /// Holds the answers back from now on, until released.
+    fn hold(&self) {
+        *self.held.lock().unwrap() = Some(Vec::new());
+    }
+
+    /// Delivers the first answer held back, the others staying held.
+    fn release_one(&self) {
+        let mut held = self.held.lock().unwrap();
+        let (inbox, ctx, delivery) = held.as_mut().expect("holding").remove(0);
+        inbox.deliver(delivery);
+        ctx.request_repaint();
+    }
+
+    /// Delivers every answer held back, and answers at once from now on.
+    fn release(&self) {
+        for (inbox, ctx, delivery) in self.held.lock().unwrap().take().unwrap_or_default() {
+            inbox.deliver(delivery);
+            ctx.request_repaint();
+        }
+    }
+
+    /// Fails to keep, with `why`, from now on; `None` keeps again.
+    fn fail(&self, why: Option<&str>) {
+        *self.failing.lock().unwrap() = why.map(str::to_owned);
+    }
+
+    /// Answers now, as a browser's answer wakes the app, or later when holding.
+    fn answer(&self, inbox: &Inbox, ctx: &egui::Context, delivery: Delivery) {
+        if let Some(held) = self.held.lock().unwrap().as_mut() {
+            held.push((inbox.clone(), ctx.clone(), delivery));
+        } else {
+            inbox.deliver(delivery);
+            ctx.request_repaint();
+        }
+    }
+}
+
+impl Store for FakeStore {
+    fn list(&self, inbox: &Inbox, _ctx: &egui::Context) {
+        inbox.deliver(Delivery::Listed(
+            self.kept.lock().unwrap().keys().cloned().collect(),
+        ));
+    }
+
+    fn keep(
+        &self,
+        ticket: u64,
+        name: &str,
+        new: bool,
+        model: Vec<u8>,
+        bundle: Option<Vec<u8>>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
+        if let Some(why) = self.failing.lock().unwrap().clone() {
+            self.answer(inbox, ctx, Delivery::NotKept { ticket, why });
+            return;
+        }
+        let name = {
+            let mut kept = self.kept.lock().unwrap();
+            // A new name, as the page's script chooses it: the name, then with the first number free.
+            let mut chosen = name.to_owned();
+            let mut n = 2;
+            while new && kept.contains_key(&chosen) {
+                chosen = format!("{name} ({n})");
+                n += 1;
+            }
+            let entry = kept.entry(chosen.clone()).or_default();
+            if let Some(bundle) = bundle {
+                entry.0 = bundle;
+            }
+            entry.1 = model;
+            chosen
+        };
+        self.answer(inbox, ctx, Delivery::Kept { ticket, name });
+    }
+
+    fn fetch(&self, name: &str, inbox: &Inbox, _ctx: &egui::Context) {
+        let kept = self.kept.lock().unwrap();
+        let (bundle, model) = &kept[name];
+        inbox.deliver(Delivery::Fetched {
+            name: name.to_owned(),
+            bundle: bundle.clone(),
+            model: model.clone(),
+        });
+    }
+
+    fn forget(&self, name: &str, inbox: &Inbox, ctx: &egui::Context) {
+        self.kept.lock().unwrap().remove(name);
+        self.list(inbox, ctx);
+    }
 }
 
 impl Platform for FakePlatform {
@@ -32,9 +201,24 @@ impl Platform for FakePlatform {
         self.capabilities
     }
 
+    /// As a browser does: the file's name first, while it is read; then its bytes, or, for an empty file, the
+    /// browser's refusal to read it.
     fn pick_file(&self, inbox: &Inbox, ctx: &egui::Context) {
         if let Some(file) = &self.picked {
-            inbox.push(file.clone());
+            inbox.deliver(Delivery::Reading(file.name.clone()));
+            if file.bytes.is_empty() {
+                inbox.refuse(&file.name, "NotReadableError");
+                ctx.request_repaint();
+                return;
+            }
+            let place = self
+                .capabilities
+                .file_system
+                .then(|| {
+                    h3d_app::platform::saved_here(&std::path::Path::new("/picked").join(&file.name))
+                })
+                .flatten();
+            inbox.deliver(Delivery::File(file.clone(), place));
             ctx.request_repaint();
         }
     }
@@ -42,25 +226,75 @@ impl Platform for FakePlatform {
     fn receive_drop(&self, file: egui::DroppedFileHandle, inbox: &Inbox, ctx: &egui::Context) {
         h3d_app::platform::read_dropped_now(&file, inbox, ctx);
     }
+
+    /// To `place`, else to the file the "dialog" chooses: the name proposed, in `/chosen`.
+    fn save_file(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        place: Option<&Place>,
+        inbox: &Inbox,
+        _ctx: &egui::Context,
+    ) {
+        let asked = place.is_none();
+        let place = place
+            .cloned()
+            .unwrap_or_else(|| Place::path(&std::path::Path::new("/chosen").join(name)));
+        self.disk.saved.lock().unwrap().push(Saved {
+            file: PickedFile {
+                name: name.to_owned(),
+                bytes,
+            },
+            place: place.clone(),
+            asked,
+        });
+        inbox.deliver(Delivery::Saved {
+            name: name.to_owned(),
+            place: Some(place),
+        });
+    }
+
+    fn store(&self) -> Option<&dyn Store> {
+        self.disk.kept.as_ref().map(|store| store as &dyn Store)
+    }
 }
 
-fn harness_picking(
+/// The desktop's capabilities: projects are files.
+fn desktop() -> Capabilities {
+    Capabilities {
+        file_system: true,
+        ..Capabilities::default()
+    }
+}
+
+fn harness_on(
     capabilities: Capabilities,
     picked: Option<PickedFile>,
+    disk: Disk,
 ) -> Harness<'static, App> {
+    // Opening a project takes a frame per step, shown (lot 4m).
     let mut harness = Harness::builder()
         .with_size((1280.0, 800.0))
+        .with_max_steps(16)
         .build_eframe(move |cc| {
             App::new(
                 cc,
                 Box::new(FakePlatform {
                     capabilities,
                     picked: picked.clone(),
+                    disk: disk.clone(),
                 }),
             )
         });
     harness.run();
     harness
+}
+
+fn harness_picking(
+    capabilities: Capabilities,
+    picked: Option<PickedFile>,
+) -> Harness<'static, App> {
+    harness_on(capabilities, picked, Disk::default())
 }
 
 fn harness(capabilities: Capabilities) -> Harness<'static, App> {
@@ -103,9 +337,10 @@ fn diagnostics_list_the_platform_capabilities() {
     });
     assert!(
         harness.query_by_label("Files: yes").is_none(),
-        "diagnostics start folded"
+        "the diagnostics in a window, closed until opened"
     );
-    harness.get_by_label("Diagnostics").click();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Diagnostics…").click();
     harness.run();
     harness.get_by_label("Files: yes");
     harness.get_by_label("External tools: no");
@@ -115,9 +350,11 @@ fn diagnostics_list_the_platform_capabilities() {
 #[test]
 fn diagnostics_measure_the_3d_scene() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
-    harness.get_by_label("Diagnostics").click();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Diagnostics…").click();
     harness.run();
     // How long the scene took to build, what it holds, and its memory, for the iPad's measurements (lot 3i).
     let bundle = h3d_core::sample::bundle();
@@ -134,10 +371,12 @@ fn diagnostics_measure_the_3d_scene() {
 #[test]
 fn diagnostics_show_the_underlays_decoded() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     // The site's underlay draws under the ground floor: decoded once on screen.
-    harness.get_by_label("Diagnostics").click();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Diagnostics…").click();
     harness.run();
     harness.get_by_label_contains("Underlays: 1 read, GPU limit");
     harness.get_by_label_contains("16×16 px, on the GPU 16×16");
@@ -146,26 +385,24 @@ fn diagnostics_show_the_underlays_decoded() {
 #[test]
 fn reset_views_is_a_button() {
     let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "View");
     harness.get_by_label("Reset views").click();
     harness.run();
     harness.get_by_label_contains("No project yet");
 }
 
 #[test]
-fn the_sample_house_is_one_click_away() {
+fn the_sample_house_is_in_the_file_menu() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
-    // The button, and now the project's name.
-    assert_eq!(harness.query_all_by_label("Sample house").count(), 2);
-    // The storey selector: the ground floor shown first, then the one clicked.
-    let selected = |harness: &Harness<'_, App>, label: &str| {
-        harness.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True)
-    };
-    assert!(selected(&harness, "Ground floor") && !selected(&harness, "Site"));
-    harness.get_by_label("First floor").click();
-    harness.run();
-    assert!(selected(&harness, "First floor") && !selected(&harness, "Ground floor"));
+    // The project's name.
+    assert_eq!(harness.query_all_by_label("Sample house").count(), 1);
+    // The level shown: the ground floor first, then the one chosen.
+    harness.get_by_label("Level: Ground floor");
+    show_level(&mut harness, "First floor");
+    harness.get_by_label("Level: First floor");
     assert!(harness.query_by_label_contains("No project yet").is_none());
 }
 
@@ -173,7 +410,8 @@ fn the_sample_house_is_one_click_away() {
 fn the_3d_view_draws_the_sample_house() {
     let mut harness = harness(Capabilities::default());
     assert_eq!(harness.state_mut().triangles_in_3d(), None);
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     let bundle = h3d_core::sample::bundle();
     let solids = h3d_core::solid::project(&bundle.project, &bundle.files);
@@ -188,11 +426,12 @@ fn the_3d_view_draws_the_sample_house() {
     assert!(triangles(1..2) > 0);
     assert_eq!(ground, triangles(0..2));
     // The first floor: the storeys under it too.
-    harness.get_by_label("First floor").click();
+    show_level(&mut harness, "First floor");
     harness.run();
     assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles(0..3)));
     // Every storey, from the ground floor.
-    harness.get_by_label("Ground floor").click();
+    show_level(&mut harness, "Ground floor");
+    open_menu(&mut harness, "View");
     harness.get_by_label("Every storey in 3D").click();
     harness.run();
     assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles(0..3)));
@@ -201,18 +440,30 @@ fn the_3d_view_draws_the_sample_house() {
 #[test]
 fn the_element_list_finds_an_identifier_and_selects_it() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     let house = h3d_core::sample::house();
     let wall = house.storeys[0].level.walls[2].id.short();
-    harness.get_by_label("Elements").click();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
     harness.run();
     // Every element of the level listed; the search keeps the one whose identifier holds the text.
     assert!(harness.query_all_by_label_contains("Wall ").count() > 1);
     harness.get_by_label("Find").focus();
     harness.get_by_label("Find").type_text(&wall);
     harness.run();
-    let found: Vec<_> = harness.query_all_by_label_contains("Wall ").collect();
+    // The rows' labels, not their boxes'.
+    let found: Vec<_> = harness
+        .query_all_by_label_contains("Wall ")
+        .filter(|node| node.accesskit_node().role() != egui::accesskit::Role::CheckBox)
+        .filter(|node| {
+            !node
+                .accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with("Delete "))
+        })
+        .collect();
     assert_eq!(found.len(), 1, "one wall left");
     found[0].click();
     harness.run();
@@ -221,31 +472,36 @@ fn the_element_list_finds_an_identifier_and_selects_it() {
 
 #[test]
 fn a_file_named_at_start_opens() {
+    // Opening a project takes a frame per step, shown (lot 4m).
     let mut harness = Harness::builder()
         .with_size((1280.0, 800.0))
+        .with_max_steps(16)
         .build_eframe(|cc| {
             App::new(
                 cc,
                 Box::new(FakePlatform {
                     capabilities: Capabilities::default(),
                     picked: None,
+                    disk: Disk::default(),
                 }),
             )
-            .with_file(fixture_lhzd())
+            .with_file(fixture_lhzd(), None)
         });
     harness.run();
-    harness.get_by_label("Import report");
+    assert!(has_report(&mut harness));
     assert!(harness.query_by_label_contains("No project yet").is_none());
 }
 
 #[test]
 fn a_live_home_3d_project_opens_with_its_report() {
     let mut harness = harness_picking(Capabilities::default(), Some(fixture_lhzd()));
+    open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
     harness.get_by_label("house");
-    harness.get_by_label("Ground floor");
-    harness.get_by_label("Import report").click();
+    harness.get_by_label("Level: Ground floor");
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Import report…").click();
     harness.run();
     harness.get_by_label("Wall joins: 4 of 4 corners within 1 cm of LH3D's");
 }
@@ -253,7 +509,8 @@ fn a_live_home_3d_project_opens_with_its_report() {
 #[test]
 fn a_door_flips_from_the_selection_panel() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     let door = h3d_core::sample::house().storeys[0]
         .level
@@ -324,7 +581,8 @@ fn a_door_flips_from_the_selection_panel() {
 #[test]
 fn a_window_flips_and_slides_from_the_selection_panel() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     let window = h3d_core::sample::house().storeys[0]
         .level
@@ -367,10 +625,12 @@ fn a_window_flips_and_slides_from_the_selection_panel() {
 #[test]
 fn symbols_follow_the_chosen_convention() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     // The convention is a setting, across projects.
-    harness.get_by_label("Settings").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Settings…").click();
     harness.run();
     let chosen = |harness: &Harness<'_, App>, label: &str| {
         harness.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True)
@@ -425,6 +685,7 @@ fn a_file_that_is_no_project_says_why() {
         bytes: b"hello".to_vec(),
     };
     let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
     harness.get_by_label_contains("notes.txt: not a project");
@@ -481,23 +742,21 @@ fn plan_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
     let screen = harness.ctx.content_rect();
     egui::pos2(
         screen.right() - (screen.width() - 248.0) / 4.0,
-        screen.center().y + 12.0,
+        screen.center().y,
     )
 }
 
 /// The middle of the 3D view: the left half of what the side panel leaves, the window being wider than high.
 fn view_3d_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
     let screen = harness.ctx.content_rect();
-    egui::pos2(
-        248.0 + (screen.width() - 248.0) / 4.0,
-        screen.center().y + 12.0,
-    )
+    egui::pos2(248.0 + (screen.width() - 248.0) / 4.0, screen.center().y)
 }
 
 #[test]
 fn a_tap_in_3d_selects_what_the_plan_selects() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     // The 3D view fits the house: its middle shows an element of it, the selection the plan's panel describes.
     let centre = view_3d_centre(&harness);
@@ -532,7 +791,11 @@ fn in_3d_view(harness: &Harness<'static, App>, point: glam::Vec3) -> egui::Pos2 
     let screen = harness.ctx.content_rect();
     let rect = egui::Rect::from_min_max(
         egui::pos2(248.0, 24.0),
-        egui::pos2(248.0 + (screen.width() - 248.0) / 2.0, screen.bottom()),
+        // Above the status bar, 24 points high.
+        egui::pos2(
+            248.0 + (screen.width() - 248.0) / 2.0,
+            screen.bottom() - 24.0,
+        ),
     );
     let bundle = h3d_core::sample::bundle();
     let (low, high) = h3d_core::solid::project(&bundle.project, &bundle.files)
@@ -549,7 +812,8 @@ fn in_3d_view(harness: &Harness<'static, App>, point: glam::Vec3) -> egui::Pos2 
 #[test]
 fn a_tap_in_3d_on_a_room_s_floor_selects_the_room() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     let house = h3d_core::sample::house();
     let storey = &house.storeys[0];
@@ -573,10 +837,12 @@ fn a_tap_in_3d_on_a_room_s_floor_selects_the_room() {
 #[test]
 fn walking_stands_on_the_chosen_storey_and_steps_with_the_keys() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     let house = h3d_core::sample::house();
     let eye_height = 1.6;
+    open_menu(&mut harness, "View");
     harness.get_by_label("Walk").click();
     harness.run();
     let eye = harness.state().walking_eye().unwrap();
@@ -594,7 +860,7 @@ fn walking_stands_on_the_chosen_storey_and_steps_with_the_keys() {
         .sum();
     assert_eq!(harness.state_mut().triangles_in_3d(), Some(all));
     // Another storey chosen: its floor, where it stood in plan.
-    harness.get_by_label("First floor").click();
+    show_level(&mut harness, "First floor");
     harness.run();
     let upstairs = harness.state().walking_eye().unwrap();
     let first = house.storeys[1].elevation.in_metres();
@@ -614,9 +880,14 @@ fn walking_stands_on_the_chosen_storey_and_steps_with_the_keys() {
     assert!(walked[..2] != upstairs[..2], "the eye moved");
     assert!((walked[2] - upstairs[2]).abs() < 1e-6, "on the floor");
     // On an AZERTY keyboard, Z walks ahead; W does not.
-    harness.get_by_label("Settings").click();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Settings…").click();
     harness.run();
     harness.get_by_label("AZERTY (Z Q S D)").click();
+    harness.run();
+    harness.get_by_label("Close").click();
     harness.run();
     let hold = |harness: &mut Harness<'static, App>, key| {
         let before = harness.state().walking_eye().unwrap();
@@ -633,7 +904,8 @@ fn walking_stands_on_the_chosen_storey_and_steps_with_the_keys() {
     assert!(!hold(&mut harness, egui::Key::W));
     let walked = harness.state().walking_eye().unwrap();
     // Typing in the element list's search, the arrows stay in the text.
-    harness.get_by_label("Elements").click();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
     harness.run();
     harness.get_by_label("Find").focus();
     harness.run();
@@ -649,7 +921,8 @@ fn walking_stands_on_the_chosen_storey_and_steps_with_the_keys() {
 #[test]
 fn a_finger_selects_a_wall_from_further_than_a_mouse() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     let wall_at = |harness: &mut Harness<'static, App>, pos, touch| {
         tap_by(harness, pos, touch);
@@ -670,7 +943,8 @@ fn a_finger_selects_a_wall_from_further_than_a_mouse() {
 #[test]
 fn a_tap_on_the_plan_selects_and_describes() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
     harness.run();
     let centre = plan_centre(&harness);
     tap(&mut harness, centre);
@@ -683,18 +957,31 @@ fn a_tap_on_the_plan_selects_and_describes() {
 #[test]
 fn hidden_layers_are_not_selected() {
     let mut harness = harness(Capabilities::default());
-    harness.get_by_label("Sample house").click();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
     harness.run();
     harness.get_by_label("Rooms").click();
     harness.run();
+    // The menu closed first: a tap that closes it selects nothing.
+    close_menus(&mut harness);
     let centre = plan_centre(&harness);
     tap(&mut harness, centre);
     assert!(harness.query_by_label_contains("Area: ").is_none());
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
     harness.get_by_label("Rooms").click();
     harness.run();
+    close_menus(&mut harness);
     tap(&mut harness, centre);
     harness.get_by_label_contains("Area: ");
     // Hidden again, the room is no longer drawn: neither selected nor described.
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
     harness.get_by_label("Rooms").click();
     harness.run();
     assert!(harness.query_by_label_contains("Area: ").is_none());
@@ -738,15 +1025,14 @@ fn the_user_project_opens_and_every_level_draws() {
         }
     }
     let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
-    harness.get_by_label("Import report");
+    assert!(has_report(&mut harness));
     for (index, name) in names.iter().enumerate() {
-        harness.get_by_label(name).click();
-        harness.run();
-        assert_eq!(
-            harness.get_by_label(name).accesskit_node().toggled(),
-            Some(Toggled::True),
+        show_level(&mut harness, name);
+        assert!(
+            harness.query_by_label(&format!("Level: {name}")).is_some(),
             "level {index} shown"
         );
         let level = if index == 0 {
@@ -762,8 +1048,7 @@ fn the_user_project_opens_and_every_level_draws() {
         );
     }
     // In 3D, from the site, every level with its meshes: as many triangles as the core derives (journal/D-008).
-    harness.get_by_label(&names[0]).click();
-    harness.run();
+    show_level(&mut harness, &names[0]);
     let solids = h3d_core::solid::project(&opened.bundle.project, &opened.bundle.files);
     let triangles: usize = solids.iter().map(h3d_core::solid::Solids::triangles).sum();
     let meshes = opened
@@ -775,4 +1060,4133 @@ fn the_user_project_opens_and_every_level_draws() {
         .count();
     assert!(meshes > 0, "the project's objects have meshes");
     assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles));
+}
+
+/// The sample's front door, selected on the ground floor shown.
+fn sample_door_selected(harness: &mut Harness<'_, App>) -> h3d_core::Id {
+    open_menu(harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    let door = h3d_core::sample::house().storeys[0]
+        .level
+        .openings
+        .iter()
+        .find(|o| o.filling.kind == h3d_core::model::FillingKind::Door)
+        .unwrap()
+        .id;
+    harness.state_mut().select(Some(door));
+    harness.run();
+    door
+}
+
+#[test]
+fn undo_takes_back_a_flipped_hinge() {
+    let mut harness = harness(Capabilities::default());
+    let door = sample_door_selected(&mut harness);
+    let drawn = harness.state_mut().plan().unwrap().clone();
+    // Nothing to undo yet.
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    assert_ne!(harness.state_mut().plan().unwrap(), &drawn);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    // The door hangs as before, drawn as before, still selected.
+    harness.get_by_label("Hinges: start side");
+    assert_eq!(harness.state_mut().plan().unwrap(), &drawn);
+    harness.get_by_label(&format!("Id: {}", door.short()));
+    harness.get_by_label("Redo").click();
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    assert!(harness.get_by_label("Redo").accesskit_node().is_disabled());
+}
+
+#[test]
+fn a_flipped_hinge_keeps_the_textures() {
+    let mut harness = harness(Capabilities::default());
+    // Tall enough for the diagnostics' window to hold every line.
+    harness.set_size(egui::vec2(1280.0, 1600.0));
+    sample_door_selected(&mut harness);
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Diagnostics…").click();
+    harness.run();
+    let scene = |harness: &Harness<'_, App>| {
+        harness
+            .get_by_label_contains("3D scene: built in ")
+            .accesskit_node()
+            .value()
+            .unwrap_or_default()
+    };
+    // Built when the project opened; an edit derives the solids again, not the textures (journal/D-009).
+    assert!(
+        !scene(&harness).contains("textures kept"),
+        "{}",
+        scene(&harness)
+    );
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    assert!(
+        scene(&harness).contains("textures kept"),
+        "{}",
+        scene(&harness)
+    );
+}
+
+#[test]
+fn the_keyboard_undoes_and_redoes_but_not_in_a_text_field() {
+    let mut harness = harness(Capabilities::default());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    harness.get_by_label("Hinges: start side");
+    harness.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::Z,
+    );
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    // Ctrl+Z is ⌘Z's on Linux and Windows, where egui's integration makes Ctrl the command key; kittest sends the
+    // keys as they are. Ctrl+Y redoes everywhere.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    harness.get_by_label("Hinges: start side");
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::Y);
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    // The element list's search has the keys: ⌘Z is its own.
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    harness
+        .get_by_role(egui::accesskit::Role::TextInput)
+        .click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+}
+
+/// The sample's door and window as corrected by hand: the door's hinges flipped, the window made to slide.
+fn correct_the_sample(harness: &mut Harness<'_, App>) {
+    sample_door_selected(harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    let window = h3d_core::sample::house().storeys[0]
+        .level
+        .openings
+        .iter()
+        .find(|o| o.filling.kind == h3d_core::model::FillingKind::Window)
+        .unwrap()
+        .id;
+    harness.state_mut().select(Some(window));
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    harness.get_by_label("Sliding").click();
+    harness.run();
+}
+
+/// Whether the door and window are as `correct_the_sample` leaves them.
+fn corrected(bundle: &h3d_core::Bundle) -> bool {
+    let openings = &bundle.project.storeys[0].level.openings;
+    let door = openings
+        .iter()
+        .find(|o| o.filling.kind == h3d_core::model::FillingKind::Door);
+    let window = openings
+        .iter()
+        .find(|o| o.filling.kind == h3d_core::model::FillingKind::Window);
+    door.unwrap().filling.leaf.hinges == h3d_core::model::HingeEnd::End
+        && window.unwrap().filling.sliding
+}
+
+/// The door of the sample's ground floor.
+fn sample_door() -> h3d_core::Id {
+    h3d_core::sample::house().storeys[0].level.openings[0].id
+}
+
+/// How the sample's door hangs in `bundle`.
+fn hinges(bundle: &h3d_core::Bundle) -> h3d_core::model::HingeEnd {
+    bundle.project.storeys[0].level.openings[0]
+        .filling
+        .leaf
+        .hinges
+}
+
+/// The label telling where the project is kept or saved, among the project panel's.
+fn status(harness: &Harness<'_, App>) -> String {
+    [
+        "Kept in this browser",
+        "Keeping in this browser",
+        "Not kept in this browser",
+        "Changes not saved",
+    ]
+    .iter()
+    .find_map(|start| {
+        harness.query_by_label_contains(start).and_then(|node| {
+            node.accesskit_node()
+                .label()
+                .or(node.accesskit_node().value())
+        })
+    })
+    .unwrap_or_default()
+}
+
+#[test]
+fn a_saved_project_opens_as_it_was() {
+    // On the desktop: Save as, then the file opened again.
+    let disk = Disk::default();
+    let mut harness = harness_on(desktop(), None, disk.clone());
+    correct_the_sample(&mut harness);
+    harness.get_by_label("Changes not saved");
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save as…").click();
+    harness.run();
+    let saved = disk.last_saved();
+    assert_eq!(saved.file.name, "Sample house.h3d");
+    assert!(corrected(
+        &h3d_core::Bundle::read(&saved.file.bytes).unwrap()
+    ));
+    // Saved: Save has nothing to do until the next edit.
+    open_menu(&mut harness, "File");
+    assert!(harness.get_by_label("Save").accesskit_node().is_disabled());
+    let mut again = harness_picking(desktop(), Some(saved.file));
+    open_menu(&mut again, "File");
+    again.get_by_label("Open…").click();
+    again.run();
+    again.state_mut().select(Some(sample_door()));
+    again.run();
+    again.get_by_label("Hinges: end side");
+    // In a browser: kept after each edit, opened again from the list in another session.
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    correct_the_sample(&mut harness);
+    assert!(corrected(&disk.kept("Sample house")));
+    let mut again = harness_on(Capabilities::default(), None, disk.clone());
+    open_menu(&mut again, "File");
+    again.get_by_label("In this browser").click();
+    again.run();
+    // The project kept, listed in File's In this browser.
+    again
+        .query_all_by_label("Sample house")
+        .last()
+        .unwrap()
+        .click();
+    again.run();
+    again.state_mut().select(Some(sample_door()));
+    again.run();
+    again.get_by_label("Hinges: end side");
+}
+
+#[test]
+fn save_writes_where_the_bundle_was_read_and_never_over_an_lh3d_file() {
+    let disk = Disk::default();
+    let bundle = PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: h3d_core::sample::bundle().write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(bundle), disk.clone());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    let saved = disk.last_saved();
+    assert_eq!(
+        saved.place,
+        Place::path(std::path::Path::new("/picked/house.h3d"))
+    );
+    assert!(
+        !saved.asked,
+        "written again where it was read, without a dialog"
+    );
+    // An LH3D project, edited: Save asks where the first time, never writing over the `.lhzd`; then writes there.
+    let disk = Disk::default();
+    let mut harness = harness_on(desktop(), Some(fixture_lhzd()), disk.clone());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    let door = harness
+        .state_mut()
+        .plan()
+        .unwrap()
+        .items
+        .iter()
+        .find_map(|item| {
+            matches!(item.primitive, Primitive::Arc { .. })
+                .then_some(item.element)
+                .flatten()
+        })
+        .expect("a door on the fixture's ground floor");
+    harness.state_mut().select(Some(door));
+    harness.run();
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    let first = disk.last_saved();
+    assert!(first.asked);
+    assert_eq!(
+        first.place,
+        Place::path(std::path::Path::new("/chosen/house.h3d"))
+    );
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    let again = disk.last_saved();
+    assert!(!again.asked);
+    assert_eq!(again.place, first.place);
+}
+
+#[test]
+fn an_edit_is_saved_by_itself_where_files_are_the_browser_s() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    // The sample is not kept until it is edited.
+    assert_eq!(disk.names(), Vec::<String>::new());
+    harness.get_by_label("Kept in this browser once edited");
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness.get_by_label("Kept in this browser as Sample house");
+    assert_eq!(
+        hinges(&disk.kept("Sample house")),
+        h3d_core::model::HingeEnd::End
+    );
+    // And each edit after: the undo too.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(
+        hinges(&disk.kept("Sample house")),
+        h3d_core::model::HingeEnd::Start
+    );
+}
+
+#[test]
+fn an_imported_project_saves_as_a_bundle() {
+    // In a browser: kept at once, under a name no project kept has.
+    let disk = Disk::browser();
+    for _ in 0..2 {
+        let mut harness = harness_on(Capabilities::default(), Some(fixture_lhzd()), disk.clone());
+        open_menu(&mut harness, "File");
+        harness.get_by_label("Open…").click();
+        harness.run();
+    }
+    assert_eq!(disk.names(), ["house", "house (2)"]);
+    let bundle = disk.kept("house");
+    assert!(bundle.project.levels().any(|level| !level.walls.is_empty()));
+    // On the desktop: Save as writes a bundle; Save has nothing to write over.
+    let disk = Disk::default();
+    let mut harness = harness_on(desktop(), Some(fixture_lhzd()), disk.clone());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    assert!(harness.get_by_label("Save").accesskit_node().is_disabled());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save as…").click();
+    harness.run();
+    let saved = disk.last_saved();
+    assert_eq!(saved.file.name, "house.h3d");
+    assert_eq!(
+        h3d_core::Bundle::read(&saved.file.bytes).unwrap().project,
+        bundle.project
+    );
+}
+
+#[test]
+fn a_late_answer_keeps_each_project_under_its_own_name() {
+    let disk = Disk::browser();
+    disk.store().hold();
+    let mut harness = harness_on(Capabilities::default(), Some(fixture_lhzd()), disk.clone());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    // The sample opened before the import's answer comes; then edited, its own keeping asked.
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    disk.store().release();
+    harness.run();
+    assert_eq!(status(&harness), "Kept in this browser as Sample house");
+    // A later edit keeps the sample under its own name, never over the house.
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    assert!(
+        disk.kept("house")
+            .project
+            .levels()
+            .any(|level| !level.walls.is_empty())
+    );
+    let sample = disk.kept("Sample house");
+    assert_eq!(hinges(&sample), h3d_core::model::HingeEnd::End);
+    assert_eq!(
+        sample.project.storeys[0].level.openings[0]
+            .filling
+            .leaf
+            .opens,
+        h3d_core::model::WallFace::Right
+    );
+}
+
+#[test]
+fn edits_during_the_first_keeping_are_kept_once_it_answers() {
+    let disk = Disk::browser();
+    disk.store().hold();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    assert_eq!(status(&harness), "Keeping in this browser…");
+    disk.store().release();
+    harness.run();
+    assert_eq!(status(&harness), "Kept in this browser as Sample house");
+    let opens = disk.kept("Sample house").project.storeys[0].level.openings[0]
+        .filling
+        .leaf
+        .opens;
+    assert_eq!(opens, h3d_core::model::WallFace::Right);
+}
+
+#[test]
+fn kept_is_said_only_once_every_edit_is() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    disk.store().hold();
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    disk.store().release_one();
+    harness.run();
+    assert_eq!(status(&harness), "Keeping in this browser…");
+    disk.store().release();
+    harness.run();
+    assert_eq!(status(&harness), "Kept in this browser as Sample house");
+}
+
+#[test]
+fn a_failed_keeping_is_said_and_tried_again() {
+    let disk = Disk::browser();
+    disk.store().fail(Some("QuotaExceededError"));
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    assert_eq!(status(&harness), "Not kept in this browser");
+    harness.get_by_label_contains("QuotaExceededError");
+    // Not kept: opening another project asks first, offering an export.
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label("Save the changes?");
+    harness.get_by_label("Export first");
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    // The storage back: Keep again keeps it, under its name.
+    disk.store().fail(None);
+    harness.get_by_label("Keep again").click();
+    harness.run();
+    assert_eq!(status(&harness), "Kept in this browser as Sample house");
+    assert_eq!(
+        hinges(&disk.kept("Sample house")),
+        h3d_core::model::HingeEnd::End
+    );
+    // Failing after a first keeping: the next edit tries again, under the same name.
+    disk.store().fail(Some("QuotaExceededError"));
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    assert_eq!(status(&harness), "Not kept in this browser");
+    disk.store().fail(None);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    assert_eq!(status(&harness), "Kept in this browser as Sample house");
+    assert_eq!(disk.names(), ["Sample house"]);
+}
+
+#[test]
+fn a_kept_project_is_removed_once_confirmed() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("In this browser").click();
+    harness.run();
+    harness.get_by_label("Remove…").click();
+    harness.run();
+    harness.get_by_label("Keep it").click();
+    harness.run();
+    assert_eq!(disk.names(), ["Sample house"]);
+    open_menu(&mut harness, "File");
+    harness.get_by_label("In this browser").click();
+    harness.run();
+    harness.get_by_label("Remove…").click();
+    harness.run();
+    harness.get_by_label("Remove Sample house").click();
+    harness.run();
+    assert_eq!(disk.names(), Vec::<String>::new());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("In this browser").click();
+    harness.run();
+    harness.get_by_label("No project kept yet.");
+    close_menus(&mut harness);
+    // Still open: its next edit keeps it again.
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    assert_eq!(disk.names(), ["Sample house"]);
+}
+
+#[test]
+fn opening_another_file_asks_before_losing_changes() {
+    let disk = Disk::default();
+    let mut harness = harness_on(desktop(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label("Save the changes?");
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness
+        .get_by_label("Open the other project without saving")
+        .click();
+    harness.run();
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Hinges: start side");
+    // Saved first, then opened.
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label("Save first").click();
+    harness.run();
+    assert_eq!(
+        hinges(&h3d_core::Bundle::read(&disk.last_saved().file.bytes).unwrap()),
+        h3d_core::model::HingeEnd::End
+    );
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Hinges: start side");
+}
+
+#[test]
+fn closing_with_changes_asks_and_quits_once_saved() {
+    use egui::{ViewportCommand, ViewportEvent, ViewportId};
+    let closed = |harness: &Harness<'_, App>, command: &ViewportCommand| {
+        harness
+            .output()
+            .viewport_output
+            .get(&ViewportId::ROOT)
+            .is_some_and(|output| output.commands.contains(command))
+    };
+    let disk = Disk::default();
+    let mut harness = harness_on(desktop(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness
+        .input_mut()
+        .viewports
+        .entry(ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(ViewportEvent::Close);
+    harness.step();
+    assert!(
+        closed(&harness, &ViewportCommand::CancelClose),
+        "the close held back"
+    );
+    harness.run();
+    harness.get_by_label("Quit without saving");
+    harness.get_by_label("Save first").click();
+    harness.step();
+    harness.step();
+    assert!(
+        closed(&harness, &ViewportCommand::Close),
+        "closed once saved"
+    );
+    assert_eq!(
+        hinges(&h3d_core::Bundle::read(&disk.last_saved().file.bytes).unwrap()),
+        h3d_core::model::HingeEnd::End
+    );
+}
+
+/// eframe's storage, in memory: what a browser's `localStorage` or the desktop's file holds between sessions.
+#[derive(Debug, Default, Clone)]
+struct MemoryStorage(BTreeMap<String, String>);
+
+impl eframe::Storage for MemoryStorage {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+
+    fn set_string(&mut self, key: &str, value: String) {
+        self.0.insert(key.to_owned(), value);
+    }
+
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+
+    fn flush(&mut self) {}
+}
+
+#[test]
+fn the_settings_are_kept_between_sessions() {
+    let mut first = harness(Capabilities::default());
+    open_menu(&mut first, "File");
+    first.get_by_label("Settings…").click();
+    first.run();
+    first.get_by_label("AZERTY (Z Q S D)").click();
+    first.run();
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(first.state_mut(), &mut storage);
+    // The next session starts with them, as eframe hands its storage to the app it builds.
+    let next = Harness::builder().build_eframe(move |cc| {
+        App::with_storage(
+            cc,
+            Box::new(FakePlatform {
+                capabilities: Capabilities::default(),
+                picked: None,
+                disk: Disk::default(),
+            }),
+            Some(&storage),
+        )
+    });
+    assert_eq!(
+        next.state().settings().keyboard,
+        h3d_app::settings::Keyboard::Azerty
+    );
+    let fresh = harness(Capabilities::default());
+    assert_eq!(
+        fresh.state().settings().keyboard,
+        h3d_app::settings::Keyboard::Qwerty
+    );
+}
+
+#[test]
+fn a_door_selected_in_3d_on_another_storey_flips_its_hinges() {
+    // The first floor shown; the ground floor's door selected, as a tap in 3D on the storey below selects it.
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    show_level(&mut harness, "First floor");
+    harness.run();
+    harness.state_mut().select_in_3d(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Hinges: start side");
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+    // An edit of the ground floor, undone as any other.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    harness.get_by_label("Hinges: start side");
+}
+
+#[test]
+fn hiding_a_layer_keeps_a_selection_made_in_3d() {
+    // Made in 3D, the selection stays when its layer is hidden in plan, the 3D view showing it still: on the storey
+    // shown, or on another.
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    let id = format!("Id: {}", sample_door().short());
+    for storey in ["Ground floor", "First floor"] {
+        show_level(&mut harness, storey);
+        harness.state_mut().select_in_3d(Some(sample_door()));
+        harness.run();
+        open_menu(&mut harness, "View");
+        harness.get_by_label("Layers").click();
+        harness.run();
+        harness.get_by_label("Doors and windows").click();
+        harness.run();
+        harness.get_by_label(&id);
+        open_menu(&mut harness, "View");
+        harness.get_by_label("Layers").click();
+        harness.run();
+        harness.get_by_label("Doors and windows").click();
+        harness.run();
+    }
+    // Made in the plan, it goes with its layer.
+    show_level(&mut harness, "Ground floor");
+    harness.run();
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Doors and windows").click();
+    harness.run();
+    assert!(harness.query_by_label(&id).is_none());
+}
+
+/// A drag in the plan from the model's point `from` to `to`, through a few steps, as a mouse makes it.
+fn drag_in_plan(harness: &mut Harness<'static, App>, from: [f64; 2], to: [f64; 2]) {
+    let start = harness.state().plan_to_screen(from).unwrap();
+    let end = harness.state().plan_to_screen(to).unwrap();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    for step in [0.25, 0.5, 0.75, 1.0] {
+        harness.hover_at(start + (end - start) * step);
+        harness.run();
+    }
+    harness.drop_at(end);
+    harness.run();
+}
+
+/// The ground floor's walls of the project open.
+fn ground_walls(harness: &Harness<'static, App>) -> Vec<h3d_core::model::Wall> {
+    harness.state().project().unwrap().storeys[0]
+        .level
+        .walls
+        .clone()
+}
+
+/// The sample open on its ground floor, in the edit mode.
+fn editing_the_sample() -> Harness<'static, App> {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness
+}
+
+#[test]
+fn dragging_a_wall_end_moves_it_and_its_join_follows() {
+    // Outside the edit mode, a drag pans: nothing moves.
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    let before = ground_walls(&harness);
+    let south = before[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    let corner = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    drag_in_plan(&mut harness, [9.0, 0.0], [9.4, 0.5]);
+    assert_eq!(ground_walls(&harness), before);
+    let panned = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    assert!(
+        (panned - corner).length() > 10.0,
+        "the plan panned: {corner:?} {panned:?}"
+    );
+    // In the edit mode, the south wall selected: its end's handle drags its end, the east wall's start with it.
+    let mut harness = editing_the_sample();
+    harness.state_mut().select(Some(south));
+    harness.run();
+    drag_in_plan(&mut harness, [9.0, 0.0], [9.4, 0.5]);
+    let after = ground_walls(&harness);
+    assert!(
+        (after[0].end - glam::DVec2::new(9.4, 0.5)).length() < 0.01,
+        "{:?}",
+        after[0].end
+    );
+    assert_eq!(after[0].start, before[0].start);
+    assert_eq!(after[1].start, after[0].end, "the corner holds");
+    assert_eq!(after[1].end, before[1].end);
+}
+
+#[test]
+fn a_dragged_end_snaps_to_a_neighbour_s_end() {
+    let mut harness = editing_the_sample();
+    let partition = ground_walls(&harness)[4].clone();
+    harness.state_mut().select(Some(partition.id));
+    harness.run();
+    // Dropped a few centimetres from the north-east corner: on it exactly.
+    drag_in_plan(&mut harness, [5.7, 7.0], [8.96, 6.97]);
+    assert_eq!(ground_walls(&harness)[4].end, glam::DVec2::new(9.0, 7.0));
+}
+
+#[test]
+fn a_drag_is_one_step_of_history() {
+    let mut harness = editing_the_sample();
+    let before = ground_walls(&harness);
+    harness.state_mut().select(Some(before[0].id));
+    harness.run();
+    drag_in_plan(&mut harness, [9.0, 0.0], [9.4, 0.5]);
+    assert_ne!(ground_walls(&harness), before);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness), before);
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+}
+
+#[test]
+fn typing_a_wall_s_thickness_sets_it() {
+    let mut harness = editing_the_sample();
+    // Tall enough for the selection panel's values to be on screen.
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    let south = ground_walls(&harness)[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    // Focused, as a tap on it or the keyboard focuses it: it becomes a text field (still a spin button to
+    // accessibility), its value selected.
+    harness.get_by_label("Thickness (m)").focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    // Key by key, as a person types: the value applies once, on Enter.
+    for key in ["0", ".", "3"] {
+        harness.get_by_label("Thickness (m)").type_text(key);
+        harness.run();
+    }
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert!((ground_walls(&harness)[0].thickness.in_metres() - 0.3).abs() < 1e-9);
+    // One edit: one undo gives the thickness back.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!((ground_walls(&harness)[0].thickness.in_metres() - 0.25).abs() < 1e-9);
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+}
+
+#[test]
+fn deleting_a_wall_takes_its_openings() {
+    let mut harness = editing_the_sample();
+    let south = ground_walls(&harness)[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    harness.get_by_label("Delete").click();
+    harness.run();
+    let level = &harness.state().project().unwrap().storeys[0].level;
+    assert!(level.wall(south).is_none());
+    assert!(level.openings.iter().all(|opening| opening.wall != south));
+    // The selection gone with it; one undo gives both back.
+    assert!(
+        harness
+            .query_by_label(&format!("Id: {}", south.short()))
+            .is_none()
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(
+        harness.state().project().unwrap(),
+        &h3d_core::sample::house()
+    );
+}
+
+#[test]
+fn showing_a_wall_never_edits_it() {
+    // A wall far longer than a value's range shows as it is: selecting it records nothing.
+    let mut bundle = h3d_core::sample::bundle();
+    let mut long = bundle.project.site.walls[0].clone();
+    long.id = h3d_core::Id::from_u128(0x10a6);
+    long.start = glam::DVec2::new(-20.0, -20.0);
+    long.end = glam::DVec2::new(100.0, -20.0);
+    bundle.project.site.walls.push(long.clone());
+    let file = PickedFile {
+        name: "long.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.state_mut().select_in_3d(Some(long.id));
+    harness.run();
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+    assert_eq!(
+        harness.state().project().unwrap().site.walls.last(),
+        Some(&long)
+    );
+}
+
+#[test]
+fn a_value_dragged_is_one_edit_recorded_even_when_a_step_is_refused() {
+    let mut harness = editing_the_sample();
+    // Room below the field: a value drags down as it drags left.
+    harness.set_size(egui::vec2(1280.0, 2000.0));
+    let before = ground_walls(&harness);
+    harness.state_mut().select(Some(before[0].id));
+    harness.run();
+    // The south wall's length dragged far down (left and down both lower it, 5 mm a point): below its door's end,
+    // refused; the last length that held stays, recorded.
+    let field = harness.get_by_label("Length (m)").rect().center();
+    let far = egui::pos2(4.0, field.y + 1550.0);
+    harness.hover_at(field);
+    harness.run();
+    harness.drag_at(field);
+    harness.run();
+    for step in [0.25, 0.5, 0.75, 1.0] {
+        harness.hover_at(field + (far - field) * step);
+        harness.run();
+    }
+    // The last step refused (its message shown in the status bar); the drag goes on to its end.
+    harness.drop_at(far);
+    harness.run();
+    let after = ground_walls(&harness);
+    assert_ne!(after[0], before[0]);
+    assert!(
+        after[0].length().in_metres() >= 1.93 - 0.01,
+        "the door still fits: {:?}",
+        after[0]
+    );
+    assert!(!harness.state().dragging(), "the drag ended");
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness), before);
+}
+
+#[test]
+fn escape_cancels_a_drag() {
+    let mut harness = editing_the_sample();
+    let before = ground_walls(&harness);
+    harness.state_mut().select(Some(before[0].id));
+    harness.run();
+    let start = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    let end = harness.state().plan_to_screen([9.4, 0.5]).unwrap();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    harness.hover_at(end);
+    harness.run();
+    assert_ne!(ground_walls(&harness), before);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.drop_at(end);
+    harness.run();
+    assert_eq!(ground_walls(&harness), before);
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+}
+
+#[test]
+fn a_second_finger_cancels_a_drag() {
+    let mut harness = editing_the_sample();
+    let before = ground_walls(&harness);
+    harness.state_mut().select(Some(before[0].id));
+    harness.run();
+    let start = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    let end = harness.state().plan_to_screen([9.4, 0.5]).unwrap();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    harness.hover_at(end);
+    harness.run();
+    assert_ne!(ground_walls(&harness), before);
+    // Two fingers down: a pinch, which pans and zooms; the drag is dropped.
+    for (finger, at) in [(0, end), (1, end + egui::vec2(60.0, 0.0))] {
+        harness.input_mut().events.push(egui::Event::Touch {
+            device_id: egui::TouchDeviceId(1),
+            id: egui::TouchId(finger),
+            phase: egui::TouchPhase::Start,
+            pos: at,
+            force: None,
+        });
+    }
+    harness.run();
+    assert_eq!(ground_walls(&harness), before);
+}
+
+#[test]
+fn a_room_s_inside_pans_in_the_edit_mode() {
+    let mut harness = editing_the_sample();
+    let before = harness.state().project().unwrap().clone();
+    let inside = harness.state().plan_to_screen([2.5, 3.5]).unwrap();
+    drag_in_plan(&mut harness, [2.5, 3.5], [3.5, 4.5]);
+    assert_eq!(harness.state().project().unwrap(), &before);
+    assert!((harness.state().plan_to_screen([2.5, 3.5]).unwrap() - inside).length() > 10.0);
+}
+
+#[test]
+fn walls_openings_and_objects_are_dragged_whole() {
+    let mut harness = editing_the_sample();
+    // The partition by its middle: moved whole, along the south wall's axis it stands on.
+    drag_in_plan(&mut harness, [5.7, 3.5], [6.0, 3.5]);
+    let partition = &ground_walls(&harness)[4];
+    assert!(
+        (partition.start - glam::DVec2::new(6.0, 0.0)).length() < 0.01,
+        "{partition:?}"
+    );
+    assert!((partition.end.x - 6.0).abs() < 0.01, "{partition:?}");
+    // The door by its leaf (open at right angles from its hinge at 1 m, into the living room), along its wall, the
+    // drag across it ignored.
+    let door = harness.state().project().unwrap().storeys[0].level.openings[0].position;
+    drag_in_plan(&mut harness, [1.0, 0.6], [2.0, 0.9]);
+    let moved = harness.state().project().unwrap().storeys[0].level.openings[0].position;
+    assert!(
+        (moved - door - h3d_core::Length::metres(1.0))
+            .in_metres()
+            .abs()
+            < 0.01,
+        "{moved:?}"
+    );
+    // The car, on the site.
+    show_level(&mut harness, "Site");
+    harness.run();
+    let car = harness.state().project().unwrap().site.objects[0].position;
+    drag_in_plan(&mut harness, [car.x, car.y], [car.x + 1.0, car.y + 0.5]);
+    let moved = harness.state().project().unwrap().site.objects[0].position;
+    assert!(
+        (moved - car - glam::DVec3::new(1.0, 0.5, 0.0)).length() < 0.01,
+        "{moved:?}"
+    );
+}
+
+#[test]
+fn the_3d_view_waits_for_the_drag_to_end() {
+    let mut harness = editing_the_sample();
+    let walls = ground_walls(&harness);
+    harness.state_mut().select(Some(walls[0].id));
+    harness.run();
+    let built = harness.state_mut().scene_generation();
+    let start = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    let end = harness.state().plan_to_screen([9.4, 0.5]).unwrap();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    harness.hover_at(end);
+    harness.run();
+    assert_ne!(ground_walls(&harness), walls, "the plan follows");
+    assert_eq!(
+        harness.state_mut().scene_generation(),
+        built,
+        "the 3D view waits"
+    );
+    harness.drop_at(end);
+    harness.run();
+    assert_ne!(
+        harness.state_mut().scene_generation(),
+        built,
+        "built again once the drag ends"
+    );
+}
+
+#[test]
+fn the_delete_keys_remove_the_selection_but_not_while_typing() {
+    let mut harness = editing_the_sample();
+    // Tall enough for the element list's search to be on screen below the selection.
+    harness.set_size(egui::vec2(1280.0, 1600.0));
+    let south = ground_walls(&harness)[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .wall(south)
+            .is_none()
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    harness.state_mut().select(Some(south));
+    harness.run();
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .wall(south)
+            .is_none()
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    // In the element list's search, Backspace is the text's.
+    harness.state_mut().select(Some(south));
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    harness
+        .get_by_role(egui::accesskit::Role::TextInput)
+        .click();
+    harness.run();
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .wall(south)
+            .is_some()
+    );
+}
+
+#[test]
+fn an_undo_during_a_drag_takes_it_back() {
+    let mut harness = editing_the_sample();
+    let before = ground_walls(&harness);
+    harness.state_mut().select(Some(before[0].id));
+    harness.run();
+    let start = harness.state().plan_to_screen([9.0, 0.0]).unwrap();
+    let end = harness.state().plan_to_screen([9.4, 0.5]).unwrap();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    harness.hover_at(end);
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    // The pointer still down and moving: nothing is dragged again.
+    harness.hover_at(end + egui::vec2(20.0, 20.0));
+    harness.run();
+    harness.drop_at(end + egui::vec2(20.0, 20.0));
+    harness.run();
+    assert_eq!(ground_walls(&harness), before);
+    assert!(!harness.get_by_label("Redo").accesskit_node().is_disabled());
+}
+
+#[test]
+fn cleaning_up_the_walls_reports_and_undoes_at_once() {
+    // The sample's south wall overshooting its corner by a centimetre, as LH3D leaves walls.
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[0].level.walls[0].end.x += 0.01;
+    let jittered = bundle.project.clone();
+    let file = PickedFile {
+        name: "jittered.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    harness.get_by_label("Cleaned up: 1 wall end joined");
+    assert_eq!(ground_walls(&harness)[0].end, glam::DVec2::new(9.0, 0.0));
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(harness.state().project().unwrap(), &jittered);
+    // Clean, it says so and records nothing.
+    harness.get_by_label("Redo").click();
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    harness.get_by_label("The walls are clean already");
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0].level.walls[0].end,
+        glam::DVec2::new(9.0, 0.0)
+    );
+}
+
+/// A tap in the plan at the model's point `at`.
+fn tap_model(harness: &mut Harness<'static, App>, at: [f64; 2]) {
+    let pos = harness.state().plan_to_screen(at).unwrap();
+    tap(harness, pos);
+}
+
+/// The sample in the edit mode, the Wall tool chosen.
+fn drawing_walls() -> Harness<'static, App> {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Wall").click();
+    harness.run();
+    harness
+}
+
+#[test]
+fn a_chain_of_taps_draws_joined_walls() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    // In the living room: an L of two walls, ended by a tap on its last point.
+    for at in [[1.0, 2.0], [3.0, 2.0], [3.0, 4.0], [3.0, 4.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 2);
+    let (first, second) = (&walls[before], &walls[before + 1]);
+    assert!((first.start - glam::DVec2::new(1.0, 2.0)).length() < 0.01);
+    assert_eq!(first.end, second.start, "joined");
+    assert!((second.end - glam::DVec2::new(3.0, 4.0)).length() < 0.01);
+    assert_eq!(
+        first.thickness,
+        h3d_core::Length::metres(0.2),
+        "the tool's thickness"
+    );
+    // Mitred at their shared end: their footprints share both corners there.
+    let footprints = h3d_core::plan::footprints(&walls);
+    let (a, b) = (&footprints[before], &footprints[before + 1]);
+    assert!(
+        (a.end.left - b.start.left).length() < 1e-9
+            && (a.end.right - b.start.right).length() < 1e-9
+    );
+    // The chain ended: the next tap starts another.
+    tap_model(&mut harness, [1.0, 5.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 2);
+    // Undo takes back the last wall drawn, one at a time.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+}
+
+#[test]
+fn a_wall_ending_on_another_s_face_joins_it_in_a_t() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    // From the living room down to the south wall's inner face, a few centimetres off it: snapped onto it.
+    for at in [[2.0, 3.0], [2.0, 0.14], [2.0, 0.14]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    let new = &walls[before];
+    assert!(
+        new.end.y <= 0.125 + 1e-9,
+        "on the face or the axis: {:?}",
+        new.end
+    );
+    // A T: the new wall's footprint stops at the south wall's face.
+    let footprint = &h3d_core::plan::footprints(&walls)[before];
+    assert!(
+        (footprint.end.left.y - 0.125).abs() < 1e-6 && (footprint.end.right.y - 0.125).abs() < 1e-6,
+        "{footprint:?}"
+    );
+}
+
+#[test]
+fn a_typed_length_sets_the_wall_being_drawn() {
+    // On a keyboard: the pointer aiming east in the plan, the length typed there, Enter.
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    tap_model(&mut harness, [1.0, 2.0]);
+    let east = harness.state().plan_to_screen([2.3, 2.0]).unwrap();
+    harness.hover_at(east);
+    harness.run();
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::Text("2.55".to_owned()));
+    harness.run();
+    // Backspace is the length's, not a Delete of the selection.
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    let new = &walls[before];
+    assert!((new.length().in_metres() - 2.5).abs() < 1e-9, "{new:?}");
+    assert!(new.direction().dot(glam::DVec2::X) > 0.999, "{new:?}");
+}
+
+#[test]
+fn a_finger_aims_then_types_the_length_and_the_angle() {
+    // On the iPad: no hover; a drag aims, the side panel's fields take the numbers.
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    tap_model(&mut harness, [1.0, 2.0]);
+    drag_in_plan(&mut harness, [1.5, 2.5], [3.0, 2.0]);
+    // The aim shown: 2 m east.
+    let shown = harness
+        .get_by_label("Length (m)")
+        .accesskit_node()
+        .value()
+        .unwrap_or_default();
+    assert!(shown.starts_with("2.0"), "{shown}");
+    let type_in = |harness: &mut Harness<'static, App>, field: &str, text: &str| {
+        harness.get_by_label(field).focus();
+        harness.run();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.get_by_label(field).type_text(text);
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+    };
+    type_in(&mut harness, "Length (m)", "1.5");
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    // The first point a tap's, through the screen's f32 points.
+    assert!(
+        (walls[before].end - glam::DVec2::new(2.5, 2.0)).length() < 1e-5,
+        "{:?}",
+        walls[before]
+    );
+    // An angle typed aims the next wall: 90°, north.
+    type_in(&mut harness, "Angle (°)", "90");
+    type_in(&mut harness, "Length (m)", "2");
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 2);
+    assert!(
+        (walls[before + 1].end - glam::DVec2::new(2.5, 4.0)).length() < 1e-5,
+        "{:?}",
+        walls[before + 1]
+    );
+}
+
+#[test]
+fn showing_the_wall_being_drawn_draws_nothing() {
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    tap_model(&mut harness, [1.0, 2.0]);
+    // Aimed far out of the house, and close to the last point: only shown.
+    for at in [[400.0, 2.0], [1.001, 2.0]] {
+        let pos = harness.state().plan_to_screen(at).unwrap();
+        harness.hover_at(pos);
+        harness.run();
+    }
+    assert_eq!(ground_walls(&harness).len(), before);
+}
+
+#[test]
+fn the_chain_ends_with_escape_another_level_tool_or_an_undo() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    let starts_afresh = |harness: &mut Harness<'static, App>| {
+        let count = ground_walls(harness).len();
+        tap_model(harness, [2.0, 5.0]);
+        assert_eq!(
+            ground_walls(harness).len(),
+            count,
+            "a tap starts a chain, draws nothing"
+        );
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+    };
+    tap_model(&mut harness, [1.0, 2.0]);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    starts_afresh(&mut harness);
+    // Another tool, and back.
+    tap_model(&mut harness, [1.0, 2.0]);
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.get_by_label("Wall").click();
+    harness.run();
+    starts_afresh(&mut harness);
+    // An undo: the wall drawn goes, and its chain with it.
+    tap_model(&mut harness, [1.0, 2.0]);
+    tap_model(&mut harness, [3.0, 2.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    starts_afresh(&mut harness);
+    // Another level: a chain of the ground floor draws nothing on it once the first floor shows.
+    tap_model(&mut harness, [1.0, 2.0]);
+    show_level(&mut harness, "First floor");
+    harness.run();
+    tap_model(&mut harness, [3.0, 2.0]);
+    show_level(&mut harness, "Ground floor");
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), before);
+    let upper = harness.state().project().unwrap().storeys[1]
+        .level
+        .walls
+        .len();
+    assert_eq!(
+        upper,
+        h3d_core::sample::house().storeys[1].level.walls.len()
+    );
+}
+
+#[test]
+fn a_wall_drawn_takes_the_tool_s_values_and_steps() {
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    for (field, value) in [("Wall thickness (m)", "0.3"), ("Wall height (m)", "3")] {
+        harness.get_by_label(field).focus();
+        harness.run();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.get_by_label(field).type_text(value);
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+    }
+    let before = ground_walls(&harness).len();
+    // A tap 31° from the last point, 2.003 m away: on 30°, 2 m.
+    let from = glam::DVec2::new(1.0, 2.0);
+    let at = from + glam::DVec2::from_angle(31f64.to_radians()) * 2.003;
+    tap_model(&mut harness, from.into());
+    tap_model(&mut harness, at.into());
+    let walls = ground_walls(&harness);
+    let new = &walls[before];
+    assert_eq!(new.thickness, h3d_core::Length::metres(0.3));
+    assert_eq!(
+        (new.height_start, new.height_end),
+        (h3d_core::Length::metres(3.0), h3d_core::Length::metres(3.0))
+    );
+    let expected = from + glam::DVec2::from_angle(30f64.to_radians()) * 2.0;
+    assert!(
+        (new.end - expected).length() < 1e-6,
+        "{:?} {expected:?}",
+        new.end
+    );
+}
+
+#[test]
+fn a_chain_of_one_wall_does_not_close_over_itself() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    for at in [[1.0, 2.0], [3.0, 2.0], [1.0, 2.0]] {
+        tap_model(&mut harness, at);
+    }
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+    // Ended: the next tap starts a chain.
+    tap_model(&mut harness, [2.0, 5.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+}
+
+#[test]
+fn a_closed_chain_joins_its_last_wall_to_its_first() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    for at in [[1.0, 1.0], [3.0, 1.0], [3.0, 3.0], [1.0, 3.0], [1.0, 1.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 4);
+    assert_eq!(walls[before + 3].end, walls[before].start, "closed");
+    // Closed, the chain ended: a tap starts nothing joined to it.
+    tap_model(&mut harness, [2.0, 5.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 4);
+}
+
+#[test]
+fn drawing_a_wall_a_drag_aims_it_rather_than_pans() {
+    let mut harness = drawing_walls();
+    tap_model(&mut harness, [1.0, 2.0]);
+    let start = harness.state().plan_to_screen([1.0, 2.0]).unwrap();
+    drag_in_plan(&mut harness, [1.5, 2.5], [3.0, 2.0]);
+    assert_eq!(
+        harness.state().plan_to_screen([1.0, 2.0]).unwrap(),
+        start,
+        "the plan stays"
+    );
+    // Aimed: the side panel shows the wall the drag aims, 2 m east; a tap where the finger lifted draws it.
+    let shown = harness
+        .get_by_label("Length (m)")
+        .accesskit_node()
+        .value()
+        .unwrap_or_default();
+    assert!(shown.starts_with("2.0"), "{shown}");
+    tap_model(&mut harness, [3.0, 2.0]);
+    let walls = ground_walls(&harness);
+    assert!((walls.last().unwrap().end - glam::DVec2::new(3.0, 2.0)).length() < 0.01);
+}
+
+#[test]
+fn opening_a_file_shows_where_it_stands() {
+    let mut harness = harness_picking(Capabilities::default(), Some(fixture_lhzd()));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    // Each step shown before it runs: the file's name, what is being done, how long it has taken.
+    // Each step with what is there when it shows: the project, its 3D scene.
+    let mut seen: Vec<(String, bool, bool)> = Vec::new();
+    for _ in 0..12 {
+        harness.step();
+        if harness.query_by_label("Opening house.lhzd").is_none() {
+            continue;
+        }
+        // A label's text is its node's value.
+        let timed = harness.query_all_by_label_contains(" s").any(|node| {
+            node.accesskit_node()
+                .value()
+                .and_then(|text| text.strip_suffix(" s").map(|n| n.parse::<f64>().is_ok()))
+                .unwrap_or(false)
+        });
+        assert!(timed, "the time taken, in seconds");
+        let open = harness.state().project().is_some();
+        let built = harness.state().scene_built();
+        for doing in ["Importing from Live Home 3D…", "Building the 3D view…"] {
+            if harness.query_by_label(doing).is_some()
+                && seen.last().is_none_or(|(last, ..)| last != doing)
+            {
+                seen.push((doing.to_owned(), open, built));
+            }
+        }
+    }
+    let expected = [
+        ("Importing from Live Home 3D…".to_owned(), false, false),
+        ("Building the 3D view…".to_owned(), true, false),
+    ];
+    assert_eq!(
+        seen, expected,
+        "each step shown in its turn, before its work"
+    );
+    assert!(
+        harness.query_by_label("Opening house.lhzd").is_none(),
+        "gone once open"
+    );
+    assert!(harness.state().scene_built());
+}
+
+#[test]
+fn an_opening_that_asks_first_leaves_the_question_alone() {
+    let mut harness = harness_on(desktop(), Some(fixture_lhzd()), Disk::default());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    let mut asked = false;
+    for _ in 0..12 {
+        harness.step();
+        let asking = harness.query_by_label("Save the changes?").is_some();
+        let opening = harness.query_by_label("Opening house.lhzd").is_some();
+        assert!(!(asking && opening), "one dialog at a time");
+        assert!(
+            harness.query_by_label("Building the 3D view…").is_none(),
+            "nothing built before the answer"
+        );
+        asked |= asking;
+    }
+    assert!(asked);
+    // The sample still there, its scene too.
+    assert_eq!(harness.state().project().map(|p| p.storeys.len()), Some(2));
+    harness
+        .get_by_label("Open the other project without saving")
+        .click();
+    harness.run();
+    // The invented project has one storey, the sample two.
+    assert_eq!(
+        harness.state().project().map(|p| p.storeys.len()),
+        Some(1),
+        "the import open"
+    );
+    assert!(harness.state().scene_built());
+}
+
+#[test]
+fn an_opened_project_is_framed_in_3d() {
+    let mut harness = harness_picking(Capabilities::default(), Some(fixture_lhzd()));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Walk").click();
+    harness.run();
+    // The walk starts where the orbit looks: the house's middle, not the frame's origin.
+    let eye = harness.state().walking_eye().unwrap();
+    let project = harness.state().project().unwrap();
+    let points: Vec<glam::DVec2> = project
+        .levels()
+        .flat_map(|level| level.walls.iter())
+        .flat_map(|wall| [wall.start, wall.end])
+        .collect();
+    let low = points.iter().copied().reduce(glam::DVec2::min).unwrap();
+    let high = points.iter().copied().reduce(glam::DVec2::max).unwrap();
+    let middle = (low + high) / 2.0;
+    let eye = glam::DVec2::new(f64::from(eye[0]), f64::from(eye[1]));
+    assert!(
+        (eye - middle).abs().max_element() < 0.25 * (high - low).max_element(),
+        "{eye:?}, the house from {low:?} to {high:?}"
+    );
+}
+
+#[test]
+fn a_file_the_browser_cannot_read_ends_the_opening() {
+    let picked = PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: Vec::new(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    assert!(harness.query_by_label("Opening house.h3d").is_none());
+    harness.get_by_label_contains("house.h3d: cannot be read: NotReadableError");
+}
+
+/// A file dropped on the app, read at once.
+#[derive(Debug)]
+struct Dropped(&'static str, Vec<u8>);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        std::path::Path::new(self.0)
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Ok(self.1.clone())
+    }
+}
+
+#[test]
+fn of_files_dropped_together_the_last_project_opens_and_the_others_are_refused() {
+    let mut harness = harness(Capabilities::default());
+    let house = fixture_lhzd();
+    for dropped in [
+        Dropped("house.lhzd", house.bytes),
+        Dropped("notes.txt", b"hello".to_vec()),
+    ] {
+        harness
+            .input_mut()
+            .dropped_files
+            .push(std::sync::Arc::new(dropped));
+    }
+    harness.run();
+    assert_eq!(
+        harness.state().project().map(|p| p.storeys.len()),
+        Some(1),
+        "the import open"
+    );
+    harness.get_by_label_contains("notes.txt: not a project");
+}
+
+#[test]
+fn a_kept_project_chosen_while_changes_would_be_lost_asks_then_opens_shown() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    // Kept once, then not: its changes would be lost.
+    disk.store().fail(Some("QuotaExceededError"));
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("In this browser").click();
+    harness.run();
+    // The kept one, a button of the menu; the project's name is a heading.
+    harness
+        .get_all_by_label("Sample house")
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+        .unwrap()
+        .click();
+    let mut asked = false;
+    for _ in 0..12 {
+        harness.step();
+        let asking = harness.query_by_label("Save the changes?").is_some();
+        let opening = harness.query_by_label("Opening Sample house").is_some();
+        assert!(!(asking && opening), "one dialog at a time");
+        assert!(
+            harness.query_by_label("Building the 3D view…").is_none(),
+            "nothing built before the answer"
+        );
+        asked |= asking;
+    }
+    assert!(asked);
+    harness
+        .get_by_label("Open the other project without saving")
+        .click();
+    // The answer opens it, its 3D view built at a step shown.
+    let mut building = false;
+    for _ in 0..12 {
+        harness.step();
+        building |= harness.query_by_label("Building the 3D view…").is_some()
+            && !harness.state().scene_built();
+    }
+    assert!(building);
+    assert!(harness.state().scene_built());
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Hinges: end side");
+}
+
+/// The sample's window, on its east wall from 2.0 m to 3.2 m along it, its sill at 0.9 m, its head at 2.15 m.
+fn sample_window() -> h3d_core::Id {
+    h3d_core::sample::house().storeys[0].level.openings[1].id
+}
+
+/// The sample's ground floor's opening `id`.
+fn ground_opening(
+    harness: &Harness<'static, App>,
+    id: h3d_core::Id,
+) -> Option<h3d_core::model::Opening> {
+    let level = &harness.state().project()?.storeys[0].level;
+    level
+        .openings
+        .iter()
+        .find(|opening| opening.id == id)
+        .cloned()
+}
+
+/// Types `text` into the field `name` of the side panel, then Enter, each in its frame as a person types.
+fn type_into(harness: &mut Harness<'static, App>, name: &str, text: &str) {
+    harness.get_by_label(name).focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness.get_by_label(name).type_text(text);
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+}
+
+#[test]
+fn a_tap_on_a_wall_places_a_window() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Window").click();
+    harness.run();
+    let before = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    // On the north wall, which runs west from (9, 7): 5 m along it.
+    tap_model(&mut harness, [4.0, 7.05]);
+    let level = harness.state().project().unwrap().storeys[0].level.clone();
+    assert_eq!(level.openings.len(), before + 1);
+    let window = level.openings.last().unwrap();
+    assert_eq!(window.wall, level.walls[2].id);
+    assert_eq!(window.filling.kind, h3d_core::model::FillingKind::Window);
+    assert_eq!(window.filling.asset, None, "no mesh until the catalogue");
+    let extent = window.extent().unwrap();
+    assert!((extent.start.in_metres() - 4.4).abs() < 1e-4, "{extent:?}");
+    assert_eq!(harness.state().selected(), Some(window.id));
+    harness.get_by_label("Sill (m)");
+    // Off any wall: nothing placed.
+    tap_model(&mut harness, [4.0, 3.5]);
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .len(),
+        before + 1
+    );
+    // A door, on the partition.
+    harness.get_by_label("Door").click();
+    harness.run();
+    tap_model(&mut harness, [5.7, 5.0]);
+    let level = harness.state().project().unwrap().storeys[0].level.clone();
+    assert_eq!(
+        level.openings.last().unwrap().filling.kind,
+        h3d_core::model::FillingKind::Door
+    );
+    assert_eq!(level.openings.len(), before + 2);
+}
+
+#[test]
+fn typing_a_sill_raises_the_window() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    harness.state_mut().select(Some(sample_window()));
+    harness.run();
+    type_into(&mut harness, "Sill (m)", "1");
+    let extent = ground_opening(&harness, sample_window())
+        .unwrap()
+        .extent()
+        .unwrap();
+    assert!((extent.sill.in_metres() - 1.0).abs() < 1e-9, "{extent:?}");
+    assert!(
+        (extent.head.in_metres() - 2.25).abs() < 1e-9,
+        "its height kept: {extent:?}"
+    );
+    // A width keeps its middle; a height its sill.
+    type_into(&mut harness, "Width (m)", "1");
+    type_into(&mut harness, "Height (m)", "1.5");
+    let extent = ground_opening(&harness, sample_window())
+        .unwrap()
+        .extent()
+        .unwrap();
+    assert!((extent.start.in_metres() - 2.1).abs() < 1e-9, "{extent:?}");
+    assert!((extent.width.in_metres() - 1.0).abs() < 1e-9, "{extent:?}");
+    assert!((extent.head.in_metres() - 2.5).abs() < 1e-9, "{extent:?}");
+    // One undo per field: the height's, its head back where the sill left it.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    let extent = ground_opening(&harness, sample_window())
+        .unwrap()
+        .extent()
+        .unwrap();
+    assert!((extent.head.in_metres() - 2.25).abs() < 1e-9, "{extent:?}");
+    assert!((extent.width.in_metres() - 1.0).abs() < 1e-9, "{extent:?}");
+}
+
+#[test]
+fn a_duplicated_window_keeps_its_mesh_and_its_leaves() {
+    let mut bundle = h3d_core::sample::bundle();
+    let window = &mut bundle.project.storeys[0].level.openings[1];
+    window.filling.asset = Some(h3d_core::model::AssetRef::Library("door".to_owned()));
+    window.filling.leaves = 2;
+    let picked = PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.state_mut().select(Some(sample_window()));
+    harness.run();
+    harness.get_by_label("Duplicate").click();
+    harness.run();
+    let level = harness.state().project().unwrap().storeys[0].level.clone();
+    let copy = level.openings.last().unwrap();
+    let window = ground_opening(&harness, sample_window()).unwrap();
+    assert_ne!(copy.id, window.id);
+    assert_eq!(copy.filling, window.filling, "its mesh and its leaves");
+    // Beside it, 10 cm apart.
+    assert!((copy.extent().unwrap().start.in_metres() - 3.3).abs() < 1e-9);
+    assert_eq!(harness.state().selected(), Some(copy.id));
+}
+
+#[test]
+fn an_opening_dragged_snaps_to_its_neighbour() {
+    let mut harness = editing_the_sample();
+    // A second window on the east wall, from 4.5 m to 5.7 m along it.
+    harness.get_by_label("Window").click();
+    harness.run();
+    tap_model(&mut harness, [9.0, 5.1]);
+    let added = harness.state().selected().unwrap();
+    harness.get_by_label("Select").click();
+    harness.run();
+    // Dragged down to start 3.25 m along: within reach of the first window's last side, at 3.2 m.
+    drag_in_plan(&mut harness, [9.0, 5.1], [9.0, 3.85]);
+    let extent = ground_opening(&harness, added).unwrap().extent().unwrap();
+    assert!((extent.start.in_metres() - 3.2).abs() < 1e-9, "{extent:?}");
+}
+
+#[test]
+fn an_opening_tool_s_drag_pans_and_moves_no_wall() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Door").click();
+    harness.run();
+    let walls = ground_walls(&harness);
+    let before = harness.state().plan_to_screen([0.0, 3.5]).unwrap();
+    drag_in_plan(&mut harness, [0.0, 3.5], [0.6, 3.5]);
+    assert_eq!(ground_walls(&harness), walls);
+    let after = harness.state().plan_to_screen([0.0, 3.5]).unwrap();
+    assert!(
+        (after - before).length() > 10.0,
+        "panned: {before:?} {after:?}"
+    );
+}
+
+#[test]
+fn an_opening_placed_cuts_into_no_other_wall() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Window").click();
+    harness.run();
+    // At the north-east corner: on the east wall, up to the north wall's inner face (7 - 0.125).
+    tap_model(&mut harness, [8.99, 6.97]);
+    let window = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .last()
+        .unwrap()
+        .clone();
+    let extent = window.extent().unwrap();
+    assert!(
+        ((extent.start + extent.width).in_metres() - 6.875).abs() < 1e-9,
+        "{extent:?}"
+    );
+    // On the north wall, where the partition stands on it (3.25 to 3.35 m along it): beside it.
+    tap_model(&mut harness, [5.7, 7.0]);
+    let window = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .last()
+        .unwrap()
+        .clone();
+    let extent = window.extent().unwrap();
+    let (first, last) = (
+        extent.start.in_metres(),
+        (extent.start + extent.width).in_metres(),
+    );
+    assert!(last <= 3.25 + 1e-9 || first >= 3.35 - 1e-9, "{extent:?}");
+    // On the sample's window: refused, saying why.
+    let count = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    tap_model(&mut harness, [9.0, 2.6]);
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .len(),
+        count
+    );
+    harness.get_by_label_contains("overlap another opening");
+}
+
+#[test]
+fn hidden_walls_take_no_opening() {
+    let mut harness = editing_the_sample();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Walls").click();
+    harness.run();
+    harness.get_by_label("Door").click();
+    harness.run();
+    let count = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .len(),
+        count
+    );
+    harness.get_by_label_contains("tap on a wall");
+}
+
+#[test]
+fn command_d_duplicates_the_selected_window() {
+    let mut harness = editing_the_sample();
+    harness.state_mut().select(Some(sample_window()));
+    harness.run();
+    let count = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::D);
+    harness.run();
+    let level = harness.state().project().unwrap().storeys[0].level.clone();
+    assert_eq!(level.openings.len(), count + 1);
+    assert_eq!(
+        harness.state().selected(),
+        Some(level.openings.last().unwrap().id)
+    );
+}
+
+/// The sample's ground floor.
+fn ground_level(harness: &Harness<'static, App>) -> h3d_core::model::Level {
+    harness.state().project().unwrap().storeys[0].level.clone()
+}
+
+/// Whether `polygon` has a corner at `at`, within a nanometre.
+fn has_corner(polygon: &h3d_core::geometry::Polygon, at: [f64; 2]) -> bool {
+    polygon
+        .points()
+        .iter()
+        .any(|p| p.distance(glam::DVec2::from(at)) < 1e-9)
+}
+
+#[test]
+fn a_tap_inside_walls_makes_the_room_again_along_their_faces() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Room").click();
+    harness.run();
+    let living = ground_level(&harness).rooms[0].clone();
+    tap_model(&mut harness, [1.0, 1.0]);
+    let level = ground_level(&harness);
+    assert_eq!(level.rooms.len(), 2, "made again, not added");
+    let room = &level.rooms[0];
+    assert_eq!((room.id, &room.name), (living.id, &living.name));
+    // Down to the walls' inner faces, from the 0.2 m the sample drew.
+    assert!(
+        has_corner(&room.outline, [0.125, 0.125]) && has_corner(&room.outline, [5.65, 6.875]),
+        "{:?}",
+        room.outline
+    );
+    assert_eq!(harness.state().selected(), Some(living.id));
+    // In a wall, closing nothing: nothing, and why.
+    tap_model(&mut harness, [4.0, 0.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), 2);
+    harness.get_by_label_contains("tap inside walls");
+}
+
+#[test]
+fn a_room_drawn_corner_by_corner_closes_on_its_first() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    harness.get_by_label("Room").click();
+    harness.run();
+    harness.get_by_label("Draw corners").click();
+    harness.run();
+    // Two corners then the first: too few, nothing made.
+    for at in [[1.0, 1.0], [3.0, 1.0], [1.0, 1.0]] {
+        tap_model(&mut harness, at);
+    }
+    assert_eq!(ground_level(&harness).rooms.len(), 2);
+    assert!(
+        harness.query_by_label_contains("cross").is_none(),
+        "ended, not refused"
+    );
+    // Clockwise, as a hand may go: kept counter-clockwise.
+    for at in [[1.0, 1.0], [1.0, 3.0], [3.0, 3.0], [3.0, 1.0], [1.0, 1.0]] {
+        tap_model(&mut harness, at);
+    }
+    let level = ground_level(&harness);
+    assert_eq!(level.rooms.len(), 3);
+    let room = level.rooms.last().unwrap();
+    assert_eq!(room.outline.points().len(), 4);
+    assert!(
+        (room.outline.signed_area() - 4.0).abs() < 1e-6,
+        "counter-clockwise: {:?}",
+        room.outline
+    );
+    assert_eq!(harness.state().selected(), Some(room.id));
+}
+
+#[test]
+fn escape_ends_a_region_being_drawn() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Slab opening").click();
+    harness.run();
+    for at in [[2.0, 2.0], [3.0, 2.0], [3.0, 3.0]] {
+        tap_model(&mut harness, at);
+    }
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    // Ended: a tap on the first corner starts afresh, closing nothing.
+    tap_model(&mut harness, [2.0, 2.0]);
+    assert_eq!(ground_level(&harness).slab_openings, Vec::new());
+}
+
+#[test]
+fn a_slab_opening_is_drawn_corner_by_corner() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Slab opening").click();
+    harness.run();
+    for at in [[2.0, 2.0], [3.0, 2.0], [3.0, 3.0], [2.0, 3.0], [2.0, 2.0]] {
+        tap_model(&mut harness, at);
+    }
+    let level = ground_level(&harness);
+    assert_eq!(level.slab_openings.len(), 1);
+    assert!((level.slab_openings[0].outline.area() - 1.0).abs() < 1e-6);
+    // The slab opened by it, in 3D.
+    let slab = |project: &h3d_core::model::Project| -> f64 {
+        h3d_core::solid::project(project, &std::collections::BTreeMap::new())[1]
+            .parts
+            .iter()
+            .filter(|part| part.surface == h3d_core::solid::Surface::Slab)
+            .map(|part| part.mesh.volume())
+            .sum()
+    };
+    let opened = slab(&h3d_core::sample::house()) - slab(harness.state().project().unwrap());
+    assert!((opened - 0.2).abs() < 1e-4, "{opened}");
+}
+
+#[test]
+fn a_room_s_corner_snaps_to_a_wall_corner() {
+    let mut harness = editing_the_sample();
+    let living = ground_level(&harness).rooms[0].id;
+    harness.state_mut().select(Some(living));
+    harness.run();
+    // Its corner at (0.125, 0.2), dragged near the walls' inner corner.
+    drag_in_plan(&mut harness, [0.125, 0.2], [0.13, 0.13]);
+    let room = ground_level(&harness).rooms[0].clone();
+    assert!(
+        has_corner(&room.outline, [0.125, 0.125]),
+        "{:?}",
+        room.outline
+    );
+}
+
+#[test]
+fn the_floor_tool_fills_along_the_walls_and_moves_the_floor_s_corners() {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Floor").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 2.0]);
+    let outline = harness.state().project().unwrap().storeys[0]
+        .floor
+        .clone()
+        .unwrap()
+        .outline;
+    assert!(
+        has_corner(&outline, [-0.125, -0.125]) && has_corner(&outline, [9.125, 7.125]),
+        "{outline:?}"
+    );
+    // Its corner dragged out: the slab follows, one edit.
+    drag_in_plan(&mut harness, [9.125, 7.125], [9.6, 7.6]);
+    let outline = harness.state().project().unwrap().storeys[0]
+        .floor
+        .clone()
+        .unwrap()
+        .outline;
+    assert!(!has_corner(&outline, [9.125, 7.125]), "{outline:?}");
+    assert!(
+        outline
+            .points()
+            .iter()
+            .any(|p| p.distance(glam::DVec2::new(9.6, 7.6)) < 0.05),
+        "{outline:?}"
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    let outline = harness.state().project().unwrap().storeys[0]
+        .floor
+        .clone()
+        .unwrap()
+        .outline;
+    assert!(has_corner(&outline, [9.125, 7.125]));
+}
+
+/// The sample in the edit mode, the Room tool chosen and drawing corners.
+fn drawing_rooms() -> Harness<'static, App> {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    harness.get_by_label("Room").click();
+    harness.run();
+    harness.get_by_label("Draw corners").click();
+    harness.run();
+    harness
+}
+
+#[test]
+fn a_room_being_drawn_ends_with_another_tool_another_edit_or_its_last_corner() {
+    let mut harness = drawing_rooms();
+    let three = [[1.0, 1.0], [3.0, 1.0], [3.0, 3.0]];
+    let closes_nothing = |harness: &mut Harness<'static, App>| {
+        let rooms = ground_level(harness).rooms.len();
+        tap_model(harness, [1.0, 1.0]);
+        assert_eq!(
+            ground_level(harness).rooms.len(),
+            rooms,
+            "the outline had ended"
+        );
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+    };
+    // Another tool, and back.
+    for at in three {
+        tap_model(&mut harness, at);
+    }
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.get_by_label("Room").click();
+    harness.run();
+    closes_nothing(&mut harness);
+    // Another edit: the sample's door deleted from its panel.
+    for at in three {
+        tap_model(&mut harness, at);
+    }
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Delete").click();
+    harness.run();
+    closes_nothing(&mut harness);
+    // A tap on its last corner.
+    for at in three {
+        tap_model(&mut harness, at);
+    }
+    tap_model(&mut harness, [3.0, 3.0]);
+    closes_nothing(&mut harness);
+}
+
+#[test]
+fn backspace_takes_back_a_corner_and_deletes_nothing() {
+    let mut harness = drawing_rooms();
+    let living = ground_level(&harness).rooms[0].id;
+    harness.state_mut().select(Some(living));
+    harness.run();
+    for at in [[1.0, 1.0], [3.0, 1.0], [3.0, 3.0], [5.0, 5.0]] {
+        tap_model(&mut harness, at);
+    }
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    assert!(
+        ground_level(&harness)
+            .rooms
+            .iter()
+            .any(|room| room.id == living),
+        "still there"
+    );
+    for at in [[1.0, 3.0], [1.0, 1.0]] {
+        tap_model(&mut harness, at);
+    }
+    let room = ground_level(&harness).rooms.last().unwrap().clone();
+    assert_eq!(room.outline.points().len(), 4, "{:?}", room.outline);
+    assert!(!has_corner(&room.outline, [5.0, 5.0]));
+}
+
+#[test]
+fn an_outline_whose_sides_cross_is_refused_and_kept() {
+    let mut harness = drawing_rooms();
+    let rooms = ground_level(&harness).rooms.len();
+    // A bow tie.
+    for at in [[1.0, 1.0], [3.0, 3.0], [3.0, 1.0], [1.0, 3.0], [1.0, 1.0]] {
+        tap_model(&mut harness, at);
+    }
+    assert_eq!(ground_level(&harness).rooms.len(), rooms);
+    harness.get_by_label_contains("its sides cross");
+    // Kept: two corners taken back, two others, and it closes.
+    for _ in 0..2 {
+        harness.key_press(egui::Key::Backspace);
+        harness.run();
+    }
+    for at in [[1.0, 3.0], [1.0, 1.0]] {
+        tap_model(&mut harness, at);
+    }
+    let level = ground_level(&harness);
+    assert_eq!(level.rooms.len(), rooms + 1);
+    assert!(level.rooms.last().unwrap().outline.is_simple());
+}
+
+#[test]
+fn a_floor_s_corner_snaps_to_a_wall_s_outer_corner_and_keeps_the_selection() {
+    let mut harness = editing_the_sample();
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("Floor").click();
+    harness.run();
+    // The sample's slab from (0, 0) to (9, 7): its corner near the walls' outer corner, at 0.125 m out.
+    drag_in_plan(&mut harness, [9.0, 7.0], [9.12, 7.13]);
+    let outline = harness.state().project().unwrap().storeys[0]
+        .floor
+        .clone()
+        .unwrap()
+        .outline;
+    assert!(has_corner(&outline, [9.125, 7.125]), "{outline:?}");
+    assert_eq!(harness.state().selected(), Some(sample_door()));
+    // A tap on a corner, filling nothing: the corner stays where it was dragged.
+    tap_model(&mut harness, [9.125, 7.125]);
+    let again = harness.state().project().unwrap().storeys[0]
+        .floor
+        .clone()
+        .unwrap()
+        .outline;
+    assert_eq!(again, outline);
+}
+
+#[test]
+fn an_upper_floor_fills_over_the_walls_below_too() {
+    let mut harness = editing_the_sample();
+    show_level(&mut harness, "First floor");
+    harness.run();
+    // The first floor's east wall deleted: the ground floor's still bears the slab.
+    let east = harness.state().project().unwrap().storeys[1].level.walls[1].id;
+    harness.state_mut().select(Some(east));
+    harness.run();
+    harness.get_by_label("Delete").click();
+    harness.run();
+    harness.get_by_label("Floor").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 2.0]);
+    let outline = harness.state().project().unwrap().storeys[1]
+        .floor
+        .clone()
+        .unwrap()
+        .outline;
+    assert!(
+        has_corner(&outline, [-0.125, -0.125]) && has_corner(&outline, [9.125, 7.125]),
+        "{outline:?}"
+    );
+    // The site has none.
+    show_level(&mut harness, "Site");
+    harness.run();
+    tap_model(&mut harness, [2.0, 2.0]);
+    harness.get_by_label_contains("the site has no floor slab");
+}
+
+/// Opens the menu bar's menu `name`, to click one of its items next.
+fn open_menu(harness: &mut Harness<'_, App>, name: &str) {
+    // A menu open takes the click that would open another: closed first, as a tap outside it would.
+    if egui::Popup::is_any_open(&harness.ctx) {
+        egui::Popup::close_all(&harness.ctx);
+        harness.run();
+    }
+    harness.get_by_label(name).click();
+    harness.run();
+}
+
+/// Closes the menu open, as a tap outside it would.
+fn close_menus(harness: &mut Harness<'_, App>) {
+    egui::Popup::close_all(&harness.ctx);
+    harness.run();
+}
+
+/// Whether the File menu offers the import's report.
+fn has_report(harness: &mut Harness<'_, App>) -> bool {
+    open_menu(harness, "File");
+    let has = harness.query_by_label("Import report…").is_some();
+    close_menus(harness);
+    has
+}
+
+/// Shows the level `name`, from the menu bar's Level menu.
+fn show_level(harness: &mut Harness<'_, App>, name: &str) {
+    if egui::Popup::is_any_open(&harness.ctx) {
+        close_menus(harness);
+    }
+    harness.get_by_label_contains("Level: ").click();
+    harness.run();
+    harness.get_by_label(name).click();
+    harness.run();
+}
+
+#[test]
+fn the_menu_bar_holds_the_project_s_actions() {
+    let mut harness = harness(Capabilities::default());
+    // Not in the side panel any more.
+    assert!(harness.query_by_label("Open…").is_none());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…");
+    harness.get_by_label("Settings…");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    assert!(harness.state().project().is_some());
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls");
+    // The selection's edits: a window duplicated, a wall deleted with its openings.
+    harness.state_mut().select(Some(sample_window()));
+    harness.run();
+    let openings = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Duplicate the selection").click();
+    harness.run();
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .len(),
+        openings + 1
+    );
+    let south = ground_walls(&harness)[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Delete the selection").click();
+    harness.run();
+    assert!(ground_walls(&harness).iter().all(|wall| wall.id != south));
+    // Two layers in a row: the Layers submenu stays open.
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Rooms").click();
+    harness.run();
+    harness.get_by_label("Dimensions").click();
+    harness.run();
+    for layer in ["Rooms", "Dimensions"] {
+        assert_eq!(
+            harness.get_by_label(layer).accesskit_node().toggled(),
+            Some(Toggled::False)
+        );
+    }
+    open_menu(&mut harness, "View");
+    for item in [
+        "Reset views",
+        "Walk",
+        "Every storey in 3D",
+        "Layers",
+        "Elements…",
+        "Diagnostics…",
+    ] {
+        harness.get_by_label(item);
+    }
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    show_level(&mut harness, "First floor");
+    harness.get_by_label("Level: First floor");
+    assert_eq!(
+        harness.state().selected(),
+        None,
+        "a level's selection stays with it"
+    );
+    // Undo and Redo stay at hand, a tap away.
+    harness.get_by_label("Undo");
+    harness.get_by_label("Redo");
+}
+
+#[test]
+fn the_settings_open_in_a_window_and_are_kept() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Settings…").click();
+    harness.run();
+    harness.get_by_label("Live Home 3D's look").click();
+    harness.run();
+    harness.get_by_label("Close").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Live Home 3D's look").is_none(),
+        "closed"
+    );
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Settings…").click();
+    harness.run();
+    let chosen = harness
+        .get_by_label("Live Home 3D's look")
+        .accesskit_node()
+        .toggled();
+    assert_eq!(chosen, Some(Toggled::True));
+}
+
+#[test]
+fn a_tap_that_closes_a_menu_does_nothing_else() {
+    let mut harness = drawing_walls();
+    let walls = ground_walls(&harness).len();
+    open_menu(&mut harness, "View");
+    // The closing tap starts no chain; the next two, on one point, start one and end it.
+    for at in [[2.0, 2.0], [3.0, 2.0], [3.0, 2.0]] {
+        tap_model(&mut harness, at);
+    }
+    assert_eq!(ground_walls(&harness).len(), walls);
+    // Outside the edit mode, it selects nothing.
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    let centre = plan_centre(&harness);
+    tap(&mut harness, centre);
+    assert_eq!(harness.state().selected(), None);
+}
+
+#[test]
+fn the_keys_are_a_menu_s_or_the_settings_while_open() {
+    let mut harness = drawing_walls();
+    let walls = ground_walls(&harness).len();
+    tap_model(&mut harness, [1.0, 2.0]);
+    // Escape closing a menu leaves the chain under way.
+    open_menu(&mut harness, "View");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    tap_model(&mut harness, [3.0, 2.0]);
+    assert_eq!(ground_walls(&harness).len(), walls + 1);
+    // Backspace with the settings open deletes no selection.
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    let south = ground_walls(&harness)[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Settings…").click();
+    harness.run();
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    assert!(ground_walls(&harness).iter().any(|wall| wall.id == south));
+}
+
+/// The sample's ground floor's wall `index`.
+fn ground_wall(index: usize) -> h3d_core::Id {
+    h3d_core::sample::house().storeys[0].level.walls[index].id
+}
+
+/// Hides or shows the selected element from the selection panel.
+fn toggle_hidden(harness: &mut Harness<'_, App>, id: h3d_core::Id, button: &str) {
+    harness.state_mut().select(Some(id));
+    harness.run();
+    harness.get_by_label(button).click();
+    harness.run();
+}
+
+#[test]
+fn hiding_an_element_takes_it_out_of_the_3d_view() {
+    let mut harness = editing_the_sample();
+    let all = harness.state_mut().triangles_in_3d().unwrap();
+    toggle_hidden(&mut harness, ground_wall(0), "Hide");
+    let fewer = harness.state_mut().triangles_in_3d().unwrap();
+    assert!(fewer < all, "{fewer} of {all}");
+    // Saved with the project, an edit undone as any.
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .hidden
+            .contains(&ground_wall(0))
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(all));
+    toggle_hidden(&mut harness, ground_wall(0), "Hide");
+    toggle_hidden(&mut harness, ground_wall(0), "Show");
+    assert_eq!(harness.state_mut().triangles_in_3d(), Some(all));
+}
+
+#[test]
+fn a_hidden_element_is_greyed_or_gone_in_plan_as_set() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    toggle_hidden(&mut harness, ground_wall(2), "Hide");
+    harness.state_mut().select(None);
+    harness.run();
+    // Greyed, the default: still selectable in plan.
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_eq!(harness.state().selected(), Some(ground_wall(2)));
+    harness.state_mut().select(None);
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Settings…").click();
+    harness.run();
+    harness.get_by_label("Gone from the plan").click();
+    harness.run();
+    harness.get_by_label("Close").click();
+    harness.run();
+    // Gone: a tap there selects nothing of it; a hidden wall's door goes with it.
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_ne!(harness.state().selected(), Some(ground_wall(2)));
+    let door_drawn = |harness: &mut Harness<'static, App>| {
+        harness
+            .state_mut()
+            .plan()
+            .unwrap()
+            .items
+            .iter()
+            .any(|item| item.element == Some(sample_door()))
+    };
+    assert!(door_drawn(&mut harness));
+    toggle_hidden(&mut harness, ground_wall(0), "Hide");
+    assert!(!door_drawn(&mut harness));
+    // Nothing to place a door on there.
+    harness.get_by_label("Door").click();
+    harness.run();
+    let openings = harness.state().project().unwrap().storeys[0]
+        .level
+        .openings
+        .len();
+    tap_model(&mut harness, [7.0, 0.0]);
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .len(),
+        openings
+    );
+    harness.get_by_label_contains("this wall is hidden");
+    let drawn = harness
+        .state_mut()
+        .plan()
+        .unwrap()
+        .items
+        .iter()
+        .any(|item| item.element == Some(ground_wall(2)));
+    assert!(!drawn, "not drawn");
+}
+
+#[test]
+fn the_elements_list_sorts_by_category_or_by_the_mark() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let north = ground_wall(2).short();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    // A row's box hides its element.
+    let shown = format!("Shown: Wall {north}");
+    assert_eq!(
+        harness.get_by_label(&shown).accesskit_node().toggled(),
+        Some(Toggled::True)
+    );
+    harness.get_by_label(&shown).click();
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .hidden
+            .contains(&ground_wall(2))
+    );
+    assert_eq!(
+        harness.get_by_label(&shown).accesskit_node().toggled(),
+        Some(Toggled::False)
+    );
+    harness.get_by_label_contains(&format!("{north} (hidden)"));
+    // The south wall hidden: its door with it, its box not to tick.
+    harness
+        .get_by_label(&format!("Shown: Wall {}", ground_wall(0).short()))
+        .click();
+    harness.run();
+    let door = sample_door().short();
+    let door_box = format!("Shown: Door {door}");
+    let row = harness.get_by_label(&door_box);
+    assert!(row.accesskit_node().is_disabled());
+    assert_eq!(row.accesskit_node().toggled(), Some(Toggled::False));
+    harness.get_by_label_contains(&format!("{door} (hidden with its host)"));
+    harness
+        .get_by_label(&format!("Shown: Wall {}", ground_wall(0).short()))
+        .click();
+    harness.run();
+    // By category, walls first, in their order; hidden first, the north wall above the others.
+    let top = |harness: &Harness<'_, App>| {
+        harness
+            .query_all_by_label_contains("Shown: ")
+            .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+            .and_then(|node| node.accesskit_node().label())
+            .unwrap()
+    };
+    assert_eq!(
+        top(&harness),
+        format!("Shown: Wall {}", ground_wall(0).short())
+    );
+    harness.get_by_label("Hidden first").click();
+    harness.run();
+    assert_eq!(top(&harness), shown);
+    harness.get_by_label("By category").click();
+    harness.run();
+    assert_eq!(
+        top(&harness),
+        format!("Shown: Wall {}", ground_wall(0).short())
+    );
+    // A window hidden alone, its wall shown: their group first.
+    harness.get_by_label(&shown).click();
+    harness.run();
+    let window = format!("Shown: Window {}", sample_window().short());
+    harness.get_by_label(&window).click();
+    harness.run();
+    harness.get_by_label("Hidden first").click();
+    harness.run();
+    assert_eq!(
+        top(&harness),
+        format!("Shown: Wall {}", ground_wall(1).short())
+    );
+}
+
+/// The rows of the Elements window: each label with its rectangle, top first.
+fn element_rows(harness: &Harness<'_, App>) -> Vec<(String, egui::Rect)> {
+    let mut rows: Vec<(String, egui::Rect)> = harness
+        .query_all_by_label_contains(" ")
+        .filter(|node| node.accesskit_node().role() != egui::accesskit::Role::CheckBox)
+        .filter_map(|node| {
+            let label = node.accesskit_node().label()?;
+            let kind = ["Wall ", "Door ", "Window ", "Room ", "Dimension "];
+            kind.iter()
+                .any(|kind| label.starts_with(kind))
+                .then(|| (label, node.rect()))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    rows
+}
+
+#[test]
+fn the_elements_list_shows_openings_under_their_wall() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    let rows = element_rows(&harness);
+    let at = |short: String| {
+        rows.iter()
+            .position(|(label, _)| label.contains(&short))
+            .unwrap()
+    };
+    let (south, east, door) = (
+        at(ground_wall(0).short()),
+        at(ground_wall(1).short()),
+        at(sample_door().short()),
+    );
+    // The door right under the south wall, indented; the east wall after them.
+    assert_eq!(door, south + 1, "{rows:#?}");
+    assert!(
+        rows[door].1.left() > rows[south].1.left() + 4.0,
+        "{rows:#?}"
+    );
+    assert!(east > door);
+}
+
+/// The Elements window's list, as the window shows it: from under its order's choice, 360 points tall.
+fn list_area(harness: &Harness<'_, App>) -> (f32, f32) {
+    let top = harness.get_by_label("Hidden first").rect().bottom();
+    (top, top + 362.0)
+}
+
+/// Whether the row of the element `id` shows whole in the Elements window's list.
+fn row_in_view(harness: &Harness<'_, App>, id: h3d_core::Id) -> bool {
+    let (top, bottom) = list_area(harness);
+    element_rows(harness)
+        .into_iter()
+        .find(|(label, _)| label.contains(&id.short()))
+        .is_some_and(|(_, rect)| rect.top() >= top && rect.bottom() <= bottom)
+}
+
+/// The sample with `count` more walls on its ground floor, identified from `0xa11_0000`, as a file to open.
+fn many_walls(count: u128) -> PickedFile {
+    let mut bundle = h3d_core::sample::bundle();
+    let template = bundle.project.storeys[0].level.walls[0].clone();
+    for n in 0..count {
+        let mut wall = template.clone();
+        wall.id = h3d_core::Id::from_u128(0xa11_0000 + n);
+        #[expect(clippy::cast_precision_loss, reason = "a small count")]
+        let y = 10.0 + n as f64;
+        (wall.start, wall.end) = (glam::DVec2::new(0.0, y), glam::DVec2::new(3.0, y));
+        bundle.project.storeys[0].level.walls.push(wall);
+    }
+    PickedFile {
+        name: "many.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    }
+}
+
+#[test]
+fn the_selected_element_is_shown_in_the_list() {
+    // A ground floor of many walls: the last past the list's 200 rows.
+    let last = h3d_core::Id::from_u128(0xa11_0000 + 249);
+    let mut harness = harness_picking(Capabilities::default(), Some(many_walls(250)));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    // Selected first, then the window opened: scrolled to.
+    harness.state_mut().select(Some(last));
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    harness.run();
+    assert!(row_in_view(&harness, last));
+    // Rows left out, said before the selection's and after it.
+    assert_eq!(
+        harness
+            .query_all_by_label_contains("more: narrow the search")
+            .count(),
+        2
+    );
+    // Scrolled away by hand, then the window opened again: back to it.
+    let (top, _) = list_area(&harness);
+    let over = egui::pos2(harness.get_by_label("Find").rect().center().x, top + 100.0);
+    harness.hover_at(over);
+    harness.run();
+    harness.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 100_000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+    assert!(!row_in_view(&harness, last), "scrolled away");
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    harness.run();
+    assert!(row_in_view(&harness, last));
+    // Scrolled away again, the selection cleared, then chosen again: back to it.
+    harness.hover_at(over);
+    harness.run();
+    harness.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 100_000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+    harness.state_mut().select(None);
+    harness.run();
+    harness.state_mut().select(Some(last));
+    harness.run();
+    harness.run();
+    assert!(row_in_view(&harness, last));
+}
+
+#[test]
+fn the_list_finds_a_child_under_its_host_and_deletes_once_sure() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    // A door looked for: listed under its wall, the window not; the selection listed all the same.
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
+    harness.get_by_label("Find").focus();
+    harness.get_by_label("Find").type_text("Door");
+    harness.run();
+    let rows: Vec<String> = element_rows(&harness)
+        .into_iter()
+        .map(|(label, _)| label)
+        .collect();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert!(rows[0].contains(&ground_wall(0).short()) && rows[1].contains(&sample_door().short()));
+    assert!(rows[2].contains(&ground_wall(2).short()), "{rows:?}");
+    harness.get_by_label("Find").focus();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    // The bin asks first; another tap forgets it.
+    let north = ground_wall(2);
+    let bin = format!("Delete Wall {}", north.short());
+    harness.get_by_label(&bin).click();
+    harness.run();
+    assert!(ground_walls(&harness).iter().any(|wall| wall.id == north));
+    harness.get_by_label("Hidden first").click();
+    harness.run();
+    assert!(harness.query_by_label("Sure ?").is_none());
+    harness.get_by_label(&bin).click();
+    harness.run();
+    harness.get_by_label("Sure ?").click();
+    harness.run();
+    assert!(ground_walls(&harness).iter().all(|wall| wall.id != north));
+    // Undone as any deletion.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!(ground_walls(&harness).iter().any(|wall| wall.id == north));
+}
+
+#[test]
+fn a_row_clicked_in_the_list_stays_where_it_is() {
+    let mut harness = harness_picking(Capabilities::default(), Some(many_walls(60)));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    // The lowest row shown whole, clicked: selected where it is, the list not scrolled.
+    let (top, bottom) = list_area(&harness);
+    let (label, before) = element_rows(&harness)
+        .into_iter()
+        .filter(|(_, rect)| rect.top() >= top && rect.bottom() <= bottom)
+        .max_by(|a, b| a.1.top().total_cmp(&b.1.top()))
+        .unwrap();
+    harness.get_by_label(&label).click();
+    harness.run();
+    harness.run();
+    let after = element_rows(&harness)
+        .into_iter()
+        .find(|(other, _)| *other == label)
+        .unwrap()
+        .1;
+    assert!(
+        (after.top() - before.top()).abs() < 0.5,
+        "{before:?} then {after:?}"
+    );
+    assert!(harness.state().selected().is_some());
+}
+
+#[test]
+fn a_bin_tapped_twice_in_place_deletes_nothing() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    // Every row's bin at the same right edge.
+    let bins: Vec<egui::Rect> = harness
+        .query_all_by_label_contains("Delete ")
+        .map(|node| node.rect())
+        .collect();
+    assert!(
+        bins.len() > 5
+            && bins
+                .iter()
+                .all(|rect| (rect.right() - bins[0].right()).abs() < 0.5),
+        "{bins:?}"
+    );
+    let north = ground_wall(2);
+    let bin = format!("Delete Wall {}", north.short());
+    let centre = harness.get_by_label(&bin).rect().center();
+    // A second tap where the bin was: forgotten, not confirmed.
+    harness.get_by_label(&bin).click();
+    harness.run();
+    harness.get_by_label("Sure ?");
+    // Pressed on the window, egui repaints until released: one frame pressed, then released.
+    for pressed in [true, false] {
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(centre));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: centre,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+        harness.step();
+    }
+    harness.run();
+    assert!(ground_walls(&harness).iter().any(|wall| wall.id == north));
+    assert!(harness.query_by_label("Sure ?").is_none());
+    // Escape forgets it too.
+    harness.get_by_label(&bin).click();
+    harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("Sure ?").is_none());
+    // Its element deleted elsewhere, then back by an undo: no "Sure ?" with it.
+    harness.get_by_label(&bin).click();
+    harness.run();
+    harness.state_mut().select(Some(north));
+    harness.run();
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    assert!(ground_walls(&harness).iter().all(|wall| wall.id != north));
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert!(ground_walls(&harness).iter().any(|wall| wall.id == north));
+    assert!(harness.query_by_label("Sure ?").is_none());
+}
+
+#[test]
+fn a_roof_window_has_no_bin_in_the_list() {
+    let mut bundle = h3d_core::sample::bundle();
+    let roof = &mut bundle.project.storeys[1].level.roofs[0];
+    let window = h3d_core::model::RoofWindow {
+        id: h3d_core::Id::from_u128(0xf1_0001),
+        name: "Skylight".to_owned(),
+        outline: vec![
+            glam::DVec3::new(2.0, 1.0, 3.0),
+            glam::DVec3::new(3.0, 1.0, 3.0),
+            glam::DVec3::new(3.0, 2.0, 3.5),
+        ],
+        asset: None,
+    };
+    let (roof_id, window_id) = (roof.id, window.id);
+    roof.windows.push(window);
+    let picked = PickedFile {
+        name: "skylight.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    show_level(&mut harness, "First floor");
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    // Under its roof; the roof deletable, the window not alone.
+    let rows = element_rows_with(&harness, &["Roof ", "Roof window "]);
+    let at = |id: h3d_core::Id| {
+        rows.iter()
+            .position(|(label, _)| label.contains(&id.short()))
+            .unwrap()
+    };
+    assert_eq!(at(window_id), at(roof_id) + 1, "{rows:#?}");
+    harness.get_by_label_contains(&format!("Delete Roof {}", roof_id.short()));
+    assert!(
+        harness
+            .query_by_label(&format!("Delete Roof window {}", window_id.short()))
+            .is_none()
+    );
+}
+
+/// The rows of the Elements window whose label starts with one of `kinds`, top first.
+fn element_rows_with(harness: &Harness<'_, App>, kinds: &[&str]) -> Vec<(String, egui::Rect)> {
+    let mut rows: Vec<(String, egui::Rect)> = harness
+        .query_all_by_label_contains(" ")
+        .filter(|node| node.accesskit_node().role() != egui::accesskit::Role::CheckBox)
+        .filter_map(|node| {
+            let label = node.accesskit_node().label()?;
+            kinds
+                .iter()
+                .any(|kind| label.starts_with(kind))
+                .then(|| (label, node.rect()))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    rows
+}
+
+#[test]
+fn the_split_tool_cuts_a_wall_where_tapped() {
+    let mut harness = editing_the_sample();
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    let before = ground_walls(&harness).len();
+    // On the north wall, which runs west from (9, 7): cut 5 m along it, at x = 4, the tap 3 mm off taken to the
+    // centimetre.
+    tap_model(&mut harness, [4.003, 7.02]);
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    let north = walls.iter().find(|wall| wall.id == ground_wall(2)).unwrap();
+    assert!(
+        north.end.distance(glam::DVec2::new(4.0, 7.0)) < 1e-6,
+        "{north:?}"
+    );
+    let new = walls
+        .iter()
+        .find(|wall| wall.start.distance(glam::DVec2::new(4.0, 7.0)) < 1e-6)
+        .unwrap();
+    assert!(new.end.distance(glam::DVec2::new(0.0, 7.0)) < 1e-9);
+    // One undo puts it back whole.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), before);
+}
+
+#[test]
+fn a_room_is_cut_from_a_wall_s_end_to_the_opposite_wall() {
+    let mut harness = drawing_walls();
+    // A wall stopping short, from the west wall 2 m into the living room, then the room filled around it.
+    for at in [[0.0, 4.0], [2.0, 4.0], [2.0, 4.0]] {
+        tap_model(&mut harness, at);
+    }
+    harness.get_by_label("Room").click();
+    harness.run();
+    tap_model(&mut harness, [1.0, 1.0]);
+    let rooms = ground_level(&harness).rooms.len();
+    // From the wall's end to the partition, across: two rooms.
+    select_room(&mut harness, "Living room");
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [2.15, 4.0]);
+    assert_eq!(
+        ground_level(&harness).rooms.len(),
+        rooms,
+        "a cut begun, nothing cut yet"
+    );
+    tap_model(&mut harness, [5.6, 4.0]);
+    let level = ground_level(&harness);
+    assert_eq!(level.rooms.len(), rooms + 1);
+    assert!(chosen_tool(&harness, "Select"), "cut: back to Select");
+    let living = level
+        .rooms
+        .iter()
+        .find(|room| room.name == "Living room")
+        .unwrap();
+    let other = level
+        .rooms
+        .iter()
+        .find(|room| room.name.is_empty())
+        .unwrap();
+    // Split along y = 4: the living room keeps the larger part.
+    assert!(living.outline.area() > other.outline.area());
+    assert!(
+        other.outline.points().iter().all(|p| p.y >= 4.0 - 1e-6)
+            || other.outline.points().iter().all(|p| p.y <= 4.0 + 1e-6)
+    );
+}
+
+#[test]
+fn merge_with_joins_the_room_tapped() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let living = ground_level(&harness).rooms[0].clone();
+    // The living room cut in two, across.
+    harness.state_mut().select(Some(living.id));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.2, 4.0]);
+    tap_model(&mut harness, [5.6, 4.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), 3);
+    // Selected, Merge with…, then the other part tapped.
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(Some(living.id));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    harness.get_by_label_contains("tap a room touching");
+    let other = ground_level(&harness)
+        .rooms
+        .iter()
+        .find(|r| r.name.is_empty())
+        .unwrap()
+        .outline
+        .clone();
+    let inside = other
+        .points()
+        .iter()
+        .fold(glam::DVec2::ZERO, |sum, p| sum + *p)
+        / 4.0;
+    tap_model(&mut harness, inside.into());
+    let level = ground_level(&harness);
+    assert_eq!(level.rooms.len(), 2);
+    let merged = level
+        .rooms
+        .iter()
+        .find(|room| room.id == living.id)
+        .unwrap();
+    assert!(chosen_tool(&harness, "Select"), "merged: back to Select");
+    assert!(
+        (merged.outline.area() - living.outline.area()).abs() < 1e-6,
+        "{:?}",
+        merged.outline
+    );
+    // Asked, then Escape: the next tap selects, merges nothing.
+    harness.state_mut().select(Some(living.id));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    tap_model(&mut harness, [7.0, 3.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), 2);
+    assert_ne!(harness.state().selected(), Some(living.id));
+    // The living room cut from its south edge at x = 2 to its west edge at y = 4 (clear of the tools over the plan):
+    // its south-western corner, the rest of the living room between, too far from the kitchen, refused, saying why.
+    harness.state_mut().select(Some(living.id));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 0.2]);
+    tap_model(&mut harness, [0.125, 4.0]);
+    let west = ground_level(&harness)
+        .rooms
+        .iter()
+        .find(|r| r.name.is_empty())
+        .unwrap()
+        .id;
+    harness.state_mut().select(Some(west));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [7.0, 3.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), 3);
+    harness.get_by_label_contains("face each other across a wall at most");
+    // The kitchen, across the partition from the living room: merged, the floor under the partition.
+    harness.state_mut().select(Some(living.id));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [7.0, 3.0]);
+    let level = ground_level(&harness);
+    assert_eq!(level.rooms.len(), 2);
+    assert!(level.rooms.iter().any(|r| r.id == living.id));
+    assert!(level.rooms.iter().all(|r| r.name != "Kitchen"));
+}
+
+#[test]
+fn a_tap_near_a_room_s_edge_begins_its_cut_and_a_hidden_wall_is_not_cut() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let living = ground_level(&harness).rooms[0].id;
+    harness.state_mut().select(Some(living));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    let (walls, rooms) = (
+        ground_walls(&harness).len(),
+        ground_level(&harness).rooms.len(),
+    );
+    // A centimetre into the west wall, by the living room's edge (x = 0.125): the room's cut begins.
+    tap_model(&mut harness, [0.115, 3.0]);
+    assert_eq!(ground_walls(&harness).len(), walls, "no wall cut");
+    tap_model(&mut harness, [5.6, 3.0]);
+    assert_eq!(ground_level(&harness).rooms.len(), rooms + 1);
+    // Hidden, the north wall selected is not to be cut: Split stays greyed.
+    toggle_hidden(&mut harness, ground_wall(2), "Hide");
+    assert!(harness.get_by_label("Split").accesskit_node().is_disabled());
+    assert_eq!(ground_walls(&harness).len(), walls);
+}
+
+#[test]
+fn a_merge_asked_for_goes_with_its_selection() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let living = ground_level(&harness).rooms[0].id;
+    harness.state_mut().select(Some(living));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.2, 4.0]);
+    tap_model(&mut harness, [5.6, 4.0]);
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(Some(living));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    // Another element selected: the merge forgotten; a tap on the other part selects it.
+    harness.state_mut().select(Some(ground_wall(0)));
+    harness.run();
+    tap_model(&mut harness, [3.0, 5.5]);
+    assert_eq!(ground_level(&harness).rooms.len(), 3);
+}
+
+#[test]
+fn hidden_rooms_are_neither_cut_nor_merged() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let living = ground_level(&harness).rooms[0].id;
+    // The living room cut in two, then its new part hidden: Merge with… finds no room there.
+    harness.state_mut().select(Some(living));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.2, 4.0]);
+    tap_model(&mut harness, [5.6, 4.0]);
+    let part = ground_level(&harness)
+        .rooms
+        .iter()
+        .find(|r| r.name.is_empty())
+        .unwrap()
+        .id;
+    harness.get_by_label("Select").click();
+    harness.run();
+    toggle_hidden(&mut harness, part, "Hide");
+    harness.state_mut().select(Some(living));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [3.0, 5.5]);
+    assert_eq!(ground_level(&harness).rooms.len(), 3);
+    harness.get_by_label_contains("no other room there");
+    // Hidden, the living room takes no cut: Split stays greyed.
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    toggle_hidden(&mut harness, living, "Hide");
+    assert!(harness.get_by_label("Split").accesskit_node().is_disabled());
+    assert!(
+        harness
+            .get_by_label("Merge with…")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn a_tap_on_the_selected_wall_s_far_half_cuts_it() {
+    // A low window, the plan small, the house clear of the tools floating over its top-left corner.
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1400.0, 600.0));
+    harness.run();
+    harness.state_mut().select(Some(ground_wall(3)));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    let walls = ground_walls(&harness).len();
+    // On the west wall's outer half (its axis at x = 0, the living room's edge at 0.125 the other side).
+    tap_model(&mut harness, [-0.08, 3.0]);
+    assert_eq!(ground_walls(&harness).len(), walls + 1, "the wall cut");
+}
+
+/// Selects the ground floor's room named `name`.
+fn select_room(harness: &mut Harness<'static, App>, name: &str) {
+    let id = ground_level(harness)
+        .rooms
+        .iter()
+        .find(|room| room.name == name)
+        .unwrap()
+        .id;
+    harness.state_mut().select(Some(id));
+    harness.run();
+}
+
+/// Whether the tool named `label` is the one chosen.
+fn chosen_tool(harness: &Harness<'_, App>, label: &str) -> bool {
+    harness.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True)
+}
+
+#[test]
+fn the_edit_mode_unfolds_its_tools_in_two_groups() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    // Folded, the edit mode's header is no tool among others, and shows none.
+    let header = harness.get_by_label("Edit mode");
+    assert_eq!(
+        header.accesskit_node().role(),
+        egui::accesskit::Role::DisclosureTriangle
+    );
+    assert_eq!(header.accesskit_node().data().is_expanded(), Some(false));
+    for tool in ["Select", "Split", "Merge with…", "Add", "Wall", "Floor"] {
+        assert!(harness.query_by_label(tool).is_none(), "{tool}");
+    }
+    // Unfolded, sideways, floating over the plan, which does not move, in two rows beside the header: Select, Split
+    // and Merge with…; then Add's tools.
+    harness.set_size(egui::vec2(1600.0, 800.0));
+    harness.run();
+    let corner = harness.state().plan_to_screen([0.0, 0.0]).unwrap();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_label("Edit mode")
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(true)
+    );
+    assert_eq!(harness.state().plan_to_screen([0.0, 0.0]).unwrap(), corner);
+    let rect = |label: &str| harness.get_by_label(label).rect();
+    let row = |labels: &[&str]| {
+        for pair in labels.windows(2) {
+            assert!(rect(pair[1]).left() > rect(pair[0]).right(), "{pair:?}");
+            assert!(
+                (rect(pair[1]).top() - rect(pair[0]).top()).abs() < 1.0,
+                "{pair:?}"
+            );
+        }
+    };
+    row(&["Edit mode", "Select", "Split", "Merge with…"]);
+    row(&[
+        "Add",
+        "Wall",
+        "Door",
+        "Window",
+        "Opening",
+        "Room",
+        "Slab opening",
+        "Floor",
+    ]);
+    assert!(rect("Add").top() >= rect("Select").bottom() - 0.5);
+    assert!((rect("Add").left() - rect("Select").left()).abs() < 1.0);
+    // Two rows high: nothing under the header but the second row.
+    assert!(rect("Floor").bottom() - rect("Edit mode").top() < 3.0 * rect("Select").height());
+    assert!(chosen_tool(&harness, "Select"));
+    // Fitted, the house clear of the panel.
+    let north = harness.state().plan_to_screen([5.0, 7.0]).unwrap();
+    assert!(north.y > rect("Floor").bottom(), "{north:?}");
+    // Two taps between its tools with the Wall tool draw nothing: the panel takes them.
+    let between = |a: &str, b: &str| {
+        egui::pos2(
+            f32::midpoint(rect(a).right(), rect(b).left()),
+            rect(a).center().y,
+        )
+    };
+    let (first, second) = (between("Split", "Merge with…"), between("Wall", "Door"));
+    harness.get_by_label("Wall").click();
+    harness.run();
+    let walls = ground_walls(&harness).len();
+    tap(&mut harness, first);
+    tap(&mut harness, second);
+    assert_eq!(ground_walls(&harness).len(), walls);
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.set_size(egui::vec2(1280.0, 800.0));
+    harness.run();
+    let walls = ground_walls(&harness).len();
+    // Folded again, the edit mode is off: a tap selects.
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    assert!(harness.query_by_label("Wall").is_none());
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_eq!(ground_walls(&harness).len(), walls);
+    assert_eq!(harness.state().selected(), Some(ground_wall(2)));
+}
+
+#[test]
+fn split_and_merge_wait_for_a_wall_or_a_room_selected() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let greyed = |harness: &Harness<'_, App>, label: &str| {
+        harness.get_by_label(label).accesskit_node().is_disabled()
+    };
+    // Nothing selected, a door selected: both greyed.
+    assert!(greyed(&harness, "Split") && greyed(&harness, "Merge with…"));
+    let door = ground_level(&harness).openings[0].id;
+    harness.state_mut().select(Some(door));
+    harness.run();
+    assert!(greyed(&harness, "Split") && greyed(&harness, "Merge with…"));
+    // A room: both.
+    select_room(&mut harness, "Living room");
+    assert!(!greyed(&harness, "Split") && !greyed(&harness, "Merge with…"));
+    // A wall: both; Split then cuts that wall and no other.
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
+    assert!(!greyed(&harness, "Split") && !greyed(&harness, "Merge with…"));
+    harness.get_by_label("Split").click();
+    harness.run();
+    let walls = ground_walls(&harness).len();
+    tap_model(&mut harness, [0.0, 3.0]);
+    assert_eq!(
+        ground_walls(&harness).len(),
+        walls,
+        "the west wall, not selected"
+    );
+    harness.get_by_label_contains("not on the selected wall");
+    assert!(chosen_tool(&harness, "Split"));
+    tap_model(&mut harness, [4.0, 7.0]);
+    assert_eq!(ground_walls(&harness).len(), walls + 1);
+    // Done, back to Select, the wall still selected.
+    assert!(chosen_tool(&harness, "Select"));
+    assert_eq!(harness.state().selected(), Some(ground_wall(2)));
+    // Chosen, then the selection no longer a wall nor a room: back to Select.
+    harness.get_by_label("Split").click();
+    harness.run();
+    harness.state_mut().select(Some(door));
+    harness.run();
+    assert!(chosen_tool(&harness, "Select"));
+    // Chosen, then Escape: back to Select.
+    select_room(&mut harness, "Living room");
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Merge with…"));
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(chosen_tool(&harness, "Select"));
+}
+
+#[test]
+fn the_status_bar_says_what_the_tool_does() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label_contains("Open a project");
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label_contains("Edit mode to change it");
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness.get_by_label_contains("select a wall or a room to Split it");
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
+    harness.get_by_label_contains("Split and Merge with… act on the wall selected");
+    harness.get_by_label("Split").click();
+    harness.run();
+    harness.get_by_label_contains("Split: tap the selected wall where to cut it");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    // A room selected: what Split and Merge with… would do with it.
+    select_room(&mut harness, "Living room");
+    harness.get_by_label_contains("Split and Merge with… act on the room");
+    harness.get_by_label("Split").click();
+    harness.run();
+    harness.get_by_label_contains("Split: tap the room's edge where the cut begins");
+    tap_model(&mut harness, [0.2, 4.0]);
+    harness.get_by_label_contains("inside the room to bend the cut");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    harness.get_by_label_contains("Merge with…: tap a room touching");
+    // The Wall tool, before and during a chain; nothing selected, the selection's title no tool's name.
+    harness.state_mut().select(None);
+    harness.run();
+    harness.get_by_label("Wall").click();
+    harness.run();
+    harness.get_by_label_contains("Wall: tap where the wall starts");
+    tap_model(&mut harness, [1.0, 2.0]);
+    harness.get_by_label_contains("Wall: tap where it ends");
+    harness.get_by_label("Door").click();
+    harness.run();
+    harness.get_by_label_contains("Door: tap a wall to place a door there");
+    harness.get_by_label("Room").click();
+    harness.run();
+    harness.get_by_label_contains("Room: tap in a space walls enclose");
+    harness.get_by_label("Slab opening").click();
+    harness.run();
+    harness.get_by_label_contains("Slab opening: tap its corners");
+    tap_model(&mut harness, [1.0, 1.0]);
+    harness.get_by_label_contains("Slab opening: tap the next corner");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    for (tool, says) in [
+        ("Window", "Window: tap a wall to place a window there"),
+        ("Opening", "Opening: tap a wall to place an opening there"),
+        (
+            "Floor",
+            "Floor: tap inside the walls to fill the storey's floor",
+        ),
+    ] {
+        harness.get_by_label(tool).click();
+        harness.run();
+        harness.get_by_label_contains(says);
+    }
+}
+
+#[test]
+fn a_cut_under_way_goes_with_its_room_and_escape_ends_it_first() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let rooms = ground_level(&harness).rooms.len();
+    select_room(&mut harness, "Living room");
+    harness.get_by_label("Split").click();
+    harness.run();
+    // Escape during a cut ends the cut, Split kept; a second, back to Select.
+    tap_model(&mut harness, [0.2, 4.0]);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(chosen_tool(&harness, "Split"));
+    tap_model(&mut harness, [5.6, 4.0]);
+    assert_eq!(
+        ground_level(&harness).rooms.len(),
+        rooms,
+        "a new cut begun, none ended"
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(chosen_tool(&harness, "Select"));
+    // Another room selected while a cut is drawn: the cut ends, and the next tap on the first room's edge begins one.
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.2, 4.0]);
+    select_room(&mut harness, "Kitchen");
+    select_room(&mut harness, "Living room");
+    tap_model(&mut harness, [5.6, 4.0]);
+    assert_eq!(
+        ground_level(&harness).rooms.len(),
+        rooms,
+        "the cut ended with its selection"
+    );
+}
+
+#[test]
+fn split_stays_greyed_for_a_wall_the_plan_does_not_show() {
+    let mut harness = editing_the_sample();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Walls").click();
+    harness.run();
+    close_menus(&mut harness);
+    // Selected as the 3D view selects, the Walls layer off in the plan.
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
+    assert!(harness.get_by_label("Split").accesskit_node().is_disabled());
+}
+
+#[test]
+fn a_narrow_plan_keeps_the_tools_over_it() {
+    // The views stacked, the plan 180 points wide: every tool within the plan, its name
+    // on one line, Add's tools on two lines.
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(420.0, 900.0));
+    harness.run();
+    let [_, plan] = harness.state().view_rects();
+    let plan = plan.unwrap();
+    let rect = |label: &str| harness.get_by_label(label).rect();
+    let line = rect("Select").height();
+    for tool in [
+        "Select",
+        "Split",
+        "Merge with…",
+        "Add",
+        "Wall",
+        "Door",
+        "Window",
+        "Opening",
+        "Room",
+        "Slab opening",
+        "Floor",
+    ] {
+        assert!(
+            plan.contains_rect(rect(tool)),
+            "{tool}: {:?} in {plan:?}",
+            rect(tool)
+        );
+        assert!(
+            rect(tool).height() <= line + 0.5,
+            "{tool}: {:?}",
+            rect(tool)
+        );
+    }
+    assert!(rect("Room").top() >= rect("Wall").bottom() - 0.5);
+    assert!(
+        rect("Room").left() >= rect("Wall").left() - 0.5,
+        "{:?} {:?} {:?}",
+        rect("Add"),
+        rect("Wall"),
+        rect("Room")
+    );
+    // The house clear of the panel, the plan its whole width.
+    let (west, east) = (
+        harness.state().plan_to_screen([0.0, 7.0]).unwrap(),
+        harness.state().plan_to_screen([9.0, 7.0]).unwrap(),
+    );
+    assert!(east.x - west.x > 100.0, "{west:?} {east:?}");
+    assert!(west.y > rect("Floor").bottom(), "{west:?}");
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    assert!(harness.query_by_label("Wall").is_none(), "folded");
+}
+
+/// Whether the widget labelled `label` lies in the status bar, along the window's bottom.
+fn in_the_status_bar(harness: &Harness<'_, App>, label: &str) -> bool {
+    let bottom = harness.ctx.content_rect().bottom();
+    harness.get_by_label_contains(label).rect().top() > bottom - 30.0
+}
+
+#[test]
+fn the_status_bar_carries_the_news() {
+    // A report: the cleanup's, before what the tool does, until the next edit.
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[0].level.walls[0].end.x += 0.01;
+    let file = PickedFile {
+        name: "jittered.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    assert!(in_the_status_bar(&harness, "Cleaned up: 1 wall end joined"));
+    assert!(in_the_status_bar(&harness, "Edit mode to change it"));
+    let news = harness.get_by_label_contains("Cleaned up").rect();
+    let hint = harness
+        .get_by_label_contains("Edit mode to change it")
+        .rect();
+    assert!(news.right() <= hint.left(), "{news:?} {hint:?}");
+    // Narrow, the news is cut short; tapped, it shows whole in a window of its own.
+    harness.set_size(egui::vec2(480.0, 800.0));
+    harness.run();
+    let news = harness.get_by_label_contains("Cleaned up").rect();
+    assert!(news.right() < 480.0 * 0.6 + 16.0, "{news:?}");
+    harness.get_by_label_contains("Cleaned up").click();
+    harness.run();
+    harness.get_by_label("Message");
+    assert_eq!(harness.query_all_by_label_contains("Cleaned up").count(), 2);
+    harness.set_size(egui::vec2(1280.0, 800.0));
+    harness.run();
+    // Gone with the next edit, its window too.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Cleaned up").is_none());
+    assert!(harness.query_by_label("Message").is_none());
+    harness.get_by_label("Redo").click();
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    assert!(in_the_status_bar(&harness, "The walls are clean already"));
+    // A refusal: why, there too; choosing another tool forgets it.
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness.state_mut().select(Some(ground_wall(2)));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [0.0, 3.0]);
+    assert!(in_the_status_bar(&harness, "not on the selected wall"));
+    harness.get_by_label("Door").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("not on the selected wall")
+            .is_none()
+    );
+    // Another project opened: the news of this one goes.
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    harness.get_by_label("The walls are clean already");
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label_contains("without saving").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("The walls are clean already")
+            .is_none()
+    );
+}
+
+/// Whether the view button labelled `label`, on the menu bar, is the one chosen.
+fn views_chosen(harness: &Harness<'_, App>, label: &str) -> bool {
+    harness.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True)
+}
+
+#[test]
+fn the_views_are_chosen_from_the_menu_bar() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    let [three_d, plan] = harness.state().view_rects();
+    let (three_d, plan) = (three_d.unwrap(), plan.unwrap());
+    assert!(views_chosen(&harness, "3D and plan"));
+    // The plan alone: the whole width the 3D view had too.
+    harness.get_by_label("Plan view").click();
+    harness.run();
+    assert!(views_chosen(&harness, "Plan view") && !views_chosen(&harness, "3D and plan"));
+    let [none, whole] = harness.state().view_rects();
+    assert!(none.is_none());
+    let whole = whole.unwrap();
+    assert!(
+        (whole.width() - (three_d.width() + plan.width())).abs() < 2.0,
+        "{whole:?}"
+    );
+    harness.get_by_label("Edit mode");
+    // The 3D view alone: no plan, nor its edit mode's panel.
+    harness.get_by_label("3D view").click();
+    harness.run();
+    let [alone, none] = harness.state().view_rects();
+    assert!(none.is_none() && harness.state().plan_to_screen([0.0, 0.0]).is_none());
+    assert!((alone.unwrap().width() - whole.width()).abs() < 1.0);
+    assert!(harness.query_by_label("Edit mode").is_none());
+    // Both again, as they were.
+    harness.get_by_label("3D and plan").click();
+    harness.run();
+    assert_eq!(harness.state().view_rects(), [Some(three_d), Some(plan)]);
+}
+
+#[test]
+fn the_divider_between_the_views_moves_and_stops_short() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    let drag = |harness: &mut Harness<'static, App>, by: f32| {
+        let [three_d, _] = harness.state().view_rects();
+        let start = three_d.unwrap().right_center();
+        harness.hover_at(start);
+        harness.run();
+        harness.drag_at(start);
+        harness.run();
+        for step in [0.25, 0.5, 0.75, 1.0] {
+            harness.hover_at(start + egui::vec2(by * step, 0.0));
+            harness.run();
+        }
+        harness.drop_at(start + egui::vec2(by, 0.0));
+        harness.run();
+    };
+    let [three_d, plan] = harness.state().view_rects().map(Option::unwrap);
+    drag(&mut harness, 200.0);
+    let [wider, narrower] = harness.state().view_rects().map(Option::unwrap);
+    assert!(
+        (wider.width() - (three_d.width() + 200.0)).abs() < 2.0,
+        "{wider:?}"
+    );
+    assert!(
+        (narrower.width() - (plan.width() - 200.0)).abs() < 2.0,
+        "{narrower:?}"
+    );
+    // Far past the plan: the plan keeps 15 % of the room at least.
+    drag(&mut harness, 2000.0);
+    let [_, least] = harness.state().view_rects().map(Option::unwrap);
+    let room = three_d.width() + plan.width();
+    assert!(
+        least.width() >= room * 0.15 - 1.0 && least.width() < room * 0.2,
+        "{least:?}"
+    );
+}
+
+#[test]
+fn hiding_the_plan_ends_its_gesture() {
+    // A chain of walls under way, then the plan hidden: the keys are no longer the chain's, Delete deletes.
+    let mut harness = drawing_walls();
+    let walls = ground_walls(&harness).len();
+    tap_model(&mut harness, [1.0, 2.0]);
+    harness.get_by_label("3D view").click();
+    harness.run();
+    harness.state_mut().select(Some(ground_wall(1)));
+    harness.run();
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), walls - 1);
+    // With the 3D view alone, the status bar speaks of it.
+    harness.get_by_label_contains("3D view: drag to turn");
+}
+
+#[test]
+fn the_plan_keeps_room_for_its_tools_and_the_divider_stacks() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.set_size(egui::vec2(1000.0, 700.0));
+    harness.run();
+    let drag = |harness: &mut Harness<'static, App>, by: egui::Vec2| {
+        let [three_d, plan] = harness.state().view_rects().map(Option::unwrap);
+        let start = if plan.left() > three_d.right() - 1.0 {
+            three_d.right_center()
+        } else {
+            three_d.center_bottom()
+        };
+        harness.hover_at(start);
+        harness.run();
+        harness.drag_at(start);
+        harness.run();
+        for step in [0.25, 0.5, 0.75, 1.0] {
+            harness.hover_at(start + by * step);
+            harness.run();
+        }
+        harness.drop_at(start + by);
+        harness.run();
+    };
+    // Far right: the plan keeps 200 points, room for the edit mode's tools.
+    drag(&mut harness, egui::vec2(2000.0, 0.0));
+    let [_, plan] = harness.state().view_rects().map(Option::unwrap);
+    assert!(plan.width() >= 200.0 - 1.0, "{plan:?}");
+    // A tap on the divider moves nothing.
+    let [three_d, _] = harness.state().view_rects().map(Option::unwrap);
+    tap(&mut harness, three_d.right_center() + egui::vec2(3.0, 0.0));
+    assert_eq!(harness.state().view_rects()[0], Some(three_d));
+    // Stacked, the divider moves up and down, and the plan, short under its tools' band, still shows the house.
+    harness.set_size(egui::vec2(800.0, 900.0));
+    harness.run();
+    drag(&mut harness, egui::vec2(0.0, -2000.0));
+    let [above, _] = harness.state().view_rects().map(Option::unwrap);
+    assert!(
+        above.height() >= 200.0 - 1.0 && above.height() < 260.0,
+        "{above:?}"
+    );
+    drag(&mut harness, egui::vec2(0.0, 2000.0));
+    let [lower, plan] = harness.state().view_rects().map(Option::unwrap);
+    assert!(
+        lower.height() > above.height() + 100.0,
+        "{above:?} {lower:?}"
+    );
+    assert!(plan.height() >= 200.0 - 1.0, "{plan:?}");
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Reset views").click();
+    harness.run();
+    for corner in [[0.0, 0.0], [9.0, 7.0]] {
+        let at = harness.state().plan_to_screen(corner).unwrap();
+        assert!(plan.contains(at), "{corner:?} at {at:?} in {plan:?}");
+    }
+}
+
+/// The table added to the sample's ground floor for the furniture's tests: 1.6 by 0.9 m, its middle at (3, 3), 0.4 m
+/// above the floor, turned by nothing, drawn by a mesh of the library.
+fn table() -> h3d_core::model::Object {
+    h3d_core::model::Object {
+        id: h3d_core::Id::from_u128(0xf0_0001),
+        name: "Table".to_owned(),
+        asset: Some(h3d_core::model::AssetRef::Library("door".to_owned())),
+        position: glam::DVec3::new(3.0, 3.0, 0.4),
+        rotation: h3d_core::units::Angle::ZERO,
+        size: glam::DVec3::new(1.6, 0.9, 0.75),
+    }
+}
+
+/// The sample with [`table`] on its ground floor, open, in the edit mode.
+fn furnished() -> Harness<'static, App> {
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[0].level.objects.push(table());
+    let picked = PickedFile {
+        name: "furnished.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness
+}
+
+/// The ground floor's object `id`.
+fn ground_object(harness: &Harness<'static, App>, id: h3d_core::Id) -> h3d_core::model::Object {
+    ground_level(harness)
+        .objects
+        .into_iter()
+        .find(|object| object.id == id)
+        .unwrap()
+}
+
+#[test]
+fn an_object_dragged_keeps_its_height() {
+    let mut harness = furnished();
+    drag_in_plan(&mut harness, [3.0, 3.0], [4.0, 3.5]);
+    let moved = ground_object(&harness, table().id);
+    assert!(
+        moved
+            .position
+            .truncate()
+            .distance(glam::DVec2::new(4.0, 3.5))
+            < 0.03,
+        "{moved:?}"
+    );
+    assert_eq!(moved.position.z, 0.4);
+    assert_eq!(harness.state().selected(), Some(table().id));
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_object(&harness, table().id), table());
+    // Selected and zoomed out, the turning handle's reach covering its front: a drag on it still moves it.
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    let scale = |harness: &Harness<'static, App>| {
+        harness.state().plan_to_screen([1.0, 0.0]).unwrap().x
+            - harness.state().plan_to_screen([0.0, 0.0]).unwrap().x
+    };
+    for _ in 0..20 {
+        if 8.0 / scale(&harness) >= 0.45 {
+            break;
+        }
+        let over = harness.state().plan_to_screen([3.0, 3.0]).unwrap();
+        harness.hover_at(over);
+        harness.run();
+        harness.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -200.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+    assert!(
+        8.0 / scale(&harness) >= 0.45,
+        "zoomed out enough: {}",
+        scale(&harness)
+    );
+    drag_in_plan(&mut harness, [3.0, 3.4], [4.0, 3.9]);
+    let moved = ground_object(&harness, table().id);
+    assert_eq!(moved.rotation, table().rotation);
+    assert!(
+        moved
+            .position
+            .truncate()
+            .distance(glam::DVec2::new(4.0, 3.5))
+            < 0.1,
+        "{moved:?}"
+    );
+    // The Objects layer off: no handle drawn, the status bar promising none.
+    harness.get_by_label_contains("drag the object's handle to turn it");
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Objects").click();
+    harness.run();
+    close_menus(&mut harness);
+    assert!(
+        harness
+            .query_by_label_contains("drag the object's handle")
+            .is_none()
+    );
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Objects").click();
+    harness.run();
+    close_menus(&mut harness);
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    // Deleted, as any element.
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    assert_eq!(ground_level(&harness).objects, Vec::new());
+}
+
+#[test]
+fn an_object_turned_by_its_handle_snaps_to_fifteen_degrees() {
+    let mut harness = furnished();
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    harness.get_by_label_contains("drag the object's handle to turn it");
+    // The handle stands ahead of the table, 0.4 m past its front edge (y = 3.45): at (3, 3.85). Turned 37°
+    // counter-clockwise about the table's middle, it snaps to 30°.
+    let turned = 37f64.to_radians();
+    let to = glam::DVec2::new(3.0, 3.0) + 1.2 * glam::DVec2::new(-turned.sin(), turned.cos());
+    drag_in_plan(&mut harness, [3.0, 3.85], to.into());
+    let object = ground_object(&harness, table().id);
+    assert!(
+        (object.rotation.in_radians() - 30f64.to_radians()).abs() < 1e-9,
+        "{object:?}"
+    );
+    assert_eq!(object.position, table().position, "turned about its middle");
+    // One edit, undone at once.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_object(&harness, table().id), table());
+}
+
+#[test]
+fn an_object_s_angle_and_height_are_typed() {
+    let mut harness = furnished();
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    type_into(&mut harness, "Angle (°)", "100");
+    type_into(&mut harness, "Height above the floor (m)", "0.75");
+    let object = ground_object(&harness, table().id);
+    assert!((object.rotation.in_radians() - 100f64.to_radians()).abs() < 1e-9);
+    assert!((object.position.z - 0.75).abs() < 1e-9);
+    assert_eq!(object.position.truncate(), table().position.truncate());
+}
+
+#[test]
+fn a_duplicated_object_keeps_its_mesh() {
+    let mut harness = furnished();
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Duplicate the selection").click();
+    harness.run();
+    let objects = ground_level(&harness).objects;
+    assert_eq!(objects.len(), 2);
+    let copy = objects.iter().find(|o| o.id != table().id).unwrap();
+    assert_eq!(
+        (&copy.asset, copy.size, copy.rotation, &copy.name),
+        (
+            &table().asset,
+            table().size,
+            table().rotation,
+            &table().name
+        )
+    );
+    // Beside it, along its width, 10 cm apart, at its height.
+    assert!(
+        (copy.position - glam::DVec3::new(4.7, 3.0, 0.4)).length() < 1e-9,
+        "{copy:?}"
+    );
+    assert_eq!(harness.state().selected(), Some(copy.id));
+}
+
+#[test]
+fn an_object_pushed_against_a_wall_stands_on_its_face() {
+    // The west wall's inner face at x = 0.125: the table dragged to 5 cm from it stands on it, its middle at
+    // 0.125 + 0.8.
+    let mut harness = furnished();
+    drag_in_plan(&mut harness, [3.0, 3.0], [0.975, 3.0]);
+    let object = ground_object(&harness, table().id);
+    assert!((object.position.x - 0.925).abs() < 1e-9, "{object:?}");
+    assert_eq!(object.position.z, 0.4);
+}
+
+#[test]
+fn merge_with_joins_a_wall_in_line() {
+    let mut harness = editing_the_sample();
+    // The north wall, from (9, 7) to (0, 7), cut at x = 4, then its two parts merged again.
+    let north = ground_wall(2);
+    harness.state_mut().select(Some(north));
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+    tap_model(&mut harness, [4.0, 7.0]);
+    let walls = ground_walls(&harness).len();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    harness.get_by_label_contains("tap a wall in line with the selected one");
+    // The south wall, parallel and 7 m away: refused even forced, saying why, the tool kept.
+    tap_model(&mut harness, [4.5, 0.0]);
+    harness.get_by_label_contains("too far apart or too askew");
+    assert_eq!(ground_walls(&harness).len(), walls);
+    tap_model(&mut harness, [2.0, 7.0]);
+    let after = ground_walls(&harness);
+    assert_eq!(after.len(), walls - 1);
+    let merged = after.iter().find(|wall| wall.id == north).unwrap();
+    assert!(
+        merged.end.distance(glam::DVec2::new(0.0, 7.0)) < 1e-9,
+        "{merged:?}"
+    );
+    assert!(chosen_tool(&harness, "Select"));
+    // One undo: the two parts again.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), walls);
+}
+
+#[test]
+fn a_merge_of_walls_out_of_line_asks_to_be_forced() {
+    // The sample's north wall, from (9, 7) to (0, 7), drawn as two walls: to (4, 7), then on to (0, 7.05), 5 cm off.
+    let mut bundle = h3d_core::sample::bundle();
+    let walls = &mut bundle.project.storeys[0].level.walls;
+    let north = walls[2].id;
+    let mut west = walls[2].clone();
+    west.id = h3d_core::Id::from_u128(0xd3_0001);
+    (west.start, west.end) = (glam::DVec2::new(4.0, 7.0), glam::DVec2::new(0.0, 7.05));
+    walls[2].end = glam::DVec2::new(4.0, 7.0);
+    walls.push(west.clone());
+    let picked = PickedFile {
+        name: "skewed.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    let count = ground_walls(&harness).len();
+    harness.state_mut().select(Some(north));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 7.03]);
+    // Not merged: why, and Merge with… now Force merge.
+    assert_eq!(ground_walls(&harness).len(), count);
+    harness.get_by_label_contains("tap Force merge to merge them anyway");
+    harness.get_by_label("Force merge").click();
+    harness.run();
+    let after = ground_walls(&harness);
+    assert_eq!(after.len(), count - 1);
+    let merged = after.iter().find(|wall| wall.id == north).unwrap();
+    assert!(merged.end.distance(west.end) < 1e-9, "{merged:?}");
+    assert!(harness.query_by_label("Force merge").is_none());
+    // Asked again, then another tap in the plan: the confirmation forgotten.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    harness.state_mut().select(Some(north));
+    harness.run();
+    harness.get_by_label("Merge with…").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 7.03]);
+    harness.get_by_label("Force merge");
+    tap_model(&mut harness, [4.5, 0.0]);
+    assert!(harness.query_by_label("Force merge").is_none());
+    // The south wall, 7 m away, is not offered: too far even forced.
+    harness.get_by_label_contains("too far apart or too askew");
+    // Asked, then Escape, another tool, or another selection: forgotten each time.
+    let ask = |harness: &mut Harness<'static, App>| {
+        harness.state_mut().select(Some(north));
+        harness.run();
+        harness.get_by_label("Merge with…").click();
+        harness.run();
+        tap_model(harness, [2.0, 7.03]);
+        harness.get_by_label("Force merge");
+    };
+    ask(&mut harness);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("Force merge").is_none(), "Escape");
+    ask(&mut harness);
+    harness.get_by_label("Door").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Force merge").is_none(),
+        "another tool"
+    );
+    ask(&mut harness);
+    harness.state_mut().select(Some(ground_wall(0)));
+    harness.run();
+    assert!(
+        harness.query_by_label("Force merge").is_none(),
+        "another selection"
+    );
+}
+
+#[test]
+fn the_diagnostics_name_the_view_measured() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Diagnostics…").click();
+    harness.run();
+    // What the frame times measure: the views shown, the level, the camera.
+    harness.get_by_label("Measured: 3D and plan, Ground floor, orbit");
+    harness.get_by_label("Plan view").click();
+    harness.run();
+    harness.get_by_label("Measured: plan, Ground floor");
+    harness.get_by_label("3D view").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Walk").click();
+    harness.run();
+    close_menus(&mut harness);
+    harness.get_by_label("Measured: 3D, Ground floor, walk");
+    // Orbiting every storey, then the site.
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Orbit").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Every storey in 3D").click();
+    harness.run();
+    close_menus(&mut harness);
+    harness.get_by_label("Measured: 3D, Ground floor, orbit, every storey");
+    show_level(&mut harness, "Site");
+    harness.get_by_label("Measured: 3D, Site, orbit, every storey");
+    // After an edit, the plan drawn again, timed.
+    harness.get_by_label("3D and plan").click();
+    harness.run();
+    show_level(&mut harness, "Ground floor");
+    harness.state_mut().select(Some(ground_wall(0)));
+    harness.run();
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    harness.get_by_label_contains("Plan drawn in");
 }

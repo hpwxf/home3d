@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-08 (last revision, [R10](#r10)) |
+| **Date** | 2026-12-08 (last revision, [R11](#r11)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -101,8 +101,9 @@ What the 3D view must handle:
 * **Walls are built in horizontal bands, cut by every opening that crosses them** ([R4](#r4)):
   * each wall's joined footprint (D-007) is extruded from the floor to its top, which follows the wall's slope from
     `height_start` to `height_end` along its axis;
-    * every opening of the level cuts every wall its cut crosses, its own or a neighbour's, between its sill and
-    head: its own wall by the plan's rectangle, a little beyond both faces (D-007), a neighbour only between the
+    * every opening of the level lying along its wall (overlapping it, or within the slack of its ends; one wholly
+    past them is in no wall and cuts none, in plan as in 3D, [R11](#r11)) cuts every wall its cut
+    crosses, its own or a neighbour's, between its sill and head: its own wall by the plan's rectangle, a little beyond both faces (D-007), a neighbour only between the
     own wall's faces, so that a long mitre in front of the opening goes and a wall standing against a face keeps its
     end; walls far from a cut are skipped by its box before any boolean;
   * an opening whose outline is no rectangle (an arch) is cut as its box, and the spandrels the box takes beyond
@@ -345,3 +346,12 @@ in Chrome at the LAN address, where Chrome gives WebGL2 rather than WebGPU).
 Lot 3l: a panel (D-005, R7) is a closed slab: its outer face, the same polygon set back by its thickness, and its
 edges, the face in its face's material, the rest in the other; its texture coordinates its faces' plane
 projections, as every derived face's (R9).
+
+<a id="r11"></a>
+### R11 — 2026-12-08
+
+Lot 4p. A property test drew an opening wholly before its wall's start, its box reaching a few micrometres into the
+neighbour's outer face: the bands' booleans left the walls' solids open. Such an opening is in no wall (`validate`
+says it does not fit), so it now cuts none, in plan as in 3D alike (`Opening::lies_along`). The booleans' fragility
+under a cut's edge a few micrometres from a footprint's edge remains (a reserve in the roadmap); a wall cut by the
+Split tool takes its cut onto an opening's side within a millimetre, which keeps the tool clear of it.
