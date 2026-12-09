@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-snap-forced](#r-new-snap-forced)) |
+| **Date** | 2026-12-09 (last revision, [R16](#r16)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R-new-snap-forced](#r-new-snap-forced)); where a region leaks, walls standing on a turned wall, at 9d ([R-new-region-leaks](#r-new-region-leaks)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -39,7 +39,7 @@ What editing must handle:
   walls, 12 openings), cloned in 3 µs; its plan drawn in 0.6 ms and its solids built in 1.9 ms;
 * the user's answers (2026-12-08): rooms stay as drawn when a wall moves; editing is a mode of its own; the cleanup
   of imported walls runs on demand;
-* the user's project reproduced by hand in the app (2026-12-09, [R-new-snap-forced](#r-new-snap-forced)): the snap took a storey below's outer
+* the user's project reproduced by hand in the app (2026-12-09, [R16](#r16)): the snap took a storey below's outer
   corner or its axis without saying which, leaving walls 5 to 10 cm askew; a window tapped beside a door was refused,
   its default width wider than the stretch left between them.
 
@@ -140,18 +140,18 @@ What editing must handle:
 * a grid to snap to, as LH3D offers;
 * **no grid**: the house's own geometry.
 
-**What the snap says it took** ([R-new-snap-forced](#r-new-snap-forced)):
+**What the snap says it took** ([R16](#r16)):
 
 * the element, and the point or line, the front end left to guess which;
 * **the kind too**: a wall's end or a corner, an axis or a face, where an opening's side goes.
 
-**A wall meant square** ([R-new-snap-forced](#r-new-snap-forced)):
+**A wall meant square** ([R16](#r16)):
 
 * the steps of 15° alone, which a point or a line within reach beats;
 * **a direction forced by the front end** (square to the wall drawn before or to the plan's axes, or along an angle
   typed), before every target; the targets met along it.
 
-**An opening wider than the stretch it is tapped in** ([R-new-snap-forced](#r-new-snap-forced)):
+**An opening wider than the stretch it is tapped in** ([R16](#r16)):
 
 * refused, or moved to a stretch wide enough however far (`within_free_span`), as since 4h;
 * **shrunk to the stretch tapped**, free of walls and of the wall's other openings, unless narrower than a width the
@@ -253,7 +253,7 @@ What editing must handle:
   the last point for a chain being drawn): a direction by 15° from the plan's `x` axis, a length by the centimetre.
   An opening snaps along its wall to the ends of its wall's free stretches and its neighbours' sides ([R5](#r5)); an
   object's box to walls' faces.
-  The snap names what it took ([R-new-snap-forced](#r-new-snap-forced)): a wall's end or a corner (of a footprint, a room, a slab opening, a
+  The snap names what it took ([R16](#r16)): a wall's end or a corner (of a footprint, a room, a slab opening, a
   floor) with where that point is, an axis or a face, where an opening's side goes. A direction forced by the front end
   (`snap::Constraint`: square to a direction, the wall drawn before's or the plan's axes, or along an angle) comes
   before every target: the point goes on the nearer of its lines through the point drawn from, then, along that line
@@ -274,7 +274,7 @@ What editing must handle:
   not counting as gaps, the innermost of nested ones, a block of walls standing inside it (a pillar) not taken out;
   a tap in a region not closed, or in a wall, makes nothing and says so, the core naming where the region leaks
   (`regions::gaps`: crossings that would close it, none needless, narrow ones first, none wider than a metre,
-  [R-new-region-leaks](#r-new-region-leaks)); the room overlapping the region most (by at
+  [R15](#r15)); the room overlapping the region most (by at
   least half the smaller) is made again, keeping its identifier, its name and its floor's material. The Floor tool
   fills the storey's floor slab along the outer faces of its walls and of those of the storey below, on which it
   rests (the user's imported floors follow the walls below), keeping its thickness and materials; the site has
@@ -599,8 +599,8 @@ now reach the site's objects drawn there, after the storey's own elements (a dra
 inside, reaches the object under it); their handles, their turning and Delete follow; dragged, they stand against the
 storey's walls, those the plan shows; the selection goes when the site is no longer drawn under the storey.
 
-<a id="r-new-region-leaks"></a>
-### R-new-region-leaks — 2026-12-09
+<a id="r15"></a>
+### R15 — 2026-12-09
 
 Lot 9d. Fill from the walls failed on a closed room in the user's reproduction, without saying where. A cause was
 found on synthetic rooms like the report's, awaiting confirmation on the user's walls: a wall standing on another's
@@ -612,8 +612,8 @@ room's outline lies on its walls' faces at any angle and stays simple. Where a r
 names crossings that would close it, a minimal set (none needless), narrow ones first, none wider than a metre, for
 the plan to show (9r).
 
-<a id="r-new-snap-forced"></a>
-### R-new-snap-forced — 2026-12-09
+<a id="r16"></a>
+### R16 — 2026-12-09
 
 Lot 9b, after the user's project was reproduced by hand: the snap names what it took (a wall's end or a corner, an
 axis or a face, an opening's side), for the front end to show; a direction forced by the front end (square to a

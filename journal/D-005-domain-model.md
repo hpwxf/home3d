@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-09 (last revision, [R-new-roofs-generated](#r-new-roofs-generated)) |
+| **Date** | 2026-12-09 (last revision, [R14](#r14)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R-new-roofs-generated](#r-new-roofs-generated)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -30,7 +30,7 @@ What LH3D stores (`docs/lh3d-format.md`), read on the user's project:
 * measurements as two points, each possibly bound to an element.
 
 Since: a roof drawn in home3d has no faces from LH3D; its outline and sides must give them
-([R-new-roofs-generated](#r-new-roofs-generated)).
+([R14](#r14)).
 
 ## 2. Options considered
 
@@ -118,7 +118,7 @@ GUIDs.
     `Other` keeping LH3D's code), an overhang and a thickness, from which its faces are generated (D-008; a flat roof
     every side `Slope` at a pitch of 0, no kind of its own); and, for an imported roof, the faces LH3D computed, as an
     **imported shape** drawn instead until the roof is edited, with its roof windows (their outline in space and their
-    filling's mesh, in the level's frame) ([R5](#r5), [R-new-roofs-generated](#r-new-roofs-generated));
+    filling's mesh, in the level's frame) ([R5](#r5), [R14](#r14));
   * `Measurement`: two end points, an offset of the dimension line, and for each end an optional binding (element and
     point index) besides the last position;
   * `Underlay`: an image in the bundle, its rectangle in plan coordinates, its rotation and opacity;
@@ -129,7 +129,7 @@ GUIDs.
 * **One exception, named**: an imported shape (a roof's faces) is stored, as LH3D computed it, for the roofs our
   generator does not build as LH3D did (D-008). It is marked as imported, read-only, drawn instead of the generated
   faces while it is kept, and dropped the first time its element is edited
-  ([R-new-roofs-generated](#r-new-roofs-generated)).
+  ([R14](#r14)).
 * **Rooms are polygons** (the user's choice): the polygon is the data; recomputing it from the walls is an editing
   tool (step 4).
 * **Crates**: the model, its derived geometry and the bundle format (D-003) in `h3d-core`; the LH3D reader and the
@@ -158,7 +158,7 @@ GUIDs.
   and the walls can still drive the rooms when the user asks.
 * **Imported roof faces rather than parameters alone or faces alone.** Our generator covers convex outlines and
   outlines of right angles (D-008); LH3D's roofs are not always those, and the user's must still show as LH3D drew
-  them until edited ([R-new-roofs-generated](#r-new-roofs-generated)). Faces alone would lose the parameters needed to
+  them until edited ([R14](#r14)). Faces alone would lose the parameters needed to
   edit them.
 * **The binding and the position for measurements.** The position draws the dimension without solving anything; the
   binding lets an edit move it later.
@@ -308,8 +308,8 @@ asset is built from our kit of its kind, implied rather than named. A library me
 axis; LH3D's, baked at their size, are not. The schema goes to 6 at the lot that writes the hanging; older bundles
 read with no hanging known, which mirrors nothing. The line on `Object` loses a scale field the model never had.
 
-<a id="r-new-roofs-generated"></a>
-### R-new-roofs-generated — 2026-12-09
+<a id="r14"></a>
+### R14 — 2026-12-09
 
 Lot 9a: roofs are generated from their outline and sides (D-008), for convex outlines and outlines of right angles.
 A roof keeps LH3D's faces until it is edited and draws them meanwhile: the generator would not always build the

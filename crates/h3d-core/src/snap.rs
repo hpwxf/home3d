@@ -21,7 +21,7 @@ pub const ANGLE_STEP: Angle = Angle::radians(std::f64::consts::PI / 12.0);
 /// The step of a length from the point dragged from.
 pub const LENGTH_STEP: Length = Length::metres(0.01);
 
-/// Which point of an element a point snapped to, for the front end to say (journal/D-009, R-new-snap-forced).
+/// Which point of an element a point snapped to, for the front end to say (journal/D-009, R16).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PointKind {
     /// A wall's end, on its axis.
@@ -33,7 +33,7 @@ pub enum PointKind {
     Side,
 }
 
-/// Which line of a wall a point snapped to, for the front end to say (journal/D-009, R-new-snap-forced).
+/// Which line of a wall a point snapped to, for the front end to say (journal/D-009, R16).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
     /// Its axis, the line from its start to its end.
@@ -156,7 +156,7 @@ fn nearest<T: Copy>(
         .map(|(_, target, at)| (target, at))
 }
 
-/// A direction forced on a point drawn from another (journal/D-009, R-new-snap-forced), whatever target lies nearer:
+/// A direction forced on a point drawn from another (journal/D-009, R16), whatever target lies nearer:
 /// the point goes on a line through the point drawn from, either way along it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Constraint {
@@ -284,7 +284,7 @@ impl Targets {
     }
 
     /// `point`, drawn from `from`, put on the line `constraint` allows through `from` that lies nearer it, whatever
-    /// target lies nearer off that line (journal/D-009, R-new-snap-forced); then snapped along that line within
+    /// target lies nearer off that line (journal/D-009, R16); then snapped along that line within
     /// `reach` metres of where it lands: the level's own targets first, the foot of a point (a wall's end or a
     /// corner), else where it crosses a line (an axis or a face); then the storey below's, in the same order; else
     /// to the centimetre from `from`. The point returned always lies on that line.
@@ -539,7 +539,7 @@ pub struct Fitted {
 }
 
 /// Where an opening `width` wide, its middle wanted at `middle` along the wall `wall` of `level`, goes (journal/D-009,
-/// R-new-snap-forced): in the stretch free of walls and of the wall's other openings ([`spans_free_of_openings`],
+/// R16): in the stretch free of walls and of the wall's other openings ([`spans_free_of_openings`],
 /// those `except` left out) that holds `middle`, else the nearest one, of those at least `narrowest` wide; shrunk to
 /// that stretch's width where it is narrower, and as near `middle` as it allows. `None` where no stretch is
 /// `narrowest` wide.

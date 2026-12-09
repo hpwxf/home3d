@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-09 (last revision, [R-new-roof-generator](#r-new-roof-generator)) |
+| **Date** | 2026-12-09 (last revision, [R12](#r12)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R-new-roof-generator](#r-new-roof-generator)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -34,7 +34,7 @@ What the 3D view must handle:
 * selection shared with the plan, and a walk at eye height through the rooms.
 
 Since: a project modelled in home3d alone has roofs no import gave faces to; they must be built from their outline
-and sides (D-005) ([R-new-roof-generator](#r-new-roof-generator)).
+and sides (D-005) ([R12](#r12)).
 
 ## 2. Options considered
 
@@ -56,7 +56,7 @@ and sides (D-005) ([R-new-roof-generator](#r-new-roof-generator)).
   band by band between the heights where that changes, each band a prism;
 * a level's walls merged first (the plan's merged outline) and extruded as one solid.
 
-**How a roof is built from its outline and sides** ([R-new-roof-generator](#r-new-roof-generator)):
+**How a roof is built from its outline and sides** ([R12](#r12)):
 
 * a weighted straight skeleton of any simple outline, as LH3D and the literature build roofs: events of edges
   collapsing and splitting, ill-defined where a gable (a side of no speed) or two pitches meet in line, a project of
@@ -139,7 +139,7 @@ and sides (D-005) ([R-new-roof-generator](#r-new-roof-generator)).
   storey's elevation; **roofs** are their imported faces (D-005) while they keep them, each planar polygon
   triangulated in its own plane, less the roof windows lying in it (nearly parallel, within 25 cm: LH3D lays a window
   halfway through its roof's thickness) ([R7](#r7)), and drawn on both sides, LH3D's faces not all turning the same
-  way; otherwise **generated** from their outline and sides ([R-new-roof-generator](#r-new-roof-generator)):
+  way; otherwise **generated** from their outline and sides ([R12](#r12)):
   * each sloped side a plane rising inwards from its edge at its pitch, a gable side none (its neighbours' planes run
     on over it), the outline first pushed out by each side's overhang to the eaves;
   * over a convex outline the roof is the lowest of the planes; over an outline whose corners are all right angles
@@ -220,7 +220,7 @@ and sides (D-005) ([R-new-roof-generator](#r-new-roof-generator)).
 * **Each wall on its own rather than a level's walls merged.** A wall's solid stays tied to its element for picking
   and for its material; merged walls would lose which face belongs to which wall. The joins already make the
   footprints tile, so nothing shows between walls.
-* **Planes and envelopes rather than a straight skeleton** ([R-new-roof-generator](#r-new-roof-generator)). A
+* **Planes and envelopes rather than a straight skeleton** ([R12](#r12)). A
   house's roof stands mostly on a rectangle, an L, a T or a U: there, a few planes clipped against each other and the
   booleans the plan trusts give its ridges, hips and valleys, each checked by a test, the solid checked closed. A
   skeleton would take any outline but brings its own fragile events, and gables and in-line pitches it leaves
@@ -391,8 +391,8 @@ says it does not fit), so it now cuts none, in plan as in 3D alike (`Opening::li
 under a cut's edge a few micrometres from a footprint's edge remains (a reserve in the roadmap); a wall cut by the
 Split tool takes its cut onto an opening's side within a millimetre, which keeps the tool clear of it.
 
-<a id="r-new-roof-generator"></a>
-### R-new-roof-generator — 2026-12-09
+<a id="r12"></a>
+### R12 — 2026-12-09
 
 Lot 9a: a project modelled in home3d alone has roofs with no imported faces. A roof with none is generated from its
 outline and sides; one with LH3D's faces still draws them (D-005). A general weighted straight skeleton was set

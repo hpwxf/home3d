@@ -1,6 +1,6 @@
 //! Roofs in 3D (journal/D-008): drawn from the faces LH3D computed while the roof keeps them (an imported shape,
 //! journal/D-005), each planar polygon triangulated in its own plane, on both sides, LH3D's faces not all turning the
-//! same way; generated from its outline and its sides otherwise (journal/D-008, R-new-roof-generator).
+//! same way; generated from its outline and its sides otherwise (journal/D-008, R12).
 //!
 //! The generator gives each sloped side a plane rising inwards from its edge at its pitch; a gable side has none, the
 //! planes of its neighbours running on over it. Over a convex outline the roof is the lowest of the planes, as a
