@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use h3d_core::library::{AssetKind, Library};
+use h3d_core::library::{AssetKind, Library, Placement, PlanSymbol};
 
 /// Every file under `dir`, as its path below `base` and its bytes.
 fn files(base: &Path, dir: &Path, found: &mut Vec<(String, Vec<u8>)>) {
@@ -39,4 +39,45 @@ fn the_repository_s_assets_form_a_library() {
         let sizes = asset.metadata.kit.expect("a kit's sizes");
         assert!(sizes.frame.in_metres() > 0.0, "{kit}: its frame's width");
     }
+    // The trees the user asked for (2026-12-09), each a tree of the site, round in plan but the hedge, light enough
+    // for a garden of them on the iPad.
+    for tree in [
+        "broadleaf-tree",
+        "large-oak",
+        "weeping-willow",
+        "conifer",
+        "fruit-tree",
+        "shrub",
+        "hedge",
+    ] {
+        let asset = library.get(tree).unwrap_or_else(|| panic!("{tree}"));
+        assert_eq!(asset.metadata.kind, AssetKind::Tree, "{tree}");
+        assert_eq!(asset.metadata.placement, Placement::Site, "{tree}");
+        let round = asset.metadata.symbol == PlanSymbol::Round;
+        assert_eq!(round, tree != "hedge", "{tree}");
+        let triangles = triangles(&asset.export);
+        assert!(triangles <= TREE_TRIANGLES, "{tree}: {triangles} triangles");
+    }
+}
+
+/// The most triangles a tree may have (`assets/src/_lib/h3d_trees.py`'s budget).
+const TREE_TRIANGLES: usize = 3000;
+
+/// How many triangles an export holds.
+fn triangles(export: &[u8]) -> usize {
+    let gltf = gltf::Gltf::from_slice(export).expect("a glTF binary");
+    gltf.document
+        .meshes()
+        .flat_map(|mesh| mesh.primitives())
+        .map(|primitive| {
+            primitive.indices().map_or_else(
+                || {
+                    primitive
+                        .get(&gltf::Semantic::Positions)
+                        .map_or(0, |a| a.count())
+                },
+                |a| a.count(),
+            ) / 3
+        })
+        .sum()
 }

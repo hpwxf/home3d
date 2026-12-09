@@ -1,4 +1,11 @@
 # Written by `cargo xtask assets` (journal/D-004); checked by its test. Do not edit.
 # <asset> <hash of its sources and of _lib> <Blender that exported it>
-door-kit fnv1a64:e719a0490f24d3b0 blender-5.3.0
-window-kit fnv1a64:7e0d6a9b54b53ee7 blender-5.3.0
+broadleaf-tree fnv1a64:2d0184bdf1dceca6 blender-5.3.0
+conifer fnv1a64:654bad8bf00b49f1 blender-5.3.0
+door-kit fnv1a64:c84a52cc9d8f8b93 blender-5.3.0
+fruit-tree fnv1a64:c1a43fb20aa0d493 blender-5.3.0
+hedge fnv1a64:e910d21b7f64211f blender-5.3.0
+large-oak fnv1a64:5d3f2c4c0f99b6e9 blender-5.3.0
+shrub fnv1a64:acc5453eba7960d6 blender-5.3.0
+weeping-willow fnv1a64:73b35bd6771ab991 blender-5.3.0
+window-kit fnv1a64:b2f6d68576118fce blender-5.3.0

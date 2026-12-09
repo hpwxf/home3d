@@ -13,7 +13,7 @@ pub mod ogre;
 pub mod xml;
 
 pub use archive::{Error, Inventory, Lh3dFile};
-pub use convert::{Import, Report, import};
+pub use convert::{Import, Report, TREE_ASSET, import};
 
 /// The object classes the importer turns into model elements (lots 1e to 1g), or reads as part of one.
 pub const CONVERTED: &[&str] = &[
@@ -32,10 +32,11 @@ pub const CONVERTED: &[&str] = &[
     "Image",
     "Compass",
     "Furniture",
+    "Sprite",
 ];
 
 /// The object classes left out on purpose for now (`docs/plan/etape-1-model-and-import.md`): reported as skipped.
-pub const SKIPPED: &[&str] = &["Sprite", "PathBasedBlock", "PlanarTerrain", "WallPanel"];
+pub const SKIPPED: &[&str] = &["PathBasedBlock", "PlanarTerrain", "WallPanel"];
 
 /// `error` and its causes on one line, `error: cause: cause`, for a report that keeps no error value: a library
 /// error's message does not repeat its cause (journal/D-006).

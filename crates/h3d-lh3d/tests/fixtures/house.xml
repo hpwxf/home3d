@@ -22,13 +22,24 @@
 					<place location="14,9,0" direction="0,0,0,1" />
 				</_1>
 			</auxiliaryProducts>
-			<products count="4">
+			<products count="5">
 				<_0 class="Wall" GUID="{00000000-0000-4000-8000-000000000020}" wallType="1" thickness="0.1" control0="0,0,1.2" control1="6,0,1.2" control2="12,0,1.2">
 					<place location="-2,-3,0" direction="0,0,0,1" />
 				</_0>
-				<_1 class="Sprite" GUID="{00000000-0000-4000-8000-000000000021}">
+				<_1 class="Sprite" GUID="{00000000-0000-4000-8000-000000000021}" customName="Tree 1">
 					<place location="12,8,0" direction="0,0,0,1" />
+					<representations count="1">
+						<_0 viewType="4" scale="0.02" flags="0">
+							<items count="1"><_0 itemType="5" image2Dname="shared_circle.svg" rect="-2,-2,4,4" /></items>
+						</_0>
+					</representations>
+					<materials count="1" _0="{00000000-0000-4000-8000-0000000000f1}" />
+					<materialTransforms count="1" _0="4,5.5,0,0,0" />
 				</_1>
+				<_3 class="Sprite" GUID="{00000000-0000-4000-8000-000000000023}" customName="Tree 2">
+					<!-- Its size not given: a common tree's. -->
+					<place location="14,8,0" direction="0,0,0,1" />
+				</_3>
 				<_2 class="Furniture" GUID="{00000000-0000-4000-8000-000000000022}" customName="Car">
 					<place location="11,2,0" direction="0,0,0.70710677,0.70710677" />
 					<representations count="1">

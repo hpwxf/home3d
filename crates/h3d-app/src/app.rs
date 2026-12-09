@@ -469,7 +469,8 @@ impl App {
             // Hidden elements gone from the plan, as set: not drawn, so not tapped either.
             let gone = self.settings.hidden_in_plan == HiddenInPlan::Gone;
             let drawing = |level: &h3d_core::model::Level| {
-                let mut drawing = h3d_core::plan::drawing(level, symbols);
+                let mut drawing =
+                    h3d_core::plan::drawing_in(level, symbols, crate::library::embedded());
                 if gone {
                     let hidden = level.hidden_ids();
                     drawing

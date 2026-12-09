@@ -26,6 +26,15 @@ const EMBEDDED: &[(&str, &[u8])] = &[
         "openings/window-kit.png",
         include_bytes!("../../../assets/openings/window-kit.png"),
     ),
+    // What LH3D's trees become on import.
+    (
+        "garden/trees/broadleaf-tree.glb",
+        include_bytes!("../../../assets/garden/trees/broadleaf-tree.glb"),
+    ),
+    (
+        "garden/trees/broadleaf-tree.png",
+        include_bytes!("../../../assets/garden/trees/broadleaf-tree.png"),
+    ),
 ];
 
 /// The embedded library, read once.
@@ -67,7 +76,9 @@ mod tests {
         for asset in embedded().assets() {
             assert!(asset.picture.is_some(), "{}: no picture", asset.name);
         }
-        // What new doors are built from (journal/D-new-asset-library) is always there.
+        // What LH3D's trees become on import.
+        assert!(embedded().get(h3d_lh3d::TREE_ASSET).is_some());
+        // What new doors and windows are built from (journal/D-new-asset-library) is always there.
         for kit in ["door-kit", "window-kit"] {
             let asset = embedded()
                 .get(kit)

@@ -90,6 +90,12 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   label is RTF.
 * **Image**: the item of its plan representation names the file (`image2Dname`, in `Images/`) and its rectangle
   `rect="x,y,width,height"` in metres around `place`; `image2DOpacity` its opacity.
+* **Sprite**: an upright picture, a tree on the user's project: its `place`; a plan symbol (`viewType="4"`, an item
+  `shared_circle.svg` whose `rect` is the crown's square); one slot, its material a picture, its `materialTransforms`
+  `_0` giving the picture's width and height in metres (its width the rectangle's).
+  Imported as our broadleaf tree (lot 5e), every sprite: its box the rectangle, centred where it lies, as high as the
+  second number. No sprite of the user's project has a `scale` in its `place`: whether LH3D writes the rectangle and
+  the transform scaled is not known, and the scale is not applied. Not yet compared with LH3D's 3D view by eye.
 * **Furniture**: the item of its 3D representation names its mesh (`mesh3Dname`, in `Meshes/`) and its bounding box
   (`meshAabb`, `aabb`); `place` may scale it.
 * **North**: `projectSetup`'s `worldOrientationAngle` (radians), imported as is: its sign and reference against the

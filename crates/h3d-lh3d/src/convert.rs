@@ -132,6 +132,10 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
                 let object = importer.object(node, site_frame)?;
                 project.site.objects.push(object);
             }
+            "Sprite" => {
+                let tree = importer.tree(node, site_frame)?;
+                project.site.objects.push(tree);
+            }
             other => importer.skip(other),
         }
     }
@@ -175,6 +179,12 @@ struct Importer<'f> {
     hangings_unread: usize,
 }
 
+/// Our asset a tree LH3D draws as a picture becomes (journal/D-new-asset-library), embedded in the app.
+pub const TREE_ASSET: &str = "broadleaf-tree";
+/// A common tree's width and height, metres, for a sprite whose size LH3D does not give.
+const TREE_WIDTH: f64 = 5.0;
+const TREE_HEIGHT: f64 = 7.0;
+
 /// North, from `projectSetup`'s `worldOrientationAngle`, as LH3D stores it (`docs/lh3d-format.md`).
 fn north(project: Node<'_, '_>) -> Angle {
     child(project, "projectSetup")
@@ -187,7 +197,7 @@ impl Importer<'_> {
     /// Records an object left out, with its reason.
     fn skip(&mut self, class: &str) {
         let why = match class {
-            "Sprite" | "PathBasedBlock" | "PlanarTerrain" | "WallPanel" => {
+            "PathBasedBlock" | "PlanarTerrain" | "WallPanel" => {
                 format!("{class}: out of scope for now")
             }
             "RoomSlab (ceiling)" => "RoomSlab ceilings: derived from the storey".to_owned(),
@@ -280,6 +290,7 @@ impl Importer<'_> {
                 }
                 "Measurement" => level.measurements.push(self.measurement(item, frame)?),
                 "Furniture" => level.objects.push(self.object(item, frame)?),
+                "Sprite" => level.objects.push(self.tree(item, frame)?),
                 "Image" => {
                     if let Some(underlay) = self.underlay(item, frame)? {
                         level.underlays.push(underlay);
@@ -454,6 +465,59 @@ impl Importer<'_> {
                 .extend(place.location.z),
             rotation: Angle::radians(frame.rotation) + place.rotation,
             size,
+        })
+    }
+
+    /// LH3D's upright picture of a tree (`Sprite`) as our broadleaf tree (journal/D-new-asset-library): its crown
+    /// its plan symbol's rectangle (`viewType="4"`), centred where the rectangle is, as high as its picture (its
+    /// slot's `materialTransforms`' second number, the picture's height in metres). Its place's scale is not applied:
+    /// no sprite seen has one, and whether LH3D writes the rectangle and the transform scaled or not is not known. A
+    /// size LH3D does not give takes a common tree's, the report saying which.
+    fn tree(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Object, Error> {
+        let id = guid(node)?;
+        let place = Place::of(node)?;
+        let rect = child(node, "representations")
+            .into_iter()
+            .flat_map(|representations| representations.children())
+            .filter(|representation| representation.attribute("viewType") == Some("4"))
+            .flat_map(|representation| representation.descendants())
+            .filter_map(|item| item.attribute("rect"))
+            .map(crate::xml::numbers)
+            .find_map(|rect| match rect[..] {
+                [x, y, width, height] if width > 0.0 && height > 0.0 => Some((
+                    DVec2::new(x + width / 2.0, y + height / 2.0),
+                    DVec2::new(width, height),
+                )),
+                _ => None,
+            });
+        let height = child(node, "materialTransforms")
+            .and_then(|transforms| transforms.attribute("_0"))
+            .map(crate::xml::numbers)
+            .and_then(|numbers| numbers.get(1).copied())
+            .filter(|height| *height > 0.0);
+        let missing: Vec<&str> = [
+            rect.is_none().then_some("its plan symbol's rectangle"),
+            height.is_none().then_some("its picture's height"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !missing.is_empty() {
+            self.report.note(format!(
+                "tree {id}: {} not given, a common tree's taken ({TREE_WIDTH} m across, {TREE_HEIGHT} m high)",
+                missing.join(" and ")
+            ));
+        }
+        let (offset, crown) = rect.unwrap_or((DVec2::ZERO, DVec2::splat(TREE_WIDTH)));
+        let local = frame.then(&place);
+        self.report.converted("Sprite (as a broadleaf tree)");
+        Ok(Object {
+            id,
+            name: node.attribute("customName").unwrap_or_default().to_owned(),
+            asset: Some(AssetRef::Library(TREE_ASSET.to_owned())),
+            position: local.apply(offset).extend(place.location.z),
+            rotation: Angle::radians(local.rotation),
+            size: crown.extend(height.unwrap_or(TREE_HEIGHT)),
         })
     }
 

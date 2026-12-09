@@ -111,7 +111,8 @@ fn meshes_drawn(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) ->
         let with_mesh = level
             .objects
             .iter()
-            .filter(|object| object.asset.is_some())
+            // The importer's meshes; a tree it made ours is the library's (lot 5e).
+            .filter(|object| matches!(object.asset, Some(h3d_core::model::AssetRef::Bundle(_))))
             .map(|object| object.id)
             .chain(
                 level

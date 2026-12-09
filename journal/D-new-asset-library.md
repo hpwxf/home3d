@@ -169,10 +169,11 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
 * **An object stands by its bounds' bottom centre** at its position, as its box does; the export's origin is
   ignored. A library mesh is **scaled onto its object's box**, per axis, from its own bounds; a placed asset's box is
   its mesh's bounds. An LH3D mesh, baked at its size by the importer, is not scaled.
-* **LH3D's tree sprites become trees**: an object named as the sprite, the embedded broadleaf, its box as wide as the
-  sprite's plan symbol (its `rect`) and as high as its slot's `materialTransforms` second number, read as the
-  picture's height in metres; that reading, and the sprite's `place` scale, are confirmed at 5e and recorded in
-  `docs/lh3d-format.md`.
+* **LH3D's sprites become trees**, every one of them (the user's are trees, and LH3D's library's people or potted
+  plants have not been met): an object named as the sprite, the embedded broadleaf, its box its plan symbol's
+  rectangle (`rect`, centred where it lies) and as high as its slot's `materialTransforms` second number, the
+  picture's height in metres. The sprite's `place` scale is not applied, none having been met (`docs/lh3d-format.md`);
+  a size not given takes a common tree's, the report saying which.
 * **Pictures are rendered by Blender** at export, `<name>.png` beside the `.glb`, covered by the manifest (D-004).
 * **In plan**, an object stays its box from above and its name, or a circle for a `round` symbol; drawn symbols of
   fixtures belong to the drawings (step 6).

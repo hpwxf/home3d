@@ -3205,13 +3205,20 @@ fn an_opened_project_is_framed_in_3d() {
     open_menu(&mut harness, "View");
     harness.get_by_label("Walk").click();
     harness.run();
-    // The walk starts where the orbit looks: the house's middle, not the frame's origin.
+    // The walk starts where the orbit looks: the middle of what is drawn (the house, its garden's trees), not the
+    // frame's origin.
     let eye = harness.state().walking_eye().unwrap();
     let project = harness.state().project().unwrap();
     let points: Vec<glam::DVec2> = project
         .levels()
         .flat_map(|level| level.walls.iter())
         .flat_map(|wall| [wall.start, wall.end])
+        .chain(
+            project
+                .levels()
+                .flat_map(|level| &level.objects)
+                .map(|object| object.position.truncate()),
+        )
         .collect();
     let low = points.iter().copied().reduce(glam::DVec2::min).unwrap();
     let high = points.iter().copied().reduce(glam::DVec2::max).unwrap();
