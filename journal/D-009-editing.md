@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-region-leaks](#r-new-region-leaks)) |
+| **Date** | 2026-12-09 (last revision, [R-new-snap-forced](#r-new-snap-forced)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); where a region leaks, walls standing on a turned wall, at 9d ([R-new-region-leaks](#r-new-region-leaks)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R-new-snap-forced](#r-new-snap-forced)); where a region leaks, walls standing on a turned wall, at 9d ([R-new-region-leaks](#r-new-region-leaks)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -38,7 +38,10 @@ What editing must handle:
 * the user's project (lot 4a, natively, release build, progress file): its largest level 27 KB of model JSON (27
   walls, 12 openings), cloned in 3 µs; its plan drawn in 0.6 ms and its solids built in 1.9 ms;
 * the user's answers (2026-12-08): rooms stay as drawn when a wall moves; editing is a mode of its own; the cleanup
-  of imported walls runs on demand.
+  of imported walls runs on demand;
+* the user's project reproduced by hand in the app (2026-12-09, [R-new-snap-forced](#r-new-snap-forced)): the snap took a storey below's outer
+  corner or its axis without saying which, leaving walls 5 to 10 cm askew; a window tapped beside a door was refused,
+  its default width wider than the stretch left between them.
 
 ## 2. Options considered
 
@@ -137,6 +140,23 @@ What editing must handle:
 * a grid to snap to, as LH3D offers;
 * **no grid**: the house's own geometry.
 
+**What the snap says it took** ([R-new-snap-forced](#r-new-snap-forced)):
+
+* the element, and the point or line, the front end left to guess which;
+* **the kind too**: a wall's end or a corner, an axis or a face, where an opening's side goes.
+
+**A wall meant square** ([R-new-snap-forced](#r-new-snap-forced)):
+
+* the steps of 15° alone, which a point or a line within reach beats;
+* **a direction forced by the front end** (square to the wall drawn before or to the plan's axes, or along an angle
+  typed), before every target; the targets met along it.
+
+**An opening wider than the stretch it is tapped in** ([R-new-snap-forced](#r-new-snap-forced)):
+
+* refused, or moved to a stretch wide enough however far (`within_free_span`), as since 4h;
+* **shrunk to the stretch tapped**, free of walls and of the wall's other openings, unless narrower than a width the
+  front end asks at least; then moved to the nearest stretch that wide.
+
 **Walls out of plumb between storeys** (the user's choice, 2026-12-09, [R13](#r13)):
 
 * the storey below's walls drawn faintly in the edit mode, and snapped to, each wall corrected by hand;
@@ -233,6 +253,15 @@ What editing must handle:
   the last point for a chain being drawn): a direction by 15° from the plan's `x` axis, a length by the centimetre.
   An opening snaps along its wall to the ends of its wall's free stretches and its neighbours' sides ([R5](#r5)); an
   object's box to walls' faces.
+  The snap names what it took ([R-new-snap-forced](#r-new-snap-forced)): a wall's end or a corner (of a footprint, a room, a slab opening, a
+  floor) with where that point is, an axis or a face, where an opening's side goes. A direction forced by the front end
+  (`snap::Constraint`: square to a direction, the wall drawn before's or the plan's axes, or along an angle) comes
+  before every target: the point goes on the nearer of its lines through the point drawn from, then, along that line
+  and within reach of where it lands, the level's own targets first, onto the foot of a point, else where it crosses
+  a line; then the storey below's, in the same order; else to the centimetre; it never leaves that line. Without one, the order above
+  holds. An opening is fitted (`snap::fitted_to_free_span`) to the stretch of its wall free of walls and of the wall's
+  other openings that holds its middle, else the nearest, of those at least as wide as the front end asks; shrunk to
+  that stretch where narrower, as near its middle as the stretch allows.
   The element dragged is no target for itself, nor are the walls it carries ([R2](#r2)): their old places are no
   longer theirs. The snap returns what it snapped to, which the app draws as a
   guide. On a storey with one below, in the edit mode, the walls of the storey below are drawn faintly under the
@@ -385,6 +414,23 @@ What editing must handle:
 * **15° and the centimetre** rather than finer steps: the angles a house uses (right angles, 45°) and the precision
   of a correction by hand; a typed value gives any other.
 * **No grid rather than a grid.** Corrections snap to the house's own geometry; a grid can come later.
+* **The kind of target named rather than left to guess.** The snap took a storey below's outer corner or its axis
+  without saying which, and a wall came out askew; named, the front end can show it before the tap.
+* **A forced direction before every target rather than a target beating the step.** A corner or an axis below, a few
+  centimetres off, beats a step of 15° and leaves the wall askew; forced, the wall stays square and the targets give
+  only its length.
+* **The foot of a point rather than the point under a forced direction.** The point itself would turn the wall off
+  the direction asked; its foot ends the wall level with it. The target keeps where the point is, so that the front
+  end shows the point lined up on, not its foot.
+* **Under a forced direction, the level's own targets before the storey below's, whatever their class, rather than
+  points before lines.** A foot and a crossing both give only the length, so the reason for points first is gone;
+  [R13](#r13)'s holds: a wall drawn upstairs ends on its own storey's axis or face rather than on a corner below a few
+  centimetres past it.
+* **The unforced order kept rather than the step's direction ranked before points.** A wall meant to join a corner
+  off the steps of 15° would miss it; squareness is the user's to ask.
+* **An opening shrunk to the stretch tapped rather than refused or moved far.** A window tapped beside a door is
+  meant there; refused, it had to be placed elsewhere, resized and slid back. The least width the front end asks
+  keeps a sliver from becoming an opening: there it moves to the nearest stretch wide enough.
 * **Ends put on their lines, then joints seated, rather than each wall moved carrying its neighbours.** Imported
   joints are loose, their ends apart by a few centimetres: moving wall by wall, each carrying its joint's ends by its
   own move, two walls in line over two walls below pushed their joint along, pass after pass. Lines fixed first and
@@ -423,6 +469,10 @@ What editing must handle:
 * Refused edits found awkward in use: openings slid within their wall.
 * A wall to be pulled away from its join: a way to move one end alone.
 * Editing needed in 3D (heights, roofs): tools in the 3D view.
+* Walls still drawn askew with a forced direction at hand: the step's direction ranked before the storey below's
+  targets.
+* Openings shrunk where the user meant another place: moved to a stretch wide enough instead, or the shrinking shown
+  first.
 * Walls aligned that were meant apart, or walls off by more than 5 cm the user wants aligned: the tolerance as a
   setting, or the walls to align listed and confirmed one by one.
 
@@ -561,3 +611,12 @@ cross, when within a millimetre and on both, else onto one side; hairline spikes
 room's outline lies on its walls' faces at any angle and stays simple. Where a region does leak, `regions::gaps`
 names crossings that would close it, a minimal set (none needless), narrow ones first, none wider than a metre, for
 the plan to show (9r).
+
+<a id="r-new-snap-forced"></a>
+### R-new-snap-forced — 2026-12-09
+
+Lot 9b, after the user's project was reproduced by hand: the snap names what it took (a wall's end or a corner, an
+axis or a face, an opening's side), for the front end to show; a direction forced by the front end (square to a
+direction, or along an angle) comes before every target, the targets then giving only the length along it, the
+level's own before the storey below's; an opening is fitted to the stretch free of walls and openings it is tapped in, shrunk where narrower, else moved to the
+nearest stretch wide enough. The front end takes them up at 9n and 9o.

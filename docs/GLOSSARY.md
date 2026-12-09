@@ -95,6 +95,8 @@ translation always gives the same word. A new term goes here when an entry first
 | gap, leak (of a region) | brèche, fuite (d'une région) | where the walls around a tap leave the region open: the narrowest crossing that would close it (D-009) |
 | handle | poignée | a part of the selection a drag moves or turns: a wall's end, a polygon's corner, an object's turning handle (D-009) |
 | snapping, reach | magnétisme, portée | a point drawn or dragged put on a nearby target (an end, a face, a step of angle or length); how far it looks (D-009) |
+| forced direction, square | direction imposée, d'équerre | a direction the front end asks of a point drawn from another, before every target: square to the wall drawn before or to the plan's axes, or along an angle typed (D-009) |
+| free stretch | portion libre | a stretch of a wall where an opening goes through its whole thickness, between the faces of the walls joined to it; less its other openings, where a new one is fitted, shrunk where narrower (D-009) |
 | keep (a project), export | conserver, exporter | a browser holding a project itself, when the user saves it, or after every edit with autosave on; the bundle written as a file the user takes elsewhere, a download into Files on the iPad (D-002) |
 | autosave, saved date, manage (the projects kept) | sauvegarde automatique, date de sauvegarde, gérer | autosave: the browser keeping a project after every edit, a setting off by default; the saved date: when it was last kept, the browser's record, not the project's; Manage: the window removing several projects kept or renaming one (D-002) |
 | cleanup (of walls) | nettoyage (des murs) | an edit putting imported walls right: ends joined, duplicates merged, walls nearly in line aligned, stubs removed (D-009) |
