@@ -443,7 +443,10 @@ impl Opened {
         if let Some(stair) = describe_stair(&self.bundle.project, id) {
             return Some(stair);
         }
-        if let Some(found) = describe_roof(level, id).or_else(|| self.describe_slab(id)) {
+        if let Some(found) = describe_roof(level, id)
+            .or_else(|| self.describe_slab(id))
+            .or_else(|| describe_text(level, id))
+        {
             return Some(found);
         }
         if let Some(measurement) = level.measurements.iter().find(|m| m.id == id) {
@@ -586,6 +589,16 @@ fn describe_stair(project: &h3d_core::model::Project, id: Id) -> Option<(String,
         stair.going.in_metres()
     ));
     Some(("Stair".to_owned(), lines))
+}
+
+/// What the selection panel says of a free text `id` of `level` (lot 9q), its fields saying the rest; `None` for any
+/// other element.
+fn describe_text(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
+    let text = level.texts.iter().find(|t| t.id == id)?;
+    Some((
+        "Free text".to_owned(),
+        vec![format!("Letters: {:.2} m high", text.size.in_metres())],
+    ))
 }
 
 /// What the selection panel says of a roof, a roof window or a panel `id` of `level`; `None` for any other element.

@@ -272,16 +272,16 @@ impl App {
     }
 
     /// The element of the level shown a tap or a drag at `point` takes, within `reach` (metres): an opening by its gap
-    /// within its wall's thickness, else what the plan draws there on a layer shown, else an opening whose gap is
-    /// within reach.
-    pub(super) fn element_at(&self, point: DVec2, reach: f64) -> Option<Id> {
+    /// within its wall's thickness, else what the plan, shown at `scale` points a metre, draws there on a layer shown
+    /// (a text too small to be drawn there not taken, lot 9q), else an opening whose gap is within reach.
+    pub(super) fn element_at(&self, point: DVec2, reach: f64, scale: f64) -> Option<Id> {
         self.opening_in_gap(point, 0.0)
             .or_else(|| {
                 let layers = &self.layers;
                 self.plans
                     .as_ref()?
                     .level
-                    .hit(point, reach, |layer| layers.contains(&layer))
+                    .hit_at(point, reach, scale, |layer| layers.contains(&layer))
             })
             .or_else(|| self.opening_in_gap(point, reach))
     }

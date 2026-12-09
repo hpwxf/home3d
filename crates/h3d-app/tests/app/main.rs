@@ -20,6 +20,7 @@ use h3d_app::platform::{
     Capabilities, Delivery, Inbox, KeptEntry, PickedFile, Place, Platform, SavedAt, Store,
 };
 
+mod annotations;
 mod catalogue;
 mod edit_mode;
 mod elements;

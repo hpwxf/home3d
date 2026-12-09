@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-10 (last revision, [R-new-riser](#r-new-riser)) |
+| **Date** | 2026-12-09 (last revision, [R-new-lettering](#r-new-lettering)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R-new-stairplan](#r-new-stairplan)); a split level's risers at 9x ([R-new-riser](#r-new-riser)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R-new-stairplan](#r-new-stairplan)); a split level's risers at 9x ([R-new-riser](#r-new-riser)); free texts drawn and selected at 9q ([R-new-lettering](#r-new-lettering)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -91,15 +91,18 @@ What the drawing must handle:
   * `Line`: a polyline, solid or dashed, with a width in metres or in output points (hairlines);
   * `Arc`: a centre, a radius, a start angle from `+x` and a sweep, counter-clockwise when positive (door swings);
   * `Text`: a point, a string of one or more lines, a height in metres or in output points, a rotation, and how it
-    sits on its point (centred, or its bottom on it) ([R2](#r2));
+    sits on its point (centred, or its bottom on it) ([R2](#r2)); a free text's in metres, so that it keeps its size
+    beside what it names at every zoom and print scale; labels' in points. The height is a line's, the font's em: a
+    free text's capitals stand as high as the model's size, its lines `size / 0.7` high (`plan::CAP_HEIGHT`); a line
+    under 4 output points (`plan::LEAST_TEXT`) is neither drawn nor hit ([R-new-lettering](#r-new-lettering));
   * `Image`: a picture of the bundle under its rectangle, rotated, with its opacity (underlays) ([R2](#r2)).
 
   An **output point** is 1/72 inch on the medium that shows the drawing: a point on paper at print, a point of the
   UI on screen. It is not a pixel: the core knows no screen (D-002).
 
   Each primitive carries its **layer** (underlays, rooms, slab openings, stairs ([R-new-stairplan](#r-new-stairplan)), walls,
-  openings, objects, roofs with their panels' and windows' solid outlines ([R8](#r8), [R9](#r9)), dimensions,
-  bottom first) and the
+  openings, objects, roofs with their panels' and windows' solid outlines ([R8](#r8), [R9](#r9)), dimensions, free texts
+  ([R-new-lettering](#r-new-lettering)), identifiers, bottom first) and the
   `Id` of its element, for the layers panel and for selection. Colours are chosen by the front end from the layer;
   widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6
   start from it.
@@ -168,7 +171,12 @@ What the drawing must handle:
   browser answers later. A `.lhzd` is imported in the app, on bytes (D-005), and its report is shown.
 * **Selection** is a query on the drawing (`Drawing::hit`): the topmost item tied to an element whose fill holds
   the tapped point, or whose fill or line passes within a tolerance of it (metres, from a few points at the current
-  scale), on a layer shown ([R4](#r4)).
+  scale), on a layer shown ([R4](#r4)); a text sized in metres (a free text) within the box its letters take,
+  estimated, the core knowing no font: a letter 0.6 of a line's height wide, a wide glyph (CJK) an em, a combining
+  mark nothing; at the scale the front end shows it (`Drawing::hit_at`), a text too small to be drawn is not hit; a
+  label in points is not hit, the element it names being under it ([R-new-lettering](#r-new-lettering)).
+* **Free texts** are drawn on their layer, over the dimensions, centred on their point, turned as the model says and
+  kept upright as a dimension's value is ([R-new-lettering](#r-new-lettering)).
 
 ## 4. Why
 
@@ -194,6 +202,9 @@ What the drawing must handle:
   shares `i_overlay`'s integer core and reads its output directly.
 * **The pole of inaccessibility rather than a box centre or a centroid.** Both fall outside an L-shaped room or on
   its walls; the pole stays inside, as far from the walls as the room allows.
+* **A free text's box estimated rather than measured** ([R-new-lettering](#r-new-lettering)): measuring needs a
+  font, which the core does not know (D-002); a tap a letter off still selects within the tolerance, and the Elements
+  list reaches any text.
 * **egui's painter rather than our `wgpu` pipeline.** A storey is a few thousand triangles and a few hundred lines and
   labels: the painter draws that, with text, hit areas and clipping for free. Our pipeline is kept for 3D.
 * **`image` with two decoders rather than `png` alone or `egui_extras`.** LH3D's underlays are PNG, but a scan may be
@@ -214,6 +225,8 @@ What the drawing must handle:
   page, shown over the canvas.
 * Print needing curves through the whole chain (arched openings, curved walls): `Arc` in fills, or
   `cavalier_contours`.
+* Free texts missed or taken by a tap beside them, the estimate of their box too far from the letters drawn: the
+  front end's measure handed to the hit test.
 * `i_overlay` or `i_triangle` failing on the user's project (slivers, lost holes): repair the input (snap to 0.1 mm)
   before reconsidering the crates.
 
@@ -326,3 +339,12 @@ step 6 may add one. The fill makes a tap anywhere on the stair select it, as a r
 Lot 9x, split levels: a riser, where floors of two heights meet off the walls (D-005), is drawn on the rooms' layer
 as a line twice a hairline's width along the edge of a room's floor or of a doorway, tied to its room; a room's label gives its floor offset
 after its area, so that the label keeps its two lines and its identifier's place below it.
+
+<a id="r-new-lettering"></a>
+### R-new-lettering — 2026-12-09
+
+Lot 9q: free texts (D-005, `Text`) drawn on their layer as a `Text` primitive whose height is in metres, centred,
+kept upright; `Drawing::hit` takes a text sized in metres by the box its letters take, estimated from their count, so
+that a tap on a free text selects it; labels in points stay out of the hit test. The layers' list completed with
+stairs, free texts and identifiers. After its review: the model's size the capitals' height, a line 1/0.7 of it;
+wide glyphs and combining marks in the estimate; a text too small to be drawn not hit.

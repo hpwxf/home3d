@@ -10,7 +10,7 @@ pub mod shapes;
 mod stairs;
 mod symbols;
 
-pub use drawing::{Anchor, Drawing, Item, Layer, Primitive, Size};
+pub use drawing::{Anchor, CAP_HEIGHT, Drawing, Item, LEAST_TEXT, Layer, Primitive, Size};
 pub use joins::{Footprint, WallEnd, footprints, untangle};
 pub(crate) use level::{cut, flush};
 pub use level::{drawing, drawing_in};

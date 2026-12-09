@@ -155,6 +155,8 @@ impl App {
             }
             Tool::Region(region) => self.region_status(region),
             Tool::Roof => self.roof_status(),
+            Tool::Measure => self.annotation_status(true),
+            Tool::Text => self.annotation_status(false),
             Tool::Object => match self
                 .catalogue
                 .chosen

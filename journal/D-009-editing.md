@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-roofs](#r-new-roofs)) |
+| **Date** | 2026-12-09 (last revision, [R-new-annotations](#r-new-annotations)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R-new-fitting](#r-new-fitting)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R-new-slab](#r-new-slab)); a room's floor offset, at 9x ([R-new-offset](#r-new-offset)); the Roof tool, a roof's sides set, windows placed on a slope, at 9l ([R-new-roofs](#r-new-roofs)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R-new-fitting](#r-new-fitting)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R-new-slab](#r-new-slab)); a room's floor offset, at 9x ([R-new-offset](#r-new-offset)); the Roof tool, a roof's sides set, windows placed on a slope, at 9l ([R-new-roofs](#r-new-roofs)); free measurements, free texts and a room's name, at 9q ([R-new-annotations](#r-new-annotations)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -62,6 +62,8 @@ What editing must handle:
   chain of walls; once, a length typed then Enter drawing nothing, without a message.
 * a split level (D-005): a room's floor raised or lowered within its storey, typed in its panel
   ([R-new-offset](#r-new-offset)).
+* the same reproduction: no measurement (dimension line), room name or free text could be made
+  ([R-new-annotations](#r-new-annotations)).
 
 ## 2. Options considered
 
@@ -138,6 +140,12 @@ What editing must handle:
 * rooms stay as drawn; a tap inside walls makes a room again (the choice until [R20](#r20));
 * **an outline's edges lying on a wall's face or axis follow that wall** ([R20](#r20)); the rest of
   the outline as drawn.
+
+**A free measurement's offset** ([R-new-annotations](#r-new-annotations)):
+
+* a fixed offset, the line put at the second tap: two taps, but the line where the tool says, moved after;
+* **a third tap through which the line goes**, or the offset typed: the line where the user wants it at once, a
+  finger having no hover to show it.
 
 **Measurements bound to elements:**
 
@@ -390,13 +398,15 @@ no identifier.
     a wall of the storey that moved goes with the storey's. A storey's walls moved leave the floor slab of the
     storey above as drawn: an edit changes the levels it names;
   * measurements keep their points; their bindings go stale when a bound element moves, and an end bound to a
-    removed element is unbound. Dimensions that follow their elements are step 6's.
+    removed element is unbound. Dimensions that follow their elements are step 6's. A measurement moved whole
+    (`Edit::Move`) comes unbound, its points no longer its elements'; a free text moves by its point
+    ([R-new-annotations](#r-new-annotations));
 * **An edit is refused** when it names a level or an element that is not there, or when it adds an issue to
   `Project::validate`'s: the issues after it, as a multiset of their element and problem, against those before;
   issues the project already had (an import's) do not refuse it. A refused edit leaves the project as it was.
   `validate` grows with the edits (lot 4b): a floor slab's outline and thickness, an object's size, a wall shorter
   than the joins' tolerance, points that are not numbers; two openings of a wall overlapping, an opening below its
-  level's floor ([R5](#r5)). An opening's head above its wall is no issue: LH3D allows it, and the user's project
+  level's floor ([R5](#r5)); a measurement whose ends meet ([R-new-annotations](#r-new-annotations)). An opening's head above its wall is no issue: LH3D allows it, and the user's project
   has such doors.
 * **A history** (`h3d_core::edit::History`) records, for each edit applied, its name and the levels it changed,
   before and after; a level's snapshot is the site's level, or the storey with its floor slab and its level. An edit
@@ -472,6 +482,14 @@ no identifier.
     of right angles is squared (`roofing::squared`) when every edge runs within 2° of square, as 9c squares walls, and
     the status bar says so; else the corner farthest from square is named. What the generator refuses, or a tap off the
     walls, a room or a slope, is said in the status bar;
+  * Add also Measure and Text ([R-new-annotations](#r-new-annotations)): Measure's first tap gives a free
+    measurement's start, its second its end, each snapped as a wall's end is (the second by steps from the first),
+    its third the point its line goes through, which puts it, bound to nothing (`Measurement::free`); its offset may
+    be typed in the side panel instead of the third tap; another edit, level, tool or project, a tap on the start
+    again or Escape drops it. Text's tap places a free text there, centred on the point, not snapped, saying "Text"
+    at the tool's letter size, selected for the side panel to change it. With Select, a drag on a text moves it, a
+    drag starting on a measurement's dimension line (not an extension line, which runs over what it measures, where
+    a drag pans) moves the line by as much as the pointer moves across it, its ends staying;
   * two fingers pan and zoom, in every tool.
 
   The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not: a roof one side at a
@@ -481,7 +499,9 @@ no identifier.
   roof losing LH3D's faces at the first, its sides of another kind made gables, said so ([R-new-roofs](#r-new-roofs));
   a window on a slope its size; values typed
   (lengths in metres, angles in degrees, converted once), applied once when typed (on Enter or when the field is
-  left), a drag of a value one edit, a value shown never edited ([R2](#r2)), a door's leaves, Delete and Duplicate; so do the keys
+  left), a drag of a value one edit, a value shown never edited ([R2](#r2)), a door's leaves, a room's name, a free
+  text's content, letter size and angle, a measurement's offset ([R-new-annotations](#r-new-annotations)), Delete
+  and Duplicate; so do the keys
   (Delete, Backspace, the usual Duplicate). Undo and Redo are buttons, with the usual shortcuts on a keyboard. The
   cleanup is a button of the project. The 3D view's gestures only select and look.
 * **The selection is the app's**, not the model's, and a set ([R18](#r18)): its elements in the
@@ -955,6 +975,10 @@ no identifier.
 * **The cleanup on demand rather than at each import.** The user's choice: the import stays what LH3D holds, and the
   cleanup is seen, reported and undone at will, in one undo for the whole project.
 
+* **A third tap for a measurement's offset rather than a fixed one** ([R-new-annotations](#r-new-annotations)):
+  dimension lines stand off what they measure by as much as the drawing needs; fixed, each would be dragged after.
+  A drag on its line sets the same offset again; its ends, snapped where tapped, stay.
+
 ## 5. What would change our mind
 
 * Levels far larger than the user's, or the history's memory noticed on the iPad: structural sharing between
@@ -997,6 +1021,12 @@ no identifier.
 * Walls drawn by a face found awkward where their line changes within a chain (an outer wall going on as a
   partition): the line chosen at each wall, the corner then put by the faces that meet.
 * A redo wanted to go on with the chain too, or an undo past the chain's first wall.
+* Free measurements to be bound to the elements their ends were snapped to, so that they follow them: the snap's
+  target kept as a binding (step 6's dimensions).
+* Free texts placed off what they name because they do not snap: the Text tool snapped as Measure is.
+* Several elements moved at once, a bound measurement among them with its elements: it should then stay bound,
+  where `Edit::Move` of a measurement alone unbinds it (no gesture moves a measurement alone yet; a drag sets its
+  offset).
 * Storeys of hundreds of walls aligned on the iPad, slow to answer (the decision compares walls pairwise: 480 walls
   in about 0.3 s natively): the clusters and the overlaps tested through a spatial index.
 
@@ -1323,3 +1353,14 @@ its ridge turned at will over a rectangle; walls that leak not roofed, the gap n
 squared (within 2°), else its worst corner named; LH3D's sides of other kinds made gables by the first edit; LH3D's
 roof windows removed alone once the faces are dropped (converting them to windows on a slope would take LH3D's
 glazed bays and solar panels for skylights); a side's value dragged one edit.
+
+<a id="r-new-annotations"></a>
+### R-new-annotations — 2026-12-09
+
+Lot 9q, from step 9's reproduction, where no measurement, room name or free text could be made: the Measure tool
+(two taps for a free measurement's ends, snapped as a wall's, a third for its line, or its offset typed), the Text
+tool (a tap places a free text, the side panel changes what it says, its letter size and angle), a room's name
+typed in its fields; `Edit::Move` moving a free text and a measurement whole, unbinding it; with Select, a text
+dragged, a measurement's line dragged to its offset (fields 2 to 5). Bound measurements, that follow their elements,
+stay step 6's. After its review: a measurement's line dragged by as much as the pointer, taken on the line alone; a
+measurement whose ends meet refused; a text's content trimmed.

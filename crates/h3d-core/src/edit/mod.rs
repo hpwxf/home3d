@@ -181,7 +181,8 @@ pub enum Edit {
     },
     /// Moves the element `id` by `by`, in plan: a wall with its openings and the walls' ends joined to it, as
     /// [`Edit::MoveWallEnd`] carries them, and the rooms, slab openings and floor slab on their faces; a room's or a
-    /// slab opening's outline; an object; an opening slides along its wall by the part of `by` along it.
+    /// slab opening's outline; an object; an opening slides along its wall by the part of `by` along it; a free text;
+    /// a measurement whole, its ends unbound (lot 9q).
     Move {
         /// The level.
         level: LevelRef,
@@ -1026,7 +1027,7 @@ mod tests {
             level: level_ref,
             element,
         };
-        Some(match what % 20 {
+        Some(match what % 21 {
             0 => Edit::Move {
                 level: level_ref,
                 id: level.walls[pick(level.walls.len())?].id,
@@ -1065,14 +1066,7 @@ mod tests {
                 put(Element::Opening(opening))
             }
             4 => {
-                let ids: Vec<_> = level
-                    .openings
-                    .iter()
-                    .map(|e| e.id)
-                    .chain(level.rooms.iter().map(|e| e.id))
-                    .chain(level.slab_openings.iter().map(|e| e.id))
-                    .chain(level.objects.iter().map(|e| e.id))
-                    .collect();
+                let ids = movable(level);
                 Edit::Move {
                     level: level_ref,
                     id: ids[pick(ids.len())?],
@@ -1199,6 +1193,20 @@ mod tests {
         })
     }
 
+    /// The elements of `level` that [`Edit::Move`] moves whole, walls aside (they have arms of their own).
+    fn movable(level: &crate::model::Level) -> Vec<Id> {
+        level
+            .openings
+            .iter()
+            .map(|e| e.id)
+            .chain(level.rooms.iter().map(|e| e.id))
+            .chain(level.slab_openings.iter().map(|e| e.id))
+            .chain(level.objects.iter().map(|e| e.id))
+            .chain(level.measurements.iter().map(|e| e.id))
+            .chain(level.texts.iter().map(|e| e.id))
+            .collect()
+    }
+
     /// Several at once (lot 9g): every other element of `level` from the one `from` picks, a wall's openings among
     /// them maybe; `None` for a level holding nothing.
     fn removing_several(
@@ -1218,7 +1226,7 @@ mod tests {
     }
 
     /// The floor slab's edit, the edits of the storeys themselves (lot 9i), an underlay given to another level (lot
-    /// 9j), a surface's material (lot 9k) and a stair put (lot 9m), from `choice`.
+    /// 9j), a surface's material (lot 9k), a stair put (lot 9m) and a free text put (lot 9q), from `choice`.
     fn later_edit(
         project: &Project,
         (level_ref, level): (LevelRef, &crate::model::Level),
@@ -1226,10 +1234,18 @@ mod tests {
         fresh: Id,
     ) -> Option<Edit> {
         let (what, _, element, dx, dy, flag, _) = choice;
-        match what % 20 {
+        match what % 21 {
             13 => floor_edit(project, level_ref, flag, DVec2::new(dx, dy)),
             17 => underlay_edit(project, level_ref, level, element),
             18 => setting_material(project, level_ref, level, element, flag),
+            20 => Some(texting(
+                level_ref,
+                level,
+                element,
+                DVec2::new(dx, dy),
+                flag,
+                fresh,
+            )),
             19 => {
                 let index = project.levels().position(|l| std::ptr::eq(l, level))?;
                 let stair = stair_of(project, index, flag, DVec2::new(dx, dy), fresh)?;
@@ -1322,6 +1338,42 @@ mod tests {
         })
     }
 
+    /// A free text put on `level` (lot 9q, from 9h's review): a new one `fresh` at `by` when `flag` or when the level
+    /// has none, else the one `which` picks moved by `by`, turned and resized, its words changed.
+    fn texting(
+        level_ref: LevelRef,
+        level: &crate::model::Level,
+        which: Index,
+        by: DVec2,
+        flag: bool,
+        fresh: Id,
+    ) -> Edit {
+        let text = match level.texts.len() {
+            0 => None,
+            count => Some(&level.texts[which.index(count)]),
+        };
+        let text = match text {
+            Some(text) if !flag => crate::model::Text {
+                content: format!("{}+", text.content),
+                position: text.position + by,
+                size: text.size * (1.0 + by.x.abs() / 4.0),
+                rotation: text.rotation + crate::units::Angle::radians(by.y),
+                ..text.clone()
+            },
+            _ => crate::model::Text {
+                id: fresh,
+                content: "Text".to_owned(),
+                position: by,
+                size: Length::metres(0.25),
+                rotation: crate::units::Angle::radians(by.x),
+            },
+        };
+        Edit::Put {
+            level: level_ref,
+            element: Element::Text(text),
+        }
+    }
+
     /// The storey `level`'s walls aligned with the storey below, or its wall `wall` alone; `None` for the site.
     fn aligning(level: LevelRef, wall: Option<Id>) -> Option<Edit> {
         let LevelRef::Storey(storey) = level else {
@@ -1364,7 +1416,7 @@ mod tests {
             return None;
         };
         let storey = project.storeys.iter().find(|s| s.id == id)?;
-        Some(match what % 20 {
+        Some(match what % 21 {
             14 => {
                 let above = dx > 0.0;
                 let elevation = if above {

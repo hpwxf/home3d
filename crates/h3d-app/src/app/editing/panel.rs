@@ -55,6 +55,8 @@ const ADDING: &[(Tool, &str)] = &[
     (Tool::Object, "Object"),
     (Tool::Stair, "Stair"),
     (Tool::Roof, "Roof"),
+    (Tool::Measure, "Measure"),
+    (Tool::Text, "Text"),
 ];
 
 /// The gap between the edit mode's header and its tools beside it (points).
@@ -161,8 +163,8 @@ fn text_width(ui: &egui::Ui, text: &str, style: &egui::TextStyle) -> f32 {
         .x
 }
 
-/// `names`, as tool buttons, cut into lines `room` points wide at most, the first starting `first` points in: the
-/// ranges of each line. A name wider than the room has a line of its own.
+/// `names`, as tool buttons, cut into lines `room` points wide at most, the first starting `first` points in, the next
+/// ones at the start: the ranges of each line. A name wider than the room has a line of its own.
 fn lines(ui: &egui::Ui, names: &[&str], room: f32, first: f32) -> Vec<std::ops::Range<usize>> {
     let spacing = ui.spacing().item_spacing.x;
     let padding = 2.0 * ui.spacing().button_padding.x;
@@ -172,7 +174,9 @@ fn lines(ui: &egui::Ui, names: &[&str], room: f32, first: f32) -> Vec<std::ops::
         let width = text_width(ui, name, &egui::TextStyle::Body) + padding;
         if index > start && used + width > room {
             lines.push(start..index);
-            (start, used) = (index, first);
+            // The next lines run under "Add" too: a tool more on them, the panel a line shorter over a narrow plan
+            // (at the landing of 9m, 9l and 9q, whose Stair, Roof, Measure and Text made Add's tools a line longer).
+            (start, used) = (index, 0.0);
         }
         used += width + spacing;
     }
@@ -372,11 +376,9 @@ impl App {
         .enumerate()
         {
             row(ui, |ui| {
-                // Add's name before the first line; the next ones under the first's tools.
+                // Add's name before the first line; the next ones under it, from the panel's start.
                 if index == 0 {
                     ui.add(egui::Label::new("Add").extend());
-                } else {
-                    ui.add_space(label);
                 }
                 for &(tool, name) in &ADDING[line] {
                     self.tool_button(ui, tool, name, true);

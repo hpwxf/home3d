@@ -1,6 +1,7 @@
 //! The application's frame: a menu bar (journal/D-010), a side panel, and the 3D and plan views side by side
 //! (stacked when the window is taller than wide, as an iPad held upright).
 
+mod annotations;
 mod catalogue;
 mod editing;
 mod elements;
@@ -1251,10 +1252,11 @@ impl App {
 
     /// A tap in the plan at `point`, within `tolerance`, outside an edit tool: the element of the level shown under
     /// it, else a site's object drawn under the storey shown, else nothing, selected; with `adding` (a shift or
-    /// command tap, Select several in the edit mode), the element added to the selection or taken out of it.
-    fn select_in_plan(&mut self, point: glam::DVec2, tolerance: f64, adding: bool) {
+    /// command tap, Select several in the edit mode), the element added to the selection or taken out of it. The plan
+    /// shown at `scale` points a metre: a text too small to be drawn there is not taken (lot 9q).
+    fn select_in_plan(&mut self, point: glam::DVec2, tolerance: f64, scale: f64, adding: bool) {
         // An opening's gap first: what the plan draws over it (a slab opening) would take it (lot 9o).
-        let hit = self.element_at(point, tolerance).or_else(|| {
+        let hit = self.element_at(point, tolerance, scale).or_else(|| {
             self.site_object_at(point, tolerance)
                 .map(|object| object.id)
         });
@@ -1575,7 +1577,7 @@ impl App {
             let tolerance = f64::from(tap_tolerance(touch) / plan.scale);
             if !self.edit_tap(point, tolerance, ui.ctx()) {
                 let adding = adding(ui) || self.editing.several();
-                self.select_in_plan(point, tolerance, adding);
+                self.select_in_plan(point, tolerance, f64::from(plan.scale), adding);
             }
         }
         let hovered = response

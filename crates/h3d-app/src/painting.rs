@@ -350,6 +350,10 @@ impl Painting<'_> {
             if item.element.is_some_and(|id| self.selected.contains(&id)) {
                 style.stroke = SELECTED;
                 style.fill = SELECTED.gamma_multiply(0.6);
+                // A free text is its letters alone (lot 9q).
+                if item.layer == Layer::Texts {
+                    style.text = SELECTED;
+                }
             }
             if self.walls_see_through && item.layer == Layer::Walls {
                 style.fill = style.fill.gamma_multiply(SEE_THROUGH);
@@ -464,7 +468,8 @@ impl Painting<'_> {
         colour: Color32,
     ) {
         let size = self.points(height);
-        if size < 4.0 {
+        #[expect(clippy::cast_possible_truncation, reason = "a few points")]
+        if size < h3d_core::plan::LEAST_TEXT as f32 {
             return;
         }
         let font = egui::FontId::proportional(size);

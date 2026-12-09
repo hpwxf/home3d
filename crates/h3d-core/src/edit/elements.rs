@@ -241,6 +241,17 @@ pub(super) fn moved(level: &mut Level, id: Id, by: DVec2) -> Result<String, Edit
         object.position += by.extend(0.0);
         return Ok("move an object".to_owned());
     }
+    // Lot 9q: a free text; a measurement whole, its ends no longer an element's points once moved, so unbound.
+    if let Some(text) = level.texts.iter_mut().find(|t| t.id == id) {
+        text.position += by;
+        return Ok("move a text".to_owned());
+    }
+    if let Some(measurement) = level.measurements.iter_mut().find(|m| m.id == id) {
+        measurement.start += by.extend(0.0);
+        measurement.end += by.extend(0.0);
+        measurement.bindings = [None, None];
+        return Ok("move a measurement".to_owned());
+    }
     Err(EditError::NoElement(id))
 }
 
@@ -1049,6 +1060,83 @@ mod tests {
         for _ in 0..4 {
             history.undo(&mut house);
         }
+        assert_eq!(house, before);
+    }
+
+    #[test]
+    fn a_free_measurement_is_put_and_undone() {
+        // Lot 9q: a dimension line between two points the user tapped, bound to nothing, at an offset given by a
+        // third tap; drawn with its value, moved whole, undone.
+        use crate::model::Measurement;
+        use crate::plan::{Layer, Primitive, Symbols, drawing};
+        let mut house = sample::house();
+        let before = house.clone();
+        let level = ground(&house);
+        let (start, end) = (DVec2::new(1.5, 2.0), DVec2::new(4.0, 2.0));
+        let offset = Measurement::offset_through(start, end, DVec2::new(2.5, 3.0));
+        assert!((offset.in_metres() - 1.0).abs() < 1e-12, "{offset:?}");
+        let measurement = Measurement::free(house.fresh_id(), start, end, offset);
+        assert_eq!(measurement.bindings, [None, None]);
+        assert!((measurement.length().in_metres() - 2.5).abs() < 1e-12);
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Measurement(measurement.clone()),
+                },
+            )
+            .unwrap();
+        assert_eq!(history.undo_name(), Some("add a measurement"));
+        assert_eq!(
+            house.storeys[0].level.measurements.last(),
+            Some(&measurement)
+        );
+        let values: Vec<String> = drawing(&house.storeys[0].level, Symbols::default())
+            .items
+            .into_iter()
+            .filter(|item| item.layer == Layer::Dimensions && item.element == Some(measurement.id))
+            .filter_map(|item| match item.primitive {
+                Primitive::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(values, ["2.50"]);
+        // Moved whole, a free measurement keeps its length; a bound one comes loose, its points no longer the
+        // element's.
+        let by = DVec2::new(0.5, -0.25);
+        history
+            .apply(
+                &mut house,
+                &Edit::Move {
+                    level,
+                    id: measurement.id,
+                    by,
+                },
+            )
+            .unwrap();
+        let moved = house.storeys[0].level.measurements.last().unwrap().clone();
+        assert_eq!(moved.start.truncate(), start + by);
+        assert_eq!(moved.end.truncate(), end + by);
+        assert_eq!(moved.offset, offset);
+        let bound = house.storeys[0].level.measurements[0].id;
+        history
+            .apply(
+                &mut house,
+                &Edit::Move {
+                    level,
+                    id: bound,
+                    by,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            house.storeys[0].level.measurements[0].bindings,
+            [None, None]
+        );
+        assert_eq!(house.validate(), Vec::new());
+        while history.undo(&mut house).is_some() {}
         assert_eq!(house, before);
     }
 }

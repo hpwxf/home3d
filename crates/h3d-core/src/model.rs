@@ -1017,6 +1017,27 @@ pub struct Measurement {
 }
 
 impl Measurement {
+    /// A free measurement (lot 9q): from `start` to `end` on the level's floor, its line `offset` to their left,
+    /// bound to nothing, as the Measure tool makes it.
+    #[must_use]
+    pub fn free(id: Id, start: DVec2, end: DVec2, offset: Length) -> Self {
+        Self {
+            id,
+            start: start.extend(0.0),
+            end: end.extend(0.0),
+            offset,
+            bindings: [None, None],
+        }
+    }
+
+    /// The offset that puts the line of a measurement from `start` to `end` through `point`: its distance from the
+    /// line through the ends, positive to their left; zero when the ends coincide.
+    #[must_use]
+    pub fn offset_through(start: DVec2, end: DVec2, point: DVec2) -> Length {
+        let along = (end - start).normalize_or_zero();
+        Length::metres((point - start).dot(along.perp()))
+    }
+
     /// The measured distance, in plan.
     #[must_use]
     pub fn length(&self) -> Length {
@@ -1381,6 +1402,9 @@ impl Level {
                 && measurement.offset.in_metres().is_finite())
             {
                 issues.push(issue(measurement.id, NOT_A_NUMBER));
+            } else if measurement.length().in_metres() < 1e-9 {
+                // Lot 9q: drawn as nothing, a tap could not take it.
+                issues.push(issue(measurement.id, "a measurement's ends must lie apart"));
             }
         }
         for underlay in &self.underlays {
@@ -2032,6 +2056,15 @@ mod tests {
         flat.site.stairs.push(stair);
         assert_eq!(flat.stair_rise(0), None);
         assert_eq!(flat.validate(), Vec::new());
+    }
+
+    #[test]
+    fn a_measurement_of_no_length_is_an_issue() {
+        // Lot 9q's review: its ends one point, it would draw nothing and take no tap.
+        let mut house = sample::house();
+        let measurement = &mut house.storeys[0].level.measurements[0];
+        measurement.end = measurement.start + glam::DVec3::Z;
+        assert_eq!(house.validate().len(), 1);
     }
 
     /// `level`, holding a roof, given a stair, a text, a panel layout and a window on its roof's first side.

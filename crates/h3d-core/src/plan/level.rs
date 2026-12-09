@@ -1,5 +1,5 @@
 //! A level's drawing (journal/D-007): underlays, rooms, slab openings, stairs, walls joined and cut by their openings,
-//! objects, roofs and dimension lines.
+//! objects, roofs, dimension lines and free texts.
 
 use std::fmt::Write as _;
 
@@ -132,6 +132,7 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
     for measurement in &level.measurements {
         dimension(&mut drawing, measurement);
     }
+    texts(&mut drawing, level);
     identifiers(&mut drawing, level);
     drawing
 }
@@ -427,6 +428,27 @@ fn dimension(drawing: &mut Drawing, measurement: &Measurement) {
             anchor: Anchor::Bottom,
         },
     );
+}
+
+/// Each free text (lot 9q), centred on its point, its capitals as high as it says in the plan's metres, so that it
+/// keeps its size beside what it names at every zoom and print scale; turned as it says, kept upright.
+fn texts(drawing: &mut Drawing, level: &Level) {
+    for text in &level.texts {
+        // Within a turn of zero first, as `upright` wants it.
+        let turn = DVec2::from_angle(text.rotation.in_radians()).to_angle();
+        drawing.push(
+            Layer::Texts,
+            Some(text.id),
+            Primitive::Text {
+                at: text.position,
+                text: text.content.clone(),
+                // The model gives its letters' height, the drawing a line's: the font's em, a capital 0.7 of it.
+                height: Size::Metres(text.size.in_metres() / super::drawing::CAP_HEIGHT),
+                rotation: upright(turn),
+                anchor: Anchor::Centre,
+            },
+        );
+    }
 }
 
 /// The angle turned by half a turn when needed so that text along it reads left to right; `angle` within a turn
@@ -797,6 +819,57 @@ mod tests {
         assert!((upright(-FRAC_PI_2).in_radians() - FRAC_PI_2).abs() < 1e-12);
         assert!((upright(FRAC_PI_2).in_radians() - FRAC_PI_2).abs() < 1e-12);
         assert!((upright(0.3).in_radians() - 0.3).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_free_text_is_drawn_at_its_size_and_selected_by_it() {
+        // Lot 9q: on its layer, centred on its point, its letters as high as it says in the plan's metres, turned as
+        // it says but upright; a tap on its letters selects it, a tap beside them does not.
+        use crate::plan::drawing::Size;
+        let mut level = Level::default();
+        let id = Id::from_u128(91);
+        level.texts.push(crate::model::Text {
+            id,
+            content: "Boiler\nroom".to_owned(),
+            position: DVec2::new(2.0, 1.0),
+            size: Length::metres(0.3),
+            rotation: crate::units::Angle::degrees(270.0),
+        });
+        let drawing = drawing(&level, Symbols::French);
+        let items: Vec<_> = drawing.on(Layer::Texts).collect();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].element, Some(id));
+        let Primitive::Text {
+            at,
+            text,
+            height,
+            rotation,
+            anchor,
+        } = &items[0].primitive
+        else {
+            panic!("a text");
+        };
+        assert_eq!((*at, text.as_str()), (DVec2::new(2.0, 1.0), "Boiler\nroom"));
+        // Its capitals 0.3 m high: a line (the font's em) a cap height's ratio taller.
+        assert_eq!(
+            (*height, *anchor),
+            (Size::Metres(0.3 / crate::plan::CAP_HEIGHT), Anchor::Centre)
+        );
+        // 270°, a quarter turn clockwise, reads top to bottom: upright, a quarter turn counter-clockwise.
+        assert!(
+            (rotation.in_radians() - std::f64::consts::FRAC_PI_2).abs() < 1e-12,
+            "{rotation:?}"
+        );
+        // Turned upright, its six letters run up the plan from its centre (about 0.6 of a line each, 0.77 m for
+        // half of them), its two lines across it (0.43 m either side).
+        assert_eq!(drawing.hit(DVec2::new(2.0, 1.7), 0.01, |_| true), Some(id));
+        assert_eq!(drawing.hit(DVec2::new(2.4, 1.0), 0.01, |_| true), Some(id));
+        assert_eq!(drawing.hit(DVec2::new(3.0, 1.0), 0.01, |_| true), None);
+        assert_eq!(drawing.hit(DVec2::new(2.0, 1.85), 0.01, |_| true), None);
+        assert_eq!(
+            drawing.hit(DVec2::new(2.0, 1.7), 0.01, |layer| layer != Layer::Texts),
+            None
+        );
     }
 
     #[test]

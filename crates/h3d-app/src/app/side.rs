@@ -155,6 +155,7 @@ impl App {
         self.opening_values(ui, id);
         self.object_values(ui, id);
         self.underlay_values(ui, id);
+        self.annotation_values(ui, id);
         self.leaf_values(ui, id);
         self.room_values(ui, id);
         self.roof_values(ui, id);

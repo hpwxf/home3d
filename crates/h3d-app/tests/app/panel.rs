@@ -139,7 +139,7 @@ fn the_sliding_option_shows_in_a_narrow_panel() {
 }
 
 /// The edit mode's tools: Select's group and Add's, Object left out (it opens the catalogue's window over the plan).
-const TOOLS: [&str; 13] = [
+const TOOLS: [&str; 15] = [
     "Select",
     "Split",
     "Merge with…",
@@ -153,10 +153,12 @@ const TOOLS: [&str; 13] = [
     "Slab",
     "Stair",
     "Roof",
+    "Measure",
+    "Text",
 ];
 
 /// The tools a tap chooses with nothing selected: Split and Merge with… wait for a selection.
-const CHOSEN: [&str; 10] = [
+const CHOSEN: [&str; 12] = [
     "Stair",
     "Wall",
     "Door",
@@ -166,6 +168,8 @@ const CHOSEN: [&str; 10] = [
     "Slab opening",
     "Slab",
     "Roof",
+    "Measure",
+    "Text",
     "Select",
 ];
 
@@ -347,14 +351,15 @@ fn the_edit_mode_s_panel_covers_no_field_in_the_narrowest_split_view() {
 
 #[test]
 fn the_edit_mode_s_tools_scroll_by_touch_in_a_window_shorter_than_them() {
-    // The plan alone in a window lower than the panel unfolded: its tools scroll, by a finger's drag.
+    // The plan alone in a window lower than the panel unfolded: its tools scroll, by a finger's drag. Text, the last
+    // tool, out of sight first (Floor, before the landing of 9m, 9l and 9q, which made Add's lines run under "Add").
     let mut harness = editing_the_sample();
     harness.get_by_label("Plan view").click();
     harness.run();
     harness.set_size(egui::vec2(420.0, 260.0));
     harness.run();
     let plan = harness.state().view_rects()[1].unwrap();
-    let floor = |harness: &Harness<'_, App>| harness.get_by_label("Slab").rect();
+    let floor = |harness: &Harness<'_, App>| harness.get_by_label("Text").rect();
     assert!(
         floor(&harness).bottom() > plan.bottom(),
         "{:?}",
@@ -386,9 +391,9 @@ fn the_edit_mode_s_tools_scroll_by_touch_in_a_window_shorter_than_them() {
     }
     harness.run();
     assert!(plan.contains_rect(floor(&harness)), "{:?}", floor(&harness));
-    harness.get_by_label("Slab").click();
+    harness.get_by_label("Text").click();
     harness.run();
-    assert!(chosen_tool(&harness, "Slab"));
+    assert!(chosen_tool(&harness, "Text"));
 }
 
 #[test]

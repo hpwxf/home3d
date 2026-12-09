@@ -181,9 +181,23 @@ pub enum Primitive {
 impl Drawing {
     /// The element drawn at `point`, for selection (journal/D-007): the topmost item tied to an element, on a
     /// layer `shown` accepts, whose fill holds the point or whose fill, line or arc passes within `tolerance` metres
-    /// of it, so that a wall thinner than a finger is found next to it. Text and pictures are not hit.
+    /// of it, so that a wall thinner than a finger is found next to it; a text sized in metres (a free text) within
+    /// the box its letters take, estimated. Labels in output points and pictures are not hit.
     #[must_use]
     pub fn hit(&self, point: DVec2, tolerance: f64, shown: impl Fn(Layer) -> bool) -> Option<Id> {
+        self.hit_at(point, tolerance, f64::INFINITY, shown)
+    }
+
+    /// As [`Drawing::hit`], the drawing shown at `scale` output points a metre: a text sized in metres smaller than
+    /// [`LEAST_TEXT`] points there, which a front end does not draw, is not hit either (lot 9q).
+    #[must_use]
+    pub fn hit_at(
+        &self,
+        point: DVec2,
+        tolerance: f64,
+        scale: f64,
+        shown: impl Fn(Layer) -> bool,
+    ) -> Option<Id> {
         self.items
             .iter()
             .rev()
@@ -228,6 +242,23 @@ impl Drawing {
                         (-turn).rem_euclid(std::f64::consts::TAU) <= -sweep
                     };
                     within && (point.distance(*centre) - radius).abs() <= reach
+                }
+                // A free text, sized in the plan's metres, by the box its letters take (lot 9q); a label in
+                // output points stands over what it names, which a tap there selects.
+                Primitive::Text {
+                    at,
+                    text,
+                    height: Size::Metres(height),
+                    rotation,
+                    anchor,
+                } if *height * scale >= LEAST_TEXT => {
+                    text_box(*at, text, *height, rotation.in_radians(), *anchor).is_some_and(
+                        |(centre, half, along)| {
+                            let local = point - centre;
+                            local.dot(along).abs() <= half.x + tolerance
+                                && local.dot(along.perp()).abs() <= half.y + tolerance
+                        },
+                    )
                 }
                 Primitive::Text { .. } | Primitive::Image { .. } => false,
             })
@@ -372,6 +403,70 @@ impl Primitive {
     }
 }
 
+/// How wide a letter is, for a line's height (the font's em): an estimate, the core knowing no font (journal/D-007),
+/// about a proportional font's average.
+pub(crate) const LETTER_WIDTH: f64 = 0.6;
+
+/// How high a capital stands, for a line's height (the font's em): a text's letters `size` high are drawn on lines
+/// `size / CAP_HEIGHT` high (journal/D-007).
+pub const CAP_HEIGHT: f64 = 0.7;
+
+/// The least height, output points, of a line of text a front end draws; smaller, it is neither drawn nor hit.
+pub const LEAST_TEXT: f64 = 4.0;
+
+/// How wide `line` runs, in ems (a line's height): [`LETTER_WIDTH`] a letter, a wide glyph (CJK, a full-width
+/// form) an em, a combining mark written apart from its letter nothing. An estimate, by code point ranges.
+pub(crate) fn ems(line: &str) -> f64 {
+    line.chars()
+        .map(|c| match u32::from(c) {
+            0x0300..=0x036F
+            | 0x1AB0..=0x1AFF
+            | 0x1DC0..=0x1DFF
+            | 0x20D0..=0x20FF
+            | 0xFE20..=0xFE2F => 0.0,
+            0x1100..=0x115F
+            | 0x2E80..=0xA4CF
+            | 0xAC00..=0xD7A3
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+            | 0x1_F300..=0x1_FAFF
+            | 0x2_0000..=0x3_FFFD => 1.0,
+            _ => LETTER_WIDTH,
+        })
+        .sum()
+}
+
+/// The box the letters of `text` take, `height` metres a line, turned by `rotation` about `at` and sitting on it as
+/// `anchor` says: its centre, its half width along the text and half height across it, and the unit vector along
+/// the text; estimated from its letters ([`ems`]). `None` for a text with no letter.
+fn text_box(
+    at: DVec2,
+    text: &str,
+    height: f64,
+    rotation: f64,
+    anchor: Anchor,
+) -> Option<(DVec2, DVec2, DVec2)> {
+    let longest = text.split('\n').map(ems).fold(0.0, f64::max);
+    if longest <= 0.0 {
+        return None;
+    }
+    let lines = text.split('\n').count();
+    #[expect(clippy::cast_precision_loss, reason = "a text's lines, a handful")]
+    let (width, tall) = (longest * height, lines as f64 * height);
+    let along = DVec2::from_angle(rotation);
+    // Down the text, from its first line to its last: the plan's `y` is up, the text's lines go down.
+    let down = -along.perp();
+    let below = match anchor {
+        Anchor::Centre => 0.0,
+        Anchor::Bottom => -tall / 2.0,
+        // Output points below: nothing in metres, as a screen point counts here.
+        Anchor::Under(_) => tall / 2.0,
+    };
+    Some((at + down * below, DVec2::new(width, tall) / 2.0, along))
+}
+
 /// A size in metres; screen points count as nothing, the tolerance standing in for them.
 fn metres(size: Size) -> f64 {
     match size {
@@ -413,6 +508,34 @@ mod tests {
     use glam::DVec2;
 
     use super::{Layer, Primitive};
+
+    #[test]
+    fn a_line_s_width_counts_its_letters_not_its_code_points() {
+        // Lot 9q's review: an accent written apart takes no room; a wide glyph (CJK) an em.
+        use super::{LETTER_WIDTH, ems};
+        assert!((ems("ete") - 3.0 * LETTER_WIDTH).abs() < 1e-12);
+        assert!((ems("e\u{301}te\u{301}") - ems("ete")).abs() < 1e-12);
+        assert!((ems("漢字") - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_text_too_small_to_be_drawn_is_not_hit() {
+        // Lot 9q's review: zoomed out, a free text under `LEAST_TEXT` points is neither painted nor tapped.
+        let mut level = crate::model::Level::default();
+        let id = crate::Id::from_u128(5);
+        level.texts.push(crate::model::Text {
+            id,
+            content: "Cellar".to_owned(),
+            position: DVec2::ZERO,
+            size: crate::units::Length::metres(0.2),
+            rotation: crate::units::Angle::ZERO,
+        });
+        let drawing = crate::plan::drawing(&level, crate::plan::Symbols::French);
+        let all = |_| true;
+        assert_eq!(drawing.hit_at(DVec2::ZERO, 0.01, 100.0, all), Some(id));
+        assert_eq!(drawing.hit_at(DVec2::ZERO, 0.01, 10.0, all), None);
+        assert_eq!(drawing.hit(DVec2::ZERO, 0.01, all), Some(id));
+    }
 
     #[test]
     fn a_box_holds_the_elements_drawn_whole_within_it() {

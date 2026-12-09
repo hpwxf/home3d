@@ -156,8 +156,9 @@ fn split_and_merge_wait_for_a_wall_or_a_room_selected() {
 #[test]
 fn a_narrow_plan_keeps_the_tools_over_it() {
     // The views stacked, the plan 180 points wide: every tool within the plan, its name
-    // on one line, Add's tools on two lines. Tall enough for the house to stay clear of the panel's band under the
-    // tools' rows (the Roof tool's made one more, lot 9l: 900 points left the plan short of a third under it).
+    // on one line, Add's tools on several lines. Tall enough for the house to stay clear of the panel's band under the
+    // tools' rows (the Roof tool's made one more, lot 9l, and Measure and Text, lot 9q: 900 points left the plan short
+    // of a third under it).
     let mut harness = editing_the_sample();
     harness.set_size(egui::vec2(420.0, 960.0));
     harness.run();
@@ -191,8 +192,9 @@ fn a_narrow_plan_keeps_the_tools_over_it() {
         );
     }
     assert!(rect("Room").top() >= rect("Wall").bottom() - 0.5);
+    // Add's next lines run under "Add" (at the landing of 9m, 9l and 9q, a line shorter so).
     assert!(
-        rect("Room").left() >= rect("Wall").left() - 0.5,
+        (rect("Room").left() - rect("Add").left()).abs() < 0.5,
         "{:?} {:?} {:?}",
         rect("Add"),
         rect("Wall"),

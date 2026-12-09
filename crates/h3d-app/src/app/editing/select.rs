@@ -1,11 +1,12 @@
 //! The Select tool (journal/D-009): a drag moves what it starts on (a handle of the selection, else a wall, an
-//! opening or an object), as one edit of the history.
+//! opening, an object or a free text; a measurement's line, lot 9q), as one edit of the history.
 
 use eframe::egui::{self, Pos2, Rect};
 use glam::DVec2;
 use h3d_core::Id;
-use h3d_core::edit::{AxisEnd, Edit, LevelRef, carried};
-use h3d_core::model::{Level, Object};
+use h3d_core::edit::{AxisEnd, Edit, Element, LevelRef, carried};
+use h3d_core::model::{Level, Measurement, Object};
+use h3d_core::units::Length;
 
 use super::snap::floor_polygons;
 use super::{App, Grab, Movable, Picking, Tool};
@@ -70,7 +71,7 @@ impl App {
             } else if self.editing.tool == Tool::Region(Region::Floor) {
                 self.floor_corner(model(origin), reach)
             } else {
-                self.grab_at(model(origin), reach)
+                self.grab_at(model(origin), reach, f64::from(plan.scale))
             };
             if let Some(id) = grab_element(&grab) {
                 self.select(Some(id));
@@ -211,7 +212,7 @@ impl App {
 
     /// What a drag starting at `point` grabs: a handle of the selection, else a wall, an opening or an object under
     /// it (on a visible layer); a room's or a slab opening's inside is no handle, and pans.
-    fn grab_at(&self, point: DVec2, reach: f64) -> Grab {
+    fn grab_at(&self, point: DVec2, reach: f64, scale: f64) -> Grab {
         let (Some(opened), Some(_)) = (&self.opened, &self.plans) else {
             return Grab::Pan;
         };
@@ -265,7 +266,7 @@ impl App {
             }
         }
         // An opening's gap first: what the plan draws over it (a slab opening) would take it (lot 9o).
-        let Some(id) = self.element_at(point, reach) else {
+        let Some(id) = self.element_at(point, reach, scale) else {
             return self.site_grab(point, reach);
         };
         if let Some(wall) = level.wall(id) {
@@ -293,6 +294,9 @@ impl App {
                 object: object.clone(),
                 start: point,
             };
+        }
+        if let Some(grab) = annotation_grab(level, level_ref, id, point, reach) {
+            return grab;
         }
         // A storey's element no drag moves (a room's inside, a roof): a site's object under it, else a pan.
         self.site_grab(point, reach)
@@ -387,6 +391,12 @@ impl App {
             Grab::Turn { level, object } => {
                 (crate::app::objects::turned(*level, object, point), None)
             }
+            Grab::Text { .. } | Grab::Offset { .. } => {
+                let Some(edit) = annotation_followed(grab, point) else {
+                    return;
+                };
+                (edit, None)
+            }
             Grab::Corner {
                 level,
                 polygon,
@@ -457,6 +467,67 @@ fn turn_grab(level: &Level, level_ref: LevelRef, id: Id, point: DVec2) -> Option
     })
 }
 
+/// Grabbing the free text or the measurement `id` of `level`, if it is one, a drag starting at `point` (lot 9q): a
+/// text moves; a measurement's line, taken within `reach` of it (not by an extension line, which runs over what it
+/// measures), moves by as much as the pointer across it, its ends staying.
+fn annotation_grab(
+    level: &Level,
+    level_ref: LevelRef,
+    id: Id,
+    point: DVec2,
+    reach: f64,
+) -> Option<Grab> {
+    if let Some(text) = level.texts.iter().find(|t| t.id == id) {
+        return Some(Grab::Text {
+            level: level_ref,
+            text: text.clone(),
+            start: point,
+        });
+    }
+    let measurement = level.measurements.iter().find(|m| m.id == id)?;
+    let (a, b) = (measurement.start.truncate(), measurement.end.truncate());
+    let normal = (b - a).normalize_or_zero().perp();
+    let offset = normal * measurement.offset.in_metres();
+    let (line_a, line_b) = (a + offset, b + offset);
+    let along = line_b - line_a;
+    let t = ((point - line_a).dot(along) / along.length_squared().max(1e-12)).clamp(0.0, 1.0);
+    (point.distance(line_a + along * t) <= reach).then(|| Grab::Offset {
+        level: level_ref,
+        measurement: measurement.clone(),
+        start: point,
+    })
+}
+
+/// The edit that follows a text's or a measurement's grab to `point`; `None` for any other grab.
+fn annotation_followed(grab: &Grab, point: DVec2) -> Option<Edit> {
+    match grab {
+        Grab::Text { level, text, start } => Some(Edit::Move {
+            level: *level,
+            id: text.id,
+            by: point - *start,
+        }),
+        Grab::Offset {
+            level,
+            measurement,
+            start,
+        } => {
+            let normal = (measurement.end - measurement.start)
+                .truncate()
+                .normalize_or_zero()
+                .perp();
+            let offset = measurement.offset + Length::metres((point - *start).dot(normal));
+            Some(Edit::Put {
+                level: *level,
+                element: Element::Measurement(Measurement {
+                    offset,
+                    ..measurement.clone()
+                }),
+            })
+        }
+        _ => None,
+    }
+}
+
 /// The room or slab opening `id` of `level`, whose corners a drag moves.
 fn outlined(level: &Level, id: Id) -> Option<Movable> {
     level
@@ -479,6 +550,8 @@ fn grab_element(grab: &Grab) -> Option<Id> {
         Grab::WallEnd { wall, .. } | Grab::Wall { wall, .. } => Some(*wall),
         Grab::Opening(dragged) => Some(dragged.opening.id),
         Grab::Element { object, .. } | Grab::Turn { object, .. } => Some(object.id),
+        Grab::Text { text, .. } => Some(text.id),
+        Grab::Offset { measurement, .. } => Some(measurement.id),
         Grab::Corner { polygon, .. } if !matches!(polygon, Movable::Floor(..)) => {
             Some(polygon.id())
         }

@@ -19,6 +19,7 @@ use h3d_core::snap::{Snapped, Target, Targets};
 use h3d_core::units::Length;
 
 use super::App;
+use super::annotations::Annotations;
 use super::regions::{Region, Regions};
 use super::splits::Splits;
 use super::stairs::Stairs;
@@ -85,6 +86,8 @@ pub(super) struct Editing {
     pub(super) stairs: Stairs,
     /// The Roof and Roof window tools' settings, and the roof's side the side panel shows (lot 9l).
     pub(super) roofs: super::roofs::Roofs,
+    /// The Measure and Text tools' state (lot 9q).
+    pub(super) annotations: Annotations,
 }
 
 impl Editing {
@@ -123,6 +126,7 @@ impl Default for Editing {
             openings: super::openings::Openings::default(),
             stairs: Stairs::default(),
             roofs: super::roofs::Roofs::default(),
+            annotations: Annotations::default(),
         }
     }
 }
@@ -151,6 +155,10 @@ pub(super) enum Tool {
     Stair,
     /// A tap puts a roof over the walls or the room around it, or a window on the roof's slope under it (lot 9l).
     Roof,
+    /// Two taps give a free measurement's ends, a third its offset (lot 9q).
+    Measure,
+    /// A tap places a free text (lot 9q).
+    Text,
 }
 
 /// What a tap with Select does to the selection (journal/D-009, R18).
@@ -252,6 +260,7 @@ impl Editing {
         self.splits.end();
         self.underlays.end();
         self.stairs.end();
+        self.annotations.end();
     }
 
     /// `tool` chosen, the gesture under way forgotten.
@@ -317,7 +326,8 @@ impl Editing {
             && (self.tool == Tool::Wall && self.chain.is_some()
                 || self.regions.drawing()
                 || self.splits.cutting()
-                || matches!(self.tool, Tool::Underlay(_)))
+                || matches!(self.tool, Tool::Underlay(_))
+                || self.tool == Tool::Measure && self.annotations.measuring())
     }
 
     /// After an edit: one not a drawing tool's own ends the chain of walls and the region being drawn, what they would
@@ -327,6 +337,7 @@ impl Editing {
             self.end_chain();
             self.regions.end();
             self.splits.end();
+            self.annotations.end();
         }
     }
 }
@@ -370,6 +381,19 @@ enum Grab {
         polygon: Movable,
         index: usize,
         targets: Targets,
+    },
+    /// A free text, as it was when the drag started at `start` (lot 9q).
+    Text {
+        level: LevelRef,
+        text: h3d_core::model::Text,
+        start: DVec2,
+    },
+    /// A measurement, as it was when the drag started at `start` on its line, the line moving by as much as the
+    /// pointer across it: its offset (lot 9q).
+    Offset {
+        level: LevelRef,
+        measurement: h3d_core::model::Measurement,
+        start: DVec2,
     },
     /// A rectangle drawn from `from` to `to`, selecting what it holds when the drag ends (lot 9g).
     Rectangle { from: DVec2, to: DVec2 },
@@ -451,6 +475,11 @@ impl App {
         if self.editing.tool == Tool::Roof {
             self.roof_panel(ui);
         }
+        match self.editing.tool {
+            Tool::Measure => self.measure_panel(ui),
+            Tool::Text => self.text_panel(ui),
+            _ => {}
+        }
         if self.editing.tool != Tool::Wall {
             return;
         }
@@ -497,6 +526,14 @@ impl App {
                 self.roof_tap(point, ctx);
                 return true;
             }
+            Tool::Measure => {
+                self.measure_tap(point, reach, ctx);
+                return true;
+            }
+            Tool::Text => {
+                self.text_tap(point, ctx);
+                return true;
+            }
             Tool::Wall => {}
         }
         self.wall_tap(point, reach, ctx)
@@ -529,6 +566,13 @@ impl App {
                 self.underlay_hover(ui, method, point, reach);
                 return;
             }
+            Tool::Measure => {
+                if self.editing.on {
+                    self.measure_hover(ui, point, reach);
+                }
+                return;
+            }
+            Tool::Text => return,
             _ => {}
         }
         self.wall_hover(ui, point, reach);
@@ -555,7 +599,9 @@ impl App {
             | Tool::Object
             | Tool::Underlay(_)
             | Tool::Stair
-            | Tool::Roof => {
+            | Tool::Roof
+            | Tool::Measure
+            | Tool::Text => {
                 return true;
             }
             // The Slab tool drags the floor's corners; drawing a region, a drag aims its next corner.
@@ -637,6 +683,7 @@ impl App {
         self.paint_placing(painter, &to_pos);
         self.paint_stair(painter, &to_pos);
         self.paint_roof_side(painter, &to_pos);
+        self.paint_measuring(painter, &to_pos);
         let Some(snapped) = self
             .editing
             .snapped
