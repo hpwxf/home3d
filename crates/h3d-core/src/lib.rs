@@ -8,6 +8,7 @@ pub mod cleanup;
 pub mod edit;
 pub mod geometry;
 pub mod id;
+pub mod library;
 pub mod model;
 pub mod plan;
 pub mod sample;
@@ -26,6 +27,9 @@ pub use units::{Angle, Length};
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
+
+#[cfg(test)]
+mod testing;
 
 #[cfg(test)]
 mod tests {

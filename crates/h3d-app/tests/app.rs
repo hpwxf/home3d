@@ -428,10 +428,11 @@ fn diagnostics_measure_the_3d_scene() {
     harness.run();
     // How long the scene took to build, what it holds, and its memory, for the iPad's measurements (lot 3i).
     let bundle = h3d_core::sample::bundle();
-    let triangles: usize = h3d_core::solid::project(&bundle.project, &bundle.files)
-        .iter()
-        .map(h3d_core::solid::Solids::triangles)
-        .sum();
+    let triangles: usize =
+        h3d_core::solid::project(&bundle.project, &bundle.files, h3d_app::library::embedded())
+            .iter()
+            .map(h3d_core::solid::Solids::triangles)
+            .sum();
     harness.get_by_label_contains("3D scene: built in ");
     harness.get_by_label_contains(&format!(", {triangles} triangles"));
     harness.get_by_label_contains("MB (buffers ");
@@ -484,7 +485,8 @@ fn the_3d_view_draws_the_sample_house() {
     harness.get_by_label("Open the sample house").click();
     harness.run();
     let bundle = h3d_core::sample::bundle();
-    let solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+    let solids =
+        h3d_core::solid::project(&bundle.project, &bundle.files, h3d_app::library::embedded());
     let triangles = |levels: std::ops::Range<usize>| -> usize {
         solids[levels]
             .iter()
@@ -868,11 +870,12 @@ fn in_3d_view(harness: &Harness<'static, App>, point: glam::Vec3) -> egui::Pos2 
         ),
     );
     let bundle = h3d_core::sample::bundle();
-    let (low, high) = h3d_core::solid::project(&bundle.project, &bundle.files)
-        .iter()
-        .filter_map(h3d_core::solid::Solids::bounds)
-        .reduce(|(l, h), (a, b)| (l.min(a), h.max(b)))
-        .unwrap();
+    let (low, high) =
+        h3d_core::solid::project(&bundle.project, &bundle.files, h3d_app::library::embedded())
+            .iter()
+            .filter_map(h3d_core::solid::Solids::bounds)
+            .reduce(|(l, h), (a, b)| (l.min(a), h.max(b)))
+            .unwrap();
     let aspect = rect.width() / rect.height();
     let orbit = h3d_app::camera::Orbit::fitting(low.as_vec3(), high.as_vec3(), aspect);
     let ndc = orbit.view_projection(aspect).project_point3(point);
@@ -924,10 +927,12 @@ fn walking_stands_on_the_chosen_storey_and_steps_with_the_keys() {
     // Every storey shows: the one above is the ceiling.
     let levels = house.levels().count();
     let bundle = h3d_core::sample::bundle();
-    let all: usize = h3d_core::solid::project(&bundle.project, &bundle.files)[..levels]
-        .iter()
-        .map(h3d_core::solid::Solids::triangles)
-        .sum();
+    let all: usize =
+        h3d_core::solid::project(&bundle.project, &bundle.files, h3d_app::library::embedded())
+            [..levels]
+            .iter()
+            .map(h3d_core::solid::Solids::triangles)
+            .sum();
     assert_eq!(harness.state_mut().triangles_in_3d(), Some(all));
     // Another storey chosen: its floor, where it stood in plan.
     show_level(&mut harness, "First floor");
@@ -1119,7 +1124,11 @@ fn the_user_project_opens_and_every_level_draws() {
     }
     // In 3D, from the site, every level with its meshes: as many triangles as the core derives (journal/D-008).
     show_level(&mut harness, &names[0]);
-    let solids = h3d_core::solid::project(&opened.bundle.project, &opened.bundle.files);
+    let solids = h3d_core::solid::project(
+        &opened.bundle.project,
+        &opened.bundle.files,
+        h3d_app::library::embedded(),
+    );
     let triangles: usize = solids.iter().map(h3d_core::solid::Solids::triangles).sum();
     let meshes = opened
         .bundle
@@ -3676,12 +3685,16 @@ fn a_slab_opening_is_drawn_corner_by_corner() {
     assert!((level.slab_openings[0].outline.area() - 1.0).abs() < 1e-6);
     // The slab opened by it, in 3D.
     let slab = |project: &h3d_core::model::Project| -> f64 {
-        h3d_core::solid::project(project, &std::collections::BTreeMap::new())[1]
-            .parts
-            .iter()
-            .filter(|part| part.surface == h3d_core::solid::Surface::Slab)
-            .map(|part| part.mesh.volume())
-            .sum()
+        h3d_core::solid::project(
+            project,
+            &std::collections::BTreeMap::new(),
+            h3d_app::library::embedded(),
+        )[1]
+        .parts
+        .iter()
+        .filter(|part| part.surface == h3d_core::solid::Surface::Slab)
+        .map(|part| part.mesh.volume())
+        .sum()
     };
     let opened = slab(&h3d_core::sample::house()) - slab(harness.state().project().unwrap());
     assert!((opened - 0.2).abs() < 1e-4, "{opened}");

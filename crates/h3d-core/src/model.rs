@@ -545,7 +545,9 @@ pub enum FillingKind {
 pub enum AssetRef {
     /// A mesh inside the project's bundle (`meshes/…`), such as one converted from LH3D.
     Bundle(String),
-    /// One of our own assets (`assets/<name>.glb`, journal/D-004).
+    /// One of our own assets, by its name (its export's stem, `assets/<category>/…/<name>.glb` in the repository's
+    /// library): drawn from the bundle's copy, `library/<name>.glb`, then from the app's library
+    /// (journal/D-new-asset-library).
     Library(String),
 }
 

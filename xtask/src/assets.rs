@@ -1,5 +1,7 @@
-//! `cargo xtask assets [<name>…]`: Blender run headless on each asset's source, the `.glb` exports and the
-//! manifest of source hashes rewritten (journal/D-004). The manifest's test needs no Blender, so CI runs it.
+//! `cargo xtask assets [<name>…]`: Blender run headless on each asset's source, the `.glb` exports, their pictures
+//! and the manifest of source hashes rewritten (journal/D-004). Sources and exports lie in one tree of categories:
+//! `assets/src/<category>/…/<name>/` gives `assets/<category>/…/<name>.glb` and `.png`. The manifest's test needs no
+//! Blender, so CI runs it.
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use std::collections::BTreeMap;
@@ -10,7 +12,10 @@ use std::process::Command;
 
 use crate::run;
 
-/// Where the sources live, one directory per asset; `_lib` holds the code they share.
+/// Where the exports and their pictures live, in the sources' tree of categories.
+const EXPORTS: &str = "assets";
+/// Where the sources live, one directory per asset (the one holding `build.py`) in a tree of categories; `_lib`
+/// holds the code they share.
 const SOURCES: &str = "assets/src";
 const SHARED: &str = "_lib";
 const MANIFEST: &str = "assets/MANIFEST";
@@ -19,25 +24,40 @@ const MANIFEST_HEADER: &str = "# Written by `cargo xtask assets` (journal/D-004)
 
 /// Exports the named assets, or all of them, and records them in the manifest.
 pub(crate) fn build(root: &Path, names: &[String]) -> Result<()> {
-    let all = asset_names(root)?;
-    let selected: Vec<String> = if names.is_empty() {
-        all.clone()
+    let all = sources(root)?;
+    let selected: Vec<&Source> = if names.is_empty() {
+        all.iter().collect()
     } else {
-        names.to_vec()
+        names
+            .iter()
+            .map(|name| {
+                all.iter()
+                    .find(|source| &source.name == name)
+                    .with_context(|| {
+                        format!(
+                            "no asset `{name}` in {SOURCES}/ (there are: {})",
+                            all.iter()
+                                .map(|source| source.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    })
+            })
+            .collect::<Result<_>>()?
     };
-    if let Some(unknown) = selected.iter().find(|name| !all.contains(name)) {
-        bail!(
-            "no asset `{unknown}` in {SOURCES}/ (there are: {})",
-            all.join(", ")
-        );
-    }
 
     let blender = find_blender()?;
     let version = blender_version(&blender)?;
     let mut manifest = read_manifest(root)?;
-    for name in &selected {
-        let source = root.join(SOURCES).join(name);
-        let output = root.join("assets").join(format!("{name}.glb"));
+    for asset in selected {
+        let name = &asset.name;
+        let source = root.join(SOURCES).join(&asset.path);
+        let output = asset.export(root, "glb");
+        let picture = asset.export(root, "png");
+        if let Some(folder) = output.parent() {
+            fs::create_dir_all(folder)
+                .with_context(|| format!("cannot create {}", folder.display()))?;
+        }
         let mut command = Command::new(&blender);
         command.arg("--background").arg("--factory-startup");
         let blend = source.join(format!("{name}.blend"));
@@ -49,9 +69,11 @@ pub(crate) fn build(root: &Path, names: &[String]) -> Result<()> {
             .arg(source.join("build.py"))
             .arg("--")
             .arg("--output")
-            .arg(&output);
+            .arg(&output)
+            .arg("--picture")
+            .arg(&picture);
         run(&mut command, &format!("blender: {name}"))?;
-        let hash = source_hash(root, name).with_context(|| name.clone())?;
+        let hash = source_hash(root, &asset.path).with_context(|| name.clone())?;
         manifest.insert(
             name.clone(),
             Entry {
@@ -71,24 +93,67 @@ struct Entry {
     blender: String,
 }
 
-/// The assets that have a source directory, sorted.
-fn asset_names(root: &Path) -> Result<Vec<String>> {
-    let dir = root.join(SOURCES);
-    let entries = fs::read_dir(&dir).with_context(|| format!("cannot read {}", dir.display()))?;
-    let mut names: Vec<String> = entries
-        .flatten()
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name != SHARED && !name.starts_with('.') && !name.starts_with('_'))
-        .collect();
-    names.sort();
-    Ok(names)
+/// An asset's source: its name, and its directory's path below [`SOURCES`], `/` between folders, the category the
+/// folders before its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Source {
+    name: String,
+    path: String,
 }
 
-/// The hash of an asset's sources and of the shared code: relative paths and contents, in a stable order.
-fn source_hash(root: &Path, name: &str) -> Result<u64> {
+impl Source {
+    /// Its export (`glb`) or its picture (`png`), in the exports' tree.
+    fn export(&self, root: &Path, extension: &str) -> PathBuf {
+        root.join(EXPORTS)
+            .join(format!("{}.{extension}", self.path))
+    }
+}
+
+/// The assets' sources, the directories holding a `build.py` below [`SOURCES`] (hidden ones and those starting with
+/// `_` skipped), sorted by name; a name found twice is refused, being what a project names (journal/D-004).
+fn sources(root: &Path) -> Result<Vec<Source>> {
+    let mut found = Vec::new();
+    find_sources(&root.join(SOURCES), "", &mut found)?;
+    found.sort_by(|a: &Source, b| a.name.cmp(&b.name));
+    if let Some(pair) = found.windows(2).find(|pair| pair[0].name == pair[1].name) {
+        bail!(
+            "the asset name `{}` is given twice: {SOURCES}/{} and {SOURCES}/{}",
+            pair[0].name,
+            pair[0].path,
+            pair[1].path
+        );
+    }
+    Ok(found)
+}
+
+fn find_sources(dir: &Path, prefix: &str, found: &mut Vec<Source>) -> Result<()> {
+    let entries = fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))?;
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !entry.path().is_dir() || name.starts_with('.') || name.starts_with('_') {
+            continue;
+        }
+        let path = format!("{prefix}{name}");
+        if name == "src" {
+            // A library reads nothing under a `src` folder, where sources lie beside exports.
+            bail!("{SOURCES}/{path}: a category cannot be named `src`");
+        }
+        if entry.path().join("build.py").is_file() {
+            found.push(Source { name, path });
+        } else {
+            find_sources(&entry.path(), &format!("{path}/"), found)?;
+        }
+    }
+    Ok(())
+}
+
+/// The hash of an asset's sources (`path` its directory below [`SOURCES`]) and of the shared code: relative paths
+/// and contents, in a stable order.
+fn source_hash(root: &Path, path: &str) -> Result<u64> {
     let mut files = Vec::new();
-    for dir in [SHARED, name] {
+    for dir in [SHARED, path] {
         collect_files(&root.join(SOURCES).join(dir), &mut files)?;
     }
     files.sort();
@@ -223,21 +288,27 @@ fn blender_version(blender: &Path) -> Result<String> {
         .context("Blender did not report its version")
 }
 
-/// What is out of step between sources, exports and the manifest; empty when all agree. Run by the test below,
-/// that is by `cargo test` and CI, which have no Blender.
+/// What is out of step between sources, exports, pictures and the manifest; empty when all agree. Run by the test
+/// below, that is by `cargo test` and CI, which have no Blender.
 #[cfg(test)]
 fn check(root: &Path) -> Result<Vec<String>> {
-    let names = asset_names(root)?;
+    let sources = sources(root)?;
     let manifest = read_manifest(root)?;
     let mut problems = Vec::new();
-    for name in &names {
+    for source in &sources {
+        let name = &source.name;
         let fix = format!("run `cargo xtask assets {name}`");
-        if !root.join("assets").join(format!("{name}.glb")).is_file() {
-            problems.push(format!("{name}: no assets/{name}.glb; {fix}"));
+        for extension in ["glb", "png"] {
+            if !source.export(root, extension).is_file() {
+                problems.push(format!(
+                    "{name}: no {EXPORTS}/{}.{extension}; {fix}",
+                    source.path
+                ));
+            }
         }
         match manifest.get(name) {
             None => problems.push(format!("{name}: not in the manifest; {fix}")),
-            Some(entry) if entry.hash != source_hash(root, name)? => {
+            Some(entry) if entry.hash != source_hash(root, &source.path)? => {
                 problems.push(format!(
                     "{name}: its sources changed since the export; {fix}"
                 ));
@@ -245,32 +316,59 @@ fn check(root: &Path) -> Result<Vec<String>> {
             Some(_) => {}
         }
     }
-    for name in manifest.keys().filter(|name| !names.contains(name)) {
+    let names: Vec<&str> = sources.iter().map(|source| source.name.as_str()).collect();
+    for name in manifest
+        .keys()
+        .filter(|name| !names.contains(&name.as_str()))
+    {
         problems.push(format!(
             "{name}: in the manifest but has no source in {SOURCES}/"
         ));
     }
-    let exports = fs::read_dir(root.join("assets")).context("cannot read assets/")?;
-    for entry in exports.flatten() {
-        let file = entry.file_name().to_string_lossy().into_owned();
-        if let Some(name) = file.strip_suffix(".glb")
-            && !names.iter().any(|known| known == name)
-        {
+    for file in exported_files(root)? {
+        let known = sources.iter().any(|source| {
+            ["glb", "png"]
+                .iter()
+                .any(|extension| file == format!("{}.{extension}", source.path))
+        });
+        if !known {
             problems.push(format!(
-                "assets/{file}: an export without a source in {SOURCES}/"
+                "{EXPORTS}/{file}: an export or a picture without a source in {SOURCES}/"
             ));
         }
     }
     Ok(problems)
 }
 
+/// The `.glb` and `.png` files of the exports' tree, [`SOURCES`] left out, as paths below [`EXPORTS`].
+#[cfg(test)]
+fn exported_files(root: &Path) -> Result<Vec<String>> {
+    let mut files = Vec::new();
+    collect_files(&root.join(EXPORTS), &mut files)?;
+    let base = root.join(EXPORTS);
+    let sources = root.join(SOURCES);
+    Ok(files
+        .into_iter()
+        .filter(|file| !file.starts_with(&sources))
+        .filter(|file| {
+            file.extension()
+                .is_some_and(|extension| extension == "glb" || extension == "png")
+        })
+        .filter_map(|file| {
+            file.strip_prefix(&base)
+                .ok()
+                .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Entry, Fnv1a, check, parse_manifest};
+    use super::{Entry, Fnv1a, check, exported_files, parse_manifest};
 
-    /// The repository's own exports agree with their sources (journal/D-004): no Blender needed.
+    /// The repository's own exports and their pictures agree with their sources (journal/D-004): no Blender needed.
     #[test]
-    fn exports_match_their_sources() {
+    fn every_asset_has_its_export_and_its_picture() {
         let problems = check(&crate::workspace_root()).expect("the assets directory reads");
         assert!(problems.is_empty(), "{}", problems.join("\n"));
     }
@@ -278,8 +376,8 @@ mod tests {
     #[test]
     fn every_export_is_a_real_gltf_binary() {
         let root = crate::workspace_root();
-        for entry in std::fs::read_dir(root.join("assets")).unwrap().flatten() {
-            let path = entry.path();
+        for file in exported_files(&root).unwrap() {
+            let path = root.join(super::EXPORTS).join(&file);
             if path.extension().is_some_and(|extension| extension == "glb") {
                 let bytes = std::fs::read(&path).unwrap();
                 assert_eq!(

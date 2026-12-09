@@ -121,7 +121,8 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
 * **An export describes itself**, in its glTF scene's `extras` under `home3d`: its kind (`object`, `kit`, `tree`),
   its label, how it is placed (`floor`, `wall` with a height above the floor, `ceiling`, `site`), its plan symbol
   (`box` or `round`), and its former names (`aliases`). An export without it is an object placed on the floor,
-  labelled by its name.
+  labelled by its name; a value this version does not know reads as that default, so that an asset of a later
+  release still draws.
 * **An asset's name is its file's stem**: lowercase ASCII letters, digits and `-`. A file whose stem breaks the rule
   is left out, the import saying why; it is not renamed. Within one library, a name or alias is unique; a second one
   is left out, the import saying where both are. Once released, a name is kept forever: an asset renamed lists its

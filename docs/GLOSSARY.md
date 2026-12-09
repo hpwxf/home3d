@@ -24,7 +24,7 @@ translation always gives the same word. A new term goes here when an entry first
 | English | French | Meaning |
 |---|---|---|
 | asset | asset, objet de bibliothèque | an object of our own (door, socket, furniture), built with Blender (D-004) |
-| source (of an asset) | source | what an asset is built from: `assets/src/<name>/` |
+| source (of an asset) | source | what an asset is built from: `assets/src/<category>/…/<name>/` |
 | export | export | the `.glb` file Blender writes from a source |
 | manifest | manifeste | `assets/MANIFEST`, the hash of each asset's sources at its last export |
 | library | bibliothèque | a directory tree of exports, its folders the categories (D-new-asset-library) |

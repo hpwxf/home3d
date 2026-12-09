@@ -452,6 +452,7 @@ fn level_solids(bundle: &Bundle, index: usize) -> Solids {
             storey.floor.as_ref(),
             &bundle.files,
             &project.materials,
+            crate::library::embedded(),
         ),
         None => solid::level(
             &project.site,
@@ -459,6 +460,7 @@ fn level_solids(bundle: &Bundle, index: usize) -> Solids {
             None,
             &bundle.files,
             &project.materials,
+            crate::library::embedded(),
         ),
     }
 }
@@ -557,7 +559,8 @@ mod tests {
         );
         let scene = Scene::of(&bundle, 1);
         let site = &scene.levels[0];
-        let mut solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+        let mut solids =
+            h3d_core::solid::project(&bundle.project, &bundle.files, crate::library::embedded());
         let car = solids[0]
             .parts
             .iter_mut()
@@ -582,7 +585,8 @@ mod tests {
     #[test]
     fn see_through_parts_are_drawn_apart() {
         let bundle = h3d_core::sample::bundle();
-        let mut solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+        let mut solids =
+            h3d_core::solid::project(&bundle.project, &bundle.files, crate::library::embedded());
         let opaque = super::LevelMesh::of(&solids[1], &super::Layers::new(), &BTreeMap::new());
         assert!(
             opaque.see_through.is_empty(),
@@ -672,7 +676,8 @@ mod tests {
             .collect();
         assert_eq!(sizes, [256, 128, 64, 32, 16, 8, 4, 2, 1]);
         // A wall's outside in that material: its layer, its tint, its coordinates in tiles; the rest untextured.
-        let solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+        let solids =
+            h3d_core::solid::project(&bundle.project, &bundle.files, crate::library::embedded());
         let level = &scene.levels[1];
         let mut first = 0;
         let mut checked = 0;
@@ -711,7 +716,8 @@ mod tests {
         texture.transform = [[5.0, 0.0, -2.0], [0.0, 5.0, -2.0]];
         texture.cut_out = true;
         let scene = Scene::of(&bundle, 1);
-        let solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+        let solids =
+            h3d_core::solid::project(&bundle.project, &bundle.files, crate::library::embedded());
         let mut first = 0;
         for part in &solids[1].parts {
             let vertices = &scene.levels[1].vertices[first..first + part.mesh.positions.len()];
@@ -798,7 +804,8 @@ mod tests {
     fn every_triangle_of_the_core_is_packed() {
         let bundle = h3d_core::sample::bundle();
         let scene = Scene::of(&bundle, 1);
-        let solids = h3d_core::solid::project(&bundle.project, &bundle.files);
+        let solids =
+            h3d_core::solid::project(&bundle.project, &bundle.files, crate::library::embedded());
         assert_eq!(scene.levels.len(), solids.len());
         for (packed, level) in scene.levels.iter().zip(&solids) {
             assert_eq!(packed.triangles(), level.triangles());

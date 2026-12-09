@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use glam::{DVec2, DVec3};
 
+use crate::library::Library;
 use crate::model::{AssetRef, Level, Opening};
 use crate::plan::Shape;
 use crate::units::Length;
@@ -13,12 +14,14 @@ use super::mesh::{Frame, Mesh};
 use super::{Part, Surface};
 
 /// The parts of every object of `level`, and of every door, window and roof window, whose floor stands at
-/// `elevation`, their meshes read from `files` (the bundle's). An object whose mesh is missing or unreadable is drawn
-/// as its box; a door, window or roof window without a mesh draws nothing.
+/// `elevation`, their meshes read from `files` (the bundle's), and our assets' from the bundle's copies then from
+/// `library` (journal/D-new-asset-library). An object whose mesh is missing or unreadable is drawn as its box; a door,
+/// window or roof window without a mesh draws nothing.
 pub(super) fn meshes(
     level: &Level,
     elevation: Length,
     files: &BTreeMap<String, Vec<u8>>,
+    library: &Library,
 ) -> Vec<Part> {
     let floor = elevation.in_metres();
     let mut parts = Vec::new();
@@ -27,7 +30,10 @@ pub(super) fn meshes(
         let origin = object.position + DVec3::Z * floor;
         let place = |p: DVec3| (turn.rotate(p.truncate())).extend(p.z) + origin;
         let normal = |n: DVec3| turn.rotate(n.truncate()).extend(n.z);
-        if let Some(pieces) = pieces(object.asset.as_ref(), files) {
+        if let Some(mut pieces) = pieces(object.asset.as_ref(), files, library) {
+            if matches!(object.asset, Some(AssetRef::Library(_))) {
+                onto_box(&mut pieces, object.size);
+            }
             parts.extend(pieces.into_iter().map(|piece| Part {
                 element: Some(object.id),
                 surface: Surface::Mesh,
@@ -52,7 +58,7 @@ pub(super) fn meshes(
     for opening in &level.openings {
         let (Some(wall), Some(pieces)) = (
             level.wall(opening.wall),
-            pieces(opening.filling.asset.as_ref(), files),
+            pieces(bundled(opening.filling.asset.as_ref()), files, library),
         ) else {
             continue;
         };
@@ -80,7 +86,7 @@ pub(super) fn meshes(
     // Roof windows' meshes are in the level's frame already (journal/D-005, R5).
     let lift = DVec3::Z * floor;
     for window in level.roofs.iter().flat_map(|roof| &roof.windows) {
-        let Some(pieces) = pieces(window.asset.as_ref(), files) else {
+        let Some(pieces) = pieces(bundled(window.asset.as_ref()), files, library) else {
             continue;
         };
         parts.extend(pieces.into_iter().map(|piece| Part {
@@ -110,17 +116,63 @@ fn stretch(opening: &Opening) -> (DVec2, DVec2) {
     (scale, min - fit.min * scale)
 }
 
-/// The pieces of the mesh an asset names, when the bundle holds it and it reads into triangles; our library's are
-/// not read yet (step 5).
+/// The pieces of the mesh an asset names, when it is found and reads into triangles: a bundle's mesh in the bundle;
+/// one of our assets first in the bundle's copy (`library/<name>.glb`), what the project was made with, then in
+/// `library` (journal/D-new-asset-library).
 fn pieces(
     asset: Option<&AssetRef>,
     files: &BTreeMap<String, Vec<u8>>,
+    library: &Library,
 ) -> Option<Vec<super::glb::Piece>> {
-    let pieces = match asset? {
-        AssetRef::Bundle(path) => super::glb::read(files.get(path)?)?,
-        AssetRef::Library(_) => return None,
+    let bytes = match asset? {
+        AssetRef::Bundle(path) => files.get(path)?,
+        AssetRef::Library(name) => files
+            .get(&format!("{LIBRARY_FOLDER}{name}.glb"))
+            .or_else(|| library.get(name).map(|asset| &asset.export))?,
     };
+    let pieces = super::glb::read(bytes)?;
     (!pieces.is_empty()).then_some(pieces)
+}
+
+/// The asset if it is a bundle's mesh: a door, window or roof window naming one of ours is built from its kit, not
+/// drawn as the export is (journal/D-new-asset-library), which lot 5d brings; until then it draws its hole only.
+fn bundled(asset: Option<&AssetRef>) -> Option<&AssetRef> {
+    asset.filter(|asset| matches!(asset, AssetRef::Bundle(_)))
+}
+
+/// Where a bundle keeps its copies of our assets (journal/D-new-asset-library).
+const LIBRARY_FOLDER: &str = "library/";
+
+/// The pieces moved and scaled, per axis, from their bounds onto a box of `size` standing centred on the origin, as
+/// an object's box stands (journal/D-new-asset-library): the export's own origin plays no part. An axis along which
+/// the pieces have no extent keeps its scale; a box of no size, which `validate` reports, moves them unscaled.
+fn onto_box(pieces: &mut [super::glb::Piece], size: DVec3) {
+    let points = pieces.iter().flat_map(|piece| &piece.mesh.positions);
+    let Some((low, high)) = points.fold(None, |bounds: Option<(DVec3, DVec3)>, p| {
+        Some(bounds.map_or((*p, *p), |(low, high)| (low.min(*p), high.max(*p))))
+    }) else {
+        return;
+    };
+    let extent = high - low;
+    let sized = size.cmpgt(DVec3::ZERO).all() && size.is_finite();
+    let scale = if sized {
+        DVec3::select(extent.cmpgt(DVec3::ZERO), size / extent, DVec3::ONE)
+    } else {
+        DVec3::ONE
+    };
+    let foot = DVec3::new(
+        f64::midpoint(low.x, high.x),
+        f64::midpoint(low.y, high.y),
+        low.z,
+    );
+    for piece in pieces {
+        for p in &mut piece.mesh.positions {
+            *p = (*p - foot) * scale;
+        }
+        for n in &mut piece.mesh.normals {
+            *n = (*n / scale).normalize_or_zero();
+        }
+    }
 }
 
 /// The mesh with its points carried by `place` and its normals by `normal`, a rotation and a move.
@@ -207,81 +259,11 @@ mod tests {
 
     use crate::geometry::Polygon;
     use crate::id::Id;
+    use crate::library::Library;
     use crate::model::{AssetRef, Filling, FillingKind, Leaf, Level, Object, Opening, Wall};
     use crate::solid::{self, Surface};
+    use crate::testing::{cube_glb, glb};
     use crate::units::{Angle, Length};
-
-    /// A `.glb` of a unit cube from the origin, in glTF's frame (`y` up), coloured `colour`: as Blender or the
-    /// importer writes one, by hand.
-    fn cube_glb(colour: [f32; 4]) -> Vec<u8> {
-        let material = format!(
-            r#""materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}]}}}}],"#,
-            colour[0], colour[1], colour[2], colour[3]
-        );
-        glb(r#"[{"mesh":0}]"#, r#""material":0"#, &material)
-    }
-
-    /// A `.glb` of a unit cube's triangles, without normals, under `nodes` (the first node's mesh is the cube), its
-    /// primitive given `primitive` (a material, a mode) and the file `materials`.
-    fn glb(nodes: &str, primitive: &str, materials: &str) -> Vec<u8> {
-        let corners: [[f32; 3]; 8] = [
-            [0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [1.0, 1.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [0.0, 0.0, 1.0],
-            [1.0, 0.0, 1.0],
-            [1.0, 1.0, 1.0],
-            [0.0, 1.0, 1.0],
-        ];
-        // Counter-clockwise from outside.
-        let indices: [u32; 36] = [
-            0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6,
-            5, 0, 4, 7, 0, 7, 3,
-        ];
-        let mut binary: Vec<u8> = corners
-            .iter()
-            .flatten()
-            .flat_map(|v| v.to_le_bytes())
-            .collect();
-        let positions = binary.len();
-        binary.extend(indices.iter().flat_map(|i| i.to_le_bytes()));
-        let separator = if primitive.is_empty() { "" } else { "," };
-        let json = format!(
-            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":{nodes},
-            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1{separator}{primitive}}}]}}],
-            {materials}
-            "accessors":[{{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[0,0,0],"max":[1,1,1]}},
-            {{"bufferView":1,"componentType":5125,"count":36,"type":"SCALAR"}}],
-            "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":{positions}}},
-            {{"buffer":0,"byteOffset":{positions},"byteLength":144}}],"buffers":[{{"byteLength":{}}}]}}"#,
-            binary.len()
-        );
-        let mut json = json.into_bytes();
-        while json.len() % 4 != 0 {
-            json.push(b' ');
-        }
-        let total = 12 + 8 + json.len() + 8 + binary.len();
-        let mut glb = Vec::new();
-        glb.extend(b"glTF");
-        glb.extend(2_u32.to_le_bytes());
-        glb.extend(u32::try_from(total).expect("a small file").to_le_bytes());
-        glb.extend(
-            u32::try_from(json.len())
-                .expect("a small file")
-                .to_le_bytes(),
-        );
-        glb.extend(b"JSON");
-        glb.extend(&json);
-        glb.extend(
-            u32::try_from(binary.len())
-                .expect("a small file")
-                .to_le_bytes(),
-        );
-        glb.extend(b"BIN\0");
-        glb.extend(&binary);
-        glb
-    }
 
     /// The pieces of an object of `glb`, at the origin.
     fn drawn(glb: Vec<u8>) -> Vec<crate::solid::Part> {
@@ -290,7 +272,7 @@ mod tests {
             objects: vec![object(Some("meshes/o.glb"), DVec3::ZERO, 0.0, DVec3::ONE)],
             ..Level::default()
         };
-        solid::level(&level, Length::ZERO, None, &files, &[]).parts
+        solid::level(&level, Length::ZERO, None, &files, &[], &Library::default()).parts
     }
 
     #[test]
@@ -325,20 +307,208 @@ mod tests {
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].colour, None);
         assert!((parts[0].mesh.volume() - 1.0).abs() < 1e-9);
-        // A library asset, not read yet, the same.
+    }
+
+    /// An object of our library named `name`, at `position`, of `size`, turned by `rotation` degrees.
+    fn library_object(name: &str, position: DVec3, rotation: f64, size: DVec3) -> Object {
+        Object {
+            asset: Some(AssetRef::Library(name.to_owned())),
+            ..object(None, position, rotation, size)
+        }
+    }
+
+    /// The parts of `objects` on a level whose floor is 2 m up, the bundle holding `files`, the library `library`.
+    fn drawn_from(
+        objects: Vec<Object>,
+        files: &BTreeMap<String, Vec<u8>>,
+        library: &Library,
+    ) -> Vec<crate::solid::Part> {
         let level = Level {
-            objects: vec![Object {
-                asset: Some(AssetRef::Library("door".to_owned())),
-                ..object(None, DVec3::ZERO, 0.0, DVec3::ONE)
-            }],
+            objects,
             ..Level::default()
         };
-        assert_eq!(
-            solid::level(&level, Length::ZERO, None, &BTreeMap::new(), &[])
-                .parts
-                .len(),
-            1
+        solid::level(&level, Length::metres(2.0), None, files, &[], library).parts
+    }
+
+    /// The lower and upper corners of a mesh's points.
+    fn bounds(mesh: &crate::solid::Mesh) -> (DVec3, DVec3) {
+        mesh.positions.iter().fold(
+            (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)),
+            |(low, high), p| (low.min(*p), high.max(*p)),
+        )
+    }
+
+    fn assert_near(actual: DVec3, expected: DVec3) {
+        assert!(actual.distance(expected) < 1e-9, "{actual} != {expected}");
+    }
+
+    /// A library of one unit cube, `cube`, coloured `colour`.
+    fn cube_library(colour: [f32; 4]) -> Library {
+        Library::read([("shapes/cube.glb".to_owned(), cube_glb(colour))]).0
+    }
+
+    #[test]
+    fn a_library_object_is_drawn_at_its_box_s_size() {
+        // The cube's own bounds are 1 m each way, from its origin: the box stands centred on the position, 2 × 1 × 3.
+        let library = cube_library([1.0; 4]);
+        let size = DVec3::new(2.0, 1.0, 3.0);
+        let parts = drawn_from(
+            vec![library_object("cube", DVec3::new(5.0, 5.0, 1.0), 0.0, size)],
+            &BTreeMap::new(),
+            &library,
         );
+        assert_eq!(parts.len(), 1);
+        // The library's mesh, not the box standing in for a mesh missing, which has no colour.
+        assert_eq!(
+            parts[0].colour,
+            Some(crate::model::Colour {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0
+            })
+        );
+        let (low, high) = bounds(&parts[0].mesh);
+        assert_near(low, DVec3::new(4.0, 4.5, 3.0));
+        assert_near(high, DVec3::new(6.0, 5.5, 6.0));
+        assert!(parts[0].mesh.is_closed(1e-9) && parts[0].mesh.normals_agree());
+        assert!((parts[0].mesh.volume() - 6.0).abs() < 1e-9);
+        // Turned a quarter, its box turns with it.
+        let parts = drawn_from(
+            vec![library_object("cube", DVec3::ZERO, 90.0, size)],
+            &BTreeMap::new(),
+            &library,
+        );
+        let (low, high) = bounds(&parts[0].mesh);
+        assert_near(low, DVec3::new(-0.5, -1.0, 2.0));
+        assert_near(high, DVec3::new(0.5, 1.0, 5.0));
+    }
+
+    #[test]
+    fn a_name_carried_by_the_bundle_is_drawn() {
+        let red = [1.0, 0.0, 0.0, 1.0];
+        let files = BTreeMap::from([("library/cube.glb".to_owned(), cube_glb(red))]);
+        let object = library_object("cube", DVec3::ZERO, 0.0, DVec3::ONE);
+        // Not in the library: the project's copy draws it.
+        let parts = drawn_from(vec![object.clone()], &files, &Library::default());
+        assert_eq!(parts.len(), 1);
+        assert_eq!(
+            parts[0].colour,
+            Some(crate::model::Colour {
+                r: 1.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0
+            })
+        );
+        // In the library too, another cube: the project's copy wins, the project showing what it was made with.
+        let parts = drawn_from(vec![object], &files, &cube_library([0.0, 0.0, 1.0, 1.0]));
+        assert_eq!(
+            parts[0].colour,
+            Some(crate::model::Colour {
+                r: 1.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0
+            })
+        );
+    }
+
+    #[test]
+    fn an_unknown_library_name_draws_the_box() {
+        let size = DVec3::new(0.5, 0.4, 0.3);
+        let parts = drawn_from(
+            vec![library_object(
+                "from-a-later-release",
+                DVec3::ZERO,
+                0.0,
+                size,
+            )],
+            &BTreeMap::new(),
+            &cube_library([1.0; 4]),
+        );
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].colour, None);
+        assert!((parts[0].mesh.volume() - 0.06).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_door_naming_one_of_our_assets_draws_no_mesh_until_its_kit() {
+        // A door naming the library's door, drawn as an export in its opening's frame, would stand shifted and
+        // unstretched: its kit is assembled at 5d; until then, its hole only.
+        let wall = Wall {
+            id: Id::from_u128(1),
+            start: DVec2::ZERO,
+            end: DVec2::new(4.0, 0.0),
+            thickness: Length::metres(0.2),
+            height_start: Length::metres(2.5),
+            height_end: Length::metres(2.5),
+            materials: crate::model::WallMaterials::default(),
+        };
+        let mut door = Opening::new(
+            Id::from_u128(2),
+            &wall,
+            FillingKind::Door,
+            Length::metres(2.0),
+        );
+        door.filling.asset = Some(AssetRef::Library("cube".to_owned()));
+        let level = Level {
+            walls: vec![wall],
+            openings: vec![door],
+            ..Level::default()
+        };
+        let solids = solid::level(
+            &level,
+            Length::ZERO,
+            None,
+            &BTreeMap::new(),
+            &[],
+            &cube_library([1.0; 4]),
+        );
+        assert_eq!(solids.of(Id::from_u128(2)).count(), 0);
+    }
+
+    #[test]
+    fn a_library_mesh_of_a_box_of_no_size_stands_by_its_foot() {
+        let parts = drawn_from(
+            vec![library_object(
+                "cube",
+                DVec3::new(3.0, 3.0, 0.0),
+                0.0,
+                DVec3::ZERO,
+            )],
+            &BTreeMap::new(),
+            &cube_library([1.0; 4]),
+        );
+        let (low, high) = bounds(&parts[0].mesh);
+        assert_near(low, DVec3::new(2.5, 2.5, 2.0));
+        assert_near(high, DVec3::new(3.5, 3.5, 3.0));
+    }
+
+    proptest::proptest! {
+        /// Whatever its size, place and turn, a library object's mesh fills its box exactly.
+        #[test]
+        fn a_library_mesh_fills_its_object_s_box(
+            size in (0.05..20.0, 0.05..20.0, 0.05..20.0),
+            position in (-50.0..50.0, -50.0..50.0, -3.0..3.0),
+            turn in 0.0..360.0_f64,
+        ) {
+            let size = DVec3::new(size.0, size.1, size.2);
+            let position = DVec3::new(position.0, position.1, position.2);
+            let library = cube_library([1.0; 4]);
+            let parts = drawn_from(vec![library_object("cube", position, turn, size)], &BTreeMap::new(), &library);
+            let (low, high) = bounds(&parts[0].mesh);
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let half = DVec2::new(
+                (size.x * cos).abs() + (size.y * sin).abs(),
+                (size.x * sin).abs() + (size.y * cos).abs(),
+            ) / 2.0;
+            let floor = position.z + 2.0;
+            let tolerance = 1e-9 * (1.0 + size.max_element() + position.abs().max_element());
+            proptest::prop_assert!(low.distance(DVec3::new(position.x - half.x, position.y - half.y, floor)) < tolerance);
+            proptest::prop_assert!(high.distance(DVec3::new(position.x + half.x, position.y + half.y, floor + size.z)) < tolerance);
+            proptest::prop_assert!((parts[0].mesh.volume() - size.x * size.y * size.z).abs() < tolerance * size.max_element().powi(2));
+        }
     }
 
     fn object(asset: Option<&str>, position: DVec3, rotation: f64, size: DVec3) -> Object {
@@ -365,7 +535,14 @@ mod tests {
             )],
             ..Level::default()
         };
-        let solids = solid::level(&level, Length::metres(3.0), None, &files, &[]);
+        let solids = solid::level(
+            &level,
+            Length::metres(3.0),
+            None,
+            &files,
+            &[],
+            &Library::default(),
+        );
         let parts: Vec<_> = solids.of(Id::from_u128(7)).collect();
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].surface, Surface::Mesh);
@@ -396,7 +573,14 @@ mod tests {
             ],
             ..Level::default()
         };
-        let solids = solid::level(&level, Length::ZERO, None, &BTreeMap::new(), &[]);
+        let solids = solid::level(
+            &level,
+            Length::ZERO,
+            None,
+            &BTreeMap::new(),
+            &[],
+            &Library::default(),
+        );
         let boxes: Vec<_> = solids
             .parts
             .iter()
@@ -436,7 +620,14 @@ mod tests {
             }],
             ..Level::default()
         };
-        let solids = solid::level(&level, Length::metres(2.0), None, &files, &[]);
+        let solids = solid::level(
+            &level,
+            Length::metres(2.0),
+            None,
+            &files,
+            &[],
+            &Library::default(),
+        );
         let parts: Vec<_> = solids.of(Id::from_u128(9)).collect();
         assert_eq!(parts.len(), 1);
         let (low, high) = parts[0].mesh.bounds().expect("a cube");
@@ -477,7 +668,14 @@ mod tests {
             openings: vec![opening],
             ..Level::default()
         };
-        let solids = solid::level(&level, Length::metres(2.0), None, &files, &[]);
+        let solids = solid::level(
+            &level,
+            Length::metres(2.0),
+            None,
+            &files,
+            &[],
+            &Library::default(),
+        );
         let parts: Vec<_> = solids.of(Id::from_u128(2)).collect();
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].surface, Surface::Mesh);
@@ -513,7 +711,7 @@ mod tests {
             ..Level::default()
         };
         let meshes = |level: &Level| {
-            solid::level(level, Length::ZERO, None, &files, &[])
+            solid::level(level, Length::ZERO, None, &files, &[], &Library::default())
                 .of(Id::from_u128(2))
                 .count()
         };
@@ -558,7 +756,14 @@ mod tests {
             openings: vec![opening],
             ..Level::default()
         };
-        let solids = solid::level(&level, Length::metres(2.0), None, &files, &[]);
+        let solids = solid::level(
+            &level,
+            Length::metres(2.0),
+            None,
+            &files,
+            &[],
+            &Library::default(),
+        );
         let parts: Vec<_> = solids.of(Id::from_u128(2)).collect();
         // Made for x from 0 to 1 and a sill at 0.5: now from 0 to 2, raised by 0.5, as tall.
         let (low, high) = parts[0].mesh.bounds().expect("a cube");

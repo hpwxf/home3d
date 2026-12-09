@@ -1434,6 +1434,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &imported.bundle.project.materials,
+            &h3d_core::library::Library::default(),
         );
         let mesh = &solids
             .of(window.id)
@@ -1487,6 +1488,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &imported.bundle.project.materials,
+            &h3d_core::library::Library::default(),
         );
         let mesh = &solids
             .of(window.id)
@@ -1751,6 +1753,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &project.materials,
+            &h3d_core::library::Library::default(),
         );
         let colours: Vec<_> = solids.of(door.id).map(|part| part.colour).collect();
         let material = |n: u128| {
@@ -1909,6 +1912,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &[],
+            &h3d_core::library::Library::default(),
         );
         let pane = &solids.of(window.id).next().expect("the window's mesh").mesh;
         let (low, high) = pane.bounds().expect("the pane has triangles");
@@ -2013,6 +2017,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &[],
+            &h3d_core::library::Library::default(),
         );
         let pane = &solids.of(window).next().expect("the window's mesh").mesh;
         let uvs: Vec<[f64; 2]> = pane.uvs.iter().map(glam::DVec2::to_array).collect();
@@ -2047,6 +2052,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &imported.bundle.project.materials,
+            &h3d_core::library::Library::default(),
         );
         let part = solids
             .of(door.id)

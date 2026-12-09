@@ -1,5 +1,6 @@
 //! The project bundle, `.h3d` (journal/D-003): a zip holding `model.json` (the model, versioned, readable),
-//! `images/` (underlays, photos), `meshes/` (glTF binary) and `textures/` (materials' pictures).
+//! `images/` (underlays, photos), `meshes/` (glTF binary), `textures/` (materials' pictures) and `library/` (copies of
+//! our assets the project uses and the app does not embed, journal/D-new-asset-library).
 //!
 //! It works on bytes, not files, so the browser build reads and writes it too (journal/D-002). The same project
 //! always gives the same bytes: entries are sorted, dated and permissioned identically, and the JSON is
@@ -31,14 +32,14 @@ pub const EXTENSION: &str = "h3d";
 const MODEL: &str = "model.json";
 const FORMAT: &str = "home3d";
 /// The only directories a bundle may hold files in.
-const DIRECTORIES: [&str; 3] = ["images/", "meshes/", "textures/"];
+const DIRECTORIES: [&str; 4] = ["images/", "library/", "meshes/", "textures/"];
 
 /// A project and the files it refers to.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Bundle {
     /// The model.
     pub project: Project,
-    /// The other files, by their path in the bundle (`images/…`, `meshes/…`, `textures/…`).
+    /// The other files, by their path in the bundle (`images/…`, `library/…`, `meshes/…`, `textures/…`).
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
@@ -73,7 +74,7 @@ pub enum BundleError {
         "written by an older home3d (schema {0}, this one reads from {KEPT_SINCE}): import its LH3D project again"
     )]
     OlderVersion(u32),
-    /// A file sits outside `images/`, `meshes/` and `textures/`, or its path is not plain.
+    /// A file sits outside `images/`, `library/`, `meshes/` and `textures/`, or its path is not plain.
     #[error("unexpected file in the bundle: {0}")]
     BadPath(String),
     /// The model refers to a file the bundle does not hold.
@@ -85,7 +86,8 @@ impl Bundle {
     /// The bundle as zip bytes.
     ///
     /// # Errors
-    /// A file outside `images/`, `meshes/` and `textures/`, or a file the model refers to and the bundle lacks.
+    /// A file outside `images/`, `library/`, `meshes/` and `textures/`, or a file the model refers to and the bundle
+    /// lacks.
     pub fn write(&self) -> Result<Vec<u8>, BundleError> {
         self.check_files()?;
         let json = self.model_json()?;
@@ -286,6 +288,20 @@ mod tests {
         assert_eq!(
             sample_bundle().write().unwrap(),
             sample_bundle().write().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_bundle_carries_copies_of_library_assets() {
+        // A copy of one of our assets not embedded in the app (journal/D-new-asset-library), named or not.
+        let mut bundle = sample_bundle();
+        bundle
+            .files
+            .insert("library/stool.glb".to_owned(), b"glTF".to_vec());
+        let read = Bundle::read(&bundle.write().unwrap()).unwrap();
+        assert_eq!(
+            read.files.get("library/stool.glb").map(Vec::as_slice),
+            Some(&b"glTF"[..])
         );
     }
 

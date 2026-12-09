@@ -9,7 +9,11 @@ import os
 import sys
 
 sys.dont_write_bytecode = True  # keep assets/src/ free of __pycache__
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "_lib"))
+# The shared code is in `assets/src/_lib`, some folders of categories up.
+_here = os.path.dirname(os.path.abspath(__file__))
+while not os.path.isdir(os.path.join(_here, "_lib")) and os.path.dirname(_here) != _here:
+    _here = os.path.dirname(_here)
+sys.path.insert(0, os.path.join(_here, "_lib"))
 
 import h3d_assets  # noqa: E402 (needs the path above)
 
@@ -72,7 +76,8 @@ def main():
     args = h3d_assets.arguments("An interior door.", options)
     h3d_assets.empty_scene()
     build(args.width, args.height)
-    h3d_assets.export_glb(args.output)
+    h3d_assets.describe("Door", kind="kit")
+    h3d_assets.finish(args)
 
 
 main()

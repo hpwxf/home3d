@@ -3,22 +3,29 @@
 A build script runs inside Blender, headless:
 
     blender --background --factory-startup --python-exit-code 1 \
-        --python assets/src/<name>/build.py -- --output assets/<name>.glb [options]
+        --python assets/src/<category>/<name>/build.py -- \
+        --output assets/<category>/<name>.glb --picture assets/<category>/<name>.png [options]
 
-Conventions: metres, the model's z up (the glTF exporter turns it into glTF's y up), origin on the floor at the
-object's insertion point, materials named for their role so that the app can override them.
+Conventions (journal/D-004, D-new-asset-library): metres, the model's z up (the glTF exporter turns it into glTF's
+y up); an object stands by its bounds' bottom centre, its origin ignored; a kit's origin on the floor at the
+opening's middle, the kit in the x-z plane; materials named for their role so that the app can override them. An
+export describes itself (`describe`), and has a picture rendered beside it (`finish`).
 """
 
 import argparse
 import sys
 
 import bpy
+from mathutils import Vector
+
+PICTURE_SIDE = 256  # pixels
 
 
 def arguments(description, add_options=None):
     """Parses the arguments after Blender's `--`; `add_options` adds the script's own to the parser."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--output", required=True, help="the .glb file to write")
+    parser.add_argument("--picture", required=True, help="the .png picture to render")
     if add_options is not None:
         add_options(parser)
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
@@ -43,6 +50,10 @@ def material(name, colour, roughness=0.6, metallic=0.0):
     shader.inputs["Base Color"].default_value = (*colour, 1.0)
     shader.inputs["Roughness"].default_value = roughness
     shader.inputs["Metallic"].default_value = metallic
+    # What the picture's Workbench render shows.
+    mat.diffuse_color = (*colour, 1.0)
+    mat.roughness = roughness
+    mat.metallic = metallic
     return mat
 
 
@@ -68,6 +79,74 @@ def export_glb(path):
         export_materials="EXPORT",
         export_cameras=False,
         export_lights=False,
-        export_extras=False,
+        export_extras=True,
         use_selection=False,
     )
+
+
+def describe(label, kind="object", placement="floor", height=0.0, symbol="box", aliases=()):
+    """What the export says of itself, under `home3d` in its glTF scene's extras (journal/D-new-asset-library).
+
+    kind: object, kit or tree; placement: floor, wall (`height` of its bottom above the floor, metres), ceiling or
+    site; symbol: box or round, how the plan draws it; aliases: its former names.
+    """
+    bpy.context.scene["home3d"] = {
+        "kind": kind,
+        "label": label,
+        "placement": placement,
+        "height": float(height),
+        "symbol": symbol,
+        "aliases": ",".join(aliases),
+    }
+
+
+def render_picture(path):
+    """Renders the scene seen from the front (-y), the right and above, framed on its meshes, into a square PNG with
+    a transparent background, for the catalogue."""
+    scene = bpy.context.scene
+    corners = [
+        obj.matrix_world @ Vector(corner)
+        for obj in scene.objects
+        if obj.type == "MESH"
+        for corner in obj.bound_box
+    ]
+    if not corners:
+        raise ValueError("the scene holds no mesh to picture")
+    low = Vector((min(c.x for c in corners), min(c.y for c in corners), min(c.z for c in corners)))
+    high = Vector((max(c.x for c in corners), max(c.y for c in corners), max(c.z for c in corners)))
+    centre = (low + high) / 2
+    radius = max((high - low).length / 2, 0.01)
+
+    lens = bpy.data.cameras.new("picture")
+    lens.type = "ORTHO"
+    lens.ortho_scale = radius * 2.1
+    lens.clip_start = radius * 0.1
+    lens.clip_end = radius * 20
+    camera = bpy.data.objects.new("picture", lens)
+    scene.collection.objects.link(camera)
+    camera.location = centre + Vector((0.8, -1.6, 0.9)).normalized() * radius * 6
+    camera.rotation_euler = (centre - camera.location).to_track_quat("-Z", "Y").to_euler()
+    scene.camera = camera
+
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.color_type = "MATERIAL"
+    scene.display.shading.show_shadows = False
+    scene.view_settings.view_transform = "Standard"  # colours as given, not AgX's tone curve
+    scene.render.film_transparent = True
+    scene.render.resolution_x = PICTURE_SIDE
+    scene.render.resolution_y = PICTURE_SIDE
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+    bpy.data.objects.remove(camera, do_unlink=True)
+    bpy.data.cameras.remove(lens)
+
+
+def finish(args):
+    """Exports the scene where `args.output` says, then renders its picture where `args.picture` says."""
+    export_glb(args.output)
+    render_picture(args.picture)

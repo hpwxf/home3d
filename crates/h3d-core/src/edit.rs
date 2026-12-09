@@ -1631,10 +1631,14 @@ mod tests {
         }
         // In 3D, a hole through the wall: its volume less by the door's, 0.9 by 2.1 m by the wall's thickness.
         let volume = |house: &Project| -> f64 {
-            crate::solid::project(house, &std::collections::BTreeMap::new())[1]
-                .of(wall.id)
-                .map(|part| part.mesh.volume())
-                .sum()
+            crate::solid::project(
+                house,
+                &std::collections::BTreeMap::new(),
+                &crate::library::Library::default(),
+            )[1]
+            .of(wall.id)
+            .map(|part| part.mesh.volume())
+            .sum()
         };
         let hole = 0.9 * 2.1 * wall.thickness.in_metres();
         let lost = volume(&sample::house()) - volume(&house);
@@ -1643,7 +1647,11 @@ mod tests {
 
     /// The volume of the floor slab of `house`'s storey `index`, as the 3D view builds it.
     fn slab_volume(house: &Project, index: usize) -> f64 {
-        crate::solid::project(house, &std::collections::BTreeMap::new())[index + 1]
+        crate::solid::project(
+            house,
+            &std::collections::BTreeMap::new(),
+            &crate::library::Library::default(),
+        )[index + 1]
             .parts
             .iter()
             .filter(|part| part.surface == crate::solid::Surface::Slab)
