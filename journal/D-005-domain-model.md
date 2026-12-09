@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-09 (last revision, [R12](#r12)) |
+| **Date** | 2026-12-09 (last revision, [R-new-hanging](#r-new-hanging)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)) |
-| **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R-new-hanging](#r-new-hanging)) |
+| **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-new-asset-library (our assets, how a project names and carries them) |
 
 ## 1. Context
 
@@ -101,12 +101,14 @@ GUIDs.
     middle control point off that line is reported by the importer);
   * `Opening`: its wall, its position along the wall (distance from the wall's start to the opening's left edge), its
     outline in the wall's plane (rectangle in the common case), a sill height, and its filling: door, window or none,
-    with an optional asset, whose mesh lies in the opening's frame (`x` along the wall from the opening's position,
+    with an optional asset (without one, a door or window is built from our kit of its kind,
+    [R-new-hanging](#r-new-hanging)), whose mesh lies in the opening's frame (`x` along the wall from the opening's position,
     `y` towards the wall's left face, `z` up from the level's floor) so that it moves with the opening
     ([R3](#r3)), and follows it when resized: the outline it was made for kept, the mesh stretched from it onto the
     outline the opening has ([R10](#r10)); its **leaves** (how many, side by side; swinging or sliding) and how they hang: the end of
     the opening a single leaf's hinges are at (towards the wall's start or its end) and the wall's face they open
-    towards (left or right, looking from the wall's start to its end) ([R2](#r2));
+    towards (left or right, looking from the wall's start to its end) ([R2](#r2)); and the hanging its imported mesh
+    shows, when known, so that the mesh is mirrored to the hanging set ([R-new-hanging](#r-new-hanging));
   * `Room`: a name and a floor polygon; its area derived;
   * `SlabOpening`: a polygon cut in its storey's floor (stair voids) ([R3](#r3));
   * `Roof`: an outline, a base height, and per side of the outline a kind (`Slope` with its pitch, `Gable`, or
@@ -116,8 +118,8 @@ GUIDs.
   * `Measurement`: two end points, an offset of the dimension line, and for each end an optional binding (element and
     point index) besides the last position;
   * `Underlay`: an image in the bundle, its rectangle in plan coordinates, its rotation and opacity;
-  * `Object`: a name, an asset (a mesh in the bundle or in our library), position, rotation about `z`, scale, and the
-    size of its bounding box.
+  * `Object`: a name, an asset (a mesh in the bundle or in our library), position (its box's bottom centre),
+    rotation about `z`, and the size of its bounding box, onto which a library mesh is scaled ([R-new-hanging](#r-new-hanging)).
 * **Derived, never stored**: wall joins and footprints, rooms' areas, walls' lengths, all meshes and drawings.
   Joins come from geometry: ends close to each other or lying in another wall, by the rules of D-007 ([R1](#r1)).
 * **One exception, named**: an imported shape (a roof's faces) is stored until the code that generates it exists. It
@@ -286,3 +288,14 @@ transform, and a slot of the model stays one identifier. Its scale is the elemen
 the material's: first read as a share of the tile, which made the user's main roof's tiles 2.56 times too large (the
 user saw it); 201 of the 219 textured slots the importer reads on the user's project give the material's own tile
 size. The turn in degrees, counter-clockwise, the shift in copies of the picture; meshes left out.
+
+<a id="r-new-hanging"></a>
+### R-new-hanging — 2026-12-09
+
+Lot 5a, for step 5's library (D-new-asset-library). A door's or window's filling keeps the hanging its imported mesh
+shows (the hinges' end and the face it opens to, as the importer read them), absent where the import could not read
+it, or set by the user, who says that the mesh shows the hanging set: the mesh is mirrored in the opening's frame when
+the leaf the user sets differs from it, rather than the flip leaving the mesh as it was (R3). A door or window with no
+asset is built from our kit of its kind, implied rather than named. A library mesh is scaled onto its object's box, per
+axis; LH3D's, baked at their size, are not. The schema goes to 6 at the lot that writes the hanging; older bundles
+read with no hanging known, which mirrors nothing. The line on `Object` loses a scale field the model never had.

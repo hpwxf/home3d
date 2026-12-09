@@ -55,5 +55,5 @@ before steps 6 to 8. Pending: every lot; 9a to 9d may start at once from `master
 
 ### Step 5 — asset library
 
-Plan: [etape-5-asset-library.md](docs/plan/etape-5-asset-library.md), on the branch `step-5`. Pending: every lot,
-5a (the asset library's ADR) first.
+Plan: [etape-5-asset-library.md](docs/plan/etape-5-asset-library.md), on the branch `step-5`. 5a done (the asset library's ADR,
+D-new-asset-library); pending: 5b to 5j.
