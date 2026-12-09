@@ -313,6 +313,7 @@ impl Opening {
                 leaves: 1,
                 sliding: false,
                 fitted: None,
+                mesh_hanging: None,
             },
         }
     }
@@ -453,6 +454,11 @@ pub struct Filling {
     /// outline the opening has (the user's choice, journal/D-005, R10). `None`: made for the outline it has.
     #[serde(default)]
     pub fitted: Option<MeshFit>,
+    /// The hanging its mesh shows, as the importer read it or the user said it; the mesh is mirrored in the
+    /// opening's frame to show [`Filling::leaf`] instead (journal/D-005, R-new-hanging). `None`: not known, the mesh
+    /// drawn as it is; absent from bundles before schema 6.
+    #[serde(default)]
+    pub mesh_hanging: Option<Leaf>,
 }
 
 /// An outline's bounds in its opening's frame: `x` along the wall from the opening's position, `y` up from the

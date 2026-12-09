@@ -134,13 +134,35 @@ fn what_is_left_out_is_counted() {
         1
     );
     assert_eq!(report.converted["Wall"], 5);
-    assert_eq!(report.notes.len(), 2, "{:#?}", report.notes);
+    assert_eq!(report.notes.len(), 3, "{:#?}", report.notes);
     assert!(report.notes.iter().any(|note| note.contains("by geometry")));
     assert!(
         report
             .notes
             .iter()
             .any(|note| note.contains("bounding box stands in"))
+    );
+}
+
+#[test]
+fn the_report_counts_hangings_not_read() {
+    // The window's symbol shows no swing; the doors' do (journal/D-005, R-new-hanging).
+    let imported = fixture();
+    let notes = &imported.report.notes;
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.starts_with("doors and windows whose hanging was not read: 1 ")),
+        "{notes:#?}"
+    );
+    // Without a mesh, no hanging is kept for one.
+    assert!(
+        imported
+            .bundle
+            .project
+            .levels()
+            .flat_map(|level| &level.openings)
+            .all(|opening| opening.filling.mesh_hanging.is_none())
     );
 }
 
@@ -202,6 +224,9 @@ struct Expectations {
     roof_windows: usize,
     /// How many flat panels (solar panels) it holds.
     panels: usize,
+    /// How many doors and windows hang as the import could not read (lot 5c); absent, not checked.
+    #[serde(default)]
+    hangings_unread: Option<usize>,
     /// How many materials its elements' own texture transforms make (lot 4k): their tile sizes differing from their
     /// materials', or turned; absent, not checked.
     #[serde(default)]
@@ -260,6 +285,14 @@ fn the_user_project_matches_what_lh3d_displays() {
                 .copied()
                 .unwrap_or_default(),
             variants
+        );
+    }
+    if let Some(unread) = expected.hangings_unread {
+        let note = format!("doors and windows whose hanging was not read: {unread} ");
+        assert!(
+            imported.report.notes.iter().any(|n| n.starts_with(&note)),
+            "{note} expected: {:#?}",
+            imported.report.notes
         );
     }
     let objects: Vec<_> = project.levels().flat_map(|level| &level.objects).collect();

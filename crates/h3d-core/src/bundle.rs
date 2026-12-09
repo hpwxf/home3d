@@ -18,8 +18,10 @@ use crate::model::{AssetRef, Project};
 /// The model's schema version; a reader refuses a newer one rather than misread it. 2: materials, roof faces with
 /// theirs. 3: materials' textures and levels' panels, which an older reader would drop without a word (journal/D-005,
 /// R6, R7). 4: the outline a resized door's or window's mesh was made for (journal/D-005, R10). 5: the
-/// elements marked hidden (journal/D-005, R11).
-pub const SCHEMA_VERSION: u32 = 5;
+/// elements marked hidden (journal/D-005, R11). 6: the hanging a door's or window's mesh shows (journal/D-005,
+/// R-new-hanging); a bundle may carry copies of our assets (`library/`), which an older reader would refuse as an
+/// unexpected file rather than as a newer schema.
+pub const SCHEMA_VERSION: u32 = 6;
 
 /// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
 /// with defaults or migrating the one before (journal/D-003, R2). Older ones came before the user saved any

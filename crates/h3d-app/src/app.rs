@@ -595,7 +595,12 @@ impl App {
         if let Some(opening) = opened.door_or_window(id) {
             let mut opening = opening.clone();
             let filling = &mut opening.filling;
-            let before = (filling.leaf, filling.leaves, filling.sliding);
+            let before = (
+                filling.leaf,
+                filling.leaves,
+                filling.sliding,
+                filling.mesh_hanging,
+            );
             ui.horizontal(|ui| {
                 // Two leaves hang from both jambs, and sliding ones have no hinges: nothing to flip.
                 if filling.leaves != 2 && !filling.sliding && ui.button("Flip hinges").clicked() {
@@ -616,7 +621,27 @@ impl App {
                 }
                 ui.checkbox(&mut filling.sliding, "Sliding");
             });
-            if (filling.leaf, filling.leaves, filling.sliding) != before {
+            // An imported mesh whose hanging the import could not read is drawn as it is; once told that it shows
+            // the hanging set, flips mirror it (journal/D-005, R-new-hanging).
+            if filling.mesh_hanging.is_none()
+                && !filling.sliding
+                && matches!(filling.asset, Some(h3d_core::model::AssetRef::Bundle(_)))
+                && ui
+                    .button("The 3D shows this hanging")
+                    .on_hover_text(
+                        "Say that the mesh in 3D hangs as set here, so that flips turn it too",
+                    )
+                    .clicked()
+            {
+                filling.mesh_hanging = Some(filling.leaf);
+            }
+            let after = (
+                filling.leaf,
+                filling.leaves,
+                filling.sliding,
+                filling.mesh_hanging,
+            );
+            if after != before {
                 match opened.put_opening(opening) {
                     Ok(levels) => self.changed(ui.ctx(), &levels),
                     Err(error) => self.error = Some(error.to_string()),

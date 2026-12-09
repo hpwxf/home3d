@@ -3435,6 +3435,50 @@ fn typing_a_sill_raises_the_window() {
 }
 
 #[test]
+fn the_hanging_an_imported_mesh_shows_is_said_in_its_panel() {
+    // A door with a mesh whose hanging the import could not read (journal/D-005, R-new-hanging): the user says the
+    // mesh shows the hanging set, so that flips mirror it from then on.
+    let mut bundle = h3d_core::sample::bundle();
+    let door = bundle.project.storeys[0]
+        .level
+        .openings
+        .iter_mut()
+        .find(|opening| opening.id == sample_door())
+        .unwrap();
+    door.filling.asset = Some(h3d_core::model::AssetRef::Bundle(
+        "meshes/door.glb".to_owned(),
+    ));
+    door.filling.mesh_hanging = None;
+    bundle
+        .files
+        .insert("meshes/door.glb".to_owned(), b"glTF".to_vec());
+    let picked = PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.state_mut().select(Some(sample_door()));
+    harness.run();
+    harness.get_by_label("The 3D shows this hanging").click();
+    harness.run();
+    let door = ground_opening(&harness, sample_door()).unwrap();
+    assert_eq!(door.filling.mesh_hanging, Some(door.filling.leaf));
+    assert!(
+        harness
+            .query_by_label("The 3D shows this hanging")
+            .is_none()
+    );
+    // An edit, undone as any.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    let door = ground_opening(&harness, sample_door()).unwrap();
+    assert_eq!(door.filling.mesh_hanging, None);
+}
+
+#[test]
 fn a_duplicated_window_keeps_its_mesh_and_its_leaves() {
     let mut bundle = h3d_core::sample::bundle();
     let window = &mut bundle.project.storeys[0].level.openings[1];

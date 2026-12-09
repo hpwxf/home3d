@@ -75,7 +75,10 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   opening the other way. Its hinges are at the opening's `-x` end, or at its `+x` end when the opening is mirrored:
   its `materialContour` then starts at its far end (`F1M1 0 1 2.1 0 2.1 0 0 1 0` rather than `F1M0 0 1 0 1 2.1 0
   2.1`); found by comparing three single doors with LH3D's plan, `flags` and the scales telling them apart in no way.
-  The window symbols draw a frame, the glazing and mullions, no swing.
+  The window symbols draw a frame, the glazing and mullions, no swing: a window's hanging is not read, nor a door's
+  whose symbol has no rectangle, and the importer counts both (lot 5c). A door's 3D mesh shows the hanging its symbol
+  does, as the importer keeps it (`Filling::mesh_hanging`) to mirror the mesh when the user flips a leaf; to compare
+  with LH3D's 3D view by eye (lot 5j).
 * **RoomSlab**: `materialContour` relative to `place`; `slabType` 0 is the floor (its area is the one LH3D displays),
   1 the ceiling.
 * **Roof**: `customContour` its base outline, `place` `z` its base height in the storey. One `RoofSide` per edge,

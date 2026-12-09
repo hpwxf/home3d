@@ -67,20 +67,35 @@ pub(super) fn meshes(
         let (along, across) = (wall.direction(), wall.direction().perp());
         let origin = (wall.start + along * opening.position.in_metres()).extend(floor);
         let (scale, shift) = stretch(opening);
+        // The hanging the mesh shows turned to the one set (journal/D-005, R-new-hanging): mirrored along the wall
+        // about the outline's middle, across it about the wall's axis.
+        let (flip, middle) = mirror(opening);
         let place = |p: DVec3| {
-            let p = DVec3::new(p.x * scale.x + shift.x, p.y, p.z * scale.y + shift.y);
+            let mut p = DVec3::new(p.x * scale.x + shift.x, p.y, p.z * scale.y + shift.y);
+            if flip.x < 0.0 {
+                p.x = 2.0 * middle - p.x;
+            }
+            p.y *= flip.y;
             origin + (along * p.x + across * p.y).extend(p.z)
         };
         let normal = |n: DVec3| {
-            let n = DVec3::new(n.x / scale.x, n.y, n.z / scale.y).normalize_or_zero();
+            let n =
+                DVec3::new(n.x / scale.x * flip.x, n.y * flip.y, n.z / scale.y).normalize_or_zero();
             (along * n.x + across * n.y).extend(n.z)
         };
-        parts.extend(pieces.into_iter().map(|piece| Part {
-            element: Some(opening.id),
-            surface: Surface::Mesh,
-            colour: piece.colour,
-            material: piece.material,
-            mesh: moved(piece.mesh, place, normal),
+        parts.extend(pieces.into_iter().map(|piece| {
+            let mut mesh = moved(piece.mesh, place, normal);
+            // One mirror turns the triangles inside out; two put them back.
+            if flip.x * flip.y < 0.0 {
+                mesh.indices = super::mesh::reversed(&mesh.indices);
+            }
+            Part {
+                element: Some(opening.id),
+                surface: Surface::Mesh,
+                colour: piece.colour,
+                material: piece.material,
+                mesh,
+            }
         }));
     }
     // Roof windows' meshes are in the level's frame already (journal/D-005, R5).
@@ -98,6 +113,29 @@ pub(super) fn meshes(
         }));
     }
     parts
+}
+
+/// How an opening's mesh is mirrored in its frame, to show the hanging its leaf has rather than the one the mesh
+/// shows: `-1` along `x` (the wall) when the hinges differ, along `y` (across it) when the face it opens to does,
+/// `1` otherwise; and the middle of its outline along the wall, the mirror's axis. Nothing mirrored when the mesh's
+/// hanging is not known.
+fn mirror(opening: &Opening) -> (DVec2, f64) {
+    let filling = &opening.filling;
+    let middle = opening
+        .outline
+        .bounds()
+        .map_or(0.0, |(min, max)| f64::midpoint(min.x, max.x));
+    let Some(shown) = filling.mesh_hanging else {
+        return (DVec2::ONE, middle);
+    };
+    let sign = |differs: bool| if differs { -1.0 } else { 1.0 };
+    (
+        DVec2::new(
+            sign(shown.hinges != filling.leaf.hinges),
+            sign(shown.opens != filling.leaf.opens),
+        ),
+        middle,
+    )
 }
 
 /// How an opening's mesh is stretched in its frame, along the wall (`x`) and up (`y` here, the frame's `z`): from the
@@ -511,6 +549,127 @@ mod tests {
         }
     }
 
+    /// A door's level: a wall along `x` from the origin, 4 m long, a door 1 m wide by 2 m from 1 m along it, its mesh a
+    /// slab 0.2 m wide at its start end, on the wall's left face (the hinges' jamb, LH3D's hanging `Start`, `Left`),
+    /// shown hanging as `mesh_hanging` says and set to hang as `leaf`.
+    fn door_level(mesh_hanging: Option<Leaf>, leaf: Leaf) -> (Level, BTreeMap<String, Vec<u8>>) {
+        let wall = Wall {
+            id: Id::from_u128(1),
+            start: DVec2::ZERO,
+            end: DVec2::new(4.0, 0.0),
+            thickness: Length::metres(0.2),
+            height_start: Length::metres(2.5),
+            height_end: Length::metres(2.5),
+            materials: crate::model::WallMaterials::default(),
+        };
+        let mut door = Opening::new(
+            Id::from_u128(2),
+            &wall,
+            FillingKind::Door,
+            Length::metres(1.5),
+        );
+        door.position = Length::metres(1.0);
+        door.outline = Polygon::rectangle(DVec2::ZERO, DVec2::new(1.0, 2.0));
+        door.filling.asset = Some(AssetRef::Bundle("meshes/d.glb".to_owned()));
+        door.filling.mesh_hanging = mesh_hanging;
+        door.filling.leaf = leaf;
+        // glTF's (x, y, z) is ours (x, -z, y): the cube scaled to 0.2 along the wall, 2 m up, 0.1 m towards -z, our
+        // +y, the wall's left.
+        let slab = glb(r#"[{"mesh":0,"scale":[0.2,2,-0.1]}]"#, "", "");
+        let level = Level {
+            walls: vec![wall],
+            openings: vec![door],
+            ..Level::default()
+        };
+        (level, BTreeMap::from([("meshes/d.glb".to_owned(), slab)]))
+    }
+
+    /// The bounds of the door's mesh, drawn on a level at 0, hung as `leaf`, its mesh showing `mesh_hanging`.
+    fn door_bounds(mesh_hanging: Option<Leaf>, leaf: Leaf) -> (DVec3, DVec3, crate::solid::Mesh) {
+        let (level, files) = door_level(mesh_hanging, leaf);
+        let solids = solid::level(&level, Length::ZERO, None, &files, &[], &Library::default());
+        let mut parts = solids.of(Id::from_u128(2));
+        let mesh = parts.next().expect("the door's mesh").mesh.clone();
+        let (low, high) = bounds(&mesh);
+        (low, high, mesh)
+    }
+
+    fn hung(hinges: crate::model::HingeEnd, opens: crate::model::WallFace) -> Leaf {
+        Leaf { hinges, opens }
+    }
+
+    /// [`assert_near`] within what a mesh's `f32` vertices hold.
+    fn assert_near_f32(actual: DVec3, expected: DVec3) {
+        assert!(actual.distance(expected) < 1e-6, "{actual} != {expected}");
+    }
+
+    #[test]
+    fn flipping_hinges_mirrors_a_door_s_mesh() {
+        use crate::model::{HingeEnd, WallFace};
+        let shown = hung(HingeEnd::Start, WallFace::Left);
+        let (low, high, _) = door_bounds(Some(shown), shown);
+        assert_near_f32(low, DVec3::new(1.0, 0.0, 0.0));
+        assert_near_f32(high, DVec3::new(1.2, 0.1, 2.0));
+        // Hinged at the other end: mirrored about the outline's middle, along the wall.
+        let (low, high, _) = door_bounds(Some(shown), hung(HingeEnd::End, WallFace::Left));
+        assert_near_f32(low, DVec3::new(1.8, 0.0, 0.0));
+        assert_near_f32(high, DVec3::new(2.0, 0.1, 2.0));
+    }
+
+    #[test]
+    fn flipping_the_side_mirrors_it_across_the_wall() {
+        use crate::model::{HingeEnd, WallFace};
+        let shown = hung(HingeEnd::Start, WallFace::Left);
+        let (low, high, _) = door_bounds(Some(shown), hung(HingeEnd::Start, WallFace::Right));
+        assert_near_f32(low, DVec3::new(1.0, -0.1, 0.0));
+        assert_near_f32(high, DVec3::new(1.2, 0.0, 2.0));
+    }
+
+    #[test]
+    fn a_mirrored_mesh_faces_outwards() {
+        use crate::model::{HingeEnd, WallFace};
+        let shown = hung(HingeEnd::Start, WallFace::Left);
+        for leaf in [
+            hung(HingeEnd::End, WallFace::Left),
+            hung(HingeEnd::Start, WallFace::Right),
+            hung(HingeEnd::End, WallFace::Right),
+        ] {
+            let (_, _, mesh) = door_bounds(Some(shown), leaf);
+            assert!(mesh.is_closed(1e-9), "{leaf:?}");
+            assert!(
+                mesh.normals_agree(),
+                "{leaf:?}: normals against the winding"
+            );
+            assert!((mesh.volume() - 0.04).abs() < 1e-6, "{leaf:?}: faces in");
+        }
+    }
+
+    #[test]
+    fn a_resized_door_is_mirrored_after_its_stretch() {
+        use crate::model::{HingeEnd, WallFace};
+        // Made for 1 m, widened to 2 m: the slab at the hinges' end stretched to 0.4 m, then mirrored to the far end.
+        let shown = hung(HingeEnd::Start, WallFace::Left);
+        let (mut level, files) = door_level(Some(shown), hung(HingeEnd::End, WallFace::Left));
+        let door = &mut level.openings[0];
+        door.filling.fitted = Some(crate::model::MeshFit {
+            min: DVec2::ZERO,
+            max: DVec2::new(1.0, 2.0),
+        });
+        door.outline = Polygon::rectangle(DVec2::ZERO, DVec2::new(2.0, 2.0));
+        let solids = solid::level(&level, Length::ZERO, None, &files, &[], &Library::default());
+        let (low, high) = bounds(&solids.of(Id::from_u128(2)).next().expect("drawn").mesh);
+        assert_near_f32(low, DVec3::new(2.6, 0.0, 0.0));
+        assert_near_f32(high, DVec3::new(3.0, 0.1, 2.0));
+    }
+
+    #[test]
+    fn a_hanging_not_known_mirrors_nothing() {
+        use crate::model::{HingeEnd, WallFace};
+        let (low, high, _) = door_bounds(None, hung(HingeEnd::End, WallFace::Right));
+        assert_near_f32(low, DVec3::new(1.0, 0.0, 0.0));
+        assert_near_f32(high, DVec3::new(1.2, 0.1, 2.0));
+    }
+
     fn object(asset: Option<&str>, position: DVec3, rotation: f64, size: DVec3) -> Object {
         Object {
             id: Id::from_u128(7),
@@ -660,6 +819,7 @@ mod tests {
                 leaves: 1,
                 sliding: false,
                 fitted: None,
+                mesh_hanging: None,
             },
         };
         let files = BTreeMap::from([("meshes/w.glb".to_owned(), cube_glb([1.0; 4]))]);
