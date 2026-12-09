@@ -209,8 +209,16 @@ pub enum Edit {
     /// each wall within reach of one below put on it, the joints it holds seated again; refused on the lowest
     /// storey.
     AlignWithBelow {
-        /// The storey.
+        /// The storey whose walls line up, on the one under it.
         storey: Id,
+    },
+    /// Lines the wall `wall` of the storey `storey` up on the wall below it, the user having chosen it
+    /// ([`crate::align::wall_with_below`]): within a wall's thickness or so, the joints it holds seated again.
+    AlignWallWithBelow {
+        /// The storey holding the wall, lined up on the one under it.
+        storey: Id,
+        /// The wall the user chose; walls in line with it over the same wall below line up with it.
+        wall: Id,
     },
     /// Sets the floor slab of the storey `storey`, or removes it (`None`).
     SetFloor {
@@ -266,7 +274,9 @@ impl Edit {
             | Self::SplitRoom { level, .. }
             | Self::MergeRooms { level, .. }
             | Self::MergeWalls { level, .. } => vec![*level],
-            Self::SetFloor { storey, .. } | Self::AlignWithBelow { storey } => {
+            Self::SetFloor { storey, .. }
+            | Self::AlignWithBelow { storey }
+            | Self::AlignWallWithBelow { storey, .. } => {
                 vec![LevelRef::Storey(*storey)]
             }
             Self::CleanUpWalls { levels } => levels.clone(),
@@ -321,6 +331,14 @@ pub enum EditError {
     /// Walls aligned with the storey below on the lowest storey.
     #[error("there is no storey below this one")]
     NoStoreyBelow,
+    /// A wall chosen to line up on the storey below with no wall there within reach, parallel to it and under it.
+    #[error("no wall of the storey below lies under this one, near enough to line it up on")]
+    NoWallBelow,
+    /// A wall chosen to line up on the storey below that would leave a joint open or overlap another wall.
+    #[error(
+        "lined up on the wall below, this wall would come apart from its neighbours or overlap one"
+    )]
+    CannotAlign,
     /// A wall merged with itself.
     #[error("a wall cannot be merged with itself")]
     SameWall,
@@ -415,7 +433,7 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         }
         return Ok("clean up the walls".to_owned());
     }
-    if let Edit::AlignWithBelow { storey } = edit {
+    if let Edit::AlignWithBelow { storey } | Edit::AlignWallWithBelow { storey, .. } = edit {
         let index = project
             .storeys
             .iter()
@@ -424,8 +442,20 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         let [.., below, upper] = &mut project.storeys[..=index] else {
             return Err(EditError::NoStoreyBelow);
         };
-        crate::align::with_below(&mut upper.level, &below.level);
-        return Ok("align the walls with the storey below".to_owned());
+        let Edit::AlignWallWithBelow { wall, .. } = edit else {
+            crate::align::with_below(&mut upper.level, &below.level);
+            return Ok("align the walls with the storey below".to_owned());
+        };
+        if upper.level.wall(*wall).is_none() {
+            return Err(EditError::NoElement(*wall));
+        }
+        return match crate::align::wall_with_below(&mut upper.level, &below.level, *wall) {
+            crate::align::WallAligned::Moved(_) => {
+                Ok("align a wall with the storey below".to_owned())
+            }
+            crate::align::WallAligned::NothingBelow => Err(EditError::NoWallBelow),
+            crate::align::WallAligned::Refused => Err(EditError::CannotAlign),
+        };
     }
     let [level] = edit.levels()[..] else {
         unreachable!("every edit but the floor's and the cleanup's names one level")
@@ -471,7 +501,10 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
                 Ok("show an element".to_owned())
             }
         }
-        Edit::SetFloor { .. } | Edit::CleanUpWalls { .. } | Edit::AlignWithBelow { .. } => {
+        Edit::SetFloor { .. }
+        | Edit::CleanUpWalls { .. }
+        | Edit::AlignWithBelow { .. }
+        | Edit::AlignWallWithBelow { .. } => {
             unreachable!("handled above")
         }
     }
@@ -1465,6 +1498,90 @@ mod tests {
         assert_eq!(
             history.apply(&mut house, &ground),
             Err(EditError::NoStoreyBelow)
+        );
+    }
+
+    #[test]
+    fn a_wall_chosen_lines_up_on_the_storey_below_in_one_undoable_edit() {
+        let mut house = sample::house();
+        let storey = house.storeys[1].id;
+        // The first floor's east wall moved 20 cm inside the ground floor's, its neighbours with it: beyond the
+        // storey's reach.
+        let east = house.storeys[1].level.walls[1].id;
+        let mut history = History::default();
+        let level = LevelRef::Storey(storey);
+        let by = DVec2::new(-0.2, 0.0);
+        history
+            .apply(
+                &mut house,
+                &Edit::Move {
+                    level,
+                    id: east,
+                    by,
+                },
+            )
+            .unwrap();
+        let off = house.clone();
+        let align = Edit::AlignWallWithBelow { storey, wall: east };
+        assert_eq!(align.levels(), vec![LevelRef::Storey(storey)]);
+        history.apply(&mut house, &align).unwrap();
+        let wall = house.storeys[1].level.wall(east).unwrap();
+        assert!((wall.start.x - 9.0).abs() < 1e-9 && (wall.end.x - 9.0).abs() < 1e-9);
+        history.undo(&mut house);
+        assert_eq!(house, off);
+        // Farther than a chosen wall's reach, nothing below to line up on.
+        let wall = house.storeys[1].level.walls[1].clone();
+        house.storeys[1].level.walls[1] = crate::model::Wall {
+            start: wall.start - DVec2::new(0.3, 0.0),
+            end: wall.end - DVec2::new(0.3, 0.0),
+            ..wall
+        };
+        assert_eq!(
+            history.apply(&mut house, &align),
+            Err(EditError::NoWallBelow)
+        );
+        let ground = Edit::AlignWallWithBelow {
+            storey: house.storeys[0].id,
+            wall: house.storeys[0].level.walls[0].id,
+        };
+        assert_eq!(
+            history.apply(&mut house, &ground),
+            Err(EditError::NoStoreyBelow)
+        );
+    }
+
+    #[test]
+    fn a_wall_chosen_that_would_overlap_another_or_is_missing_is_refused() {
+        let mut house = sample::house();
+        let storey = house.storeys[1].id;
+        // A 6 cm lining against the first floor's south wall's inner face (y = 0.125): over the ground floor's south
+        // wall's axis, within reach, it would lie inside the wall it lines.
+        let mut lining = house.storeys[1].level.walls[0].clone();
+        (lining.id, lining.start, lining.end) = (
+            house.fresh_id(),
+            DVec2::new(2.0, 0.155),
+            DVec2::new(6.0, 0.155),
+        );
+        lining.thickness = Length::metres(0.06);
+        let wall = lining.id;
+        house.storeys[1].level.walls.push(lining);
+        let before = house.clone();
+        let mut history = History::default();
+        assert_eq!(
+            history.apply(&mut house, &Edit::AlignWallWithBelow { storey, wall }),
+            Err(EditError::CannotAlign)
+        );
+        assert_eq!(house, before);
+        let missing = Id::from_u128(u128::MAX);
+        assert_eq!(
+            history.apply(
+                &mut house,
+                &Edit::AlignWallWithBelow {
+                    storey,
+                    wall: missing
+                }
+            ),
+            Err(EditError::NoElement(missing))
         );
     }
 
@@ -3362,7 +3479,7 @@ mod tests {
             level: level_ref,
             element,
         };
-        Some(match what % 11 {
+        Some(match what % 12 {
             0 => Edit::Move {
                 level: level_ref,
                 id: level.walls[pick(level.walls.len())?].id,
@@ -3448,11 +3565,20 @@ mod tests {
             9 => Edit::CleanUpWalls {
                 levels: vec![level_ref],
             },
-            10 => match level_ref {
-                LevelRef::Storey(storey) => Edit::AlignWithBelow { storey },
-                LevelRef::Site => return None,
-            },
+            10 => aligning(level_ref, None)?,
+            11 => aligning(level_ref, Some(level.walls[pick(level.walls.len())?].id))?,
             _ => floor_edit(project, level_ref, flag, by)?,
+        })
+    }
+
+    /// The storey `level`'s walls aligned with the storey below, or its wall `wall` alone; `None` for the site.
+    fn aligning(level: LevelRef, wall: Option<Id>) -> Option<Edit> {
+        let LevelRef::Storey(storey) = level else {
+            return None;
+        };
+        Some(match wall {
+            None => Edit::AlignWithBelow { storey },
+            Some(wall) => Edit::AlignWallWithBelow { storey, wall },
         })
     }
 

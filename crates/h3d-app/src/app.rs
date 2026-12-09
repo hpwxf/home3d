@@ -778,8 +778,24 @@ impl App {
     }
 
     /// Lines the walls of the storey shown up on those of the storey below, as one edit (journal/D-009,
-    /// R-new-plumb): how many walls moved said first, from a copy; nothing recorded when they are aligned already.
+    /// R-new-plumb): the Edit menu's.
     fn align_with_below(&mut self, ctx: &egui::Context) {
+        self.align(None, ctx);
+    }
+
+    /// Lines the wall selected up on the wall of the storey below under it, as one edit (journal/D-009,
+    /// R-new-plumb): the edit mode panel's, the wall chosen, within a wall's thickness or so.
+    fn align_wall_with_below(&mut self, ctx: &egui::Context) {
+        if let Some(wall) = self.selected {
+            self.align(Some(wall), ctx);
+        }
+    }
+
+    /// Lines the storey shown's walls, or its wall `wall` alone, up on the storey below, as one edit: how many walls
+    /// moved said first, from a copy; nothing recorded when they are lined up already; or why not.
+    fn align(&mut self, wall: Option<Id>, ctx: &egui::Context) {
+        use h3d_core::align::{WallAligned, wall_with_below, with_below};
+        use h3d_core::edit::Edit;
         let Some(below) = self.storey_under().map(|storey| storey.level.clone()) else {
             return;
         };
@@ -790,19 +806,35 @@ impl App {
             return;
         };
         let (id, mut copy) = (storey.id, storey.level.clone());
-        let moved = h3d_core::align::with_below(&mut copy, &below);
-        if moved == 0 {
-            self.saving.notice =
-                Some("The walls are aligned with the storey below already".to_owned());
+        let (moved, edit, already) = match wall {
+            None => (
+                Some(with_below(&mut copy, &below)),
+                Edit::AlignWithBelow { storey: id },
+                "The walls are aligned with the storey below already",
+            ),
+            Some(wall) => (
+                match wall_with_below(&mut copy, &below, wall) {
+                    WallAligned::Moved(moved) => Some(moved),
+                    WallAligned::NothingBelow | WallAligned::Refused => None,
+                },
+                Edit::AlignWallWithBelow { storey: id, wall },
+                "The wall is aligned with the storey below already",
+            ),
+        };
+        if moved == Some(0) {
+            self.saving.notice = Some(already.to_owned());
             return;
         }
-        match opened.apply(&h3d_core::edit::Edit::AlignWithBelow { storey: id }) {
+        // Refused, the edit says why.
+        match opened.apply(&edit) {
             Ok(levels) => {
                 self.changed(ctx, &levels);
-                let walls = if moved == 1 { "wall" } else { "walls" };
-                self.saving.notice = Some(format!(
-                    "Aligned with the storey below: {moved} {walls} moved"
-                ));
+                if let Some(moved) = moved {
+                    let walls = if moved == 1 { "wall" } else { "walls" };
+                    self.saving.notice = Some(format!(
+                        "Aligned with the storey below: {moved} {walls} moved"
+                    ));
+                }
             }
             Err(error) => self.error = Some(error.to_string()),
         }

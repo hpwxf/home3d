@@ -17,6 +17,7 @@
 use glam::DVec2;
 
 use crate::geometry::Polygon;
+use crate::id::Id;
 use crate::model::{Level, Wall};
 use crate::plan::joins::{Joint, Which, joints};
 use crate::plan::{Shape, footprints, shapes::intersection};
@@ -24,6 +25,11 @@ use crate::plan::{Shape, footprints, shapes::intersection};
 /// A wall lines up on a wall below whose reference line lies within this distance of its own at both its ends,
 /// metres: imported walls lie a centimetre or two off those below, a room is metres wide.
 pub const REACH: f64 = 0.05;
+
+/// A wall the user chose lines up on a wall below whose reference line lies within this distance of its own at both
+/// its ends, metres: a wall's thickness or so, a thinner wall flush with the inner face of a thicker one below
+/// included; still well under a room's width.
+pub const WALL_REACH: f64 = 0.3;
 
 /// The sine under which a wall counts as parallel to a wall below (about 2°).
 pub const PARALLEL: f64 = 0.035;
@@ -109,15 +115,62 @@ fn outer_sides(level: &Level) -> Vec<Option<Side>> {
 /// those whose joints it seated included. Which face of each wall looks out is read before any moves: a few
 /// centimetres change none.
 pub fn with_below(level: &mut Level, below: &Level) -> usize {
+    align(level, below, |_| true, REACH).moved
+}
+
+/// What lining one wall up on the storey below did ([`wall_with_below`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallAligned {
+    /// It lined up: this many walls moved, itself and those its joints carried; none when it was lined up already.
+    Moved(usize),
+    /// No wall below lies within [`WALL_REACH`] of it, parallel to it and overlapping it.
+    NothingBelow,
+    /// One does, but lined up on it the wall would leave a joint open or come to overlap another wall.
+    Refused,
+}
+
+/// Lines the wall `wall` of `level` up on the wall of `below` under it, as [`with_below`] does every wall, the user
+/// having chosen it: within [`WALL_REACH`] rather than [`REACH`]. The walls in line with it at a joint, over the same
+/// wall below, line up with it (a façade in pieces). Nothing changes unless it moves.
+pub fn wall_with_below(level: &mut Level, below: &Level, wall: Id) -> WallAligned {
+    let done = align(level, below, |id| id == wall, WALL_REACH);
+    match (done.lined, done.kept) {
+        (0, _) => WallAligned::NothingBelow,
+        (_, 0) => WallAligned::Refused,
+        _ => WallAligned::Moved(done.moved),
+    }
+}
+
+/// What [`align`] did.
+struct Done {
+    /// The walls lined up on one below before any was given up.
+    lined: usize,
+    /// Those still lined up at the end.
+    kept: usize,
+    /// The walls moved, those carried included.
+    moved: usize,
+}
+
+/// Lines the walls of `level` that `chosen` takes up on those of `below` within `reach`, the joints holding one seated.
+fn align(level: &mut Level, below: &Level, chosen: impl Fn(Id) -> bool, reach: f64) -> Done {
     let under = outer_sides(below);
     let sides = outer_sides(level);
     let before = level.walls.clone();
     let joints = joints(&before);
-    let mut lines: Vec<Option<Line>> = before
+    let candidates: Vec<Option<Line>> = before
         .iter()
         .zip(&sides)
-        .map(|(wall, &side)| line_below(wall, side, below, &under))
+        .map(|(wall, &side)| line_below(wall, side, below, &under, reach))
         .collect();
+    let taken = chain(&before, &joints, &candidates, |index| {
+        chosen(before[index].id)
+    });
+    let mut lines: Vec<Option<Line>> = candidates
+        .iter()
+        .enumerate()
+        .map(|(index, line)| line.filter(|_| taken[index]))
+        .collect();
+    let found = lines.iter().flatten().count();
     // Two walls in line meeting at a joint, over two walls below: the first keeps its line; the other keeps its far
     // end, its end at the joint seated on the first's line.
     for joint in &joints {
@@ -143,7 +196,7 @@ pub fn with_below(level: &mut Level, below: &Level) -> usize {
             }
         }
         if !dropped {
-            for index in intruding(&before, &ends) {
+            for index in intruding(&before, &ends, &lines, &joints) {
                 dropped |= lines[index].take().is_some();
             }
         }
@@ -160,7 +213,43 @@ pub fn with_below(level: &mut Level, below: &Level) -> usize {
         }
     }
     crate::cleanup::fit_openings_of(level, |wall| moved.contains(&wall));
-    moved.len()
+    Done {
+        lined: found,
+        kept: lines.iter().flatten().count(),
+        moved: moved.len(),
+    }
+}
+
+/// The walls `chosen` takes, and those in line with one at a joint over the same wall below (each with its line among
+/// `candidates`, the same line): a façade in pieces lines up whole rather than one piece turning another about its far
+/// end.
+fn chain(
+    walls: &[Wall],
+    joints: &[Joint],
+    candidates: &[Option<Line>],
+    chosen: impl Fn(usize) -> bool,
+) -> Vec<bool> {
+    let mut taken: Vec<bool> = (0..walls.len()).map(chosen).collect();
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for joint in joints {
+            for &(a, _) in &joint.ends {
+                for &(b, _) in &joint.ends {
+                    if taken[a]
+                        && !taken[b]
+                        && let (Some(this), Some(that)) = (candidates[a], candidates[b])
+                        && in_line(walls[a].direction(), walls[b].direction())
+                        && this.same(that)
+                    {
+                        taken[b] = true;
+                        grew = true;
+                    }
+                }
+            }
+        }
+    }
+    taken
 }
 
 /// A line in plan.
@@ -184,6 +273,13 @@ impl Line {
     /// The foot of the perpendicular from `at` onto it.
     fn foot(self, at: DVec2) -> DVec2 {
         self.point + self.direction * (at - self.point).dot(self.direction)
+    }
+
+    /// Whether `other` is the same line, within float noise.
+    fn same(self, other: Self) -> bool {
+        in_line(self.direction, other.direction)
+            && (other.point - self.point).perp_dot(self.direction).abs() <= NOISE
+            && self.direction.perp_dot(other.direction).abs() <= NOISE
     }
 
     /// Where it crosses `other`; `None` when they are in line.
@@ -246,10 +342,16 @@ fn placed<'a>(
     (ends, open)
 }
 
-/// The walls with a line whose footprint, their ends put at `ends`, overlaps another wall's by more than
-/// [`INTRUSION`] beyond what they overlapped before: of two walls, the one moved farther. A wall lined up on the wall
-/// below its neighbour would lie inside the neighbour (a lining against a façade).
-fn intruding(walls: &[Wall], ends: &[[DVec2; 2]]) -> Vec<usize> {
+/// The walls with a line to give up because a footprint, the ends put at `ends`, overlaps another wall's by more than
+/// [`INTRUSION`] beyond what they overlapped before: of two walls, the one moved farther, or when it has no line (a
+/// wall carried), the walls with one at its joints, which carried it. A wall lined up on the wall below its
+/// neighbour would lie inside the neighbour (a lining against a façade).
+fn intruding(
+    walls: &[Wall],
+    ends: &[[DVec2; 2]],
+    lines: &[Option<Line>],
+    joints: &[Joint],
+) -> Vec<usize> {
     let after: Vec<Wall> = walls
         .iter()
         .zip(ends)
@@ -294,10 +396,24 @@ fn intruding(walls: &[Wall], ends: &[[DVec2; 2]]) -> Vec<usize> {
                 continue;
             }
             if shared(&new, a, b) - shared(&old, a, b) > INTRUSION {
-                intruders.push(if shift(a) >= shift(b) { a } else { b });
+                // The one moved farther; a wall carried, without a line, by the walls with one that carried it.
+                let far = if shift(a) >= shift(b) { a } else { b };
+                if lines[far].is_some() {
+                    intruders.push(far);
+                } else {
+                    intruders.extend(
+                        joints
+                            .iter()
+                            .filter(|joint| joint.ends.iter().any(|&(index, _)| index == far))
+                            .flat_map(members)
+                            .filter(|&index| lines[index].is_some()),
+                    );
+                }
             }
         }
     }
+    intruders.sort_unstable();
+    intruders.dedup();
     intruders
 }
 
@@ -313,8 +429,10 @@ enum Seat {
 
 /// Where the ends of `joint` go once the walls with a line in `lines` lie on it: where two of those lines cross (the
 /// most square pair), else where the one line crosses the axis of a wall there without one (ending there or running
-/// through, the most square), else the joint's centre's foot on it. Open when the point lies farther than twice the
-/// reach from an end (a glancing joint), or when it would turn a wall round or shrink it to nothing.
+/// through, the most square), else the joint's centre's foot on it. Open when the point lies farther from an end than
+/// twice the joint's own offset onto the lines (a neighbour meeting it at less than 30° would slide farther), or
+/// than twice [`REACH`] when it is the foot (a neighbour in line with a wall lined up would turn), or when it would
+/// turn a wall round or shrink it to nothing.
 fn seat(walls: &[Wall], lines: &[Option<Line>], joint: &Joint) -> Seat {
     let with_line: Vec<Line> = members(joint).filter_map(|index| lines[index]).collect();
     let free: Vec<Line> = members(joint)
@@ -332,16 +450,21 @@ fn seat(walls: &[Wall], lines: &[Option<Line>], joint: &Joint) -> Seat {
             .max_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, point)| point)
     };
-    let point = most_square(&with_line)
-        .or_else(|| most_square(&free))
-        .unwrap_or_else(|| first.foot(joint.centre));
+    let offset = with_line
+        .iter()
+        .map(|line| line.foot(joint.centre).distance(joint.centre))
+        .fold(REACH, f64::max);
+    let (point, limit) = match most_square(&with_line).or_else(|| most_square(&free)) {
+        Some(point) => (point, 2.0 * offset),
+        None => (first.foot(joint.centre), 2.0 * REACH),
+    };
     let fits = joint.ends.iter().all(|&(index, which)| {
         let wall = &walls[index];
         let (at, new) = match which {
             Which::Start => (wall.start, wall.end - point),
             Which::End => (wall.end, point - wall.start),
         };
-        at.distance(point) <= 2.0 * REACH
+        at.distance(point) <= limit
             && new.length() >= crate::plan::joins::NODE_TOLERANCE
             && new.dot(wall.end - wall.start) > 0.0
     });
@@ -356,6 +479,7 @@ fn line_below(
     side: Option<Side>,
     below: &Level,
     under: &[Option<Side>],
+    reach: f64,
 ) -> Option<Line> {
     let (direction, length) = (wall.direction(), wall.length().in_metres());
     if length <= 0.0 {
@@ -397,7 +521,7 @@ fn line_below(
             let normal = below_direction.perp();
             let off = |end: DVec2| ((point - end).dot(normal) / across.dot(normal)).abs();
             let farthest = off(wall.start).max(off(wall.end));
-            (farthest <= REACH).then_some((
+            (farthest <= reach).then_some((
                 farthest,
                 Line {
                     point,
@@ -414,7 +538,7 @@ mod tests {
     use glam::DVec2;
     use proptest::prelude::*;
 
-    use super::{Side, outer_side, with_below};
+    use super::{Side, WallAligned, outer_side, wall_with_below, with_below};
     use crate::id::Id;
     use crate::model::{Level, Opening, Wall};
     use crate::units::Length;
@@ -697,6 +821,162 @@ mod tests {
             upper.walls[0].start
         );
         assert_eq!(upper.walls[4], lining);
+    }
+
+    #[test]
+    fn a_wall_chosen_lines_up_from_farther_its_neighbours_carried() {
+        // Upstairs, 20 cm façades flush with the ground's 40 cm walls but the west one, 20 cm inside: out of the
+        // storey's reach, within a chosen wall's.
+        let mut upper = level(boxed(110, [0.1, -0.1], [9.1, 7.1], 0.2));
+        let storey = upper.clone();
+        assert_eq!(with_below(&mut upper.clone(), &ground()), 0);
+        let west = upper.walls[3].id;
+        assert_eq!(
+            wall_with_below(&mut upper, &ground(), west),
+            WallAligned::Moved(3)
+        );
+        // Its outer face on theirs; the south and north walls stretched to it along their axes.
+        assert!(near(upper.walls[3].start, [-0.1, 7.1]) && near(upper.walls[3].end, [-0.1, -0.1]));
+        assert!(near(upper.walls[0].start, [-0.1, -0.1]) && near(upper.walls[0].end, [9.1, -0.1]));
+        assert!(near(upper.walls[2].end, [-0.1, 7.1]));
+        // Lined up, it moves nothing again.
+        assert_eq!(
+            wall_with_below(&mut upper, &ground(), west),
+            WallAligned::Moved(0)
+        );
+        // 40 cm off, nothing below within reach; the storey as it was.
+        let mut far = storey.clone();
+        for wall in &mut far.walls {
+            for end in [&mut wall.start, &mut wall.end] {
+                if (end.x - 0.1).abs() < 1e-9 {
+                    end.x = 0.3;
+                }
+            }
+        }
+        let before = far.clone();
+        assert_eq!(
+            wall_with_below(&mut far, &ground(), west),
+            WallAligned::NothingBelow
+        );
+        assert_eq!(far, before);
+    }
+
+    #[test]
+    fn a_façade_split_in_two_lines_up_whole() {
+        // Upstairs, the south façade in two pieces meeting at x = 5, 20 cm inside the ground's; the other three
+        // flush. Choosing one piece lines up both, rather than turning the other about its far end.
+        let mut upper = level(vec![
+            wall(130, [-0.1, 0.1], [5.0, 0.1], 0.2),
+            wall(131, [5.0, 0.1], [9.1, 0.1], 0.2),
+            wall(132, [9.1, 0.1], [9.1, 7.1], 0.2),
+            wall(133, [9.1, 7.1], [-0.1, 7.1], 0.2),
+            wall(134, [-0.1, 7.1], [-0.1, 0.1], 0.2),
+        ]);
+        let chosen = Id::from_u128(130);
+        assert_eq!(
+            wall_with_below(&mut upper, &ground(), chosen),
+            WallAligned::Moved(4)
+        );
+        assert!(near(upper.walls[0].start, [-0.1, -0.1]) && near(upper.walls[0].end, [5.0, -0.1]));
+        assert!(near(upper.walls[1].start, [5.0, -0.1]) && near(upper.walls[1].end, [9.1, -0.1]));
+        assert!(near(upper.walls[2].start, [9.1, -0.1]) && near(upper.walls[4].end, [-0.1, -0.1]));
+    }
+
+    #[test]
+    fn a_wall_chosen_is_refused_when_a_joint_would_open() {
+        // Below, a free 20 cm wall along y = -0.1; upstairs one along y = 0.1, its axis on the line below 20 cm off.
+        let below = level(vec![wall(140, [0.0, -0.1], [6.0, -0.1], 0.2)]);
+        let chosen = Id::from_u128(141);
+        let lined = wall(141, [0.0, 0.1], [5.0, 0.1], 0.2);
+        // A stub going south from its end, 8 cm long: lined up, it would turn round.
+        let mut turned = level(vec![lined.clone(), wall(142, [5.0, 0.1], [5.0, 0.02], 0.2)]);
+        // A wall meeting it at 10°: its end would slide more than a metre along it.
+        let glancing = DVec2::from_angle(10f64.to_radians()) * 3.0;
+        let mut far = level(vec![
+            lined.clone(),
+            Wall {
+                start: lined.end,
+                end: lined.end + glancing,
+                ..wall(143, [0.0, 0.0], [1.0, 0.0], 0.2)
+            },
+        ]);
+        for upper in [&mut turned, &mut far] {
+            let before = upper.clone();
+            assert_eq!(wall_with_below(upper, &below, chosen), WallAligned::Refused);
+            assert_eq!(*upper, before);
+        }
+    }
+
+    #[test]
+    fn a_wall_chosen_lines_up_on_the_nearest_wall_below() {
+        // Two free walls below, along y = 0 and y = 0.25; a wall upstairs along y = 0.17, within reach of both.
+        let below = level(vec![
+            wall(150, [0.0, 0.0], [6.0, 0.0], 0.1),
+            wall(151, [0.0, 0.25], [6.0, 0.25], 0.1),
+        ]);
+        let mut upper = level(vec![wall(152, [1.0, 0.17], [5.0, 0.17], 0.1)]);
+        let chosen = Id::from_u128(152);
+        assert_eq!(
+            wall_with_below(&mut upper, &below, chosen),
+            WallAligned::Moved(1)
+        );
+        assert!(
+            near(upper.walls[0].start, [1.0, 0.25]),
+            "{:?}",
+            upper.walls[0].start
+        );
+    }
+
+    #[test]
+    fn a_thicker_wall_chosen_lines_up_on_the_outer_face() {
+        // Upstairs, 50 cm walls over the ground's 40 cm, flush outside but the west one, 20 cm inside.
+        let mut upper = level(boxed(160, [0.25, 0.05], [8.95, 6.95], 0.5));
+        let west = upper.walls[3].id;
+        assert_eq!(
+            wall_with_below(&mut upper, &ground(), west),
+            WallAligned::Moved(3)
+        );
+        // Its outer face at -0.2: the axis 25 cm inside.
+        assert!(near(upper.walls[3].start, [0.05, 6.95]) && near(upper.walls[3].end, [0.05, 0.05]));
+    }
+
+    #[test]
+    fn a_wall_carried_into_another_gives_up_the_line_that_carried_it() {
+        // A wall with a line, `s`; a wall carried by it, `a`, joined at its end; a wall `b`, with a line of its own,
+        // that `a` comes to overlap once carried: `s` gives its line up, not `b`.
+        let walls = vec![
+            wall(170, [0.0, 0.0], [5.0, 0.0], 0.2),
+            wall(171, [5.0, 0.0], [5.0, 3.0], 0.2),
+            wall(172, [6.0, -2.0], [6.0, 2.0], 0.2),
+        ];
+        let lines = [
+            Some(super::Line::of(&walls[0])),
+            None,
+            Some(super::Line::of(&walls[2])),
+        ];
+        // `a` slid 0.9 m east, into `b`; `s` stretched with it.
+        let ends = [
+            [walls[0].start, DVec2::new(5.9, 0.0)],
+            [DVec2::new(5.9, 0.0), DVec2::new(5.9, 3.0)],
+            [walls[2].start, walls[2].end],
+        ];
+        let joints = super::joints(&walls);
+        assert_eq!(super::intruding(&walls, &ends, &lines, &joints), vec![0]);
+    }
+
+    #[test]
+    fn a_wall_chosen_never_lines_up_into_another() {
+        // The lining against the south façade's inner face, as in `a_wall_never_lines_up_into_another_wall`.
+        let mut walls = boxed(120, [-0.1, -0.1], [9.1, 7.1], 0.2);
+        walls.push(wall(124, [1.0, 0.04], [8.0, 0.04], 0.06));
+        let mut upper = level(walls);
+        let before = upper.clone();
+        let lining = Id::from_u128(124);
+        assert_eq!(
+            wall_with_below(&mut upper, &ground(), lining),
+            WallAligned::Refused
+        );
+        assert_eq!(upper, before);
     }
 
     proptest! {

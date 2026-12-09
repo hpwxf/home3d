@@ -90,11 +90,13 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
   deletes no selection, the walk does not step).
 * **The edit mode's panel**, floating over the plan view's top-left ([R1](#r1)): its header, **Edit mode**, its triangle
   pointing the way the tools open, turns the mode on and unfolds the tools to its right, or off and folds them; the
-  panel takes the taps between its tools. The tools in two rows beside the header: **Select**, Split and Merge with…;
-  under them **Add**, Wall, Door, Window, Opening, Room, Slab opening, Floor; each row going on to more lines, a name
-  never cut, where the plan is narrow, and the header over them in a plan narrower than about 390 points. The plan, when
-  fitted, keeps the house clear of a band along its top as high as the panel unfolded at that width, folded or not:
-  it never moves for the panel. The Edit menu keeps the name Edit.
+  panel takes the taps between its tools. The tools in two rows beside the header: **Select**, Split and Merge with…,
+  then Align with below, an action on the wall selected on a storey with one below, shown only then
+  ([R-new-storey-below](#r-new-storey-below)); under them **Add**, Wall, Door, Window, Opening, Room, Slab opening,
+  Floor; each row going on to more lines, a name never cut, where the plan is narrow, and the header over them in a
+  plan narrower than about 390 points. The plan, when fitted, keeps the house clear of a band along its top as high as
+  the panel unfolded at that width, folded or not, Align with below left out: it never moves for the panel. The Edit
+  menu keeps the name Edit.
 * **The views** ([R3](#r3)), chosen by three icons on the menu bar after Undo and Redo, drawn by hand (a cube, a
   floor plan, both halves), named for accessibility and on hover: the 3D view alone, the plan alone, or both, the 3D
   view first (left, or above in a window higher than wide), a divider between them dragged to share the room, each
@@ -208,5 +210,6 @@ Save beside Export….
 <a id="r-new-storey-below"></a>
 ### R-new-storey-below — 2026-12-09
 
-Outside a step, at the user's request: Edit's Align with the storey below (journal/D-009, R-new-plumb), and Layers'
-switch for the storey below drawn faintly in the edit mode.
+Outside a step, at the user's request: Edit's Align with the storey below (journal/D-009, R-new-plumb), Layers'
+switch for the storey below drawn faintly in the edit mode, and the edit mode's Align with below after Merge with…,
+shown with a wall selected upstairs.

@@ -292,6 +292,13 @@ fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 /// The names of the tools acting on the selection, in their order.
 const SELECTING: [&str; 3] = ["Select", "Split", "Merge with…"];
 
+/// The action after them, shown when the selection is a wall of a storey with one below (journal/D-009, R-new-plumb):
+/// it lines that wall up on the storey below, the Edit menu's Align with the storey below for one wall.
+const ALIGN_WALL: &str = "Align with below";
+
+/// [`SELECTING`] and [`ALIGN_WALL`], as the first group shows them with a wall selected upstairs.
+const SELECTING_ALL: [&str; 4] = ["Select", "Split", "Merge with…", ALIGN_WALL];
+
 /// The tools that add, in their order. The tools to come (furniture) join these, lot by lot.
 const ADDING: [(Tool, &str); 7] = [
     (Tool::Wall, "Wall"),
@@ -331,6 +338,8 @@ pub(super) fn tools_band(ui: &egui::Ui, width: f32) -> f32 {
         inner - header_width(ui) - HEADER_GAP - ui.spacing().item_spacing.x
     };
     let adding = ADDING.map(|(_, name)| name);
+    // Without Align with below: a row more for it would push the house under a narrow panel; it comes only with a wall
+    // selected, over the plan's top when it wraps.
     let rows = lines(ui, &SELECTING, room, 0.0).len()
         + lines(ui, &adding, room, add_label(ui)).len()
         + usize::from(stacked);
@@ -501,9 +510,17 @@ impl App {
             (Tool::Split, "Split", cuttable.is_some()),
             (Tool::Merge, "Merge with…", cuttable.is_some()),
         ];
-        for line in lines(ui, &SELECTING, room, 0.0) {
+        // Shown only when it applies (`tools_band` leaves it out).
+        let aligning = cuttable == Some(Cuttable::Wall) && self.storey_under().is_some();
+        let names = if aligning {
+            &SELECTING_ALL[..]
+        } else {
+            &SELECTING[..]
+        };
+        for line in lines(ui, names, room, 0.0) {
             row(ui, |ui| {
-                for &(tool, name, enabled) in &selecting[line] {
+                for &(tool, name, enabled) in &selecting[line.start..line.end.min(SELECTING.len())]
+                {
                     // A merge of walls waiting to be confirmed: Merge with… asks to be tapped again, in the warning's
                     // colour.
                     if tool == Tool::Merge && self.editing.splits.forcing.is_some() {
@@ -520,6 +537,16 @@ impl App {
                     let response = self.tool_button(ui, tool, name, enabled);
                     if tool != Tool::Select {
                         response.on_disabled_hover_text("Select a wall or a room first");
+                    }
+                }
+                if line.contains(&SELECTING.len()) {
+                    let button =
+                        egui::Button::new(ALIGN_WALL).wrap_mode(egui::TextWrapMode::Extend);
+                    let response = ui.add(button).on_hover_text(
+                        "Line the selected wall up on the wall of the storey below under it",
+                    );
+                    if response.clicked() {
+                        self.align_wall_with_below(ui.ctx());
                     }
                 }
             });

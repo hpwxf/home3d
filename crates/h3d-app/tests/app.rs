@@ -2687,6 +2687,76 @@ fn aligning_with_the_storey_below_reports_and_undoes_at_once() {
 }
 
 #[test]
+fn a_wall_selected_upstairs_lines_up_on_the_storey_below_from_the_panel() {
+    // The sample's first floor's east wall 20 cm inside the ground floor's: beyond the storey's reach.
+    let mut bundle = h3d_core::sample::bundle();
+    let east = bundle.project.storeys[1].level.walls[1].id;
+    for wall in &mut bundle.project.storeys[1].level.walls {
+        for end in [&mut wall.start, &mut wall.end] {
+            if (end.x - 9.0).abs() < 1e-9 {
+                end.x = 8.8;
+            }
+        }
+    }
+    // A wall standing free in the middle of the first floor, over nothing like it.
+    let mut free = bundle.project.storeys[1].level.walls[0].clone();
+    (free.id, free.start, free.end) = (
+        h3d_core::Id::from_u128(9999),
+        glam::DVec2::new(2.0, 3.5),
+        glam::DVec2::new(4.0, 3.5),
+    );
+    bundle.project.storeys[1].level.walls.push(free);
+    let off = bundle.project.clone();
+    let file = PickedFile {
+        name: "off.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    // Absent without a wall selected, and on the ground floor, which has nothing below it.
+    assert!(harness.query_by_label("Align with below").is_none());
+    let ground_wall = ground_walls(&harness)[1].id;
+    harness.state_mut().select(Some(ground_wall));
+    harness.run();
+    assert!(harness.query_by_label("Align with below").is_none());
+    show_level(&mut harness, "First floor");
+    harness.state_mut().select(Some(east));
+    harness.run();
+    harness.get_by_label("Align with below").click();
+    harness.run();
+    harness.get_by_label("Aligned with the storey below: 3 walls moved");
+    let walls = &harness.state().project().unwrap().storeys[1].level.walls;
+    assert!((walls[1].start.x - 9.0).abs() < 1e-9 && (walls[1].end.x - 9.0).abs() < 1e-9);
+    // Its neighbours stretched to it.
+    assert!((walls[0].end.x - 9.0).abs() < 1e-9 && (walls[2].start.x - 9.0).abs() < 1e-9);
+    // Lined up, it says so and records nothing.
+    harness.get_by_label("Align with below").click();
+    harness.run();
+    harness.get_by_label("The wall is aligned with the storey below already");
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(harness.state().project().unwrap(), &off);
+    // Over nothing it could line up on: refused, saying why.
+    harness
+        .state_mut()
+        .select(Some(h3d_core::Id::from_u128(9999)));
+    harness.run();
+    harness.get_by_label("Align with below").click();
+    harness.run();
+    harness.get_by_label_contains("no wall of the storey below lies under this one");
+    assert_eq!(harness.state().project().unwrap(), &off);
+    // A room selected: absent.
+    let room = harness.state().project().unwrap().storeys[1].level.rooms[0].id;
+    harness.state_mut().select(Some(room));
+    harness.run();
+    assert!(harness.query_by_label("Align with below").is_none());
+}
+
+#[test]
 fn a_wall_drawn_upstairs_snaps_to_the_storey_below() {
     let mut harness = drawing_walls();
     // The ground floor has none below it.

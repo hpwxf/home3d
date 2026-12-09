@@ -299,16 +299,28 @@ What editing must handle:
     lines there cross (the most square pair), else where the line crosses the axis of a wall there that has none
     (ending there or running through): a corner stays a corner, a T's stem slides along itself, a wall joined to one
     lined up stretches or shrinks along its own axis;
-  * a joint that cannot be seated (its point farther than twice the reach from an end, or turning a wall round) gives
-    up the lines of every wall there, and the joints are seated again: its walls stay as they were rather than come
-    apart. So does a wall that would come to overlap another's footprint, of the two the one moved farther (a lining
-    against a façade's inner face, its axis over the axis below);
+  * a joint that cannot be seated gives up the lines of every wall there, and the joints are seated again: its walls
+    stay as they were rather than come apart. It cannot when it would turn a wall round, or move an end farther than
+    twice the joint's own offset onto the lines there (5 cm at least; a neighbour meeting the wall at under 30° would
+    slide farther along itself), or than 10 cm when the point is the foot on the one line (a neighbour in line with
+    a wall lined up, over another wall below or none, would turn about its far end). A wall that would come to
+    overlap another's footprint gives its line up too: of the two, the one moved farther, or when it has no line (a
+    wall carried), the walls with one at its joints, which carried it (a lining against a façade's inner face, its
+    axis over the axis below);
   * of two walls in line meeting at a joint, over two walls below, the first keeps its line; the other keeps its far
     end, its end at the joint seated on the first's line: both cannot be lined up;
   * a wall whose ends would move less than a tenth of a millimetre stays as it was, so that aligning twice moves
     nothing;
   * openings keep their place in plan along their wall, as the cleanup keeps them; those of the walls moved slid back
-    within a wall shortened past them, the others left as they are.
+    within a wall shortened past them, the others left as they are;
+  * one wall alone (`Edit::AlignWallWithBelow`, `h3d_core::align::wall_with_below`): with a wall selected on a storey
+    with one below, the edit mode's panel shows Align with below after Merge with…; the same rules for that wall, but
+    within 30 cm rather than 5, the user having chosen it (a thinner wall flush with the inner face of a thicker one
+    below is within reach), its joints seated and its neighbours carried as above. The walls in line with it at a
+    joint, over the same wall below, line up with it, and theirs in turn: a façade drawn in pieces lines up whole.
+    Refused, saying why, when no wall below lies within reach, or when lined up the wall would leave a joint open or
+    overlap another wall. Rooms and the floor slab stay as drawn (above): after a move of some centimetres, a room's
+    outline lags its wall until a tap makes it again (a reserve in the roadmap).
 * **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
   level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
   anything:
@@ -381,6 +393,16 @@ What editing must handle:
 * **The outer face rather than the axis or the nearer face** (the user's choice). Upper walls are often thinner than
   those that carry them; their façades plumb, the step goes inside. A thinner wall flush with the inner face of a
   thicker one below is out of reach, left as drawn.
+* **30 cm for a wall chosen rather than the storey's 5 cm.** The user picked it: a wall's thickness or so reaches the
+  wall below whatever their thicknesses, and is still far less than a room's width; the nearest wall below wins.
+  Its neighbours' ends slide along themselves by twice its offset at most, not by twice the reach: a neighbour square
+  to it stretches as far as it moves; one at a glancing angle would slide far, and refuses.
+* **A façade in pieces lined up whole rather than the piece chosen alone.** Alone, the piece's joint with the next
+  would sit on its line, turning the next about its far end: a kink the user never asked for.
+* **Align with below in the panel, after Merge with…, shown only with a wall selected** (the user's choice): it acts
+  on the selection as Split and Merge with… do, where the hand already is. The panel's band keeps no room for it, so
+  that a narrow plan keeps the house clear of the panel: wrapped onto a line of its own, it lies over the plan's top
+  while the wall stays selected.
 * **5 cm and 2°** rather than more: more than the offsets an import leaves, far less than a room's width, so that a
   wall lines up on the wall it stands on and never on its neighbour.
 * **The cleanup on demand rather than at each import.** The user's choice: the import stays what LH3D holds, and the
@@ -510,4 +532,5 @@ out of line, apart or unlike merged once confirmed by Force merge, within 1 m an
 
 Outside a step, at the user's request: walls of a storey not plumb over those of the storey below. The storey below's
 walls drawn faintly in the edit mode and snapped to; `Edit::AlignWithBelow` lining the storey's walls up on those
-below within 5 cm and 2°, on the outer face when both walls have one facing the same way, else on the axis.
+below within 5 cm and 2°, on the outer face when both walls have one facing the same way, else on the axis;
+`Edit::AlignWallWithBelow`, from the edit mode's panel, lining the wall selected up within 30 cm.
