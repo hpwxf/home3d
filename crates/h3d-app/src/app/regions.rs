@@ -227,10 +227,11 @@ impl App {
             return;
         }
         ui.separator();
+        // The Floor tool lays the storey's slab, the structure; the floor seen in a room is the Room tool's.
         ui.heading(if region == Region::Room {
             "Room tool"
         } else {
-            "Floor tool"
+            "Floor slab tool"
         });
         let regions = &mut self.editing.regions;
         let by_corners = if region == Region::Room {
@@ -249,11 +250,9 @@ impl App {
         // that the rows under it stay put (journal/D-010).
         if region == Region::Floor {
             let follows = match self.storey_under() {
-                _ if self.editing.regions.floor_by_corners => {
-                    "Corners drawn follow no walls".to_owned()
-                }
-                Some(below) => format!("Fill follows these walls and {}'s below", below.name),
-                None => "Fill follows these walls".to_owned(),
+                _ if self.editing.regions.floor_by_corners => "Drawn corner by corner",
+                Some(_) => "Rests on the walls below too",
+                None => "Rests on these walls",
             };
             super::side::cut_short(ui, follows);
         }
@@ -336,7 +335,20 @@ impl App {
                     .chain(below.map(|storey| &storey.level))
                     .collect();
                 if let Some(outline) = around(&levels, point) {
-                    self.set_floor(outline, ctx);
+                    let news = match below {
+                        Some(below) => format!(
+                            "Floor slab set under the outer faces of these walls and of {}'s, on which it rests; \
+                             the floor seen in a room is the Room tool's",
+                            below.name
+                        ),
+                        None => "Floor slab set under the outer faces of these walls; the floor seen in a room is \
+                            the Room tool's"
+                            .to_owned(),
+                    };
+                    if self.set_floor(outline, ctx) {
+                        // Said: the slab was there already more often than not, and the plan shows no change.
+                        self.saving.notice = Some(news);
+                    }
                     return;
                 }
                 (

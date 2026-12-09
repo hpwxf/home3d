@@ -275,7 +275,8 @@ right of the side panel's field column, within the window, its tools scrolled wh
 ### R-new-follows — 2026-12-09
 
 Lot 9r, from the user's reproduction, where the Floor tool followed the storey below without saying so: under the
-Floor tool's choice in the side panel, one row says what its fill follows (these walls and the storey below's, named;
-these walls; no walls when corners are drawn), as its hint in the status bar does. The row is there whenever the tool
+Floor slab tool's choice in the side panel, one row says what the slab rests on ("Rests on the walls below too",
+"Rests on these walls", "Drawn corner by corner"), short enough for the field column, its hint in the status bar
+naming the storey below. The row is there whenever the tool
 is chosen, one line cut short and read whole on a tap or hover, so that the rows under it keep their places
 (R6).

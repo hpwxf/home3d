@@ -367,14 +367,16 @@ What editing must handle:
   at least half the smaller) is made again, keeping its identifier, its name and its floor's material. The Floor tool
   fills the storey's floor slab along the outer faces of its walls and of those of the storey below, on which it rests
   (the user's imported floors follow the walls below), keeping its thickness and materials, as its hint in the status
-  bar says, naming that storey, and a row under its choice in the side panel ([R-new-marked](#r-new-marked), D-010);
-  where its fill finds no region, the gaps of the storey shown are marked first, closing them alone making the fill
-  succeed, else those of both levels' walls together (`regions::gaps_around`), the news saying which lie on the storey
-  below's walls (`regions::on_walls`) and naming Draw corners as the way out; the site has none. Either draws corner
-  by corner instead, the user's choice in the side panel for each tool, as the Slab opening tool always does: each tap
-  a corner, snapped as a wall's end is; a tap on the first corner closes the outline from three corners on, on the
-  last ends it, as Escape does; Backspace takes back a corner; an outline whose sides cross is refused and kept, to be
-  corrected. The Floor tool drags the floor's corners ([R6](#r6)).
+  bar says, naming that storey, and a row under its choice in the side panel ("Rests on the walls below too";
+  [R-new-marked](#r-new-marked), D-010); its panel is headed Floor slab tool, its hint says a room gives the floor
+  seen, and a fill that sets the slab says so in the status bar, the floor seen in a room being the Room tool's; where
+  its fill finds no region, the gaps of the storey shown are marked first, closing them alone making the fill succeed,
+  else those of both levels' walls together (`regions::gaps_around`), the news saying which lie on the storey below's
+  walls (`regions::on_walls`) and naming Draw corners as the way out; the site has none. Either draws corner by corner
+  instead, the user's choice in the side panel for each tool, as the Slab opening tool always does: each tap a corner,
+  snapped as a wall's end is; a tap on the first corner closes the outline from three corners on, on the last ends it,
+  as Escape does; Backspace takes back a corner; an outline whose sides cross is refused and kept, to be corrected.
+  The Floor tool drags the floor's corners ([R6](#r6)).
 * **The Split and Merge with… tools act on the selection** ([R8](#r8), [R9](#r9)), greyed until it is one they act
   on (a wall or a room of the level shown, not hidden; for Merge with… too since [R12](#r12)). With a wall selected, a tap
   on it (within the tap's reach of its faces) cuts it there, to the centimetre along it, away from its ends: the wall
@@ -582,7 +584,8 @@ What editing must handle:
 * **The Floor tool saying it follows the storey below rather than following it silently**
   ([R-new-marked](#r-new-marked)). The outline it fills is not the one its own walls draw where those below stand out;
   said, the user knows why, and draws corners where it is not wanted. In the panel too: the status bar is cut short on
-  a narrow screen.
+  a narrow screen. The slab named as such, and said when set: the user took the Floor tool for the floor seen, which
+  is a room's, and a fill that set the slab already there looked like nothing done.
 * **The kind of target named rather than left to guess.** The snap took a storey below's outer corner or its axis
   without saying which, and a wall came out askew; named, the front end can show it before the tap.
 * **A forced direction before every target rather than a target beating the step.** A corner or an axis below, a few
@@ -909,5 +912,7 @@ middle in the status bar, the news going with the marker: at the next fill, anot
 the edit mode, hiding the plan, an undo or a redo, an edit or a drag's step, or the tool's choice changed. The Floor
 tool's fill names the storey shown's own gaps first, else those of its walls and the storey below's together
 (`regions::gaps_around`), said to lie below where they do (`regions::on_walls`), Draw corners named as the way out.
-The Floor tool says that its fill follows the storey below's walls, naming that storey, in its hint and in a row
-under its choice (D-010).
+The Floor tool says that its fill follows the storey below's walls, on which the slab rests, in its hint (naming
+that storey) and in a row under its choice (D-010); its panel is headed Floor slab tool, and a fill that sets the
+slab says so, the floor seen in a room being the Room tool's (the user's check: the Floor tool on the sample's first
+floor seemed to do nothing, the floor seen being a room's).

@@ -199,12 +199,13 @@ impl App {
             // The fill follows the storey below's walls too (journal/D-009): said, or the floor's outline surprises.
             Region::Floor | Region::SlabOpening => match self.storey_under() {
                 Some(below) => format!(
-                    "Floor: tap inside the walls to fill the storey's floor along the outer faces of its walls and of \
-                     the storey below's ({}), on which it rests; drag its corners to move them",
+                    "Floor: tap inside the walls to lay the storey's floor slab under the outer faces of its walls \
+                     and of those below on {}, on which it rests (a room gives the floor seen); drag its corners to \
+                     move them",
                     below.name
                 ),
-                None => "Floor: tap inside the walls to fill the storey's floor along their outer faces; drag its \
-                    corners to move them"
+                None => "Floor: tap inside the walls to lay the storey's floor slab under their outer faces (a room \
+                    gives the floor seen); drag its corners to move them"
                     .to_owned(),
             },
         }

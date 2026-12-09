@@ -415,25 +415,62 @@ fn the_floor_tool_says_it_follows_the_storey_below() {
     harness.get_by_label("Floor").click();
     harness.run();
     // In the status bar, and in the tool's panel, naming the storey.
-    harness.get_by_label_contains("and of the storey below's (Ground floor)");
-    let row = harness
-        .get_by_label("Fill follows these walls and Ground floor's below")
-        .rect();
+    harness.get_by_label_contains("and of those below on Ground floor, on which it rests");
+    harness.get_by_label("Floor slab tool");
+    let row = harness.get_by_label("Rests on the walls below too").rect();
     // Drawing corners, it follows nothing; its row in the panel says so, where it was.
     harness.get_by_label("Draw corners").click();
     harness.run();
     assert!(harness.query_by_label_contains("storey below").is_none());
-    let corners = harness.get_by_label("Corners drawn follow no walls").rect();
+    let corners = harness.get_by_label("Drawn corner by corner").rect();
     assert_eq!((corners.min, corners.height()), (row.min, row.height()));
     // On the ground floor, nothing below to follow.
     harness.get_by_label("Fill from the walls").click();
     harness.run();
     show_level(&mut harness, "Ground floor");
     assert!(harness.query_by_label_contains("storey below").is_none());
-    harness.get_by_label_contains("along their outer faces");
+    harness.get_by_label_contains("floor slab under their outer faces");
     assert_eq!(
-        harness.get_by_label("Fill follows these walls").rect().min,
+        harness.get_by_label("Rests on these walls").rect().min,
         row.min
+    );
+}
+
+#[test]
+fn a_floor_filled_says_it_is_the_slab_not_a_room_s_floor() {
+    // The user's reproduction: on the sample's first floor the bedroom, the floor seen, covers part of the storey;
+    // deleted, the Floor tool lays the storey's slab, already there, and nothing seemed to happen.
+    let mut harness = editing_the_sample();
+    show_level(&mut harness, "First floor");
+    let bedroom = harness.state().project().unwrap().storeys[1].level.rooms[0].id;
+    harness.state_mut().select(Some(bedroom));
+    harness.run();
+    harness.get_by_label("Delete").click();
+    harness.run();
+    harness.get_by_label("Floor").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 2.0]);
+    let floor = harness.state().project().unwrap().storeys[1]
+        .floor
+        .clone()
+        .unwrap();
+    assert!(
+        has_corner(&floor.outline, [9.125, 7.125]),
+        "{:?}",
+        floor.outline
+    );
+    harness.get_by_label_contains("Floor slab set");
+    harness.get_by_label_contains("the Room tool");
+    // The floor seen: a room, over the whole storey, its walls having no partition.
+    harness.get_by_label("Room").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 2.0]);
+    let rooms = &harness.state().project().unwrap().storeys[1].level.rooms;
+    assert_eq!(rooms.len(), 1);
+    assert!(
+        has_corner(&rooms[0].outline, [8.875, 6.875]),
+        "{:?}",
+        rooms[0].outline
     );
 }
 
