@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-09 (last revision, [R4](#r4)) |
+| **Date** | 2026-12-09 (last revision, [R5](#r5)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -72,8 +72,10 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
     saved, each opened, and Manage…, a window removing several or renaming one, [R4](#r4)),
     Save and Save as… where projects are files, else Save (kept in the browser) and Export…, Import report… after an
     LH3D import, Settings…;
-  * **Edit**: Delete the selection, Duplicate the selection (a door, a window, an opening, an object), Clean up walls;
-  * **View**: Reset views, Orbit or Walk, Every storey in 3D, Layers (a submenu that stays open for several), Elements…,
+  * **Edit**: Delete the selection, Duplicate the selection (a door, a window, an opening, an object), Clean up walls,
+    Align with the storey below (greyed on the site and the lowest storey, [R5](#r5));
+  * **View**: Reset views, Orbit or Walk, Every storey in 3D, Layers (a submenu that stays open for several: the plan's
+    layers, the site under the storeys, the storey below in the edit mode), Elements…,
     Diagnostics…;
   * **Level: <name>**: the site or a storey, the one shown named in the menu's title;
   * **Undo** and **Redo** as buttons on the bar; home3d's version, the platform and the renderer's backend on its
@@ -88,11 +90,13 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
   deletes no selection, the walk does not step).
 * **The edit mode's panel**, floating over the plan view's top-left ([R1](#r1)): its header, **Edit mode**, its triangle
   pointing the way the tools open, turns the mode on and unfolds the tools to its right, or off and folds them; the
-  panel takes the taps between its tools. The tools in two rows beside the header: **Select**, Split and Merge with…;
-  under them **Add**, Wall, Door, Window, Opening, Room, Slab opening, Floor; each row going on to more lines, a name
-  never cut, where the plan is narrow, and the header over them in a plan narrower than about 390 points. The plan, when
-  fitted, keeps the house clear of a band along its top as high as the panel unfolded at that width, folded or not:
-  it never moves for the panel. The Edit menu keeps the name Edit.
+  panel takes the taps between its tools. The tools in two rows beside the header: **Select**, Split and Merge with…,
+  then Align with below, an action on the wall selected on a storey with one below, shown only then
+  ([R5](#r5)); under them **Add**, Wall, Door, Window, Opening, Room, Slab opening,
+  Floor; each row going on to more lines, a name never cut, where the plan is narrow, and the header over them in a
+  plan narrower than about 390 points. The plan, when fitted, keeps the house clear of a band along its top as high as
+  the panel unfolded at that width, folded or not, Align with below left out: it never moves for the panel. The Edit
+  menu keeps the name Edit.
 * **The views** ([R3](#r3)), chosen by three icons on the menu bar after Undo and Redo, drawn by hand (a cube, a
   floor plan, both halves), named for accessibility and on hover: the 3D view alone, the plan alone, or both, the 3D
   view first (left, or above in a window higher than wide), a divider between them dragged to share the room, each
@@ -120,6 +124,11 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
   most frequent action.
 * **The level in a menu rather than a list in the side panel.** The list grew with the storeys; the menu's title
   says the level shown, and the side panel stays short.
+* **The storey below's switch in Layers rather than in the settings** ([R5](#r5)).
+  It is turned on and off as the work goes, as the site under the storeys is, beside which it sits, and holds for
+  the session; the settings hold what is set once for every project.
+* **Align with the storey below in Edit, beside Clean up walls, rather than in the Level menu.** It is an edit, undone
+  as one; the Level menu only chooses what is shown.
 * **Windows rather than side-panel sections for the elements, diagnostics and report.** They are looked at now and
   then, at length; a window holds them without pushing the selection out of view.
 * **Icons on the bar rather than the View menu** ([R3](#r3)). The user's choice: one tap, as Undo and Redo, for what
@@ -197,3 +206,10 @@ Outside a step, at the user's request (D-002, [R5](D-002-platform-and-rendering-
 File > In this browser holds the Autosave checkbox, each project kept with its saved date, and Manage…, a window
 listing them to remove several, asked first, or rename one; Remove… leaves the menu for it. In a browser, File has
 Save beside Export….
+
+<a id="r5"></a>
+### R5 — 2026-12-09
+
+Outside a step, at the user's request: Edit's Align with the storey below (journal/D-009, R13), Layers'
+switch for the storey below drawn faintly in the edit mode, and the edit mode's Align with below after Merge with…,
+shown with a wall selected upstairs.

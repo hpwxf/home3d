@@ -145,6 +145,15 @@ impl App {
         if ui.button("Clean up walls").clicked() {
             self.clean_up(ui.ctx());
         }
+        if ui
+            .add_enabled(
+                self.storey_under().is_some(),
+                egui::Button::new("Align with the storey below"),
+            )
+            .clicked()
+        {
+            self.align_with_below(ui.ctx());
+        }
     }
 
     /// The views: reset, orbit or walk, every storey in 3D, the plan's layers, the elements and diagnostics windows.

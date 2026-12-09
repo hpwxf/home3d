@@ -117,7 +117,7 @@ fn end_of(wall: &Wall, which: Which) -> DVec2 {
 }
 
 /// Moves the ends of `level.walls[index]` to `start` and `end`, its openings kept where they are in plan along it.
-fn place(level: &mut Level, index: usize, start: DVec2, end: DVec2) {
+pub(crate) fn place(level: &mut Level, index: usize, start: DVec2, end: DVec2) {
     let wall = &mut level.walls[index];
     let (old_start, old_direction) = (wall.start, wall.direction());
     wall.start = start;
@@ -508,13 +508,19 @@ pub(crate) fn turn(opening: &mut crate::model::Opening) {
 /// Slides back within its wall each opening reaching past an end by more than validation allows: a wall the cleanup
 /// shortened under it. How many.
 fn fit_openings(level: &mut Level) -> usize {
+    fit_openings_of(level, |_| true)
+}
+
+/// Slides back within its wall each opening of the walls `of` takes that reaches past an end of it by more than
+/// [`OPENING_SLACK`], when it fits in the wall; how many it slid.
+pub(crate) fn fit_openings_of(level: &mut Level, of: impl Fn(Id) -> bool) -> usize {
     let mut slid = 0;
     let lengths: Vec<(Id, f64)> = level
         .walls
         .iter()
         .map(|w| (w.id, w.length().in_metres()))
         .collect();
-    for opening in &mut level.openings {
+    for opening in level.openings.iter_mut().filter(|o| of(o.wall)) {
         let (Some(&(_, length)), Some((low, high))) = (
             lengths.iter().find(|(id, _)| *id == opening.wall),
             opening.outline.bounds(),

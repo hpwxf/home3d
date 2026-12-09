@@ -101,6 +101,9 @@ impl App {
                 let base = "Select: tap an element to select it; drag a wall, an opening, an object or a handle to \
                     move it";
                 match cuttable {
+                    Some(Cuttable::Wall) if self.storey_under().is_some() => format!(
+                        "{base}; Split, Merge with… and Align with below act on the wall selected"
+                    ),
                     Some(Cuttable::Wall) => {
                         format!("{base}; Split and Merge with… act on the wall selected")
                     }

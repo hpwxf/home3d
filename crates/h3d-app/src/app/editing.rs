@@ -22,6 +22,9 @@ use crate::camera::PlanView;
 pub(super) struct Editing {
     /// Whether the plan is in the edit mode.
     pub(super) on: bool,
+    /// Whether the storey below's walls are left out of the edit mode: neither drawn under the storey's nor snapped
+    /// to (journal/D-009, R13); shown by default.
+    pub(super) without_storey_below: bool,
     /// The tool a tap or a drag in the plan uses.
     tool: Tool,
     /// What the drag under way moves, if any.
@@ -50,10 +53,18 @@ pub(super) struct Editing {
     pub(super) splits: Splits,
 }
 
+impl Editing {
+    /// Whether the plan draws the storey below's walls, and snaps to them: in the edit mode, unless left out.
+    pub(super) fn below_shown(&self) -> bool {
+        self.on && !self.without_storey_below
+    }
+}
+
 impl Default for Editing {
     fn default() -> Self {
         Self {
             on: false,
+            without_storey_below: false,
             tool: Tool::Select,
             grab: None,
             snapped: None,
@@ -281,6 +292,13 @@ fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 /// The names of the tools acting on the selection, in their order.
 const SELECTING: [&str; 3] = ["Select", "Split", "Merge with…"];
 
+/// The action after them, shown when the selection is a wall of a storey with one below (journal/D-009, R13):
+/// it lines that wall up on the storey below, the Edit menu's Align with the storey below for one wall.
+const ALIGN_WALL: &str = "Align with below";
+
+/// [`SELECTING`] and [`ALIGN_WALL`], as the first group shows them with a wall selected upstairs.
+const SELECTING_ALL: [&str; 4] = ["Select", "Split", "Merge with…", ALIGN_WALL];
+
 /// The tools that add, in their order. The tools to come (furniture) join these, lot by lot.
 const ADDING: [(Tool, &str); 7] = [
     (Tool::Wall, "Wall"),
@@ -320,6 +338,8 @@ pub(super) fn tools_band(ui: &egui::Ui, width: f32) -> f32 {
         inner - header_width(ui) - HEADER_GAP - ui.spacing().item_spacing.x
     };
     let adding = ADDING.map(|(_, name)| name);
+    // Without Align with below: a row more for it would push the house under a narrow panel; it comes only with a wall
+    // selected, over the plan's top when it wraps.
     let rows = lines(ui, &SELECTING, room, 0.0).len()
         + lines(ui, &adding, room, add_label(ui)).len()
         + usize::from(stacked);
@@ -490,9 +510,17 @@ impl App {
             (Tool::Split, "Split", cuttable.is_some()),
             (Tool::Merge, "Merge with…", cuttable.is_some()),
         ];
-        for line in lines(ui, &SELECTING, room, 0.0) {
+        // Shown only when it applies (`tools_band` leaves it out).
+        let aligning = cuttable == Some(Cuttable::Wall) && self.storey_under().is_some();
+        let names = if aligning {
+            &SELECTING_ALL[..]
+        } else {
+            &SELECTING[..]
+        };
+        for line in lines(ui, names, room, 0.0) {
             row(ui, |ui| {
-                for &(tool, name, enabled) in &selecting[line] {
+                for &(tool, name, enabled) in &selecting[line.start..line.end.min(SELECTING.len())]
+                {
                     // A merge of walls waiting to be confirmed: Merge with… asks to be tapped again, in the warning's
                     // colour.
                     if tool == Tool::Merge && self.editing.splits.forcing.is_some() {
@@ -509,6 +537,16 @@ impl App {
                     let response = self.tool_button(ui, tool, name, enabled);
                     if tool != Tool::Select {
                         response.on_disabled_hover_text("Select a wall or a room first");
+                    }
+                }
+                if line.contains(&SELECTING.len()) {
+                    let button =
+                        egui::Button::new(ALIGN_WALL).wrap_mode(egui::TextWrapMode::Extend);
+                    let response = ui.add(button).on_hover_text(
+                        "Line the selected wall up on the wall of the storey below under it",
+                    );
+                    if response.clicked() {
+                        self.align_wall_with_below(ui.ctx());
                     }
                 }
             });
@@ -748,7 +786,8 @@ impl App {
             };
         };
         let polygons = floor_polygons(opened);
-        Targets::of(opened.shown(), &polygons, &self.hidden_out()).snap(point, reach, from)
+        self.targets(opened, &polygons, &self.hidden_out())
+            .snap(point, reach, from)
     }
 
     /// Draws a wall from the chain's last point to `to`, with the tool's thickness and height, as an edit; the chain
@@ -965,7 +1004,7 @@ impl App {
         // What the grab moves, and what the plan does not draw, are no targets.
         let hidden = self.hidden_out();
         let targets =
-            |moving: Vec<Id>| Targets::of(level, &polygons, &[moving, hidden.clone()].concat());
+            |moving: Vec<Id>| self.targets(opened, &polygons, &[moving, hidden.clone()].concat());
         if let Some(id) = self.shown_selection() {
             let nearest = handles(level, id)
                 .into_iter()
@@ -1057,6 +1096,27 @@ impl App {
         Grab::Pan
     }
 
+    /// The targets of the level shown ([`Targets::of`]), and the walls of the storey below while the plan draws them
+    /// (journal/D-009, R13): what a wall drawn or dragged lines up on.
+    fn targets(
+        &self,
+        opened: &crate::project::Opened,
+        polygons: &[(Id, &[DVec2])],
+        except: &[Id],
+    ) -> Targets {
+        let targets = Targets::of(opened.shown(), polygons, except);
+        match self.storey_under() {
+            // The storey below's hidden elements gone from the plan, as set, are no targets either.
+            Some(below) if self.editing.below_shown() => {
+                let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
+                let hidden = below.level.hidden_ids().into_iter().filter(|_| gone);
+                let except: Vec<Id> = except.iter().copied().chain(hidden).collect();
+                targets.and_walls_of(&below.level, &except)
+            }
+            _ => targets,
+        }
+    }
+
     /// The elements the plan does not draw, being hidden and set to be gone from it: nothing to snap to.
     pub(super) fn hidden_out(&self) -> Vec<Id> {
         let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
@@ -1094,7 +1154,7 @@ impl App {
             .min_by(|a, b| a.0.total_cmp(&b.0));
         nearest.map_or(Grab::Pan, |(_, index)| Grab::Corner {
             level,
-            targets: Targets::of(opened.shown(), &[], &self.hidden_out()),
+            targets: self.targets(opened, &[], &self.hidden_out()),
             polygon: Movable::Floor(storey, floor),
             index,
         })

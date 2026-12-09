@@ -58,6 +58,11 @@ pub struct Snapped {
 pub struct Targets {
     points: Vec<(Id, DVec2)>,
     lines: Vec<(Id, DVec2, DVec2)>,
+    /// The storey below's (journal/D-009, R13): ranked after the level's own of their kind, so that a wall
+    /// drawn upstairs joins its own storey's walls before it lines up on those below.
+    under_points: Vec<(Id, DVec2)>,
+    /// The storey below's lines, ranked after the level's own.
+    under_lines: Vec<(Id, DVec2, DVec2)>,
 }
 
 impl Targets {
@@ -68,23 +73,8 @@ impl Targets {
     #[must_use]
     pub fn of(level: &Level, polygons: &[(Id, &[DVec2])], except: &[Id]) -> Self {
         let mut targets = Self::default();
+        walls(level, except, &mut targets.points, &mut targets.lines);
         let keep = |id: Id| !except.contains(&id);
-        for wall in level.walls.iter().filter(|wall| keep(wall.id)) {
-            targets
-                .points
-                .extend([(wall.id, wall.start), (wall.id, wall.end)]);
-            targets.lines.push((wall.id, wall.start, wall.end));
-        }
-        for footprint in footprints(&level.walls).iter().filter(|f| keep(f.wall)) {
-            let (id, start, end) = (footprint.wall, footprint.start, footprint.end);
-            targets.points.extend(
-                [start.left, start.right, end.left, end.right]
-                    .into_iter()
-                    .map(|corner| (id, corner)),
-            );
-            targets.lines.push((id, start.left, end.left));
-            targets.lines.push((id, start.right, end.right));
-        }
         let outlines = level
             .rooms
             .iter()
@@ -104,38 +94,53 @@ impl Targets {
         targets
     }
 
+    /// These targets and the walls of `level`, the storey below the one shown (journal/D-009, R13): their
+    /// ends, footprint corners, axes and faces, those `except` left out. A point below ranks after the level's own
+    /// points, a line below after its own lines: points first still.
+    #[must_use]
+    pub fn and_walls_of(mut self, level: &Level, except: &[Id]) -> Self {
+        walls(level, except, &mut self.under_points, &mut self.under_lines);
+        self
+    }
+
     /// `point` snapped within `reach` metres (a target farther than that is not taken); `from`, the point it is
     /// dragged or drawn from, gives the steps.
     #[must_use]
     pub fn snap(&self, point: DVec2, reach: f64, from: Option<DVec2>) -> Snapped {
-        let nearest_point = self
-            .points
-            .iter()
-            .map(|&(element, at)| (at.distance(point), element, at))
-            .filter(|(distance, ..)| *distance <= reach)
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, element, at)) = nearest_point {
+        let nearest_point = |points: &[(Id, DVec2)]| {
+            points
+                .iter()
+                .map(|&(element, at)| (at.distance(point), element, at))
+                .filter(|(distance, ..)| *distance <= reach)
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+        };
+        if let Some((_, element, at)) =
+            nearest_point(&self.points).or_else(|| nearest_point(&self.under_points))
+        {
             return Snapped {
                 point: at,
                 target: Target::Point { element },
             };
         }
         let stepped = from.map(|from| (from, step(from, point)));
-        let nearest_line = self
-            .lines
-            .iter()
-            .filter_map(|&(element, start, end)| {
-                let on = closest_on_segment(point, start, end);
-                (on.distance(point) <= reach).then_some((
-                    on.distance(point),
-                    element,
-                    start,
-                    end,
-                    on,
-                ))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, element, start, end, on)) = nearest_line {
+        let nearest_line = |lines: &[(Id, DVec2, DVec2)]| {
+            lines
+                .iter()
+                .filter_map(|&(element, start, end)| {
+                    let on = closest_on_segment(point, start, end);
+                    (on.distance(point) <= reach).then_some((
+                        on.distance(point),
+                        element,
+                        start,
+                        end,
+                        on,
+                    ))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+        };
+        if let Some((_, element, start, end, on)) =
+            nearest_line(&self.lines).or_else(|| nearest_line(&self.under_lines))
+        {
             // On the line, where the stepped direction crosses it if that is within reach too.
             let crossing = stepped.and_then(|(from, stepped)| {
                 let crossing = crossing(from, stepped - from, start, end)?;
@@ -160,6 +165,31 @@ impl Targets {
                 target: Target::Free,
             },
         }
+    }
+}
+
+/// The walls of `level` as targets, into `points` and `lines`: their ends and footprint corners, their axes and
+/// faces; those `except` left out.
+fn walls(
+    level: &Level,
+    except: &[Id],
+    points: &mut Vec<(Id, DVec2)>,
+    lines: &mut Vec<(Id, DVec2, DVec2)>,
+) {
+    let keep = |id: Id| !except.contains(&id);
+    for wall in level.walls.iter().filter(|wall| keep(wall.id)) {
+        points.extend([(wall.id, wall.start), (wall.id, wall.end)]);
+        lines.push((wall.id, wall.start, wall.end));
+    }
+    for footprint in footprints(&level.walls).iter().filter(|f| keep(f.wall)) {
+        let (id, start, end) = (footprint.wall, footprint.start, footprint.end);
+        points.extend(
+            [start.left, start.right, end.left, end.right]
+                .into_iter()
+                .map(|corner| (id, corner)),
+        );
+        lines.push((id, start.left, end.left));
+        lines.push((id, start.right, end.right));
     }
 }
 
@@ -502,6 +532,57 @@ mod tests {
         // Out of reach: where it was dragged.
         assert!((at(4.0) - 4.0).abs() < 1e-12);
         assert_eq!(slide(4.0).snapped.target, Target::Free);
+    }
+
+    #[test]
+    fn a_point_snaps_to_the_walls_of_the_storey_below_too() {
+        // Below, a 40 cm wall along y = 3 from x = 1 to x = 8, a free end at (8, 3); the level shown has none there.
+        let mut below = crate::model::Level::default();
+        let mut wall = sample::house().storeys[0].level.walls[0].clone();
+        (wall.id, wall.start, wall.end) = (
+            crate::id::Id::from_u128(900),
+            DVec2::new(1.0, 3.0),
+            DVec2::new(8.0, 3.0),
+        );
+        wall.thickness = crate::units::Length::metres(0.4);
+        below.walls.push(wall);
+        let targets = ground().and_walls_of(&below, &[]);
+        let end = targets.snap(DVec2::new(8.02, 3.01), 0.05, None);
+        assert_eq!(end.point, DVec2::new(8.0, 3.0));
+        assert_eq!(
+            end.target,
+            Target::Point {
+                element: crate::id::Id::from_u128(900)
+            }
+        );
+        // Its north face, y = 3.2.
+        let face = targets.snap(DVec2::new(4.0, 3.23), 0.05, None);
+        assert!(
+            (face.point - DVec2::new(4.0, 3.2)).length() < 1e-12,
+            "{face:?}"
+        );
+        // The level's own end wins over a nearer one below: upstairs, ends sit a centimetre or two off those below,
+        // and a wall drawn there must join its own storey's.
+        let mut own = sample::house().storeys[0].level.clone();
+        own.walls.truncate(1);
+        own.walls[0].end = DVec2::new(8.03, 3.0);
+        own.walls[0].start = DVec2::new(8.03, 0.0);
+        let ranked = Targets::of(&own, &[], &[]).and_walls_of(&below, &[]);
+        let end = ranked.snap(DVec2::new(8.01, 3.0), 0.05, None);
+        assert_eq!(end.point, DVec2::new(8.03, 3.0));
+        // A point below wins over a line of the level's own.
+        // (The south-east corner of the footprint below, at (8, 2.8); the level's own wall's west face, x = 7.905.)
+        let corner = ranked.snap(DVec2::new(7.92, 2.82), 0.1, None);
+        assert!(
+            (corner.point - DVec2::new(8.0, 2.8)).length() < 1e-12,
+            "{corner:?}"
+        );
+        // Left out, as a dragged element is.
+        let none = ground().and_walls_of(&below, &[crate::id::Id::from_u128(900)]);
+        assert_eq!(
+            none.snap(DVec2::new(8.02, 3.01), 0.05, None).target,
+            Target::Free
+        );
     }
 
     #[test]
