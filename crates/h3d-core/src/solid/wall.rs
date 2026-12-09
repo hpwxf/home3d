@@ -10,7 +10,7 @@ use glam::{DVec2, DVec3};
 use crate::geometry::Polygon;
 use crate::id::Id;
 use crate::model::{Level, Opening, Wall, WallFace};
-use crate::plan::shapes::{difference, intersection};
+use crate::plan::shapes::{difference, intersection, signed_area};
 use crate::plan::{Footprint, Shape, cut, flush, footprints};
 use crate::units::Length;
 
@@ -480,22 +480,33 @@ fn prism(
                 along: ((b - a) / length).extend(0.0),
                 across: DVec3::Z,
             };
-            let side = Polygon::new(vec![
+            // Not `Polygon::new`, whose 0.01 mm merge would drop the side of an edge a few micrometres long (an
+            // opening's edge a hair from a corner), nor the triangulator, whose integer grid drops a side a few
+            // nanometres wide: the bottom and the lid keep such an edge, and the solid would be left open. Only
+            // corners closer than `DEGENERATE`, where the top meets the bottom, are dropped; a side whose top is
+            // below its bottom (signed area) faces in and is skipped.
+            let mut corners = vec![
                 DVec2::new(0.0, z0),
                 DVec2::new(length, z0),
                 DVec2::new(length, height(b)),
                 DVec2::new(0.0, height(a)),
-            ]);
-            if side.points().len() < 3 || side.area() < DEGENERATE * DEGENERATE {
+            ];
+            corners.dedup_by(|p, q| p.distance(*q) < DEGENERATE);
+            if corners.len() > 1 && corners[0].distance(corners[corners.len() - 1]) < DEGENERATE {
+                corners.pop();
+            }
+            if corners.len() < 3 || signed_area(&corners) < DEGENERATE * DEGENERATE {
                 continue;
             }
-            let face = Shape {
-                outline: side.points().to_vec(),
-                holes: Vec::new(),
+            // Convex, counter-clockwise in the frame: a fan from its first corner is exact at any scale.
+            let fan: &[u32] = if corners.len() == 4 {
+                &[0, 1, 2, 0, 2, 3]
+            } else {
+                &[0, 1, 2]
             };
             faces
                 .of(surface_of((a, b), outline))
-                .add_shape(&frame, &face);
+                .add_triangles(&frame, &corners, fan);
         }
     }
 }
