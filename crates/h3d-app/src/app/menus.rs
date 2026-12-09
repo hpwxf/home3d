@@ -174,6 +174,7 @@ impl App {
         if ui.button("Materials…").clicked() {
             self.windows.open(Window::Materials);
         }
+        self.copy_menu(ui);
     }
 
     /// The views: reset, orbit or walk, every storey in 3D, the plan's layers, the elements and diagnostics windows.

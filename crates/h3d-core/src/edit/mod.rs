@@ -5,7 +5,8 @@
 //! Here, the edits, their errors and [`apply`]; each family of edits in a module of its own (lot 9e): `elements`
 //! (put, removed, moved; an underlay given to another level, lot 9j), `walls` (an end moved, a wall cut, walls
 //! merged), `regions` (rooms cut and merged), `follow` (rooms, slab openings and floor slabs following the walls an
-//! edit moved), `history` ([`History`]), `storeys` (storeys added, removed and set, lot 9i).
+//! edit moved), `history` ([`History`]), `storeys` (storeys added, removed and set, lot 9i), `copy` (elements copied
+//! to another level, lot 9p).
 
 use std::collections::HashMap;
 
@@ -18,6 +19,7 @@ use crate::model::{
 };
 use crate::units::Length;
 
+mod copy;
 mod elements;
 mod follow;
 mod history;
@@ -339,6 +341,37 @@ pub enum Edit {
         /// Its new material.
         material: Option<Id>,
     },
+    /// Copies the elements `ids` of `from` into `to`, as one edit (lot 9p): each copy at the same place in plan and the
+    /// same height above its level's floor (journal/D-005), under an identifier of its own, `fresh` and those after
+    /// it in order, which must be free ([`Project::fresh_id`] gives such a start): the edit says the identifiers it
+    /// gives, a value the tests replay. A wall's openings go with it,
+    /// re-pointed to its copy, a roof's windows with it; an opening or a roof window without its host is passed over.
+    /// A measurement's end bound to an element copied is bound to its copy, to another unbound. A wall's end at its
+    /// storey's top (under the floor slab above, or the top storey's height) goes to the top of the storey copied
+    /// into; other heights are kept.
+    /// Nothing is joined to the walls already there. Refused into `from` itself, or with nothing to copy.
+    CopyToLevel {
+        /// The level the elements are on.
+        from: LevelRef,
+        /// The elements, each on `from`; their order does not matter.
+        ids: Vec<Id>,
+        /// The level the copies go to.
+        to: LevelRef,
+        /// The first copy's identifier.
+        fresh: Id,
+    },
+    /// Copies the outer walls of the storey under `storey` onto it, without their openings, as
+    /// [`Edit::CopyToLevel`] copies walls (lot 9p): a storey drawn over the one below starts from its envelope. A
+    /// wall is outer when one of its faces looks out of the storey and the other in, as
+    /// [`crate::align::outer_side`] tells; one already drawn on `storey` (a wall there in line with it and overlapping
+    /// it) is passed over, the edit's name saying how many. Refused on the lowest storey, or with no outer wall left
+    /// to copy.
+    WallsFromBelow {
+        /// The storey the walls are copied onto.
+        storey: Id,
+        /// The first copy's identifier, as [`Edit::CopyToLevel`]'s.
+        fresh: Id,
+    },
 }
 
 impl EditError {
@@ -416,11 +449,13 @@ impl Edit {
             | Self::MergeWalls { level, .. }
             | Self::PutSeveral { level, .. }
             | Self::SetMaterial { level, .. } => vec![*level],
+            Self::CopyToLevel { to, .. } => vec![*to],
             Self::SetFloor { storey, .. }
             | Self::AlignWithBelow { storey }
             | Self::AlignWallWithBelow { storey, .. }
             | Self::RemoveStorey { storey }
-            | Self::SetStorey { storey, .. } => {
+            | Self::SetStorey { storey, .. }
+            | Self::WallsFromBelow { storey, .. } => {
                 vec![LevelRef::Storey(*storey)]
             }
             Self::AddStorey { storey } => vec![LevelRef::Storey(storey.id)],
@@ -516,6 +551,17 @@ pub enum EditError {
     /// nothing.
     #[error("the roof cannot be built")]
     RoofNotBuilt(#[source] crate::solid::Refused),
+    /// A copy given nothing it copies: an opening goes only with its wall, a roof window only with its roof.
+    #[error(
+        "nothing to copy: an opening goes only with its wall, a roof window only with its roof"
+    )]
+    NothingToCopy,
+    /// The storey below's walls copied with none outer left: they do not close round the storey, or are drawn here
+    /// already.
+    #[error(
+        "no outer wall of the storey below to copy: its walls do not close round it, or they are drawn here already"
+    )]
+    NoOuterWalls,
     /// Applied, the edit would add these issues to [`Project::validate`]'s.
     #[error("the edit would break the model: {}", describe(.0))]
     Refused(Vec<Issue>),
@@ -525,8 +571,8 @@ pub enum EditError {
     /// A storey's floor set at or under the floor of the storey below it: the storeys stay ordered upwards (lot 9i).
     #[error("a storey's floor must lie above the floor of the storey below it")]
     StoreysOutOfOrder,
-    /// An underlay given to the level it is on already (lot 9j).
-    #[error("the underlay is on that level already")]
+    /// An underlay given (lot 9j), or elements copied (lot 9p), to the level they are on already.
+    #[error("they are on that level already")]
     SameLevel,
 }
 
@@ -549,7 +595,7 @@ fn describe(issues: &[Issue]) -> String {
 pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     let before = snapshots_of(project, edit)?;
     let mut known = count(project.validate());
-    // Several removed at once span levels: theirs, apart from the edits of one.
+    // Several removed at once span levels: theirs, apart from the edits of one; so do copies, read from another.
     let changed = match edit {
         Edit::RemoveSeveral { elements } => remove_several(project, elements),
         // Two levels: apart from the edits of one.
@@ -563,6 +609,13 @@ pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
             slot,
             material,
         } => materials::set_material(project, *level, *slot, *material),
+        Edit::CopyToLevel {
+            from,
+            ids,
+            to,
+            fresh,
+        } => copy::copy_to(project, *from, ids, *to, *fresh),
+        Edit::WallsFromBelow { storey, fresh } => copy::walls_from_below(project, *storey, *fresh),
         _ => change(project, edit),
     };
     let refused = match changed {
@@ -699,15 +752,18 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         | Edit::RemoveStorey { .. }
         | Edit::SetStorey { .. }
         | Edit::UnderlayToLevel { .. }
-        | Edit::SetMaterial { .. } => {
+        | Edit::SetMaterial { .. }
+        | Edit::CopyToLevel { .. }
+        | Edit::WallsFromBelow { .. } => {
             unreachable!(
-                "handled above, a removal of several, the storeys' edits, an underlay's level and a material by `apply`"
+                "handled above, a removal of several, the storeys' edits, an underlay's level, a material and a copy \
+                 by `apply`"
             )
         }
     }
 }
 
-/// Marks the element `id` of `level` hidden, or shown again.
+/// Marks the element `id` of `level` hidden, or shown again; names what it did.
 fn set_hidden(level: &mut Level, id: Id, hidden: bool) -> Result<String, EditError> {
     if !level.ids().any(|held| held == id) {
         return Err(EditError::NoElement(id));
@@ -1027,7 +1083,7 @@ mod tests {
             level: level_ref,
             element,
         };
-        Some(match what % 21 {
+        Some(match what % 22 {
             0 => Edit::Move {
                 level: level_ref,
                 id: level.walls[pick(level.walls.len())?].id,
@@ -1226,7 +1282,8 @@ mod tests {
     }
 
     /// The floor slab's edit, the edits of the storeys themselves (lot 9i), an underlay given to another level (lot
-    /// 9j), a surface's material (lot 9k), a stair put (lot 9m) and a free text put (lot 9q), from `choice`.
+    /// 9j), a surface's material (lot 9k), a stair put (lot 9m), a free text put (lot 9q) and a copy to another level
+    /// (lot 9p), from `choice`.
     fn later_edit(
         project: &Project,
         (level_ref, level): (LevelRef, &crate::model::Level),
@@ -1234,7 +1291,7 @@ mod tests {
         fresh: Id,
     ) -> Option<Edit> {
         let (what, _, element, dx, dy, flag, _) = choice;
-        match what % 21 {
+        match what % 22 {
             13 => floor_edit(project, level_ref, flag, DVec2::new(dx, dy)),
             17 => underlay_edit(project, level_ref, level, element),
             18 => setting_material(project, level_ref, level, element, flag),
@@ -1246,6 +1303,7 @@ mod tests {
                 flag,
                 fresh,
             )),
+            21 => copying(project, level_ref, level, element, flag, fresh),
             19 => {
                 let index = project.levels().position(|l| std::ptr::eq(l, level))?;
                 let stair = stair_of(project, index, flag, DVec2::new(dx, dy), fresh)?;
@@ -1374,6 +1432,39 @@ mod tests {
         }
     }
 
+    /// Every other element of `level` from the one `from` picks copied to the next level (lot 9p), or, with `below`, the
+    /// outer walls of the storey under it; their identifiers from `fresh` spread far apart, so that the copies of one
+    /// step never take those of the next.
+    fn copying(
+        project: &Project,
+        level_ref: LevelRef,
+        level: &crate::model::Level,
+        from: Index,
+        below: bool,
+        fresh: Id,
+    ) -> Option<Edit> {
+        let fresh = Id::from_u128(fresh.as_u128() << 20);
+        if let (true, LevelRef::Storey(storey)) = (below, level_ref) {
+            return Some(Edit::WallsFromBelow { storey, fresh });
+        }
+        let ids: Vec<Id> = level.ids().collect();
+        let first = (!ids.is_empty()).then(|| from.index(ids.len()))?;
+        let index = project
+            .storeys
+            .iter()
+            .position(|s| LevelRef::Storey(s.id) == level_ref);
+        let to = LevelRef::at(
+            project,
+            index.map_or(1, |i| i + 2) % (project.storeys.len() + 1),
+        )?;
+        Some(Edit::CopyToLevel {
+            from: level_ref,
+            ids: ids[first..].iter().step_by(2).copied().collect(),
+            to,
+            fresh,
+        })
+    }
+
     /// The storey `level`'s walls aligned with the storey below, or its wall `wall` alone; `None` for the site.
     fn aligning(level: LevelRef, wall: Option<Id>) -> Option<Edit> {
         let LevelRef::Storey(storey) = level else {
@@ -1416,7 +1507,7 @@ mod tests {
             return None;
         };
         let storey = project.storeys.iter().find(|s| s.id == id)?;
-        Some(match what % 21 {
+        Some(match what % 22 {
             14 => {
                 let above = dx > 0.0;
                 let elevation = if above {

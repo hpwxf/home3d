@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-annotations](#r-new-annotations)) |
+| **Date** | 2026-12-10 (last revision, [R-new-across](#r-new-across)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R-new-fitting](#r-new-fitting)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R-new-slab](#r-new-slab)); a room's floor offset, at 9x ([R-new-offset](#r-new-offset)); the Roof tool, a roof's sides set, windows placed on a slope, at 9l ([R-new-roofs](#r-new-roofs)); free measurements, free texts and a room's name, at 9q ([R-new-annotations](#r-new-annotations)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R-new-fitting](#r-new-fitting)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R-new-slab](#r-new-slab)); a room's floor offset, at 9x ([R-new-offset](#r-new-offset)); the Roof tool, a roof's sides set, windows placed on a slope, at 9l ([R-new-roofs](#r-new-roofs)); free measurements, free texts and a room's name, at 9q ([R-new-annotations](#r-new-annotations)); elements copied to another level, a storey's walls from the outer walls below, at 9p ([R-new-across](#r-new-across)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -356,6 +356,26 @@ no identifier.
   part the ray met, which names its surface (D-008), in the plan a wall's face on the tap's side of its axis, the
   roof's side whose generated top holds the tap, a room's floor; else the first listed; each chosen in the window
   too. A surface chosen that the window no longer lists (another level shown, another selection) is dropped.
+* **Elements copied to another level** ([R-new-across](#r-new-across)), as one edit (`Edit::CopyToLevel`): each
+  copy at the same place in plan and the same height above its level's floor (D-005), under a fresh identifier the
+  edit carries (the first, those after it in order), so that the edit says what it gives. A wall's openings go with it,
+  re-pointed to its copy, and a roof's windows with it; an opening or a roof window without its host is passed over,
+  a copy of nothing refused, and so is a copy into its own level. A measurement's end bound to an element copied is
+  bound to its copy, to another unbound, its point kept. A wall's end at the top of its storey, within a
+  centimetre, goes to the top of the storey copied into, a storey's top the underside of the floor slab above (the
+  next storey's elevation less that slab's thickness, above its own elevation), the top storey's its height: an
+  imported storey's height, LH3D stacking the slab above over it; the sample's, its storey's height reaching the next
+  floor's top; a top within a centimetre of the storey's height is that height exactly, LH3D's elevations being
+  rounded; other ends (a parapet, a gable's
+  rise) keep their height, and so does every end copied to or from the site; an opening then reaching above its
+  wall is copied as it is, as when a wall's height is typed lower (the model does not check an opening's height
+  against its wall's). Nothing is joined to the walls already there (Clean up walls
+  does it on demand). The copies are shown, a hidden mark staying with the original. `Edit::WallsFromBelow` copies
+  the outer walls of the storey below onto a storey (those Align with the storey below tells, one face out and the
+  other in), without their openings, those already drawn there (a wall there in line with it within 2°, within half
+  the thicker wall of it, overlapping it along it) passed over, the edit's name and the status bar saying how many,
+  refused when none is left. The Edit menu copies the selection's elements on the level shown to the storey above, below, or any level
+  from a list, and the storey's walls from the one below; the level copied into is then shown, its copies selected.
 * **What an edit keeps:**
   * a room's floor offset is the room put with its new offset (`Edit::Put`), typed in its panel ("Floor offset (m)",
     a drag one edit): nothing standing in it is edited, its objects, doors, windows and the slab under it following
@@ -918,6 +938,16 @@ no identifier.
   on the selection as Split and Merge with… do, where the hand already is. The panel's band keeps no room for it, so
   that a narrow plan keeps the house clear of the panel: wrapped onto a line of its own, it lies over the plan's top
   while the wall stays selected.
+* **Walls fitted to the storey copied into rather than kept or clipped** ([R-new-across](#r-new-across)): a
+  storey drawn over the one below wants walls as tall as itself, not as the storey under it, and clipping only
+  shortens; a wall reaching its storey's top is the case the user means, any other height deliberate, so kept.
+* **The outer walls only, without their openings, for a storey drawn from the one below** ([R-new-across](#r-new-across)):
+  a storey over another shares its envelope, rarely its partitions, and its doors and windows differ (the front
+  door); the whole storey is a selection away (select, Copy to the storey above).
+* **Fresh identifiers carried by the edit rather than drawn as it applies**: an edit is a value the tests replay
+  (a redo puts the history's snapshots back), so it says the identifiers it gives.
+* **A storey's top from the elevations rather than from its height alone**: LH3D's height stops under the slab above
+  while the sample's reaches over it; the next storey's elevation less its slab gives the same top for both.
 * **5 cm and 2°** rather than more: more than the offsets an import leaves, far less than a room's width, so that a
   wall lines up on the wall it stands on and never on its neighbour.
 * **Squared to the storey's frame rather than to its neighbours** ([R17](#r17)). The storey
@@ -1027,6 +1057,10 @@ no identifier.
 * Several elements moved at once, a bound measurement among them with its elements: it should then stay bound,
   where `Edit::Move` of a measurement alone unbinds it (no gesture moves a measurement alone yet; a drag sets its
   offset).
+* Copies to another level whose heights the user corrects by hand, or the walls of a storey wanted from below
+  partitions and all: the heights asked for, or the copy of the storey below offered whole.
+* Outer walls missed below a storey whose walls do not close round it (an envelope left open): the outline taken
+  from the floor slab, or the walls to copy listed and chosen.
 * Storeys of hundreds of walls aligned on the iPad, slow to answer (the decision compares walls pairwise: 480 walls
   in about 0.3 s natively): the clusters and the overlaps tested through a spatial index.
 
@@ -1364,3 +1398,16 @@ typed in its fields; `Edit::Move` moving a free text and a measurement whole, un
 dragged, a measurement's line dragged to its offset (fields 2 to 5). Bound measurements, that follow their elements,
 stay step 6's. After its review: a measurement's line dragged by as much as the pointer, taken on the line alone; a
 measurement whose ends meet refused; a text's content trimmed.
+
+<a id="r-new-across"></a>
+### R-new-across — 2026-12-10
+
+Lot 9p, from step 9's reproduction, where no wall could be copied to another level: `Edit::CopyToLevel` copies
+elements of one level to another as one edit, their identifiers fresh from one the edit carries, a wall's openings
+and a roof's windows with them, measurements re-bound to the copies or unbound; a wall's end at the top of its
+storey (the underside of the slab above, from the elevations) goes to the top of the storey copied into, others
+kept; nothing joined to the walls already there. `Edit::WallsFromBelow` copies the storey below's outer walls (by
+`align::outer_side`), without their openings, those overlapping a wall drawn there in line passed over and counted.
+After its review: the top taken from the elevations (from the height less the slab above, no imported wall was
+ever carried), walls overlapping in line passed over (not only those of the same ends). The Edit menu: Copy to the storey above, below, or a level from a list; Copy the
+walls of the storey below (fields 3, 4, 5).

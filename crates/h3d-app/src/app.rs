@@ -6,6 +6,7 @@ mod catalogue;
 mod editing;
 mod elements;
 mod kept;
+mod levels;
 mod loading;
 mod materials;
 mod menus;

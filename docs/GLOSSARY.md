@@ -42,6 +42,7 @@ translation always gives the same word. A new term goes here when an entry first
 |---|---|---|
 | storey | étage, niveau | a horizontal level of a building, with its height |
 | wall | mur | a parametric element: an axis, a thickness, a height |
+| outer wall | mur extérieur | a wall with one face looking out of its storey and the other in: the storey's envelope (`align::outer_side`) |
 | opening | ouverture, baie | a hole in a wall, possibly filled by a door or a window |
 | slab | dalle | a floor or ceiling element bounded by a polygon |
 | floor slab | dalle de plancher | a storey's structural slab under its floor, held by the storey rather than its level; selected by its storey's identifier (D-009) |
