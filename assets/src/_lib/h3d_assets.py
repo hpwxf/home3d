@@ -100,6 +100,9 @@ def export_glb(path):
         export_cameras=False,
         export_lights=False,
         export_extras=True,
+        # Texture coordinates only where a picture dresses the mesh, the high level's: the low level has none to
+        # read, and a bevel's vary in their last bits from one run to the next.
+        export_texcoords=high(),
         use_selection=False,
     )
 
@@ -163,6 +166,11 @@ def render_picture(path):
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
+    # No metadata in the file (a date, a render time, the frame): the same scene renders the same bytes, and a picture
+    # changes only when what it shows does.
+    for flag in dir(scene.render):
+        if flag.startswith("use_stamp") and isinstance(getattr(scene.render, flag), bool):
+            setattr(scene.render, flag, False)
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
 
@@ -274,6 +282,22 @@ def main(build, label, description, **describe_as):
     finish(args)
 
 
+def _settled(shape):
+    """Cuts a bmesh's faces into triangles and sorts them by their corners: bmesh's extrusion makes its faces in an
+    order that varies from one run to the next (it follows addresses in memory), and the export would follow it; the
+    same source then exports the same bytes."""
+    import bmesh
+
+    bmesh.ops.triangulate(shape, faces=shape.faces[:])
+    shape.verts.index_update()
+    shape.faces.index_update()
+    # bmesh sorts by a number: each face's rank among the faces ordered by their corners' indices.
+    order = sorted(shape.faces, key=lambda face: sorted(vert.index for vert in face.verts))
+    rank = {face.index: k for k, face in enumerate(order)}
+    shape.faces.sort(key=lambda face: rank[face.index])
+    shape.faces.index_update()
+
+
 def profile(name, points, width, mat, centre_y=0.0):
     """A solid of the simple polygon `points` ((x, z) pairs, its winding free: the normals are made to face out)
     extruded `width` metres along y, centred on `centre_y`: a car's body from its side view."""
@@ -289,6 +313,7 @@ def profile(name, points, width, mat, centre_y=0.0):
     moved = [v for v in extruded["geom"] if isinstance(v, bmesh.types.BMVert)]
     bmesh.ops.translate(shape, verts=moved, vec=(0.0, width, 0.0))
     bmesh.ops.recalc_face_normals(shape, faces=shape.faces)
+    _settled(shape)
     shape.to_mesh(mesh)
     shape.free()
     mesh.materials.append(mat)
@@ -310,6 +335,7 @@ def slab(name, points, bottom, height, mat):
     moved = [v for v in extruded["geom"] if isinstance(v, bmesh.types.BMVert)]
     bmesh.ops.translate(shape, verts=moved, vec=(0.0, 0.0, height))
     bmesh.ops.recalc_face_normals(shape, faces=shape.faces)
+    _settled(shape)
     shape.to_mesh(mesh)
     shape.free()
     mesh.materials.append(mat)

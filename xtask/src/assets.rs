@@ -20,7 +20,7 @@ const SOURCES: &str = "assets/src";
 const SHARED: &str = "_lib";
 const MANIFEST: &str = "assets/MANIFEST";
 const MANIFEST_HEADER: &str = "# Written by `cargo xtask assets` (journal/D-004); checked by its test. Do not edit.\n\
-                               # <asset> <hash of its sources and of _lib> <Blender that exported it>\n";
+                               # <asset> <hash of its sources and of the _lib modules they import> <Blender that exported it>\n";
 
 /// Where the detailed exports go, for the native app: local, ignored by git (journal/D-011, R1).
 const DETAILED: &str = "assets-hd";
@@ -201,17 +201,14 @@ fn find_sources(dir: &Path, prefix: &str, found: &mut Vec<Source>) -> Result<()>
     Ok(())
 }
 
-/// The hash of an asset's sources (`path` its directory below [`SOURCES`]) and of the shared code: relative paths
-/// and contents, in a stable order.
+/// The hash of an asset's sources (`path` its directory below [`SOURCES`]) and of the shared modules they import,
+/// directly or through one another: relative paths and contents, in a stable order. A shared module the asset does
+/// not import leaves its hash, and its export, alone; an import in a form [`imported_modules`] does not read is
+/// refused by [`unread_imports`]'s test on the tree, not missed.
 fn source_hash(root: &Path, path: &str) -> Result<u64> {
-    let mut files = Vec::new();
-    for dir in [SHARED, path] {
-        collect_files(&root.join(SOURCES).join(dir), &mut files)?;
-    }
-    files.sort();
     let base = root.join(SOURCES);
     let mut hash = Fnv1a::new();
-    for file in files {
+    for file in hashed_files(root, path)? {
         let relative = file.strip_prefix(&base).unwrap_or(&file);
         hash.write(relative.to_string_lossy().replace('\\', "/").as_bytes());
         hash.write(&[0]);
@@ -219,6 +216,90 @@ fn source_hash(root: &Path, path: &str) -> Result<u64> {
         hash.write(&[0]);
     }
     Ok(hash.finish())
+}
+
+/// The files an asset's hash covers, sorted: its own sources and the shared modules they import, directly or
+/// through one another.
+fn hashed_files(root: &Path, path: &str) -> Result<Vec<PathBuf>> {
+    let base = root.join(SOURCES);
+    let shared = base.join(SHARED);
+    let mut files = Vec::new();
+    collect_files(&base.join(path), &mut files)?;
+    let mut read: Vec<PathBuf> = files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|extension| extension == "py"))
+        .cloned()
+        .collect();
+    while let Some(file) = read.pop() {
+        let text =
+            fs::read_to_string(&file).with_context(|| format!("cannot read {}", file.display()))?;
+        for module in imported_modules(&text) {
+            let candidate = shared.join(format!("{module}.py"));
+            if candidate.is_file() && !files.contains(&candidate) {
+                files.push(candidate.clone());
+                read.push(candidate);
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// The top-level modules a Python source imports, read from its text line by line: `import a, b.c as d` gives `a`
+/// and `b`, `from e.f import g` gives `e`, at any indentation (an import inside a function counts); a relative
+/// import names none. A comment is left out; an import in a string counts, which costs at most an export for
+/// nothing. Other forms are not read: [`unread_imports`] finds them.
+fn imported_modules(text: &str) -> Vec<&str> {
+    fn top(name: &str) -> Option<&str> {
+        let name = name.split('.').next()?.trim();
+        (!name.is_empty()).then_some(name)
+    }
+    let mut modules = Vec::new();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if let Some(rest) = line.strip_prefix("import ") {
+            modules.extend(
+                rest.split(',')
+                    .filter_map(|item| item.split_whitespace().next())
+                    .filter_map(top),
+            );
+        } else if let Some(rest) = line.strip_prefix("from ") {
+            modules.extend(rest.split_whitespace().next().and_then(top));
+        }
+    }
+    modules
+}
+
+/// The lines of a Python source that import in a form [`imported_modules`] does not read, with their numbers from
+/// 1: the word `import` anywhere but at the start of `import …` or `from … import …`, a line of several statements
+/// (`;`) or continued on the next (`\\`), and any `importlib` or `__import__`. A module so imported would be missing
+/// from its asset's hash, its export going stale unseen: such a line is refused rather than read.
+#[cfg(test)]
+fn unread_imports(text: &str) -> Vec<(usize, &str)> {
+    let is_word = |code: &str, word: &str| {
+        code.match_indices(word).any(|(at, _)| {
+            let around =
+                |c: Option<char>| c.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'));
+            around(code[..at].chars().next_back()) && around(code[at + word.len()..].chars().next())
+        })
+    };
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            let code = line.split('#').next().unwrap_or_default().trim();
+            if code.contains("importlib") || code.contains("__import__") {
+                return true;
+            }
+            if !is_word(code, "import") {
+                return false;
+            }
+            let read = (code.starts_with("import ") || code.starts_with("from "))
+                && !code.contains(';')
+                && !code.ends_with('\\');
+            !read
+        })
+        .map(|(number, line)| (number + 1, line))
+        .collect()
 }
 
 /// Every source file under `dir`, skipping what tools leave behind (hidden files, bytecode, Blender backups).
@@ -416,13 +497,121 @@ fn exported_files(root: &Path) -> Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, Fnv1a, check, exported_files, parse_manifest};
+    use super::{
+        Entry, Fnv1a, check, exported_files, hashed_files, imported_modules, parse_manifest,
+        source_hash, unread_imports,
+    };
 
     /// The repository's own exports and their pictures agree with their sources (journal/D-004): no Blender needed.
     #[test]
     fn every_asset_has_its_export_and_its_picture() {
         let problems = check(&crate::workspace_root()).expect("the assets directory reads");
         assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    #[test]
+    fn a_script_s_imports_are_read_from_its_text() {
+        let text = "import os, sys\nimport h3d_assets  # noqa\nfrom h3d_assets import box, material\n\
+                    def f():\n    import h3d_bake\n    from . import nothing\nimport bpy.ops as ops\n";
+        assert_eq!(
+            imported_modules(text),
+            ["os", "sys", "h3d_assets", "h3d_assets", "h3d_bake", "bpy"]
+        );
+    }
+
+    #[test]
+    fn an_import_the_hash_would_miss_is_named() {
+        let text = "import os, sys\n\
+                    from h3d_assets import (\n\
+                    import h3d_x  # read\n\
+                    if DETAIL == \"high\": import h3d_bake\n\
+                    try: import h3d_x\n\
+                    x = 1; import h3d_x\n\
+                    import os, \\\n\
+                    import\th3d_x\n\
+                    module = importlib.import_module(\"h3d_x\")\n\
+                    __import__(\"h3d_x\")\n\
+                    an important line # import in a comment\n\
+                    \"\"\"the importer imports\"\"\"\n";
+        let lines: Vec<usize> = unread_imports(text)
+            .iter()
+            .map(|(number, _)| *number)
+            .collect();
+        assert_eq!(lines, [4, 5, 6, 7, 8, 9, 10]);
+    }
+
+    #[test]
+    fn every_shared_module_is_in_the_hash_of_an_asset_importing_it() {
+        // A module the hash misses would leave its assets' exports stale unseen (journal/D-004).
+        let root = crate::workspace_root();
+        let base = root.join(super::SOURCES);
+        let shared = base.join(super::SHARED);
+        let mut modules = Vec::new();
+        for entry in std::fs::read_dir(&shared).unwrap().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || name == "__pycache__" {
+                continue;
+            }
+            let path = entry.path();
+            assert!(
+                path.is_file() && path.extension().is_some_and(|extension| extension == "py"),
+                "{}: the shared code holds Python modules only, at its top",
+                path.display()
+            );
+            modules.push(path);
+        }
+        let mut reached = std::collections::BTreeSet::new();
+        for source in super::sources(&root).unwrap() {
+            reached.extend(hashed_files(&root, &source.path).unwrap());
+        }
+        for module in modules {
+            assert!(
+                reached.contains(&module),
+                "{}: imported by no asset",
+                module.display()
+            );
+        }
+        let mut files = Vec::new();
+        super::collect_files(&base, &mut files).unwrap();
+        for file in files
+            .iter()
+            .filter(|file| file.extension().is_some_and(|e| e == "py"))
+        {
+            let text = std::fs::read_to_string(file).unwrap();
+            let unread = unread_imports(&text);
+            assert!(
+                unread.is_empty(),
+                "{}: imports the hash cannot read: {unread:?}",
+                file.display()
+            );
+        }
+    }
+
+    #[test]
+    fn an_asset_s_hash_follows_only_the_shared_modules_it_imports() {
+        let root = std::env::temp_dir().join(format!("h3d-assets-hash-{}", std::process::id()));
+        let base = root.join(super::SOURCES);
+        let write = |path: &str, text: &str| {
+            let path = base.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("_lib/common.py", "import used\n");
+        write("_lib/used.py", "x = 1\n");
+        write("_lib/other.py", "y = 1\n");
+        write("a/thing/build.py", "import common\n");
+        let before = source_hash(&root, "a/thing").unwrap();
+        // A shared module it does not import changes: its hash stays.
+        write("_lib/other.py", "y = 2\n");
+        assert_eq!(source_hash(&root, "a/thing").unwrap(), before);
+        // One it imports through another changes: its hash follows.
+        write("_lib/used.py", "x = 2\n");
+        let after = source_hash(&root, "a/thing").unwrap();
+        assert_ne!(after, before);
+        // Its own sources, as before.
+        write("a/thing/build.py", "import common  # changed\n");
+        assert_ne!(source_hash(&root, "a/thing").unwrap(), after);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
