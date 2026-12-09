@@ -289,13 +289,17 @@ fn a_slot_s_own_texture_transform_is_read() {
         (texture.size - glam::DVec2::new(1.0, 0.5)).length() < 1e-12,
         "{texture:?}"
     );
-    // Turned a quarter: along the face, the picture runs down.
+    // Turned a quarter on the face: along it, the picture runs down, one copy (0.5 m down the picture) for each
+    // 0.5 m along the face; the front end divides the face's metres by the tile (1 m across) first.
     let [u, v] = texture.transform;
+    let down_per_metre = v[0] / texture.size.x;
     assert!(
-        u[0].abs() < 1e-12 && (v[0] - 1.0).abs() < 1e-12,
+        u[0].abs() < 1e-12 && (down_per_metre - 2.0).abs() < 1e-12,
         "{texture:?}"
     );
-    // Both kept: the material, its variant; the report counts the variant.
+    // Both kept: the material, its variant, and no other (slot `_5`, transformed too, is not read); the report counts
+    // the variant.
+    assert_eq!(project.materials.len(), 2, "{:#?}", project.materials);
     assert!(project.materials.iter().any(|m| m.id == tiles));
     assert!(
         imported

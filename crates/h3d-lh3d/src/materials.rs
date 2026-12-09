@@ -246,6 +246,10 @@ impl SlotTransform {
         let identity = [sx - 1.0, sy - 1.0, ox, oy, degrees]
             .iter()
             .all(|value| value.abs() < 1e-12);
+        // Infinite or not a number, it would make a bundle that does not read back.
+        if !values.iter().all(|value| value.is_finite()) {
+            return None;
+        }
         (!identity && sx > 0.0 && sy > 0.0).then_some(transform)
     }
 
@@ -255,9 +259,16 @@ impl SlotTransform {
     /// which a transform leaves as it is.
     pub(crate) fn dress(self, material: &Material) -> Option<Material> {
         let texture = material.texture.as_ref()?;
+        let size = texture.size * glam::DVec2::from(self.scale);
         let (sin, cos) = self.degrees.to_radians().sin_cos();
-        // The picture's coordinates turned, then shifted, then the material's transform: its rows times this one's.
-        let own = [[cos, -sin, self.offset[0]], [sin, cos, self.offset[1]]];
+        // The picture turned on the surface, in metres: the front end dividing the surface's metres by the tile
+        // first, the turn there is the tile's own scale undone, turned, done again (D⁻¹·R·D), which keeps a copy as
+        // long across and down as its tile whatever the tile's shape; then shifted, in copies; then the material's
+        // transform: its rows times this one's.
+        let own = [
+            [cos, -sin * size.y / size.x, self.offset[0]],
+            [sin * size.x / size.y, cos, self.offset[1]],
+        ];
         let composed = texture.transform.map(|row| {
             [
                 row[0] * own[0][0] + row[1] * own[1][0],
@@ -265,18 +276,30 @@ impl SlotTransform {
                 row[0] * own[0][2] + row[1] * own[1][2] + row[2],
             ]
         });
+        // The numbers' bits, a negative zero as zero: no printing of floats in the identifier.
+        let bits = |value: f64| (value + 0.0).to_bits();
         let key = format!(
-            "{} {:?} {:?} {}",
-            material.id, self.scale, self.offset, self.degrees
+            "{} {:x} {:x} {:x} {:x} {:x}",
+            material.id,
+            bits(self.scale[0]),
+            bits(self.scale[1]),
+            bits(self.offset[0]),
+            bits(self.offset[1]),
+            bits(self.degrees)
         );
         Some(Material {
             id: Id::from_u128(fnv(&key)),
             name: format!(
-                "{} ({}×{}, {}°)",
-                material.name, self.scale[0], self.scale[1], self.degrees
+                "{} ({}×{}, {}°, shifted {}, {})",
+                material.name,
+                self.scale[0],
+                self.scale[1],
+                self.degrees,
+                self.offset[0],
+                self.offset[1]
             ),
             texture: Some(MaterialTexture {
-                size: texture.size * glam::DVec2::from(self.scale),
+                size,
                 transform: composed,
                 ..texture.clone()
             }),
@@ -285,7 +308,7 @@ impl SlotTransform {
     }
 }
 
-/// FNV-1a over `text`, 128 bits: an identifier derived the same at every import, whatever the compiler.
+/// FNV-1a over `text`, 128 bits: an identifier derived the same at every import.
 fn fnv(text: &str) -> u128 {
     const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
@@ -411,21 +434,63 @@ mod tests {
         let dressed = slot.dress(&material).expect("a textured material");
         let texture = dressed.texture.as_ref().expect("its texture");
         assert!((texture.size - glam::DVec2::new(0.4, 0.25)).length() < 1e-12);
-        // Along the surface, the picture now runs down: u' = -v + 0.004, v' = u - 0.002.
-        let [u, v] = texture.transform;
-        let apply = |x: f64, y: f64| (u[0] * x + u[1] * y + u[2], v[0] * x + v[1] * y + v[2]);
-        let (along, down) = apply(1.0, 0.0);
+        // Turned on the surface: a copy 0.4 m across and 0.25 m down now runs 0.25 m along the surface for one copy
+        // down the picture. The front end divides the surface's metres by the tile, then transforms.
+        let apply = |transform: [[f64; 3]; 2], metres: glam::DVec2| {
+            let [u, v] = transform;
+            let at = metres / texture.size;
+            glam::DVec2::new(
+                u[0] * at.x + u[1] * at.y + u[2],
+                v[0] * at.x + v[1] * at.y + v[2],
+            )
+        };
+        let along = apply(texture.transform, glam::DVec2::new(0.25, 0.0));
         assert!(
-            (along - 0.004).abs() < 1e-12 && (down - 0.998).abs() < 1e-12,
-            "{along} {down}"
+            (along - glam::DVec2::new(0.004, 0.998)).length() < 1e-12,
+            "{along}"
         );
-        // The same at every import, and none of the material's own.
+        // And 0.4 m up the surface, one copy across, backwards.
+        let up = apply(texture.transform, glam::DVec2::new(0.0, 0.4));
+        assert!(
+            (up - glam::DVec2::new(-0.996, -0.002)).length() < 1e-12,
+            "{up}"
+        );
+        // After the material's own transform (LH3D's texture scale of a fifth about the picture's middle).
+        let scaled = serde_json::json!({
+            "li3d_tilesize": [2.0, 1.0],
+            "li3d_texscale": [0.2, 0.2],
+            "user_values": { "0": [5, 0, 0, -2], "1": [0, 5, 0, -2] },
+            "diffuse": { "value": [1, 1, 1], "texture": "solar.png" }
+        });
+        let material_scaled = datablock(id(), &scaled, Some(("textures/solar.png", [1.0; 3])));
+        let composed = slot.dress(&material_scaled).expect("a textured material");
+        let along = apply(
+            composed.texture.as_ref().expect("its texture").transform,
+            glam::DVec2::new(0.25, 0.0),
+        );
+        assert!(
+            (along - glam::DVec2::new(5.0 * 0.004 - 2.0, 5.0 * 0.998 - 2.0)).length() < 1e-12,
+            "{along}"
+        );
+        // The same at every import, a negative zero as zero, and none of the material's own.
         assert_eq!(slot.dress(&material).expect("again").id, dressed.id);
+        let negative = SlotTransform::parse("0.2,0.25,0.004,-0.002,90.0").expect("a transform");
+        assert_eq!(negative.dress(&material).expect("again").id, dressed.id);
+        let zero = |text: &str| {
+            SlotTransform::parse(text)
+                .expect("a transform")
+                .dress(&material)
+                .expect("dressed")
+                .id
+        };
+        assert_eq!(zero("0.5,0.5,-0,0,0"), zero("0.5,0.5,0,0,0"));
         assert_ne!(dressed.id, material.id);
         assert!(dressed.name.starts_with("Technical/Solar panel ("));
-        // The identity, no transform, or one of no texture: nothing to dress.
+        // The identity, no transform, a number not finite, or one of no texture: nothing to dress.
         assert_eq!(SlotTransform::parse("1,1,0,0,0"), None);
         assert_eq!(SlotTransform::parse("not,a,transform"), None);
+        assert_eq!(SlotTransform::parse("1,1,0,0,NaN"), None);
+        assert_eq!(SlotTransform::parse("inf,1,0,0,0"), None);
         let plain = serde_json::json!({ "diffuse": { "value": [1, 1, 1] } });
         assert_eq!(slot.dress(&datablock(id(), &plain, None)), None);
     }

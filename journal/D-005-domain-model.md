@@ -129,11 +129,13 @@ GUIDs.
   command-line converter as its binary. Both build for wasm32.
 
 * **An element's own texture transform** ([R-new-dressed](#r-new-dressed)): where an element dresses a slot of a
-  surface the core derives (a wall's face, a slab's, a roof's, a panel's) with its own scale, shift or turn of the
-  material's texture (LH3D's `materialTransforms`), the importer makes a variant of the material: its tile times the
-  scale, the picture turned and shifted before the material's own transform, its identifier derived from the
-  material's and the transform's, the same at every import; the element names the variant. The model is unchanged.
-  A mesh's parts (furniture, doors, windows) keep the material as it is.
+  surface the core derives (a wall's face, a slab's, a room's floor, a roof's, a panel's) with its own scale, shift or
+  turn of the material's texture (LH3D's `materialTransforms`), the importer makes a variant of the material: its tile
+  times the scale, the picture turned on the surface (in metres, a copy keeping its tile's shape) and shifted, in
+  copies, before the material's own transform; its identifier derived from the material's and the transform's
+  numbers, the same at every import; made only for the slots the conversion reads, so that every variant is named.
+  The model is unchanged. A mesh's parts (furniture, doors, windows) keep the material as it is. The turn and the
+  shift are about the project's origin, a surface's texture coordinates being metres from it.
 
 ## 4. Why
 

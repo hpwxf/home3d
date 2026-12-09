@@ -942,10 +942,22 @@ impl Importer<'_> {
     }
 
     /// The variants of the file's textured materials its elements' slot transforms make (`materialTransforms`:
-    /// `sx,sy,ox,oy,angle` by slot), each once, among the materials, sorted by identifier.
+    /// `sx,sy,ox,oy,angle` by slot), each once, among the materials, sorted by identifier: of the elements whose
+    /// surfaces the core derives and whose slots [`Importer::slot`] reads, so that every variant is named.
     fn dress_slots(&mut self, document: &roxmltree::Document<'_>) {
+        // The slots each class's conversion reads ([`Importer::wall`], `building`, `room`, `roof`, `panel`).
+        let read = |class: &str| -> &[usize] {
+            match class {
+                "Wall" => &[0, 1, 2, 4],
+                "BuildingSlab" | "RoofSide" => &[0, 1, 2],
+                "RoomSlab" => &[0],
+                "WallPanel" => &[0, 1],
+                _ => &[],
+            }
+        };
         let mut dressed = Vec::new();
         for node in document.descendants() {
+            let slots = read(class(node));
             let (Some(named), Some(transforms)) =
                 (child(node, "materials"), child(node, "materialTransforms"))
             else {
@@ -953,8 +965,11 @@ impl Importer<'_> {
             };
             for attribute in transforms.attributes() {
                 let (name, text) = (attribute.name(), attribute.value());
-                let Some(transform) = name
-                    .starts_with('_')
+                let read_here = name
+                    .strip_prefix('_')
+                    .and_then(|index| index.parse::<usize>().ok())
+                    .is_some_and(|index| slots.contains(&index));
+                let Some(transform) = read_here
                     .then(|| crate::materials::SlotTransform::parse(text))
                     .flatten()
                 else {
