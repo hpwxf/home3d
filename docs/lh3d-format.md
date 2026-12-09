@@ -96,6 +96,9 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   Imported as our broadleaf tree (lot 5e), every sprite: its box the rectangle, centred where it lies, as high as the
   second number. No sprite of the user's project has a `scale` in its `place`: whether LH3D writes the rectangle and
   the transform scaled is not known, and the scale is not applied. Not yet compared with LH3D's 3D view by eye.
+* **A car** (`Furniture` of LH3D's library): its mesh's box, `meshAabb`, longer along the element's own `y` than
+  along `x` on the user's project: a car lies along `y`. Which end is its front is not established; ours faces `-y`,
+  as every asset of ours (lot 5h).
 * **Furniture**: the item of its 3D representation names its mesh (`mesh3Dname`, in `Meshes/`) and its bounding box
   (`meshAabb`, `aabb`); `place` may scale it.
 * **North**: `projectSetup`'s `worldOrientationAngle` (radians), imported as is: its sign and reference against the

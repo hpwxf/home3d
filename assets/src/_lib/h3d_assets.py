@@ -195,3 +195,25 @@ def main(build, label, description, **describe_as):
     build()
     describe(label, **describe_as)
     finish(args)
+
+
+def profile(name, points, width, mat, centre_y=0.0):
+    """A solid of the simple polygon `points` ((x, z) pairs, its winding free: the normals are made to face out)
+    extruded `width` metres along y, centred on `centre_y`: a car's body from its side view."""
+    import bmesh
+
+    mesh = bpy.data.meshes.new(name)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    shape = bmesh.new()
+    front = [shape.verts.new((x, centre_y - width / 2, z)) for x, z in points]
+    face = shape.faces.new(front)
+    extruded = bmesh.ops.extrude_face_region(shape, geom=[face])
+    moved = [v for v in extruded["geom"] if isinstance(v, bmesh.types.BMVert)]
+    bmesh.ops.translate(shape, verts=moved, vec=(0.0, width, 0.0))
+    bmesh.ops.recalc_face_normals(shape, faces=shape.faces)
+    shape.to_mesh(mesh)
+    shape.free()
+    mesh.materials.append(mat)
+    bpy.context.view_layer.objects.active = obj
+    return obj

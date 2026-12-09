@@ -71,6 +71,13 @@ fn the_repository_s_assets_form_a_library() {
         ("ceiling-light", Placement::Ceiling, PlanSymbol::Round),
         ("wc", Placement::Floor, PlanSymbol::Box),
         ("fridge", Placement::Floor, PlanSymbol::Box),
+        ("bed", Placement::Floor, PlanSymbol::Box),
+        ("table", Placement::Floor, PlanSymbol::Box),
+        ("chair", Placement::Floor, PlanSymbol::Box),
+        ("sofa", Placement::Floor, PlanSymbol::Box),
+        ("desk", Placement::Floor, PlanSymbol::Box),
+        ("wardrobe", Placement::Floor, PlanSymbol::Box),
+        ("compact-car", Placement::Site, PlanSymbol::Box),
     ] {
         let asset = library.get(name).unwrap_or_else(|| panic!("{name}"));
         assert_eq!(asset.metadata.placement, placement, "{name}");
@@ -151,4 +158,59 @@ fn every_catalogue_asset_draws() {
         drawn += 1;
     }
     assert!(drawn >= 24, "{drawn} assets drawn");
+}
+
+#[test]
+fn the_car_lies_along_y_facing_its_front() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut found = Vec::new();
+    files(&root, &root, &mut found);
+    let (library, _) = Library::read(found);
+    // The car lies along y, as LH3D's do, its front facing -y as every asset's; at a compact car's size.
+    let car = library.get("compact-car").unwrap();
+    let size = car.size().unwrap();
+    assert!(
+        size.y > 4.0
+            && size.y < 4.4
+            && size.x > 1.6
+            && size.x < 2.0
+            && size.z > 1.4
+            && size.z < 1.6,
+        "{size}"
+    );
+    let level = h3d_core::model::Level {
+        objects: vec![h3d_core::model::Object {
+            id: h3d_core::Id::from_u128(1),
+            name: String::new(),
+            asset: Some(h3d_core::model::AssetRef::Library("compact-car".to_owned())),
+            position: glam::DVec3::ZERO,
+            rotation: h3d_core::Angle::ZERO,
+            size,
+        }],
+        ..h3d_core::model::Level::default()
+    };
+    let solids = h3d_core::solid::level(
+        &level,
+        h3d_core::Length::ZERO,
+        None,
+        &std::collections::BTreeMap::new(),
+        &[],
+        &library,
+    );
+    // Its headlamps, the palest parts, at its front.
+    let lamp = h3d_core::model::Colour::linear([0.95, 0.95, 0.9, 1.0]);
+    let lamps: Vec<_> = solids
+        .parts
+        .iter()
+        .filter(|part| {
+            part.colour
+                .is_some_and(|colour| (colour.r - lamp.r).abs() < 0.01)
+        })
+        .filter_map(|part| part.mesh.bounds())
+        .collect();
+    assert!(!lamps.is_empty(), "its headlamps");
+    assert!(
+        lamps.iter().all(|(_, high)| high.y < -size.y / 2.0 + 0.1),
+        "at its front, -y"
+    );
 }
