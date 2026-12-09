@@ -1,0 +1,344 @@
+//! The edit mode's panel floating over the plan (lot 4r): its header, which turns the mode on or off, and its tools
+//! in two groups, Select's and Add's, cut into lines as wide as the plan allows.
+
+use eframe::egui::{self, Color32, Rect, Stroke};
+use h3d_core::model::FillingKind;
+
+use super::{App, Tool};
+use crate::app::regions::Region;
+use crate::app::splits::Cuttable;
+
+/// `add` laid out left to right in `ui`, as wide and high as what it adds, aligned to the top: the panel's tap-taking
+/// background is as large as what it holds, and anything in it stretched across the view (a separator in a row runs
+/// down the whole height, a centred row takes it to centre in) would take the plan's taps there.
+fn row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.scope_builder(
+        egui::UiBuilder::new().layout(egui::Layout::left_to_right(egui::Align::Min)),
+        add,
+    );
+}
+
+/// `add` laid out top down in `ui`, as wide and high as what it adds.
+fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.scope_builder(
+        egui::UiBuilder::new().layout(egui::Layout::top_down(egui::Align::Min)),
+        add,
+    );
+}
+
+/// The names of the tools acting on the selection, in their order.
+const SELECTING: [&str; 3] = ["Select", "Split", "Merge with…"];
+
+/// The action after them, shown when the selection is a wall of a storey with one below (journal/D-009, R13):
+/// it lines that wall up on the storey below, the Edit menu's Align with the storey below for one wall.
+const ALIGN_WALL: &str = "Align with below";
+
+/// [`SELECTING`] and [`ALIGN_WALL`], as the first group shows them with a wall selected upstairs.
+const SELECTING_ALL: [&str; 4] = ["Select", "Split", "Merge with…", ALIGN_WALL];
+
+/// The tools that add, in their order: Object places what the catalogue chooses (lot 5f).
+const ADDING: &[(Tool, &str)] = &[
+    (Tool::Wall, "Wall"),
+    (Tool::Opening(FillingKind::Door), "Door"),
+    (Tool::Opening(FillingKind::Window), "Window"),
+    (Tool::Opening(FillingKind::None), "Opening"),
+    (Tool::Region(Region::Room), "Room"),
+    (Tool::Region(Region::SlabOpening), "Slab opening"),
+    (Tool::Region(Region::Floor), "Floor"),
+    (Tool::Object, "Object"),
+];
+
+/// The gap between the edit mode's header and its tools beside it (points).
+const HEADER_GAP: f32 = 12.0;
+
+/// How far below the plan view's top the edit mode's panel floats, clear of the view's title (points).
+const PANEL_TOP: f32 = 24.0;
+
+/// The width "Add" takes before Add's tools, its spacing with it (points).
+fn add_label(ui: &egui::Ui) -> f32 {
+    text_width(ui, "Add", &egui::TextStyle::Body) + ui.spacing().item_spacing.x
+}
+
+/// The width of the edit mode's header, its triangle with it (points).
+fn header_width(ui: &egui::Ui) -> f32 {
+    text_width(ui, "Edit mode", &egui::TextStyle::Body) + 22.0
+}
+
+/// The band along the top of a plan view `width` points wide that the edit mode's panel takes unfolded, its offset
+/// from the view's top and a gap under it with it (points): the plan is fitted clear of it, folded or not, so that it
+/// never moves for the panel.
+pub(in crate::app) fn tools_band(ui: &egui::Ui, width: f32) -> f32 {
+    let inner = width - 2.0 * 8.0 - 2.0 * PANEL_MARGIN;
+    let stacked = inner < BESIDE_HEADER;
+    let room = if stacked {
+        inner
+    } else {
+        inner - header_width(ui) - HEADER_GAP - ui.spacing().item_spacing.x
+    };
+    let adding: Vec<&str> = ADDING.iter().map(|&(_, name)| name).collect();
+    // Without Align with below: a row more for it would push the house under a narrow panel; it comes only with a wall
+    // selected, over the plan's top when it wraps.
+    let rows = lines(ui, &SELECTING, room, 0.0).len()
+        + lines(ui, &adding, room, add_label(ui)).len()
+        + usize::from(stacked);
+    #[expect(clippy::cast_precision_loss, reason = "a handful of rows")]
+    let rows = rows as f32;
+    let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+    PANEL_TOP + 2.0 * PANEL_MARGIN + rows * row + 8.0
+}
+
+/// The edit mode's panel's margin, its frame's, either side (points).
+const PANEL_MARGIN: f32 = 8.0;
+
+/// The room under which the edit mode's header goes over its tools rather than beside them (points).
+const BESIDE_HEADER: f32 = 360.0;
+
+/// The width of `text` in `style`, unwrapped (points).
+fn text_width(ui: &egui::Ui, text: &str, style: &egui::TextStyle) -> f32 {
+    ui.painter()
+        .layout_no_wrap(
+            text.to_owned(),
+            style.resolve(ui.style()),
+            Color32::PLACEHOLDER,
+        )
+        .size()
+        .x
+}
+
+/// `names`, as tool buttons, cut into lines `room` points wide at most, the first starting `first` points in: the
+/// ranges of each line. A name wider than the room has a line of its own.
+fn lines(ui: &egui::Ui, names: &[&str], room: f32, first: f32) -> Vec<std::ops::Range<usize>> {
+    let spacing = ui.spacing().item_spacing.x;
+    let padding = 2.0 * ui.spacing().button_padding.x;
+    let mut lines = Vec::new();
+    let (mut start, mut used) = (0, first);
+    for (index, name) in names.iter().enumerate() {
+        let width = text_width(ui, name, &egui::TextStyle::Body) + padding;
+        if index > start && used + width > room {
+            lines.push(start..index);
+            (start, used) = (index, first);
+        }
+        used += width + spacing;
+    }
+    lines.push(start..names.len());
+    lines
+}
+
+impl App {
+    /// The edit mode's panel, floating over the plan's top-left corner: its header turns the mode on, unfolding its
+    /// tools sideways, or off, folding them (journal/D-010).
+    pub(in crate::app) fn edit_panel(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        if self.opened.is_none() {
+            return;
+        }
+        let area = Rect::from_min_max(
+            rect.min + egui::vec2(8.0, PANEL_TOP),
+            rect.max - egui::vec2(8.0, 8.0),
+        );
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        let cuttable = self.cuttable();
+        // The panel takes the taps between its tools: none reaches the plan under it.
+        ui.scope_builder(
+            egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
+            |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    let inner = area.width() - 2.0 * PANEL_MARGIN;
+                    if inner < BESIDE_HEADER {
+                        // Narrow, the header over the tools, their lines as wide as the plan.
+                        column(ui, |ui| {
+                            self.edit_header(ui);
+                            if self.editing.on {
+                                self.tool_rows(ui, cuttable, inner);
+                            }
+                        });
+                        return;
+                    }
+                    row(ui, |ui| {
+                        let header = self.edit_header(ui);
+                        if self.editing.on {
+                            // A separator in a row would run down the whole view, and the panel with it.
+                            ui.add_space(HEADER_GAP);
+                            let room =
+                                inner - header.width() - HEADER_GAP - ui.spacing().item_spacing.x;
+                            column(ui, |ui| self.tool_rows(ui, cuttable, room));
+                        }
+                    });
+                });
+            },
+        );
+    }
+
+    /// The panel's header, "Edit mode", its triangle pointing the way the tools open: right while folded, back left
+    /// while unfolded. A tap turns the mode on or off.
+    fn edit_header(&mut self, ui: &mut egui::Ui) -> Rect {
+        let on = self.editing.on;
+        let galley = ui.painter().layout_no_wrap(
+            "Edit mode".to_owned(),
+            egui::TextStyle::Body.resolve(ui.style()),
+            // Coloured as the header is hovered, pressed or focused, when painted.
+            Color32::PLACEHOLDER,
+        );
+        let size = egui::vec2(
+            galley.size().x + 22.0,
+            ui.spacing().interact_size.y.max(galley.size().y),
+        );
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::accesskit::Role::DisclosureTriangle,
+                ui.is_enabled(),
+                "Edit mode",
+            )
+        });
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_expanded(on));
+        if ui.is_rect_visible(rect) {
+            let visuals = ui.style().interact(&response);
+            let centre = rect.left_center() + egui::vec2(8.0, 0.0);
+            let (tip, back) = if on { (-3.0, 3.0) } else { (3.0, -3.0) };
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![
+                    centre + egui::vec2(back, -5.0),
+                    centre + egui::vec2(tip, 0.0),
+                    centre + egui::vec2(back, 5.0),
+                ],
+                visuals.fg_stroke.color,
+                Stroke::NONE,
+            ));
+            let text = rect.left_center() + egui::vec2(18.0, -galley.size().y / 2.0);
+            ui.painter().galley(text, galley, visuals.text_color());
+        }
+        if response.clicked() {
+            self.editing.on = !on;
+            self.end_gesture(ui.ctx());
+            self.editing.forget_gesture();
+        }
+        rect
+    }
+
+    /// The edit mode's tools: Select, then Split and Merge with…, greyed until the selection is one they act on; under
+    /// them, Add's. Each group fills lines `room` points wide at most, a name never cut.
+    fn tool_rows(&mut self, ui: &mut egui::Ui, cuttable: Option<Cuttable>, room: f32) {
+        let selecting = [
+            (Tool::Select, "Select", true),
+            (Tool::Split, "Split", cuttable.is_some()),
+            (Tool::Merge, "Merge with…", cuttable.is_some()),
+        ];
+        // Shown only when it applies (`tools_band` leaves it out).
+        let aligning = cuttable == Some(Cuttable::Wall) && self.storey_under().is_some();
+        let names = if aligning {
+            &SELECTING_ALL[..]
+        } else {
+            &SELECTING[..]
+        };
+        for line in lines(ui, names, room, 0.0) {
+            row(ui, |ui| {
+                for &(tool, name, enabled) in &selecting[line.start..line.end.min(SELECTING.len())]
+                {
+                    // A merge of walls waiting to be confirmed: Merge with… asks to be tapped again, in the warning's
+                    // colour.
+                    if tool == Tool::Merge && self.editing.splits.forcing.is_some() {
+                        // Dark on the warning's colour: readable, whatever the theme's selection.
+                        let text = egui::RichText::new("Force merge").color(Color32::BLACK);
+                        let button = egui::Button::new(text)
+                            .fill(ui.visuals().warn_fg_color)
+                            .wrap_mode(egui::TextWrapMode::Extend);
+                        if ui.add(button).clicked() {
+                            self.force_merge(ui.ctx());
+                        }
+                        continue;
+                    }
+                    let response = self.tool_button(ui, tool, name, enabled);
+                    if tool != Tool::Select {
+                        response.on_disabled_hover_text("Select a wall or a room first");
+                    }
+                }
+                if line.contains(&SELECTING.len()) {
+                    let button =
+                        egui::Button::new(ALIGN_WALL).wrap_mode(egui::TextWrapMode::Extend);
+                    let response = ui.add(button).on_hover_text(
+                        "Line the selected wall up on the wall of the storey below under it",
+                    );
+                    if response.clicked() {
+                        self.align_wall_with_below(ui.ctx());
+                    }
+                }
+            });
+        }
+        let label = add_label(ui);
+        for (index, line) in lines(
+            ui,
+            &ADDING.iter().map(|&(_, name)| name).collect::<Vec<_>>(),
+            room,
+            label,
+        )
+        .into_iter()
+        .enumerate()
+        {
+            row(ui, |ui| {
+                // Add's name before the first line; the next ones under the first's tools.
+                if index == 0 {
+                    ui.add(egui::Label::new("Add").extend());
+                } else {
+                    ui.add_space(label);
+                }
+                for &(tool, name) in &ADDING[line] {
+                    self.tool_button(ui, tool, name, true);
+                }
+            });
+        }
+    }
+
+    /// A tool's button: chosen when tapped, if `enabled`.
+    fn tool_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        tool: Tool,
+        name: &str,
+        enabled: bool,
+    ) -> egui::Response {
+        let response = ui.add_enabled(
+            enabled,
+            // A name kept whole: wrapped, a narrow panel would spell it letter by letter.
+            egui::Button::selectable(self.editing.tool == tool, name)
+                .wrap_mode(egui::TextWrapMode::Extend),
+        );
+        if response.clicked() {
+            self.editing.choose(tool);
+            // The Object tool places what the catalogue chooses.
+            if tool == Tool::Object {
+                self.catalogue.open = true;
+            }
+            // A refusal was the last tool's: the news is stale.
+            self.error = None;
+        }
+        response
+    }
+
+    /// Split and Merge with… go back to Select when the selection is no longer one they act on, and a cut being
+    /// drawn ends when its room is no longer the selection.
+    pub(in crate::app) fn keep_tool_fitting(&mut self) {
+        let fits = match self.editing.tool {
+            Tool::Split | Tool::Merge => self.cuttable().is_some(),
+            _ => true,
+        };
+        if self
+            .editing
+            .splits
+            .forcing
+            .is_some_and(|(keep, _)| Some(keep) != self.selected)
+        {
+            self.editing.splits.forcing = None;
+        }
+        if !fits {
+            self.editing.back_to_select();
+        } else if self
+            .editing
+            .splits
+            .cut_room()
+            .is_some_and(|room| Some(room) != self.selected)
+        {
+            self.editing.splits.end();
+        }
+    }
+}

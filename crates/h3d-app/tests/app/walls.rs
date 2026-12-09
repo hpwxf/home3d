@@ -1,0 +1,581 @@
+//! Walls: drawn tap by tap, typed, aligned with the storey below, cleaned up.
+
+use eframe::egui;
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use h3d_app::App;
+use h3d_app::platform::PickedFile;
+
+use crate::{
+    Disk, close_menus, desktop, drag_in_plan, drawing_walls, editing_the_sample, ground_walls,
+    harness_on, open_menu, show_level, tap_model,
+};
+
+#[test]
+fn typing_a_wall_s_thickness_sets_it() {
+    let mut harness = editing_the_sample();
+    // Tall enough for the selection panel's values to be on screen.
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    let south = ground_walls(&harness)[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    // Focused, as a tap on it or the keyboard focuses it: it becomes a text field (still a spin button to
+    // accessibility), its value selected.
+    harness.get_by_label("Thickness (m)").focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    // Key by key, as a person types: the value applies once, on Enter.
+    for key in ["0", ".", "3"] {
+        harness.get_by_label("Thickness (m)").type_text(key);
+        harness.run();
+    }
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert!((ground_walls(&harness)[0].thickness.in_metres() - 0.3).abs() < 1e-9);
+    // One edit: one undo gives the thickness back.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!((ground_walls(&harness)[0].thickness.in_metres() - 0.25).abs() < 1e-9);
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+}
+
+#[test]
+fn deleting_a_wall_takes_its_openings() {
+    let mut harness = editing_the_sample();
+    let south = ground_walls(&harness)[0].id;
+    harness.state_mut().select(Some(south));
+    harness.run();
+    harness.get_by_label("Delete").click();
+    harness.run();
+    let level = &harness.state().project().unwrap().storeys[0].level;
+    assert!(level.wall(south).is_none());
+    assert!(level.openings.iter().all(|opening| opening.wall != south));
+    // The selection gone with it; one undo gives both back.
+    assert!(
+        harness
+            .query_by_label(&format!("Id: {}", south.short()))
+            .is_none()
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(
+        harness.state().project().unwrap(),
+        &h3d_core::sample::house()
+    );
+}
+
+#[test]
+fn showing_a_wall_never_edits_it() {
+    // A wall far longer than a value's range shows as it is: selecting it records nothing.
+    let mut bundle = h3d_core::sample::bundle();
+    let mut long = bundle.project.site.walls[0].clone();
+    long.id = h3d_core::Id::from_u128(0x10a6);
+    long.start = glam::DVec2::new(-20.0, -20.0);
+    long.end = glam::DVec2::new(100.0, -20.0);
+    bundle.project.site.walls.push(long.clone());
+    let file = PickedFile {
+        name: "long.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.state_mut().select_in_3d(Some(long.id));
+    harness.run();
+    assert!(harness.get_by_label("Undo").accesskit_node().is_disabled());
+    assert_eq!(
+        harness.state().project().unwrap().site.walls.last(),
+        Some(&long)
+    );
+}
+
+#[test]
+fn cleaning_up_the_walls_reports_and_undoes_at_once() {
+    // The sample's south wall overshooting its corner by a centimetre, as LH3D leaves walls.
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[0].level.walls[0].end.x += 0.01;
+    let jittered = bundle.project.clone();
+    let file = PickedFile {
+        name: "jittered.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    harness.get_by_label("Cleaned up: 1 wall end joined");
+    assert_eq!(ground_walls(&harness)[0].end, glam::DVec2::new(9.0, 0.0));
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(harness.state().project().unwrap(), &jittered);
+    // Clean, it says so and records nothing.
+    harness.get_by_label("Redo").click();
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Clean up walls").click();
+    harness.run();
+    harness.get_by_label("The walls are clean already");
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0].level.walls[0].end,
+        glam::DVec2::new(9.0, 0.0)
+    );
+}
+
+#[test]
+fn aligning_with_the_storey_below_reports_and_undoes_at_once() {
+    // The sample's first floor's east wall 2 cm east of the ground floor's, as LH3D leaves walls.
+    let mut bundle = h3d_core::sample::bundle();
+    for end in [0, 1] {
+        let wall = &mut bundle.project.storeys[1].level.walls[1];
+        if end == 0 {
+            wall.start.x += 0.02;
+        } else {
+            wall.end.x += 0.02;
+        }
+    }
+    let off = bundle.project.clone();
+    let file = PickedFile {
+        name: "off.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    // The ground floor has nothing below it.
+    open_menu(&mut harness, "Edit");
+    assert!(
+        harness
+            .get_by_label("Align with the storey below")
+            .accesskit_node()
+            .is_disabled()
+    );
+    show_level(&mut harness, "First floor");
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Align with the storey below").click();
+    harness.run();
+    harness.get_by_label("Aligned with the storey below: 1 wall moved");
+    let east = &harness.state().project().unwrap().storeys[1].level.walls[1];
+    assert!((east.start.x - 9.0).abs() < 1e-9 && (east.end.x - 9.0).abs() < 1e-9);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(harness.state().project().unwrap(), &off);
+    // Aligned, it says so and records nothing.
+    harness.get_by_label("Redo").click();
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Align with the storey below").click();
+    harness.run();
+    harness.get_by_label("The walls are aligned with the storey below already");
+}
+
+#[test]
+fn a_wall_selected_upstairs_lines_up_on_the_storey_below_from_the_panel() {
+    // The sample's first floor's east wall 20 cm inside the ground floor's: beyond the storey's reach.
+    let mut bundle = h3d_core::sample::bundle();
+    let east = bundle.project.storeys[1].level.walls[1].id;
+    for wall in &mut bundle.project.storeys[1].level.walls {
+        for end in [&mut wall.start, &mut wall.end] {
+            if (end.x - 9.0).abs() < 1e-9 {
+                end.x = 8.8;
+            }
+        }
+    }
+    // A wall standing free in the middle of the first floor, over nothing like it.
+    let mut free = bundle.project.storeys[1].level.walls[0].clone();
+    (free.id, free.start, free.end) = (
+        h3d_core::Id::from_u128(9999),
+        glam::DVec2::new(2.0, 3.5),
+        glam::DVec2::new(4.0, 3.5),
+    );
+    bundle.project.storeys[1].level.walls.push(free);
+    let off = bundle.project.clone();
+    let file = PickedFile {
+        name: "off.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    // Absent without a wall selected, and on the ground floor, which has nothing below it.
+    assert!(harness.query_by_label("Align with below").is_none());
+    let ground_wall = ground_walls(&harness)[1].id;
+    harness.state_mut().select(Some(ground_wall));
+    harness.run();
+    assert!(harness.query_by_label("Align with below").is_none());
+    show_level(&mut harness, "First floor");
+    harness.state_mut().select(Some(east));
+    harness.run();
+    harness.get_by_label("Align with below").click();
+    harness.run();
+    harness.get_by_label("Aligned with the storey below: 3 walls moved");
+    let walls = &harness.state().project().unwrap().storeys[1].level.walls;
+    assert!((walls[1].start.x - 9.0).abs() < 1e-9 && (walls[1].end.x - 9.0).abs() < 1e-9);
+    // Its neighbours stretched to it.
+    assert!((walls[0].end.x - 9.0).abs() < 1e-9 && (walls[2].start.x - 9.0).abs() < 1e-9);
+    // Lined up, it says so and records nothing.
+    harness.get_by_label("Align with below").click();
+    harness.run();
+    harness.get_by_label("The wall is aligned with the storey below already");
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(harness.state().project().unwrap(), &off);
+    // Over nothing it could line up on: refused, saying why.
+    harness
+        .state_mut()
+        .select(Some(h3d_core::Id::from_u128(9999)));
+    harness.run();
+    harness.get_by_label("Align with below").click();
+    harness.run();
+    harness.get_by_label_contains("no wall of the storey below lies under this one");
+    assert_eq!(harness.state().project().unwrap(), &off);
+    // A room selected: absent.
+    let room = harness.state().project().unwrap().storeys[1].level.rooms[0].id;
+    harness.state_mut().select(Some(room));
+    harness.run();
+    assert!(harness.query_by_label("Align with below").is_none());
+}
+
+#[test]
+fn a_wall_drawn_upstairs_snaps_to_the_storey_below() {
+    let mut harness = drawing_walls();
+    // The ground floor has none below it.
+    assert!(!harness.state_mut().storey_below_drawn());
+    show_level(&mut harness, "First floor");
+    assert!(harness.state_mut().storey_below_drawn());
+    let upper = |harness: &Harness<'static, App>| {
+        harness.state().project().unwrap().storeys[1]
+            .level
+            .walls
+            .clone()
+    };
+    let before = upper(&harness).len();
+    // From near the foot of the ground floor's partition, at x = 5.7, which the first floor lacks: onto its end
+    // rather than along the first floor's south wall.
+    for at in [[5.72, 0.02], [5.0, 3.0], [5.0, 3.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = upper(&harness);
+    assert_eq!(walls.len(), before + 1);
+    assert!(
+        (walls[before].start - glam::DVec2::new(5.7, 0.0)).length() < 1e-9,
+        "{:?}",
+        walls[before].start
+    );
+    // Left out from View > Layers: neither drawn nor snapped to. Near the partition's head, at (5.7, 7), the first
+    // floor's own north wall taken instead.
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness
+        .get_by_label("Storey below in the edit mode")
+        .click();
+    harness.run();
+    close_menus(&mut harness);
+    assert!(!harness.state_mut().storey_below_drawn());
+    for at in [[5.72, 6.98], [5.0, 4.0], [5.0, 4.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = upper(&harness);
+    assert_eq!(walls.len(), before + 2);
+    assert!(
+        (walls[before + 1].start - glam::DVec2::new(5.72, 7.0)).length() < 1e-3,
+        "{:?}",
+        walls[before + 1].start
+    );
+    // Outside the edit mode, not drawn either.
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    assert!(!harness.state_mut().storey_below_drawn());
+}
+
+#[test]
+fn a_chain_of_taps_draws_joined_walls() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    // In the living room: an L of two walls, ended by a tap on its last point.
+    for at in [[1.0, 2.0], [3.0, 2.0], [3.0, 4.0], [3.0, 4.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 2);
+    let (first, second) = (&walls[before], &walls[before + 1]);
+    assert!((first.start - glam::DVec2::new(1.0, 2.0)).length() < 0.01);
+    assert_eq!(first.end, second.start, "joined");
+    assert!((second.end - glam::DVec2::new(3.0, 4.0)).length() < 0.01);
+    assert_eq!(
+        first.thickness,
+        h3d_core::Length::metres(0.2),
+        "the tool's thickness"
+    );
+    // Mitred at their shared end: their footprints share both corners there.
+    let footprints = h3d_core::plan::footprints(&walls);
+    let (a, b) = (&footprints[before], &footprints[before + 1]);
+    assert!(
+        (a.end.left - b.start.left).length() < 1e-9
+            && (a.end.right - b.start.right).length() < 1e-9
+    );
+    // The chain ended: the next tap starts another.
+    tap_model(&mut harness, [1.0, 5.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 2);
+    // Undo takes back the last wall drawn, one at a time.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+}
+
+#[test]
+fn a_wall_ending_on_another_s_face_joins_it_in_a_t() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    // From the living room down to the south wall's inner face, a few centimetres off it: snapped onto it.
+    for at in [[2.0, 3.0], [2.0, 0.14], [2.0, 0.14]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    let new = &walls[before];
+    assert!(
+        new.end.y <= 0.125 + 1e-9,
+        "on the face or the axis: {:?}",
+        new.end
+    );
+    // A T: the new wall's footprint stops at the south wall's face.
+    let footprint = &h3d_core::plan::footprints(&walls)[before];
+    assert!(
+        (footprint.end.left.y - 0.125).abs() < 1e-6 && (footprint.end.right.y - 0.125).abs() < 1e-6,
+        "{footprint:?}"
+    );
+}
+
+#[test]
+fn a_typed_length_sets_the_wall_being_drawn() {
+    // On a keyboard: the pointer aiming east in the plan, the length typed there, Enter.
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    tap_model(&mut harness, [1.0, 2.0]);
+    let east = harness.state().plan_to_screen([2.3, 2.0]).unwrap();
+    harness.hover_at(east);
+    harness.run();
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::Text("2.55".to_owned()));
+    harness.run();
+    // Backspace is the length's, not a Delete of the selection.
+    harness.key_press(egui::Key::Backspace);
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    let new = &walls[before];
+    assert!((new.length().in_metres() - 2.5).abs() < 1e-9, "{new:?}");
+    assert!(new.direction().dot(glam::DVec2::X) > 0.999, "{new:?}");
+}
+
+#[test]
+fn a_finger_aims_then_types_the_length_and_the_angle() {
+    // On the iPad: no hover; a drag aims, the side panel's fields take the numbers.
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    tap_model(&mut harness, [1.0, 2.0]);
+    drag_in_plan(&mut harness, [1.5, 2.5], [3.0, 2.0]);
+    // The aim shown: 2 m east.
+    let shown = harness
+        .get_by_label("Length (m)")
+        .accesskit_node()
+        .value()
+        .unwrap_or_default();
+    assert!(shown.starts_with("2.0"), "{shown}");
+    let type_in = |harness: &mut Harness<'static, App>, field: &str, text: &str| {
+        harness.get_by_label(field).focus();
+        harness.run();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.get_by_label(field).type_text(text);
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+    };
+    type_in(&mut harness, "Length (m)", "1.5");
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    // The first point a tap's, through the screen's f32 points.
+    assert!(
+        (walls[before].end - glam::DVec2::new(2.5, 2.0)).length() < 1e-5,
+        "{:?}",
+        walls[before]
+    );
+    // An angle typed aims the next wall: 90°, north.
+    type_in(&mut harness, "Angle (°)", "90");
+    type_in(&mut harness, "Length (m)", "2");
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 2);
+    assert!(
+        (walls[before + 1].end - glam::DVec2::new(2.5, 4.0)).length() < 1e-5,
+        "{:?}",
+        walls[before + 1]
+    );
+}
+
+#[test]
+fn showing_the_wall_being_drawn_draws_nothing() {
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    tap_model(&mut harness, [1.0, 2.0]);
+    // Aimed far out of the house, and close to the last point: only shown.
+    for at in [[400.0, 2.0], [1.001, 2.0]] {
+        let pos = harness.state().plan_to_screen(at).unwrap();
+        harness.hover_at(pos);
+        harness.run();
+    }
+    assert_eq!(ground_walls(&harness).len(), before);
+}
+
+#[test]
+fn the_chain_ends_with_escape_another_level_tool_or_an_undo() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    let starts_afresh = |harness: &mut Harness<'static, App>| {
+        let count = ground_walls(harness).len();
+        tap_model(harness, [2.0, 5.0]);
+        assert_eq!(
+            ground_walls(harness).len(),
+            count,
+            "a tap starts a chain, draws nothing"
+        );
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+    };
+    tap_model(&mut harness, [1.0, 2.0]);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    starts_afresh(&mut harness);
+    // Another tool, and back.
+    tap_model(&mut harness, [1.0, 2.0]);
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.get_by_label("Wall").click();
+    harness.run();
+    starts_afresh(&mut harness);
+    // An undo: the wall drawn goes, and its chain with it.
+    tap_model(&mut harness, [1.0, 2.0]);
+    tap_model(&mut harness, [3.0, 2.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    starts_afresh(&mut harness);
+    // Another level: a chain of the ground floor draws nothing on it once the first floor shows.
+    tap_model(&mut harness, [1.0, 2.0]);
+    show_level(&mut harness, "First floor");
+    harness.run();
+    tap_model(&mut harness, [3.0, 2.0]);
+    show_level(&mut harness, "Ground floor");
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), before);
+    let upper = harness.state().project().unwrap().storeys[1]
+        .level
+        .walls
+        .len();
+    assert_eq!(
+        upper,
+        h3d_core::sample::house().storeys[1].level.walls.len()
+    );
+}
+
+#[test]
+fn a_wall_drawn_takes_the_tool_s_values_and_steps() {
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    for (field, value) in [("Wall thickness (m)", "0.3"), ("Wall height (m)", "3")] {
+        harness.get_by_label(field).focus();
+        harness.run();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.get_by_label(field).type_text(value);
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+    }
+    let before = ground_walls(&harness).len();
+    // A tap 31° from the last point, 2.003 m away: on 30°, 2 m.
+    let from = glam::DVec2::new(1.0, 2.0);
+    let at = from + glam::DVec2::from_angle(31f64.to_radians()) * 2.003;
+    tap_model(&mut harness, from.into());
+    tap_model(&mut harness, at.into());
+    let walls = ground_walls(&harness);
+    let new = &walls[before];
+    assert_eq!(new.thickness, h3d_core::Length::metres(0.3));
+    assert_eq!(
+        (new.height_start, new.height_end),
+        (h3d_core::Length::metres(3.0), h3d_core::Length::metres(3.0))
+    );
+    let expected = from + glam::DVec2::from_angle(30f64.to_radians()) * 2.0;
+    assert!(
+        (new.end - expected).length() < 1e-6,
+        "{:?} {expected:?}",
+        new.end
+    );
+}
+
+#[test]
+fn a_chain_of_one_wall_does_not_close_over_itself() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    for at in [[1.0, 2.0], [3.0, 2.0], [1.0, 2.0]] {
+        tap_model(&mut harness, at);
+    }
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+    // Ended: the next tap starts a chain.
+    tap_model(&mut harness, [2.0, 5.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+}
+
+#[test]
+fn a_closed_chain_joins_its_last_wall_to_its_first() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    for at in [[1.0, 1.0], [3.0, 1.0], [3.0, 3.0], [1.0, 3.0], [1.0, 1.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 4);
+    assert_eq!(walls[before + 3].end, walls[before].start, "closed");
+    // Closed, the chain ended: a tap starts nothing joined to it.
+    tap_model(&mut harness, [2.0, 5.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 4);
+}
+
+#[test]
+fn drawing_a_wall_a_drag_aims_it_rather_than_pans() {
+    let mut harness = drawing_walls();
+    tap_model(&mut harness, [1.0, 2.0]);
+    let start = harness.state().plan_to_screen([1.0, 2.0]).unwrap();
+    drag_in_plan(&mut harness, [1.5, 2.5], [3.0, 2.0]);
+    assert_eq!(
+        harness.state().plan_to_screen([1.0, 2.0]).unwrap(),
+        start,
+        "the plan stays"
+    );
+    // Aimed: the side panel shows the wall the drag aims, 2 m east; a tap where the finger lifted draws it.
+    let shown = harness
+        .get_by_label("Length (m)")
+        .accesskit_node()
+        .value()
+        .unwrap_or_default();
+    assert!(shown.starts_with("2.0"), "{shown}");
+    tap_model(&mut harness, [3.0, 2.0]);
+    let walls = ground_walls(&harness);
+    assert!((walls.last().unwrap().end - glam::DVec2::new(3.0, 2.0)).length() < 0.01);
+}
