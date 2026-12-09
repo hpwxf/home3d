@@ -1,20 +1,15 @@
 //! The history of edits (journal/D-009): undo, redo, a drag recorded as one edit.
 
-use super::{Edit, EditError, LevelRef, Snapshot, apply, snapshots};
+use super::{Edit, EditError, LevelRef, Snapshot, apply, levels_of, snapshots_again, snapshots_of};
 use crate::model::Project;
 
-/// An edit recorded: its name and the levels it changed, before and after.
+/// An edit recorded: its name and the levels it changed, before and after; for an edit of the storeys themselves,
+/// every storey (journal/D-009, R-new-whole).
 #[derive(Debug, Clone)]
 struct Entry {
     name: String,
     before: Vec<Snapshot>,
     after: Vec<Snapshot>,
-}
-
-impl Entry {
-    fn levels(&self) -> Vec<LevelRef> {
-        self.before.iter().map(Snapshot::level).collect()
-    }
 }
 
 /// A drag under way: its last edit, its levels before it began, and after the last of its edits that applied.
@@ -39,7 +34,8 @@ impl History {
     pub const DEPTH: usize = 200;
 
     /// Applies `edit` to `project` and records it; a new edit drops what could be redone. A drag under way is
-    /// recorded first. The levels it changed, for the views to derive again.
+    /// recorded first. The levels it changed, for the views to derive again: every level of the project after an edit
+    /// of the storeys themselves ([`Edit::whole`]).
     ///
     /// # Errors
     ///
@@ -50,18 +46,16 @@ impl History {
         edit: &Edit,
     ) -> Result<Vec<LevelRef>, EditError> {
         self.end_drag(project);
-        let before = snapshots(project, &edit.levels())?;
+        let before = snapshots_of(project, edit)?;
         let name = apply(project, edit)?;
+        let levels = levels_of(project, &before);
         self.record(project, name, before);
-        Ok(edit.levels())
+        Ok(levels)
     }
 
     /// Records an entry from `before` to the project as it is, unless nothing changed; whether it did.
     fn record(&mut self, project: &Project, name: String, before: Vec<Snapshot>) -> bool {
-        let Ok(after) = snapshots(
-            project,
-            &before.iter().map(Snapshot::level).collect::<Vec<_>>(),
-        ) else {
+        let Ok(after) = snapshots_again(project, &before) else {
             return false;
         };
         if after == before {
@@ -87,7 +81,7 @@ impl History {
         for snapshot in entry.before.clone() {
             snapshot.put_back(project);
         }
-        let levels = entry.levels();
+        let levels = levels_of(project, &entry.before);
         self.undone.push(entry);
         Some(levels)
     }
@@ -99,7 +93,7 @@ impl History {
         for snapshot in entry.after.clone() {
             snapshot.put_back(project);
         }
-        let levels = entry.levels();
+        let levels = levels_of(project, &entry.after);
         self.done.push(entry);
         Some(levels)
     }
@@ -124,14 +118,10 @@ impl History {
     ///
     /// As [`apply`]: the drag's last state that applied stays shown.
     pub fn drag(&mut self, project: &mut Project, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
-        let levels = edit.levels();
         let same = |drag: &Drag| {
             drag.edit.same_gesture(edit)
-                && drag
-                    .before
-                    .iter()
-                    .map(Snapshot::level)
-                    .eq(levels.iter().copied())
+                && drag.edit.levels() == edit.levels()
+                && drag.edit.whole() == edit.whole()
         };
         if self.drag.as_ref().is_some_and(|drag| !same(drag)) {
             self.end_drag(project);
@@ -139,7 +129,7 @@ impl History {
         let drag = if let Some(drag) = self.drag.take() {
             drag
         } else {
-            let before = snapshots(project, &levels)?;
+            let before = snapshots_of(project, edit)?;
             Drag {
                 edit: edit.clone(),
                 name: String::new(),
@@ -152,7 +142,8 @@ impl History {
         }
         match apply(project, edit) {
             Ok(name) => {
-                let last = snapshots(project, &levels)?;
+                let last = snapshots_again(project, &drag.before)?;
+                let levels = levels_of(project, &drag.before);
                 self.drag = Some(Drag {
                     edit: edit.clone(),
                     name,
@@ -175,7 +166,7 @@ impl History {
     /// every step refused).
     pub fn end_drag(&mut self, project: &Project) -> Option<Vec<LevelRef>> {
         let drag = self.drag.take()?;
-        let levels = drag.before.iter().map(Snapshot::level).collect();
+        let levels = levels_of(project, &drag.before);
         self.record(project, drag.name, drag.before)
             .then_some(levels)
     }
@@ -183,11 +174,10 @@ impl History {
     /// Drops the drag under way, its levels put back as they were before it; the levels it changed.
     pub fn cancel_drag(&mut self, project: &mut Project) -> Option<Vec<LevelRef>> {
         let drag = self.drag.take()?;
-        let levels = drag.before.iter().map(Snapshot::level).collect();
-        for snapshot in drag.before {
+        for snapshot in drag.before.clone() {
             snapshot.put_back(project);
         }
-        Some(levels)
+        Some(levels_of(project, &drag.before))
     }
 
     /// Whether a drag is under way.

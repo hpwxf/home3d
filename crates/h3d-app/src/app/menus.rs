@@ -1,6 +1,7 @@
 //! The menu bar over the views and the windows it opens (lot 4n, journal/D-010): the project's actions in File,
-//! the edits' in Edit, the views' in View, the level shown in Level, Undo and Redo a tap away; the settings in a window
-//! of their own; the side panel kept for the project's state, the tool's settings and the selection.
+//! the edits' in Edit, the views' in View, the level shown in Level and the storeys' window, Undo and Redo a tap away;
+//! the settings in a window of their own; the side panel kept for the project's state, the tool's settings and the
+//! selection.
 
 use eframe::egui;
 
@@ -18,6 +19,8 @@ enum Window {
     Diagnostics,
     /// What the LH3D import converted, approximated or left out.
     Report,
+    /// The project's storeys, added, removed and set (lot 9i).
+    Storeys,
 }
 
 /// The windows the menus opened, still open.
@@ -76,8 +79,12 @@ impl App {
         });
     }
 
-    /// Opening, the sample, saving or exporting, the projects the browser keeps, the import's report, the settings.
+    /// A new project, opening, the sample, saving or exporting, the projects the browser keeps, the import's report,
+    /// the settings.
     fn file_menu(&mut self, ui: &mut egui::Ui) {
+        if ui.button("New").clicked() {
+            self.request_new(ui.ctx());
+        }
         if ui.button("Open…").clicked() {
             self.platform.pick_file(&self.inbox, ui.ctx());
         }
@@ -207,13 +214,19 @@ impl App {
         let shown = opened.level;
         let title = format!("Level: {}", names.get(shown).map_or("", String::as_str));
         let mut chosen = None;
+        let mut storeys = false;
         ui.menu_button(title, |ui| {
             for (index, name) in names.iter().enumerate() {
                 if ui.selectable_label(index == shown, name).clicked() {
                     chosen = Some(index);
                 }
             }
+            ui.separator();
+            storeys = ui.button("Storeys…").clicked();
         });
+        if storeys {
+            self.windows.open(Window::Storeys);
+        }
         if let Some(index) = chosen {
             self.show_level(index);
         }
@@ -275,5 +288,13 @@ impl App {
                 }
             });
         self.windows.keep(Window::Report, open);
+        let mut open = self.windows.is_open(Window::Storeys) && self.opened.is_some();
+        egui::Window::new("Storeys")
+            .open(&mut open)
+            .pivot(egui::Align2::RIGHT_TOP)
+            .default_pos(corner)
+            .vscroll(true)
+            .show(ctx, |ui| self.storeys_ui(ui));
+        self.windows.keep(Window::Storeys, open);
     }
 }

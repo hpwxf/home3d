@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-09 (last revision, [R-new-follows](#r-new-follows)) |
+| **Date** | 2026-12-09 (last revision, [R-new-storeys](#r-new-storeys)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Floor tool's fill follows said under its choice, at 9r ([R-new-follows](#r-new-follows)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Floor tool's fill follows said under its choice, at 9r ([R-new-follows](#r-new-follows)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R-new-storeys](#r-new-storeys)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -86,7 +86,8 @@ view gives it beside the side panel.
 ## 3. Decision
 
 * **A menu bar** over the views (`app/menus.rs`):
-  * **File**: Open…, Open the sample house, In this browser (Autosave, the projects kept with the date each was
+  * **File**: New (the site and one storey, after the question before changes are lost,
+    [R-new-storeys](#r-new-storeys)), Open…, Open the sample house, In this browser (Autosave, the projects kept with the date each was
     saved, each opened, and Manage…, a window removing several or renaming one, [R4](#r4)),
     Save and Save as… where projects are files, else Save (kept in the browser) and Export…, Import report… after an
     LH3D import, Settings…;
@@ -95,7 +96,11 @@ view gives it beside the side panel.
   * **View**: Reset views, Orbit or Walk, Every storey in 3D, Layers (a submenu that stays open for several: the plan's
     layers, the site under the storeys, the storey below in the edit mode), Elements…,
     Diagnostics…;
-  * **Level: <name>**: the site or a storey, the one shown named in the menu's title;
+  * **Level: <name>**: the site or a storey, the one shown named in the menu's title; then **Storeys…**, a window
+    listing the storeys from the top, one tapped shown, the storey shown renamed, its elevation and height typed or
+    dragged, a storey added above or under it (named `Storey N`, a name no storey has; the status bar saying it has
+    no floor slab yet), or it removed (the last one kept); a name left empty refused; the list under the fields and
+    buttons, so that a storey more or less moves none of them ([R-new-storeys](#r-new-storeys));
   * **Undo** and **Redo** as buttons on the bar; home3d's version, the platform and the renderer's backend on its
     right.
 * **The side panel** keeps the project's name and state (saved in the browser and when, changes not saved, Save again
@@ -112,7 +117,8 @@ view gives it beside the side panel.
   panel's first 172 points, rows of several choices going on to the next line rather than past it. The panel **folds**
   to its triangle (**Side panel**, a disclosure triangle at its top-left), at the user's tap, leaving its room to the
   views, and unfolds by the same triangle.
-* **Windows**: the settings in a modal window, closed by Close, Escape or a tap outside; the element list, the
+* **Windows**: the settings in a modal window, closed by Close, Escape or a tap outside; the storeys
+  ([R-new-storeys](#r-new-storeys)), the element list, the
   diagnostics and the import's report in windows of their own, over the views' top right, moved and closed at will.
 * **A menu open takes the input**: a press that begins while one is open closes it and does nothing in the views;
   the keys, while a menu or the settings window is open, are theirs (Escape closing them ends no gesture, Backspace
@@ -137,7 +143,11 @@ view gives it beside the side panel.
   tap on the divider, or a press that closes a menu, moves nothing (`app/views.rs`). The plan hidden, its edit mode's
   panel goes with it, and a gesture under way in it ends (its keys are read there alone); the status bar then speaks
   of the 3D view. The choice holds for the session. A plan too short to leave a third of its height under the
-  panel's band is fitted whole, under the panel or not.
+  panel's band is fitted whole, under the panel or not. The plan's framing is kept per level
+  ([R-new-storeys](#r-new-storeys)): a level shown again comes back as the user left it, or fitted again if it was
+  never moved; a level shown for the first time is fitted to what it draws, its underlays when it draws nothing else,
+  and a level that draws nothing leaves the plan where it was. Reset views fits the level the same way, a level that
+  draws nothing fitted to the nearest storey under it that draws something, else to the site, never sent to the origin.
 * **A status bar** along the window's bottom, under the side panel too ([R1](#r1)), one line of a fixed height: first
   the news of the last action ([R2](#r2)): a report (the cleanup's, a save's) and why an edit or an opening was refused,
   in the error's colour, until the next edit, another project, or (a refusal) another tool; at most three fifths of
@@ -161,7 +171,13 @@ view gives it beside the side panel.
   It is turned on and off as the work goes, as the site under the storeys is, beside which it sits, and holds for
   the session; the settings hold what is set once for every project.
 * **Align with the storey below in Edit, beside Clean up walls, rather than in the Level menu.** It is an edit, undone
-  as one; the Level menu only chooses what is shown.
+  as one, of what a level holds; the Level menu chooses what is shown, and opens the storeys' window.
+* **Storeys… in the Level menu rather than in Edit** ([R-new-storeys](#r-new-storeys)). Its window lists the levels
+  and shows the one tapped, as the menu does; its edits are of the storeys themselves, not of what they hold. A window
+  rather than a submenu: a name and two lengths are typed there, a storey added or removed, several in a row.
+* **The plan's framing kept per level rather than fitted at each change of level** ([R-new-storeys](#r-new-storeys)).
+  An empty storey, fitted, sent the plan to the origin, far from where the user was about to draw; a level shown again
+  where it was left saves a pan back.
 * **Windows rather than side-panel sections for the elements, diagnostics and report.** They are looked at now and
   then, at length; a window holds them without pushing the selection out of view.
 * **Icons on the bar rather than the View menu** ([R3](#r3)). The user's choice: one tap, as Undo and Redo, for what
@@ -213,6 +229,8 @@ view gives it beside the side panel.
   so two taps go from one menu to another.
 * The level shown needing to change often enough that two taps are too many: a selector of its own would come back.
 * Windows piling up on the iPad's screen: they would become panels or tabs.
+* Storeys set often enough beside the plan that a window is in the way: their fields in the side panel with the level
+  shown.
 * The tools over a narrow plan hiding too much of it: icons rather than names.
 
 ## Revisions
@@ -280,3 +298,12 @@ Floor slab tool's choice in the side panel, one row says what the slab rests on 
 naming the storey below. The row is there whenever the tool
 is chosen, one line cut short and read whole on a tap or hover, so that the rows under it keep their places
 (R6).
+
+<a id="r-new-storeys"></a>
+### R-new-storeys — 2026-12-09
+
+Lot 9i, from step 9's reproduction, where there was no new project and storeys could not be made or set, and an empty
+storey sent the plan to the origin: File > New, after the question before changes are lost; Storeys… in the Level
+menu, a window adding, removing and setting storeys, its list under its fields and buttons (after its review, as
+9f's side panel); the plan's framing kept per level, a level drawing nothing leaving it where it was, Reset views
+fitting a level's underlays when it draws nothing else, else the storey under it.

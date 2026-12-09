@@ -3,7 +3,7 @@
 
 use h3d_core::edit::{Edit, EditError, Element as Edited, History, LevelRef};
 use h3d_core::model::{FillingKind, HingeEnd, Level, Opening, WallFace};
-use h3d_core::{Bundle, Id, Length};
+use h3d_core::{Bundle, Id, Length, Project};
 use h3d_lh3d::{Lh3dFile, joins};
 
 use crate::platform::Place;
@@ -126,6 +126,15 @@ impl Opened {
     #[must_use]
     pub fn sample() -> Self {
         Self::showing_ground(h3d_core::sample::bundle())
+    }
+
+    /// A project begun from scratch (File > New, lot 9i): the site and one storey, shown.
+    #[must_use]
+    pub fn new_project() -> Self {
+        Self::showing_ground(Bundle {
+            project: Project::new("New project"),
+            files: std::collections::BTreeMap::new(),
+        })
     }
 
     /// The file `name`, by its extension: a bundle, or an LH3D project imported now.
@@ -494,17 +503,42 @@ impl Opened {
     ///
     /// The edit refused, the project left as it was (journal/D-009).
     pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
-        self.history.apply(&mut self.bundle.project, edit)
+        self.keeping_the_level(|history, project| history.apply(project, edit))
     }
 
     /// Takes back the last edit; the levels it changed, or `None` when there was none.
     pub fn undo(&mut self) -> Option<Vec<LevelRef>> {
-        self.history.undo(&mut self.bundle.project)
+        self.keeping_the_level(History::undo)
     }
 
     /// Applies again the last edit taken back; the levels it changed, or `None` when there was none.
     pub fn redo(&mut self) -> Option<Vec<LevelRef>> {
-        self.history.redo(&mut self.bundle.project)
+        self.keeping_the_level(History::redo)
+    }
+
+    /// Runs `change` on the history and the project, the level shown kept by what it is rather than its place, which
+    /// a storey added or removed below it moves (lot 9i): a storey brought back (an undone removal, a redone
+    /// addition) is shown; a storey shown that is gone gives way to the one below it, else to the one that took its
+    /// place.
+    fn keeping_the_level<T>(&mut self, change: impl FnOnce(&mut History, &mut Project) -> T) -> T {
+        let shown = LevelRef::at(&self.bundle.project, self.level);
+        let before: Vec<Id> = self.bundle.project.storeys.iter().map(|s| s.id).collect();
+        let result = change(&mut self.history, &mut self.bundle.project);
+        let storeys = &self.bundle.project.storeys;
+        let back: Vec<usize> = (0..storeys.len())
+            .filter(|&index| !before.contains(&storeys[index].id))
+            .collect();
+        let count = storeys.len();
+        self.level = match (
+            back.as_slice(),
+            shown.and_then(|level| self.index_of(level)),
+        ) {
+            (&[index], _) => index + 1,
+            (_, Some(index)) => index,
+            _ if self.level > 1 => self.level - 1,
+            _ => self.level.min(count),
+        };
+        result
     }
 
     /// The index of `level` among the project's levels (0 the site), if it is there.

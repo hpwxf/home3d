@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-marked](#r-new-marked)) |
+| **Date** | 2026-12-09 (last revision, [R-new-whole](#r-new-whole)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R-new-follow](#r-new-follow)); the gaps marked in the plan, the Floor tool saying it follows the storey below, at 9r ([R-new-marked](#r-new-marked)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R-new-follow](#r-new-follow)); the gaps marked in the plan, the Floor tool saying it follows the storey below, at 9r ([R-new-marked](#r-new-marked)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R-new-whole](#r-new-whole)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -48,6 +48,9 @@ What editing must handle:
 * walls drawn by hand over a storey below, a few centimetres askew, one end snapped to a corner below and the other
   to an axis: Align with the storey below left them askew, out of its reach at one end (step 9's reproduction,
   [R17](#r17)).
+* a project begun from scratch: storeys added, removed, renamed, raised or lowered, made taller or shorter, which
+  the reproduction could not do ([R-new-whole](#r-new-whole)). Such an edit changes which storeys there are, their
+  order and their elevations: no level's snapshot holds that.
 
 ## 2. Options considered
 
@@ -67,7 +70,22 @@ What editing must handle:
 * inverse edits: applying an edit returns the edit that undoes it; the least memory, but an inverse to write, and to
   get right, for every kind of edit (a wall removed with its openings must come back with them, in their order);
 * a snapshot of the whole project before and after each edit: exact by construction, a whole project per step;
-* **a snapshot of the levels an edit changes**, before and after: exact by construction, a level per step.
+* **a snapshot of the levels an edit changes**, before and after: exact by construction, a level per step; **and of
+  every storey for an edit of the storeys themselves** ([R-new-whole](#r-new-whole)), whose list no level holds.
+
+**What an edit of the storeys snapshots** ([R-new-whole](#r-new-whole)):
+
+* the whole project: the simplest, but an undo puts back what changes outside the history (the project's name, kept
+  in a browser under a new one; a material imported);
+* **every storey**: the list it changes, the site, the name, north and the materials left as they are.
+
+**What follows a storey's floor or top that moves** ([R-new-whole](#r-new-whole)):
+
+* the storey alone: the storeys above overlap it, or a gap opens under them;
+* **the storeys above, by as much as its top moves**; the storey below, when its top met this storey's floor or would
+  pass it, ends at it, its height following. A storey added above another moves the storeys above by its height; one
+  added under the lowest moves nothing; one added inside the storey below ends that one at its floor; a storey removed
+  over another brings those above down so that the next takes its floor, the lowest removed moving nothing.
 
 **How far back:**
 
@@ -228,7 +246,8 @@ What editing must handle:
 
 * **An edit is a value** (`h3d_core::edit::Edit`) in the model's terms: put an element (added, or replacing the one
   with its identifier), remove an element, move a wall's end, move an element, set a storey's floor slab, clean up
-  the walls, align a storey's walls with the storey below's ([R13](#r13)). An edit names the levels
+  the walls, align a storey's walls with the storey below's ([R13](#r13)), add, remove or set a storey (its name,
+  elevation and height, [R-new-whole](#r-new-whole)). An edit names the levels
   it changes, each by `Site` or its storey's identifier: one level for all but the cleanup, which runs on every
   level. One function applies it with its consequences; the app builds edits from the user's gestures and never
   changes the model otherwise.
@@ -282,9 +301,13 @@ What editing must handle:
   level's floor ([R5](#r5)). An opening's head above its wall is no issue: LH3D allows it, and the user's project
   has such doors.
 * **A history** (`h3d_core::edit::History`) records, for each edit applied, its name and the levels it changed,
-  before and after; a level's snapshot is the site's level, or the storey with its floor slab and its level. Undo
+  before and after; a level's snapshot is the site's level, or the storey with its floor slab and its level. An edit
+  of the storeys themselves (`Edit::AddStorey`, `RemoveStorey`, `SetStorey`; `Edit::whole`) records every storey
+  instead, and names every level as changed ([R-new-whole](#r-new-whole)). Undo
   puts the levels before back, redo the levels after; a new edit drops what could be redone. It keeps the last 200
-  edits: about 11 MB of the user's largest level, by its JSON's size, at most; its memory is measured at 4b.
+  edits: about 11 MB of the user's largest level, by its JSON's size, at most for edits of one level; an edit of the
+  storeys keeps the user's four storeys, 70 KB of compact JSON, twice, so 28 MB were the 200 all of them
+  ([R-new-whole](#r-new-whole)); its memory is measured at 4b.
 * **A drag is one edit**: the history keeps the state before it; at each frame the edit is applied again from that
   state, and when it is refused the last state that held stays shown; the drag is recorded once when it ends, and
   not at all when every step was refused. An edit of another element, another wall's end or other levels ends the
@@ -292,7 +315,8 @@ What editing must handle:
   Escape, or a second finger landing (two fingers pan), cancels it and puts the state before back; an undo during a
   drag records it first, then takes it back. Only recorded states are saved (lot 4c).
 * **The app derives again only the levels an edit changed**: a counter per level, their plan and their solids built
-  again. The textures are built when a project opens; no edit of this step changes the materials. While a drag
+  again; every level after an edit of the storeys ([R-new-whole](#r-new-whole)), the level shown kept by its
+  identifier, a storey shown that is removed giving way to the one below it. The textures are built when a project opens; no edit of this step changes the materials. While a drag
   moves, the plan follows each frame, the 3D view when the drag ends.
 * **An edit mode in the plan** (the user's choice). Outside it, one finger pans and a tap selects, as now. In it,
   tools:
@@ -520,7 +544,18 @@ What editing must handle:
 * **Snapshots of the levels changed rather than inverse edits.** Undo is exact by construction, with no inverse to
   write and get wrong for each kind of edit, and cheap: the user's largest level is 27 KB of JSON, cloned in 3 µs.
 * **Snapshots of levels rather than of the whole project.** Every edit but the cleanup changes one level; a project
-  per step would cost several times as much for nothing.
+  per step would cost several times as much for nothing. **Every storey for an edit of the storeys rather than the
+  storeys it moves, or the whole project** ([R-new-whole](#r-new-whole)): a storey added or removed changes the list
+  itself, which a level's snapshot cannot put back; the whole project would also put back its name and materials,
+  which change outside the history (a browser keeping it under a new name, a material imported), undoing them
+  unasked. Such edits are rare: 140 KB of the user's project's JSON each, before and after.
+* **The storeys above following a storey's top rather than staying.** The storeys stack, each floor where the one
+  below ends (LH3D's elevations are the running sum of its heights, `docs/lh3d-format.md`): a storey made taller or
+  raised left alone would overlap the ones above, or leave a gap under them. The storey below follows when it met this
+  one's floor or would reach past it, so that an import's gaps stay as they were and no two storeys overlap. The
+  lowest storey removed or added under the rest moves nothing, rather than the others coming down or going up: the
+  user may build from the top down, the ground floor at its height first, and a lowest storey removed by mistake is
+  undone; LH3D's running sum (`docs/lh3d-format.md`, to be confirmed there) is no reason to move a whole house.
 * **The last 200 edits rather than all.** A day's corrections fit, and the memory is bounded on the iPad.
 * **Refused when it adds an issue rather than when any remains.** The user's project comes from an import with its
   own flaws; they must not forbid correcting it.
@@ -708,6 +743,8 @@ What editing must handle:
 * Several elements to be moved or copied at once: a drag of the set, its handles, Duplicate on several.
 * Select several found awkward on the iPad, or turned on by a double tap on Select (egui counts each tap): a long
   press, or a rectangle from empty space.
+* Storeys meant to overlap or to leave a gap (a mezzanine, a split level) moved by the stacking: storeys set one by
+  one, or floors within a level (the roadmap's "A level is not one floor", open).
 * Storeys of hundreds of walls aligned on the iPad, slow to answer (the decision compares walls pairwise: 480 walls
   in about 0.3 s natively): the clusters and the overlaps tested through a spatial index.
 
@@ -916,3 +953,14 @@ The Floor tool says that its fill follows the storey below's walls, on which the
 that storey) and in a row under its choice (D-010); its panel is headed Floor slab tool, and a fill that sets the
 slab says so, the floor seen in a room being the Room tool's (the user's check: the Floor tool on the sample's first
 floor seemed to do nothing, the floor seen being a room's).
+
+<a id="r-new-whole"></a>
+### R-new-whole — 2026-12-09
+
+Lot 9i, from step 9's reproduction, where storeys could be neither added, removed, renamed nor set: `Edit::AddStorey`,
+`Edit::RemoveStorey` and `Edit::SetStorey`, edits of the storeys themselves (`Edit::whole`), the history snapshotting
+every storey for them, since a storey added or removed changes the list no level's snapshot holds, and not the whole
+project, whose name and materials change outside the history (fields 2, 3 and 4, after its review); the storeys above
+following a storey's top, the storey below its floor when the two met or would overlap; the last storey kept, a floor
+set at or under the storey below's refused. Stairs reaching a storey removed reach the next one up, derived
+(D-005); the next storey keeps its floor slab.

@@ -438,6 +438,8 @@ pub(super) fn follow(
                     left.floor |= Left::follow(&mut floor.outline, &slab);
                 }
             }
+            // An edit of the storeys themselves (lot 9i) moves no wall in the plan: nothing has to follow.
+            Snapshot::Storeys(_) => {}
         }
     }
     left.named(name)

@@ -263,17 +263,21 @@ impl Drawing {
     }
 
     /// The smallest box holding every item's geometry, text anchors included, but not the underlays, whose sheets
-    /// reach far beyond the building; `None` when nothing else is drawn.
+    /// reach far beyond the building; the underlays' when nothing else is drawn (a storey begun on its plan, lot 9i);
+    /// `None` when nothing is drawn at all.
     #[must_use]
     pub fn bounds(&self) -> Option<(DVec2, DVec2)> {
-        self.items
-            .iter()
-            .filter(|item| item.layer != Layer::Underlays)
-            .flat_map(|item| item.primitive.points())
-            .fold(None, |bounds, p| match bounds {
-                None => Some((p, p)),
-                Some((lo, hi)) => Some((lo.min(p), hi.max(p))),
-            })
+        let bounds = |underlays: bool| {
+            self.items
+                .iter()
+                .filter(|item| (item.layer == Layer::Underlays) == underlays)
+                .flat_map(|item| item.primitive.points())
+                .fold(None, |bounds, p| match bounds {
+                    None => Some((p, p)),
+                    Some((lo, hi)) => Some((lo.min(p), hi.max(p))),
+                })
+        };
+        bounds(false).or_else(|| bounds(true))
     }
 
     pub(super) fn push(&mut self, layer: Layer, element: Option<Id>, primitive: Primitive) {
@@ -507,6 +511,33 @@ mod tests {
             })
             .unwrap();
         assert_eq!(drawing.hit(edge, 0.01, |_| true), door);
+    }
+
+    #[test]
+    fn the_underlays_bound_a_level_that_draws_nothing_else() {
+        let project = crate::sample::house();
+        let site = &project.site;
+        let drawing =
+            |level: &crate::model::Level| crate::plan::drawing(level, crate::plan::Symbols::French);
+        // The site draws its fences and objects: its underlay, larger, is left out.
+        let (low, high) = drawing(site).bounds().unwrap();
+        let underlay = &site.underlays[0];
+        let sheet_low = underlay.centre - underlay.size / 2.0;
+        assert!(
+            low.x > sheet_low.x || low.y > sheet_low.y,
+            "{low} {sheet_low}"
+        );
+        // The underlay alone: its sheet.
+        let alone = crate::model::Level {
+            underlays: site.underlays.clone(),
+            ..crate::model::Level::default()
+        };
+        let (low, high_alone) = drawing(&alone).bounds().unwrap();
+        assert!(low.distance(sheet_low) < 1e-9, "{low} {sheet_low}");
+        assert!(high_alone.distance(underlay.centre + underlay.size / 2.0) < 1e-9);
+        assert_ne!(high_alone, high);
+        // Nothing at all.
+        assert_eq!(drawing(&crate::model::Level::default()).bounds(), None);
     }
 
     #[test]

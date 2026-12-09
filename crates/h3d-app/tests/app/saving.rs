@@ -238,6 +238,59 @@ fn opening_another_file_asks_before_losing_changes() {
 }
 
 #[test]
+fn file_new_asks_before_losing_changes() {
+    let disk = Disk::default();
+    let mut harness = harness_on(desktop(), None, disk.clone());
+    let name = |harness: &Harness<'_, App>| harness.state().project().unwrap().name.clone();
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("New").click();
+    harness.run();
+    harness.get_by_label("Save the changes?");
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    assert_eq!(name(&harness), "Sample house");
+    open_menu(&mut harness, "File");
+    harness.get_by_label("New").click();
+    harness.run();
+    harness
+        .get_by_label("Begin a new project without saving")
+        .click();
+    harness.run();
+    // The site and one storey, shown, empty.
+    let project = harness.state().project().unwrap().clone();
+    assert_eq!(project.name, "New project");
+    assert_eq!(project.storeys.len(), 1);
+    assert_eq!(project.storeys[0].level, h3d_core::model::Level::default());
+    assert_eq!(project.site, h3d_core::model::Level::default());
+    harness.get_by_label("Level: Ground floor");
+    // Nothing changed since: New asks nothing.
+    open_menu(&mut harness, "File");
+    harness.get_by_label("New").click();
+    harness.run();
+    assert!(harness.query_by_label("Save the changes?").is_none());
+    // Saved first, then begun.
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("New").click();
+    harness.run();
+    harness.get_by_label("Save first").click();
+    harness.run();
+    assert_eq!(
+        hinges(&h3d_core::Bundle::read(&disk.last_saved().file.bytes).unwrap()),
+        h3d_core::model::HingeEnd::End
+    );
+    assert_eq!(name(&harness), "New project");
+}
+
+#[test]
 fn closing_with_changes_asks_and_quits_once_saved() {
     use egui::{ViewportCommand, ViewportEvent, ViewportId};
     let closed = |harness: &Harness<'_, App>, command: &ViewportCommand| {

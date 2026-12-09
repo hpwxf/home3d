@@ -134,6 +134,11 @@ pub struct Storey {
     pub level: Level,
 }
 
+impl Storey {
+    /// The height a storey made by the user takes until set (lot 9i), as the Wall tool's walls.
+    pub const DEFAULT_HEIGHT: Length = Length::metres(2.5);
+}
+
 /// A floor slab: an outline and a thickness below the storey's elevation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FloorSlab {
@@ -977,6 +982,25 @@ pub struct Issue {
 }
 
 impl Project {
+    /// A project begun from scratch (lot 9i): an empty site and one empty storey, its floor at the site's level,
+    /// [`Storey::DEFAULT_HEIGHT`] high, with no floor slab until one is drawn.
+    #[must_use]
+    pub fn new(name: &str) -> Self {
+        let mut project = Self {
+            name: name.to_owned(),
+            ..Self::default()
+        };
+        project.storeys.push(Storey {
+            id: project.fresh_id(),
+            name: "Ground floor".to_owned(),
+            elevation: Length::ZERO,
+            height: Storey::DEFAULT_HEIGHT,
+            floor: None,
+            level: Level::default(),
+        });
+        project
+    }
+
     /// An identifier no element, storey or material of the project has: one past the greatest it holds, or, should
     /// that be the last there is, the first free one. New elements drawn by the user take it (journal/D-005,
     /// R9); imported ones keep LH3D's.

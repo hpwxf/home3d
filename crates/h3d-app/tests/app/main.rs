@@ -34,6 +34,7 @@ mod saving;
 mod select;
 mod splits;
 mod status;
+mod storeys;
 mod views;
 mod walls;
 

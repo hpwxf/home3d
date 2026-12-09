@@ -14,6 +14,7 @@ mod saving;
 mod side;
 mod splits;
 mod status;
+mod storeys;
 mod views;
 
 use std::collections::BTreeSet;
@@ -172,6 +173,12 @@ pub struct App {
     /// The size the plan was last fitted to, while it still follows its area (the canvas settling, a rotated
     /// tablet, another level); `None` once the user moved it.
     plan_fit: Option<egui::Vec2>,
+    /// The level the plan is framed for, and each other level's framing as the user left it, put back when it is
+    /// shown again (lot 9i); a level left while its plan still followed its area is fitted again.
+    framed: Option<h3d_core::edit::LevelRef>,
+    frames: std::collections::HashMap<h3d_core::edit::LevelRef, PlanView>,
+    /// The Storeys window's name being typed (lot 9i).
+    storeys: storeys::State,
     stats: FrameStats,
     first_frame_ms: Option<f64>,
     last_frame_ms: Option<f64>,
@@ -290,6 +297,9 @@ impl App {
             walk: None,
             plan: None,
             plan_fit: Some(egui::Vec2::ZERO),
+            framed: None,
+            frames: std::collections::HashMap::new(),
+            storeys: storeys::State::default(),
             stats: FrameStats::default(),
             first_frame_ms: None,
             last_frame_ms: None,
@@ -419,6 +429,9 @@ impl App {
         self.plans = None;
         self.textures.clear();
         self.select(None);
+        self.plan = None;
+        self.framed = None;
+        self.frames.clear();
         self.refit();
         self.orbit = None;
         self.walk = None;
@@ -515,6 +528,58 @@ impl App {
         self.plan_fit = Some(egui::Vec2::ZERO);
     }
 
+    /// What a level that draws nothing is fitted to (lot 9i): the nearest storey under it that draws something, else
+    /// the site, rather than the origin.
+    fn bounds_under(&self) -> Option<(glam::DVec2, glam::DVec2)> {
+        let opened = self.opened.as_ref()?;
+        let project = &opened.bundle.project;
+        let mut under = project.storeys
+            [..opened.level.saturating_sub(1).min(project.storeys.len())]
+            .iter()
+            .rev()
+            .map(|storey| &storey.level)
+            .chain((opened.level > 0).then_some(&project.site));
+        under.find_map(|level| {
+            h3d_core::plan::drawing_in(level, self.settings.symbols, &self.library).bounds()
+        })
+    }
+
+    /// Frames the plan for the level shown, when another was framed last (shown from a menu, or by an edit of the
+    /// storeys or its undo, lot 9i): the last level's framing kept, unless it still followed its area; the level's own
+    /// put back, else the plan fitted to what it draws (its underlays when it draws nothing else), else, a level that
+    /// draws nothing, left where it was rather than sent back to the origin.
+    fn frame_level(&mut self) {
+        let Some(opened) = &self.opened else { return };
+        let shown = h3d_core::edit::LevelRef::at(&opened.bundle.project, opened.level);
+        if shown == self.framed {
+            return;
+        }
+        if let Some(last) = std::mem::replace(&mut self.framed, shown) {
+            match (&self.plan, self.plan_fit) {
+                (Some(plan), None) => {
+                    self.frames.insert(last, plan.clone());
+                }
+                _ => {
+                    self.frames.remove(&last);
+                }
+            }
+        }
+        if let Some(plan) = shown.and_then(|level| self.frames.get(&level)).cloned() {
+            self.plan = Some(plan);
+            self.plan_fit = None;
+        } else if self.plan.is_none()
+            || self
+                .plans()
+                .and_then(|plans| plans.level.bounds())
+                .is_some()
+        {
+            self.refit();
+        } else {
+            // Nothing to fit: the plan stays, no longer following its area.
+            self.plan_fit = None;
+        }
+    }
+
     /// The drawings of the level shown, drawn again when the project or the level changed.
     fn plans(&mut self) -> Option<&Plans> {
         // The library of the project shown, whose round assets the plan draws as circles.
@@ -580,7 +645,7 @@ impl App {
         self.select(None);
         // A gesture or a chain of walls belongs to the level it started on.
         self.editing.forget_gesture();
-        self.refit();
+        // The plan framed for it when next drawn (`frame_level`).
         let floor = self.walk_floor();
         if let Some(walk) = &mut self.walk {
             walk.eye.z = floor + Walk::EYE_HEIGHT;
@@ -592,6 +657,17 @@ impl App {
     fn changed(&mut self, ctx: &egui::Context, levels: &[h3d_core::edit::LevelRef]) {
         self.redraw(levels);
         self.editing.after_edit();
+        // Another level shown, the storey shown gone (lot 9i): a gesture belongs to the level it started on.
+        if let Some(opened) = &self.opened
+            && h3d_core::edit::LevelRef::at(&opened.bundle.project, opened.level) != self.framed
+        {
+            self.editing.forget_gesture();
+        }
+        // Walking, on the floor of the storey shown, raised, lowered or another one (lot 9i).
+        let floor = self.walk_floor();
+        if let Some(walk) = &mut self.walk {
+            walk.eye.z = floor + Walk::EYE_HEIGHT;
+        }
         // An edit refused before is no longer the news.
         self.error = None;
         self.saving.notice = None;
@@ -908,6 +984,12 @@ impl App {
         // Where the walls leaked was found among walls that may have moved.
         self.editing.regions.forget_leak();
         let Some(opened) = &self.opened else { return };
+        let count = opened.bundle.project.levels().count();
+        if self.versions.len() != count {
+            // A storey added or removed (lot 9i): every level at a version none had, drawn and built again.
+            self.versions = vec![self.generation; count];
+            return;
+        }
         for &level in levels {
             if let Some(version) = opened
                 .index_of(level)
@@ -1388,7 +1470,11 @@ impl App {
             self.plan_rect = None;
             return;
         }
-        let bounds = self.plans().and_then(|plans| plans.level.bounds());
+        self.frame_level();
+        let bounds = self
+            .plans()
+            .and_then(|plans| plans.level.bounds())
+            .or_else(|| self.bounds_under());
         let size = rect.size();
         if let Some(fitted) = self.plan_fit
             && (fitted - size).length() > 1.0
