@@ -197,6 +197,13 @@ pub struct App {
     asset_directory: String,
     /// The directory of assets last read, to read again once the settings name another.
     asset_directory_read: String,
+    /// The directory of detailed assets the settings name (natively), `cargo xtask assets --detail`'s output, read in
+    /// place at each start; empty for none (journal/D-new-asset-library, R1).
+    detailed_directory: String,
+    /// The directory of detailed assets last read.
+    detailed_directory_read: String,
+    /// The detailed assets read from it, standing in for the low ones of their names.
+    detailed: h3d_core::library::Library,
 }
 
 /// Whether an element is hidden, and how (journal/D-005, R11).
@@ -295,6 +302,9 @@ impl App {
             catalogue: catalogue::Catalogue::default(),
             asset_directory: String::new(),
             asset_directory_read: String::new(),
+            detailed_directory: String::new(),
+            detailed_directory_read: String::new(),
+            detailed: h3d_core::library::Library::default(),
         };
         if let Some(storage) = storage {
             app.restore_settings(storage);
@@ -320,6 +330,13 @@ impl App {
     #[must_use]
     pub fn files(&self) -> Option<&std::collections::BTreeMap<String, Vec<u8>>> {
         self.opened.as_ref().map(|opened| &opened.bundle.files)
+    }
+
+    /// Our assets as the views draw them: the project's copies, the embedded, the imported, and natively the detailed
+    /// ones standing in (journal/D-new-asset-library).
+    pub fn library(&mut self) -> &h3d_core::library::Library {
+        self.keep_library();
+        &self.library
     }
 
     /// The project open, if any.
@@ -412,7 +429,9 @@ impl App {
     fn scene(&mut self) -> Option<&Arc<Scene>> {
         let opened = self.opened.as_ref()?;
         let dragging = opened.history.dragging();
-        let fresh = |scene: &Scene| scene.textures.opened == self.opened_at;
+        let fresh = |scene: &Scene| {
+            scene.textures.opened == self.opened_at && scene.library == self.library_version
+        };
         if self.loading.is_some() && !self.scene.as_ref().is_some_and(|scene| fresh(scene)) {
             // Built at the opening's own step, once it is shown (lot 4m), not by whichever view asks first.
             return None;
@@ -425,6 +444,7 @@ impl App {
                     .collect();
                 let rebuilt = scene.rebuilt(
                     &opened.bundle,
+                    (&self.library, self.library_version),
                     self.generation,
                     &changed,
                     self.versions.clone(),
@@ -434,7 +454,13 @@ impl App {
             _ => {
                 // The textures depend on the materials alone, which no edit changes.
                 let kept = self.scene.take().map(|scene| Arc::clone(&scene.textures));
-                let mut scene = Scene::with(&opened.bundle, self.generation, kept, self.opened_at);
+                let mut scene = Scene::with(
+                    &opened.bundle,
+                    (&self.library, self.library_version),
+                    self.generation,
+                    kept,
+                    self.opened_at,
+                );
                 scene.versions.clone_from(&self.versions);
                 self.scene = Some(Arc::new(scene));
             }
@@ -1699,7 +1725,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.time_frame();
         let settings = self.settings;
-        let directory_read = self.asset_directory_read.clone();
+        let directory_read = (
+            self.asset_directory_read.clone(),
+            self.detailed_directory_read.clone(),
+        );
         self.take_menu_input(ui.ctx());
         // Split and Merge with… go with the selection they act on.
         self.keep_tool_fitting();
@@ -1725,7 +1754,9 @@ impl eframe::App for App {
         self.ask(&ui.ctx().clone());
         self.guard_unload();
         self.loading_overlay(&ui.ctx().clone());
-        if (self.settings != settings || self.asset_directory_read != directory_read)
+        if (self.settings != settings
+            || (&self.asset_directory_read, &self.detailed_directory_read)
+                != (&directory_read.0, &directory_read.1))
             && let Some(storage) = frame.storage_mut()
         {
             self.keep_settings(storage);

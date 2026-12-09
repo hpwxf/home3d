@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-004 |
-| **Date** | 2026-12-09 (last revision, [R-new-library](#r-new-library)) |
+| **Date** | 2026-12-09 (last revision, [R-new-detail](#r-new-detail)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 0e; exports in a tree of categories, describing themselves, with a picture, at 5a ([R-new-library](#r-new-library)) |
+| **Changes** | lot 0e; exports in a tree of categories, describing themselves, with a picture, at 5a ([R-new-library](#r-new-library)); a detailed export built locally at 5m, its textures to bake at 5n ([R-new-detail](#r-new-detail)) |
 | **Relations** | D-001 (every Blender asset keeps its source); D-002 (Blender also renders the photorealistic images); D-003 (`.glb` meshes in the bundle); D-new-asset-library (the library the exports make, and how the app holds it) |
 
 ## 1. Context
@@ -74,6 +74,11 @@ its categories, each asset's label and placement, and a picture for the catalogu
   floor at the opening's middle, the kit lying in the `x`-`z` plane ([R-new-library](#r-new-library)); materials
   named for their role (`frame`, `leaf`, `handle`) so the app can
   override them.
+* **A level of detail** ([R-new-detail](#r-new-detail)): `build.py` takes `--detail low` (the default, what is
+  committed) or `high`; `cargo xtask assets --detail [<name>…]` exports the high level into `assets-hd/<category>/…/
+  <name>.glb`, ignored by git, with no picture nor manifest line, built again by hand when a source changes; at that
+  level the script builds the low level first and fits the high one onto its bounds (`build_matched`), both of one
+  size; baking the procedural materials its roles name into pictures the export embeds is 5n's.
 * **Blender is found** through `BLENDER`, then `blender` on the `PATH`, then the macOS application bundle.
 
 ## 4. Why
@@ -113,3 +118,11 @@ prefixes) and has a picture rendered by Blender beside it, which the manifest's 
 bounds' bottom centre, its origin ignored, its front facing `-y` (Blender's front view, the pictures' side), so that
 one placed on a wall's face turns its front to the room. A tree rather than a flat directory because the folders are the catalogue's
 categories, and a directory of exports the user fills is read the same way.
+
+<a id="r-new-detail"></a>
+### R-new-detail — 2026-12-09
+
+Lot 5m: a level of detail for each script, `low` committed as before, `high` exported by `cargo xtask assets
+--detail` into `assets-hd/`, ignored by git (D-new-asset-library, R1), fitted onto the low level's bounds; its
+procedural materials baked into pictures at 5n. No manifest for the detailed exports: they are never committed, and
+are built again by hand when a source changes.

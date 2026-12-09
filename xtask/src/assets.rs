@@ -22,30 +22,81 @@ const MANIFEST: &str = "assets/MANIFEST";
 const MANIFEST_HEADER: &str = "# Written by `cargo xtask assets` (journal/D-004); checked by its test. Do not edit.\n\
                                # <asset> <hash of its sources and of _lib> <Blender that exported it>\n";
 
+/// Where the detailed exports go, for the native app: local, ignored by git (journal/D-new-asset-library, R1).
+const DETAILED: &str = "assets-hd";
+
+/// Exports the named assets, or all of them, at the high level of detail into [`DETAILED`]: no picture, no manifest,
+/// nothing committed.
+pub(crate) fn build_detailed(root: &Path, names: &[String]) -> Result<()> {
+    let all = sources(root)?;
+    let selected = selected(&all, names)?;
+    let blender = find_blender()?;
+    for asset in selected {
+        let output = asset.detailed(root);
+        if let Some(folder) = output.parent() {
+            fs::create_dir_all(folder)
+                .with_context(|| format!("cannot create {}", folder.display()))?;
+        }
+        let mut command = detailed_command(&blender, root, asset);
+        run(&mut command, &format!("blender: {} (detailed)", asset.name))?;
+        eprintln!("==> {}", output.display());
+    }
+    Ok(())
+}
+
+/// Blender, about to export `asset` at the high level of detail into [`DETAILED`]: no picture.
+fn detailed_command(blender: &Path, root: &Path, asset: &Source) -> Command {
+    let mut command = blender_on(blender, root, asset);
+    command
+        .arg("--output")
+        .arg(asset.detailed(root))
+        .args(["--detail", "high"]);
+    command
+}
+
+/// The sources `names` names, or all of them; a name no source has refused.
+fn selected<'a>(all: &'a [Source], names: &[String]) -> Result<Vec<&'a Source>> {
+    if names.is_empty() {
+        return Ok(all.iter().collect());
+    }
+    names
+        .iter()
+        .map(|name| {
+            all.iter()
+                .find(|source| &source.name == name)
+                .with_context(|| {
+                    format!(
+                        "no asset `{name}` in {SOURCES}/ (there are: {})",
+                        all.iter()
+                            .map(|source| source.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                })
+        })
+        .collect()
+}
+
+/// Blender, headless, about to run `asset`'s script, its arguments to follow `--`.
+fn blender_on(blender: &Path, root: &Path, asset: &Source) -> Command {
+    let source = root.join(SOURCES).join(&asset.path);
+    let mut command = Command::new(blender);
+    command.arg("--background").arg("--factory-startup");
+    let blend = source.join(format!("{}.blend", asset.name));
+    if blend.is_file() {
+        command.arg(&blend);
+    }
+    command
+        .args(["--python-exit-code", "1", "--python"])
+        .arg(source.join("build.py"))
+        .arg("--");
+    command
+}
+
 /// Exports the named assets, or all of them, and records them in the manifest.
 pub(crate) fn build(root: &Path, names: &[String]) -> Result<()> {
     let all = sources(root)?;
-    let selected: Vec<&Source> = if names.is_empty() {
-        all.iter().collect()
-    } else {
-        names
-            .iter()
-            .map(|name| {
-                all.iter()
-                    .find(|source| &source.name == name)
-                    .with_context(|| {
-                        format!(
-                            "no asset `{name}` in {SOURCES}/ (there are: {})",
-                            all.iter()
-                                .map(|source| source.name.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )
-                    })
-            })
-            .collect::<Result<_>>()?
-    };
-
+    let selected = selected(&all, names)?;
     let blender = find_blender()?;
     let version = blender_version(&blender)?;
     let mut manifest = read_manifest(root)?;
@@ -53,23 +104,14 @@ pub(crate) fn build(root: &Path, names: &[String]) -> Result<()> {
     manifest.retain(|name, _| all.iter().any(|source| &source.name == name));
     for asset in selected {
         let name = &asset.name;
-        let source = root.join(SOURCES).join(&asset.path);
         let output = asset.export(root, "glb");
         let picture = asset.export(root, "png");
         if let Some(folder) = output.parent() {
             fs::create_dir_all(folder)
                 .with_context(|| format!("cannot create {}", folder.display()))?;
         }
-        let mut command = Command::new(&blender);
-        command.arg("--background").arg("--factory-startup");
-        let blend = source.join(format!("{name}.blend"));
-        if blend.is_file() {
-            command.arg(&blend);
-        }
+        let mut command = blender_on(&blender, root, asset);
         command
-            .args(["--python-exit-code", "1", "--python"])
-            .arg(source.join("build.py"))
-            .arg("--")
             .arg("--output")
             .arg(&output)
             .arg("--picture")
@@ -108,6 +150,11 @@ impl Source {
     fn export(&self, root: &Path, extension: &str) -> PathBuf {
         root.join(EXPORTS)
             .join(format!("{}.{extension}", self.path))
+    }
+
+    /// Its detailed export, in [`DETAILED`]'s tree of categories, the same as the exports'.
+    fn detailed(&self, root: &Path) -> PathBuf {
+        root.join(DETAILED).join(format!("{}.glb", self.path))
     }
 }
 
@@ -390,6 +437,45 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn detailed_exports_lie_beside_the_tracked_tree_and_are_ignored() {
+        // One per asset, in the exports' tree of categories, under a folder git ignores (journal/D-new-asset-library,
+        // R1): never committed, whatever `cargo xtask assets --detail` writes there.
+        let root = crate::workspace_root();
+        let sources = super::sources(&root).unwrap();
+        let door = sources
+            .iter()
+            .find(|source| source.name == "door-kit")
+            .unwrap();
+        assert_eq!(
+            door.detailed(&root),
+            root.join("assets-hd/openings/door-kit.glb")
+        );
+        let ignored = std::fs::read_to_string(root.join(".gitignore")).unwrap();
+        assert!(ignored.lines().any(|line| line.trim() == "/assets-hd"));
+        // One export per asset, each its own path.
+        let paths: std::collections::BTreeSet<_> = sources
+            .iter()
+            .map(|source| source.detailed(&root))
+            .collect();
+        assert_eq!(paths.len(), sources.len());
+        // At the high level, into the detailed tree, no picture.
+        let command = super::detailed_command(std::path::Path::new("blender"), &root, door);
+        let args: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            args.windows(2).any(|pair| pair == ["--detail", "high"]),
+            "{args:?}"
+        );
+        assert!(!args.iter().any(|arg| arg == "--picture"), "{args:?}");
+        assert!(
+            args.iter()
+                .any(|arg| arg.ends_with("assets-hd/openings/door-kit.glb"))
+        );
     }
 
     #[test]

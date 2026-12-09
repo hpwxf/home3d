@@ -76,8 +76,7 @@ def build(width, height):
 
 def main():
     args = h3d_assets.arguments("The window kit.", options)
-    h3d_assets.empty_scene()
-    build(args.width, args.height)
+    h3d_assets.build_matched(lambda: build(args.width, args.height))
     h3d_assets.describe("Window", kind="kit", frame=FRAME_WIDTH, profile=SASH_PROFILE)
     h3d_assets.finish(args)
 

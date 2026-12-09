@@ -113,7 +113,8 @@ project kept with the date it was saved, and several removed or one renamed at o
   * our assets the user imports (D-new-asset-library) kept as the files imported, for the next session to import
     again ([R-new-assets](#r-new-assets)): in a browser in an `IndexedDB` store of their own (`assets`, the database's
     version 3), apart from the projects; on the desktop in the app's data folder (`assets/` in eframe's storage
-    directory); natively also a directory of assets named in the settings, read in place at each start;
+    directory); natively also a directory of assets named in the settings, and one of detailed assets
+    (D-new-asset-library, R1), both read in place at each start;
   * all of it behind the `Platform` trait: its `save_file`, its `store`, which only a browser has, and its
     `keep_asset` and `kept_assets`.
 * **`egui`/`eframe` with an own `wgpu` renderer** ([R2](#r2)): the 3D view is a paint callback drawing our pipeline
@@ -250,4 +251,5 @@ Lot 5k, for step 5's library (D-new-asset-library): the assets the user imports 
 the files imported (an export or a zip), so that a session imports them again as the user did; in a browser in an
 `IndexedDB` store of their own beside the projects (the database's version 3), on the desktop in the app's data
 folder. Natively, a directory of assets named in the settings is read in place at each start, a library the user
-fills by hand. `Platform` gains `keep_asset` and `kept_assets`, which a platform without storage leaves empty.
+fills by hand, and a directory of detailed assets (`cargo xtask assets --detail`'s), which stand in for the low ones
+(lot 5m). `Platform` gains `keep_asset` and `kept_assets`, which a platform without storage leaves empty.

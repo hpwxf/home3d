@@ -18,6 +18,8 @@ const SETTINGS: &str = "home3d settings";
 /// The key the settings' directory of assets is kept under, apart from the settings, which stay a plain value
 /// (journal/D-new-asset-library).
 const ASSETS_DIRECTORY: &str = "assets_directory";
+/// The key the settings' directory of detailed assets is kept under (journal/D-new-asset-library, R1).
+const DETAILED_DIRECTORY: &str = "detailed_directory";
 
 /// What saving and opening keep between frames.
 #[derive(Debug, Default)]
@@ -74,7 +76,11 @@ impl App {
                 Delivery::File(file, _) if super::catalogue::is_asset(&file.name) => {
                     self.import_assets(&file, ctx);
                 }
-                Delivery::Assets { kept, directory } => self.assets_kept(&kept, directory),
+                Delivery::Assets {
+                    kept,
+                    directory,
+                    detailed,
+                } => self.assets_kept(&kept, directory, detailed),
                 // About our assets: no opening under way ends for it.
                 Delivery::AssetsNews(news) => self.saving.notice = Some(news),
                 Delivery::Reading(name) => self.loading(&name, Stage::Reading),
@@ -439,12 +445,16 @@ impl App {
         if let Some(directory) = eframe::get_value::<String>(storage, ASSETS_DIRECTORY) {
             self.asset_directory = directory;
         }
+        if let Some(directory) = eframe::get_value::<String>(storage, DETAILED_DIRECTORY) {
+            self.detailed_directory = directory;
+        }
     }
 
     /// Keeps the settings for the next session, at once: a browser closed by its user may not say so.
     pub(super) fn keep_settings(&self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, SETTINGS, &self.settings);
         eframe::set_value(storage, ASSETS_DIRECTORY, &self.asset_directory);
+        eframe::set_value(storage, DETAILED_DIRECTORY, &self.detailed_directory);
         storage.flush();
     }
 }

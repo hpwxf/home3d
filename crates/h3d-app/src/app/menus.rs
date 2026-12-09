@@ -235,7 +235,9 @@ impl App {
             if closed {
                 self.windows.keep(Window::Settings, false);
             }
-            if read || (closed && self.asset_directory != self.asset_directory_read) {
+            let changed = self.asset_directory != self.asset_directory_read
+                || self.detailed_directory != self.detailed_directory_read;
+            if read || (closed && changed) {
                 self.read_assets(ctx);
             }
         }

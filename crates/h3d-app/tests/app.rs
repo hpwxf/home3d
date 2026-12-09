@@ -339,13 +339,21 @@ impl Platform for FakePlatform {
         self.disk.assets.lock().unwrap().push(file.clone());
     }
 
-    fn kept_assets(&self, directory: Option<&str>, inbox: &Inbox, ctx: &egui::Context) {
-        let read = directory
-            .and_then(|path| self.disk.directories.lock().unwrap().get(path).cloned())
-            .unwrap_or_default();
+    fn kept_assets(
+        &self,
+        directory: Option<&str>,
+        detailed: Option<&str>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
+        let read = |path: Option<&str>| {
+            path.and_then(|path| self.disk.directories.lock().unwrap().get(path).cloned())
+                .unwrap_or_default()
+        };
         inbox.deliver(Delivery::Assets {
             kept: self.disk.assets.lock().unwrap().clone(),
-            directory: read,
+            directory: read(directory),
+            detailed: read(detailed),
         });
         ctx.request_repaint();
     }
@@ -2120,7 +2128,7 @@ fn the_settings_are_kept_between_sessions() {
     let key = older
         .0
         .keys()
-        .find(|key| *key != "assets_directory")
+        .find(|key| *key == "home3d settings")
         .unwrap()
         .clone();
     let kept = older.0[&key].clone();
@@ -6429,4 +6437,80 @@ fn replace_with_can_keep_the_size() {
         "its box kept, as asked by default"
     );
     assert_eq!(replaced.position, table().position);
+}
+
+#[test]
+fn a_detailed_library_is_read_from_the_settings() {
+    // Natively, the detailed exports `cargo xtask assets --detail` builds, read from a directory the settings name,
+    // stand in for the assets of their names (journal/D-new-asset-library, R1).
+    let disk = Disk::default();
+    disk.directories.lock().unwrap().insert(
+        "/home3d/assets-hd".to_owned(),
+        vec![(
+            "garden/trees/broadleaf-tree.glb".to_owned(),
+            box_glb(r#"{"home3d":{"kind":"tree","label":"Broadleaf tree"}}"#),
+        )],
+    );
+    // The sample with a tree of ours, its 3D view's triangles counted before and after the directory is read.
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.site.objects.push(h3d_core::model::Object {
+        id: h3d_core::Id::from_u128(0xdd),
+        name: "Broadleaf tree".to_owned(),
+        asset: Some(h3d_core::model::AssetRef::Library(
+            "broadleaf-tree".to_owned(),
+        )),
+        position: glam::DVec3::new(15.0, 15.0, 0.0),
+        rotation: h3d_core::units::Angle::ZERO,
+        size: glam::DVec3::new(6.0, 6.0, 7.0),
+    });
+    let picked = PickedFile {
+        name: "garden.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(picked), disk.clone());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    let low = harness.state_mut().triangles_in_3d().unwrap();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Settings…").click();
+    harness.run();
+    type_into(
+        &mut harness,
+        "Detailed assets directory",
+        "/home3d/assets-hd",
+    );
+    harness.get_by_label("Close").click();
+    harness.run();
+    // The scene built again with the detailed tree, a box of 12 triangles rather than the broadleaf's hundreds.
+    let detailed = harness.state_mut().triangles_in_3d().unwrap();
+    assert!(detailed < low, "{detailed} triangles, {low} before");
+    let library = harness.state_mut().library().clone();
+    assert!(library.detailed_export("broadleaf-tree").is_some());
+    // Drawn with it: the detailed export's colour, not the low one's.
+    let tree = h3d_core::model::Object {
+        id: h3d_core::Id::from_u128(0xdd),
+        name: String::new(),
+        asset: Some(h3d_core::model::AssetRef::Library(
+            "broadleaf-tree".to_owned(),
+        )),
+        position: glam::DVec3::ZERO,
+        rotation: h3d_core::units::Angle::ZERO,
+        size: glam::DVec3::new(6.0, 6.0, 7.0),
+    };
+    let level = h3d_core::model::Level {
+        objects: vec![tree],
+        ..h3d_core::model::Level::default()
+    };
+    let solids = h3d_core::solid::level(
+        &level,
+        h3d_core::Length::ZERO,
+        None,
+        &std::collections::BTreeMap::new(),
+        &[],
+        &library,
+    );
+    let grey = h3d_core::model::Colour::linear([0.9, 0.9, 0.9, 1.0]);
+    assert_ne!(solids.parts.len(), 0);
+    assert!(solids.parts.iter().all(|part| part.colour == Some(grey)));
 }

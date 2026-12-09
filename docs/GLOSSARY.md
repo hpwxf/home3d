@@ -31,6 +31,7 @@ translation always gives the same word. A new term goes here when an entry first
 | catalogue | catalogue | the library as the app shows it: categories, pictures, a search |
 | embedded asset | asset embarqué | an asset built into the binary and the wasm, always at hand |
 | imported asset | asset importé | an asset the user adds from the disk, kept by the app; a project using it carries a copy |
+| level of detail | niveau de détail | `low`, an asset as committed and drawn on the web; `high`, built locally for the native app (`assets-hd/`) |
 | kit | kit | a door's or window's export whose parts, named by their role, the core assembles for an opening |
 | hanging | pose (d'un vantail) | a leaf's hinges' end and the face it opens to, together |
 | sprite | sprite | LH3D's upright picture of a tree, replaced on import by a tree of the library |

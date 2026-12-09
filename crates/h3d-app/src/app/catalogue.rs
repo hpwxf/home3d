@@ -48,7 +48,11 @@ impl std::fmt::Debug for Pictures {
 /// The library the views and the catalogue use, in the order of precedence (journal/D-new-asset-library): the
 /// copies the project open carries, what it was made with; then the embedded assets; then those imported this
 /// session.
-pub(super) fn assembled(imported: &Library, bundle: Option<&h3d_core::Bundle>) -> Library {
+pub(super) fn assembled(
+    imported: &Library,
+    detailed: &Library,
+    bundle: Option<&h3d_core::Bundle>,
+) -> Library {
     let mut library = bundle.map_or_else(Library::default, |bundle| {
         let copies = bundle
             .files
@@ -59,6 +63,8 @@ pub(super) fn assembled(imported: &Library, bundle: Option<&h3d_core::Bundle>) -
     });
     library.merge(crate::library::embedded());
     library.merge(imported);
+    // Natively, the detailed exports drawn in the stead of the low ones of their names (R1).
+    library.set_detailed(detailed.clone());
     library
 }
 
@@ -101,7 +107,11 @@ impl App {
     pub(super) fn keep_library(&mut self) {
         let at = (self.opened.is_some(), self.opened_at);
         if self.library_for != Some(at) {
-            self.library = assembled(&self.imported, self.opened.as_ref().map(|o| &o.bundle));
+            self.library = assembled(
+                &self.imported,
+                &self.detailed,
+                self.opened.as_ref().map(|o| &o.bundle),
+            );
             self.library_for = Some(at);
             self.library_version += 1;
             // A name's picture may differ in the library assembled now.
@@ -111,7 +121,12 @@ impl App {
 
     /// The assets kept from earlier sessions and those of the settings' directory, imported for this session; the
     /// news says only what was left out.
-    pub(super) fn assets_kept(&mut self, kept: &[PickedFile], directory: Vec<(String, Vec<u8>)>) {
+    pub(super) fn assets_kept(
+        &mut self,
+        kept: &[PickedFile],
+        directory: Vec<(String, Vec<u8>)>,
+        detailed: Vec<(String, Vec<u8>)>,
+    ) {
         let mut news = Vec::new();
         for file in kept {
             match read(file) {
@@ -129,6 +144,15 @@ impl App {
                 issues
                     .iter()
                     .map(|issue| format!("the assets directory: {issue}")),
+            );
+        }
+        if !detailed.is_empty() {
+            let (assets, issues) = Library::read(detailed);
+            self.detailed = assets;
+            news.extend(
+                issues
+                    .iter()
+                    .map(|issue| format!("the detailed assets: {issue}")),
             );
         }
         self.library_for = None;
@@ -175,12 +199,21 @@ impl App {
     /// changes. What was imported before is read again: the platform delivers it all.
     pub(super) fn read_assets(&mut self, ctx: &egui::Context) {
         self.imported = Library::default();
+        self.detailed = Library::default();
         self.asset_directory_read.clone_from(&self.asset_directory);
-        let directory = Some(self.asset_directory.trim()).filter(|path| !path.is_empty());
-        self.platform.kept_assets(directory, &self.inbox, ctx);
+        self.detailed_directory_read
+            .clone_from(&self.detailed_directory);
+        let named = |path: &str| Some(path.trim().to_owned()).filter(|path| !path.is_empty());
+        let (directory, detailed) = (
+            named(&self.asset_directory),
+            named(&self.detailed_directory),
+        );
+        self.platform
+            .kept_assets(directory.as_deref(), detailed.as_deref(), &self.inbox, ctx);
     }
 
-    /// The settings' directory of assets, natively: a path typed, read again when the settings close or on demand.
+    /// The settings' directories of assets, natively: a library's, and the detailed assets'; paths typed, read again
+    /// when the settings close or on demand.
     pub(super) fn asset_directory_ui(&mut self, ui: &mut egui::Ui) -> bool {
         if !self.platform.capabilities().file_system {
             return false;
@@ -195,8 +228,18 @@ impl App {
                 )
                 .labelled_by(label.id);
             read |= field.lost_focus() && self.asset_directory != self.asset_directory_read;
-            read |= ui.button("Read again").clicked();
         });
+        ui.horizontal(|ui| {
+            let label = ui.label("Detailed assets directory");
+            let field = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.detailed_directory)
+                        .hint_text("assets-hd, from cargo xtask assets --detail"),
+                )
+                .labelled_by(label.id);
+            read |= field.lost_focus() && self.detailed_directory != self.detailed_directory_read;
+        });
+        read |= ui.button("Read again").clicked();
         read
     }
 

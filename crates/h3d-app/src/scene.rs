@@ -4,6 +4,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
+use h3d_core::library::Library;
 use h3d_core::model::{Colour, WallFace};
 use h3d_core::solid::{self, Solids, Surface};
 use std::collections::BTreeMap;
@@ -220,6 +221,8 @@ pub(crate) struct Scene {
     pub(crate) generation: u64,
     /// Each level's version it was built for (the app's counters): the levels whose version moved are built again.
     pub(crate) versions: Vec<u64>,
+    /// The version of the app's library it was built with: built again whole when it moves (detailed assets read).
+    pub(crate) library: u64,
     pub(crate) levels: Vec<LevelMesh>,
     /// The core's solids of every level, which a tap searches (journal/D-008).
     pub(crate) solids: Vec<Solids>,
@@ -272,19 +275,26 @@ impl Scene {
     /// textures, built anew.
     #[cfg(test)]
     pub(crate) fn of(bundle: &Bundle, generation: u64) -> Self {
-        Self::with(bundle, generation, None, generation)
+        Self::with(
+            bundle,
+            (crate::library::embedded(), 0),
+            generation,
+            None,
+            generation,
+        )
     }
 
     /// The solids of every level of `bundle`'s project, derived by the core, meshes read from its files; the
     /// textures `kept` when they were built for the project opened `opened`, else built anew for it.
     pub(crate) fn with(
         bundle: &Bundle,
+        library: (&Library, u64),
         generation: u64,
         kept: Option<Arc<SceneTextures>>,
         opened: u64,
     ) -> Self {
         let kept = kept.filter(|textures| textures.opened == opened);
-        Self::built(bundle, generation, kept, opened, None)
+        Self::built(bundle, library, generation, kept, opened, None)
     }
 
     /// The scene again after an edit: the levels `changed` (indices) derived and packed again, the others kept, for
@@ -292,13 +302,21 @@ impl Scene {
     pub(crate) fn rebuilt(
         &self,
         bundle: &Bundle,
+        library: (&Library, u64),
         generation: u64,
         changed: &[usize],
         versions: Vec<u64>,
     ) -> Self {
         let textures = Some(Arc::clone(&self.textures));
         let opened = self.textures.opened;
-        let mut scene = Self::built(bundle, generation, textures, opened, Some((self, changed)));
+        let mut scene = Self::built(
+            bundle,
+            library,
+            generation,
+            textures,
+            opened,
+            Some((self, changed)),
+        );
         scene.versions = versions;
         scene
     }
@@ -307,6 +325,7 @@ impl Scene {
     /// levels; the textures `kept`, else built for the project opened `opened`.
     fn built(
         bundle: &Bundle,
+        (library, library_version): (&Library, u64),
         generation: u64,
         kept: Option<Arc<SceneTextures>>,
         opened: u64,
@@ -323,7 +342,7 @@ impl Scene {
         let all: Vec<Solids> = (0..count)
             .map(|index| match reused(index) {
                 Some(scene) => scene.solids[index].clone(),
-                None => level_solids(bundle, index),
+                None => level_solids(bundle, index, library),
             })
             .collect();
         let solids_done = crate::stats::since_start_ms();
@@ -379,6 +398,7 @@ impl Scene {
         Self {
             generation,
             versions: vec![0; count],
+            library: library_version,
             levels,
             solids: all,
             textures,
@@ -440,7 +460,7 @@ impl Scene {
 }
 
 /// The solids of the level at `index` among `bundle`'s project's levels (0 the site).
-fn level_solids(bundle: &Bundle, index: usize) -> Solids {
+fn level_solids(bundle: &Bundle, index: usize, library: &Library) -> Solids {
     let project = &bundle.project;
     match index
         .checked_sub(1)
@@ -452,7 +472,7 @@ fn level_solids(bundle: &Bundle, index: usize) -> Solids {
             storey.floor.as_ref(),
             &bundle.files,
             &project.materials,
-            crate::library::embedded(),
+            library,
         ),
         None => solid::level(
             &project.site,
@@ -460,7 +480,7 @@ fn level_solids(bundle: &Bundle, index: usize) -> Solids {
             None,
             &bundle.files,
             &project.materials,
-            crate::library::embedded(),
+            library,
         ),
     }
 }

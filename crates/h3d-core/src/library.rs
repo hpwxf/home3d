@@ -16,6 +16,8 @@ const EXTRAS_KEY: &str = "home3d";
 pub struct Library {
     assets: BTreeMap<String, Asset>,
     aliases: BTreeMap<String, String>,
+    /// The detailed exports, by name, that stand in for the low ones natively (journal/D-new-asset-library, R1).
+    detailed: BTreeMap<String, Vec<u8>>,
 }
 
 /// One asset of a library.
@@ -236,7 +238,8 @@ impl Library {
     }
 
     /// The assets of `other` this library lacks, added after its own: of one name in both, this library's is kept
-    /// (journal/D-new-asset-library). The names `other` had that this one hides.
+    /// (journal/D-new-asset-library). The names `other` had that this one hides. `other`'s detailed exports are not
+    /// taken: they are set on the library assembled ([`Library::set_detailed`]).
     pub fn merge(&mut self, other: &Library) -> Vec<String> {
         let mut hidden = Vec::new();
         for asset in other.assets() {
@@ -315,6 +318,23 @@ impl Library {
                     .iter()
                     .any(|folder| folder.to_lowercase().contains(&text))
         })
+    }
+
+    /// Takes `detailed`'s exports as the detailed ones of the assets of their names (journal/D-new-asset-library,
+    /// R1): drawn in their stead, before a project's copy; the catalogue and the plan keep the low ones' metadata.
+    pub fn set_detailed(&mut self, detailed: Library) {
+        self.detailed = detailed
+            .assets
+            .into_values()
+            .map(|asset| (asset.name, asset.export))
+            .collect();
+    }
+
+    /// The detailed export of the asset `name` names, if one was set.
+    #[must_use]
+    pub fn detailed_export(&self, name: &str) -> Option<&[u8]> {
+        let name = self.aliases.get(name).map_or(name, String::as_str);
+        self.detailed.get(name).map(Vec::as_slice)
     }
 
     /// The asset `name` names, as its name or as one of its former names.

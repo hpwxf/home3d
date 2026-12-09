@@ -171,6 +171,8 @@ pub enum Delivery {
         kept: Vec<PickedFile>,
         /// The directory's exports and pictures.
         directory: Vec<(String, Vec<u8>)>,
+        /// The detailed directory's exports, each as its path below it and its bytes.
+        detailed: Vec<(String, Vec<u8>)>,
     },
 }
 
@@ -309,8 +311,16 @@ pub trait Platform: Debug {
     fn keep_asset(&self, _file: &PickedFile, _inbox: &Inbox, _ctx: &egui::Context) {}
 
     /// Delivers ([`Delivery::Assets`]) the assets kept from earlier sessions and, natively, those of `directory` (the
-    /// settings' directory of assets, read in place); nothing where the platform keeps none.
-    fn kept_assets(&self, _directory: Option<&str>, _inbox: &Inbox, _ctx: &egui::Context) {}
+    /// settings' directory of assets, read in place) and of `detailed` (the settings' directory of detailed assets,
+    /// journal/D-new-asset-library, R1); nothing where the platform keeps none.
+    fn kept_assets(
+        &self,
+        _directory: Option<&str>,
+        _detailed: Option<&str>,
+        _inbox: &Inbox,
+        _ctx: &egui::Context,
+    ) {
+    }
 }
 
 /// A dropped file's name, from the path egui gives (the name alone in a browser).
@@ -426,7 +436,13 @@ impl Platform for Native {
 
     /// The app's data folder's files, by name, and `directory`'s exports and pictures, read now; what does not read
     /// is said, the rest delivered.
-    fn kept_assets(&self, directory: Option<&str>, inbox: &Inbox, ctx: &egui::Context) {
+    fn kept_assets(
+        &self,
+        directory: Option<&str>,
+        detailed: Option<&str>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
         let mut news = Vec::new();
         let mut kept = Vec::new();
         if let Some(folder) = kept_assets_folder() {
@@ -458,20 +474,26 @@ impl Platform for Native {
         }
         // By name: of two claiming one name, the same wins at every start.
         kept.sort_by(|a: &PickedFile, b| a.name.cmp(&b.name));
-        let mut read = Vec::new();
-        if let Some(directory) = directory {
-            let root = std::path::Path::new(directory);
-            for error in files_below(root, root, 0, &mut read) {
-                news.push(format!("{directory}: {error}"));
+        let mut walk = |directory: Option<&str>| {
+            let mut read = Vec::new();
+            if let Some(directory) = directory {
+                let root = std::path::Path::new(directory);
+                for error in files_below(root, root, 0, &mut read) {
+                    news.push(format!("{directory}: {error}"));
+                }
+                read.sort_by(|a: &(String, Vec<u8>), b| a.0.cmp(&b.0));
             }
-            read.sort_by(|a: &(String, Vec<u8>), b| a.0.cmp(&b.0));
-        }
+            read
+        };
+        let read = walk(directory);
+        let detailed = walk(detailed);
         if !news.is_empty() {
             inbox.deliver(Delivery::AssetsNews(news.join("; ")));
         }
         inbox.deliver(Delivery::Assets {
             kept,
             directory: read,
+            detailed,
         });
         ctx.request_repaint();
     }
@@ -706,7 +728,13 @@ impl Platform for Web {
     }
 
     /// The assets the browser keeps; a browser reads no directory.
-    fn kept_assets(&self, _directory: Option<&str>, inbox: &Inbox, ctx: &egui::Context) {
+    fn kept_assets(
+        &self,
+        _directory: Option<&str>,
+        _detailed: Option<&str>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         wasm_bindgen_futures::spawn_local(async move {
             let kept = match settled(h3d_assets()).await {
@@ -730,6 +758,7 @@ impl Platform for Web {
             inbox.deliver(Delivery::Assets {
                 kept,
                 directory: Vec::new(),
+                detailed: Vec::new(),
             });
             ctx.request_repaint();
         });

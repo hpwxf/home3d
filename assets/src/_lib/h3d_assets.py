@@ -16,20 +16,33 @@ import argparse
 import sys
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 PICTURE_SIDE = 256  # pixels
+
+# The level of detail the command line asks for (journal/D-new-asset-library, R1): `low`, committed, the web's;
+# `high`, built locally for the native app.
+DETAIL = "low"
+
+
+def high():
+    """Whether the asset is built at the high level of detail: rounder edges, more segments, smooth shading."""
+    return DETAIL == "high"
 
 
 def arguments(description, add_options=None):
     """Parses the arguments after Blender's `--`; `add_options` adds the script's own to the parser."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--output", required=True, help="the .glb file to write")
-    parser.add_argument("--picture", required=True, help="the .png picture to render")
+    parser.add_argument("--picture", help="the .png picture to render; none for a detailed export")
+    parser.add_argument("--detail", choices=("low", "high"), default="low", help="the level of detail")
     if add_options is not None:
         add_options(parser)
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    global DETAIL
+    DETAIL = args.detail
+    return args
 
 
 def empty_scene():
@@ -70,6 +83,9 @@ def box(name, size, centre, mat):
     obj.scale = size
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     obj.data.materials.append(mat)
+    if high():
+        # Edges rounded a little, as nothing made is sharp.
+        bevel(obj, min(0.008, 0.2 * min(size)))
     return obj
 
 
@@ -154,9 +170,17 @@ def render_picture(path):
 
 
 def finish(args):
-    """Exports the scene where `args.output` says, then renders its picture where `args.picture` says."""
+    """Exports the scene where `args.output` says, then renders its picture where `args.picture` says, if anywhere; at
+    the high level, its faces shaded smooth where they meet at less than 35 degrees."""
+    if high():
+        bpy.ops.object.select_all(action="SELECT")
+        meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
+        if meshes:
+            bpy.context.view_layer.objects.active = meshes[0]
+            bpy.ops.object.shade_smooth_by_angle(angle=0.61)
     export_glb(args.output)
-    render_picture(args.picture)
+    if args.picture:
+        render_picture(args.picture)
 
 
 def cylinder(name, radius, height, base, mat, vertices=24, axis="z"):
@@ -164,7 +188,7 @@ def cylinder(name, radius, height, base, mat, vertices=24, axis="z"):
     base; `y`, its base at its back (+y), reaching towards the front's -y. Its rotation applied."""
     if axis not in ("y", "z"):
         raise ValueError(f"a cylinder along {axis}: only y or z")
-    bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=radius, depth=height)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=vertices * (3 if high() else 1), radius=radius, depth=height)
     obj = bpy.context.active_object
     obj.name = name
     obj.data.name = name
@@ -180,19 +204,66 @@ def cylinder(name, radius, height, base, mat, vertices=24, axis="z"):
 
 def bevel(obj, width, segments=2):
     """Rounds `obj`'s edges by `width` metres: a bevel modifier, applied at export."""
-    modifier = obj.modifiers.new("bevel", "BEVEL")
+    modifier = obj.modifiers.get("bevel") or obj.modifiers.new("bevel", "BEVEL")
     modifier.width = width
-    modifier.segments = segments
+    modifier.segments = segments * (3 if high() else 1)
     modifier.limit_method = "ANGLE"
     return obj
 
 
-def main(build, label, description, **describe_as):
-    """Builds an asset: `build()` into an empty scene, described as `label` (`describe_as` passed on to `describe`),
-    exported and pictured where the command line says."""
-    args = arguments(description)
+def scene_bounds():
+    """The lower and upper corners of the scene's meshes, in the world."""
+    # Bounds read as the meshes are now, their vertices moved by hand included.
+    bpy.context.view_layer.update()
+    corners = [
+        obj.matrix_world @ Vector(corner)
+        for obj in bpy.context.scene.objects
+        if obj.type == "MESH"
+        for corner in obj.bound_box
+    ]
+    low = Vector((min(c.x for c in corners), min(c.y for c in corners), min(c.z for c in corners)))
+    high_ = Vector((max(c.x for c in corners), max(c.y for c in corners), max(c.z for c in corners)))
+    return low, high_
+
+
+def build_matched(build):
+    """Builds the asset with `build()` into an empty scene. At the high level, the low one first, to measure, then the
+    high one moved and scaled per axis onto the low one's bounds: the two of one size whatever the finer level adds
+    (journal/D-new-asset-library, R1), an object's box the same whichever draws it."""
+    global DETAIL
+    if not high():
+        empty_scene()
+        build()
+        return
+    DETAIL = "low"
     empty_scene()
     build()
+    target = scene_bounds()
+    DETAIL = "high"
+    empty_scene()
+    build()
+    found = scene_bounds()
+    scale = [
+        (target[1][k] - target[0][k]) / (found[1][k] - found[0][k]) if found[1][k] > found[0][k] else 1.0
+        for k in range(3)
+    ]
+    fit = (
+        Matrix.Translation(target[0])
+        @ Matrix.Diagonal((*scale, 1.0))
+        @ Matrix.Translation(-found[0])
+    )
+    for obj in bpy.context.scene.objects:
+        if obj.type == "MESH":
+            obj.matrix_world = fit @ obj.matrix_world
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+
+def main(build, label, description, **describe_as):
+    """Builds an asset: `build()` (see `build_matched`), described as `label` (`describe_as` passed on to `describe`),
+    exported and pictured where the command line says."""
+    args = arguments(description)
+    build_matched(build)
     describe(label, **describe_as)
     finish(args)
 

@@ -182,9 +182,14 @@ fn pieces(
 ) -> Option<Vec<super::glb::Piece>> {
     let bytes = match asset? {
         AssetRef::Bundle(path) => files.get(path)?,
-        AssetRef::Library(name) => files
-            .get(&format!("{LIBRARY_FOLDER}{name}.glb"))
-            .or_else(|| library.get(name).map(|asset| &asset.export))?,
+        AssetRef::Library(name) => library
+            .detailed_export(name)
+            .or_else(|| {
+                files
+                    .get(&format!("{LIBRARY_FOLDER}{name}.glb"))
+                    .map(Vec::as_slice)
+            })
+            .or_else(|| library.get(name).map(|asset| asset.export.as_slice()))?,
     };
     let pieces = super::glb::read(bytes)?;
     (!pieces.is_empty()).then_some(pieces)
@@ -212,7 +217,7 @@ fn from_kit(opening: &Opening, library: &Library) -> Option<Vec<super::glb::Piec
     };
     let asset = library.get(name)?;
     let sizes = asset.metadata.kit?;
-    let kit = super::glb::read(&asset.export)?;
+    let kit = super::glb::read(library.detailed_export(name).unwrap_or(&asset.export))?;
     let pieces = super::kit::assemble(&kit, sizes, opening);
     (!pieces.is_empty()).then_some(pieces)
 }
@@ -470,6 +475,77 @@ mod tests {
         let (low, high) = bounds(&parts[0].mesh);
         assert_near(low, DVec3::new(-0.5, -1.0, 2.0));
         assert_near(high, DVec3::new(0.5, 1.0, 5.0));
+    }
+
+    #[test]
+    fn a_detailed_asset_stands_in_for_its_low_one() {
+        // Natively, the detailed export of a name draws it, before the project's copy and the library's low one
+        // (journal/D-new-asset-library, R1), scaled onto the same box.
+        let blue = [0.0, 0.0, 1.0, 1.0];
+        let files = BTreeMap::from([(
+            "library/cube.glb".to_owned(),
+            cube_glb([1.0, 0.0, 0.0, 1.0]),
+        )]);
+        let mut library = cube_library([1.0; 4]);
+        library.set_detailed(Library::read([("shapes/cube.glb".to_owned(), cube_glb(blue))]).0);
+        let size = DVec3::new(2.0, 1.0, 3.0);
+        let parts = drawn_from(
+            vec![library_object("cube", DVec3::ZERO, 0.0, size)],
+            &files,
+            &library,
+        );
+        assert_eq!(
+            parts[0].colour,
+            Some(crate::model::Colour {
+                r: 0.0,
+                g: 0.0,
+                b: 1.0,
+                a: 1.0
+            })
+        );
+        let (low, high) = bounds(&parts[0].mesh);
+        assert_near(high - low, size);
+        // By a former name too.
+        let mut renamed = Library::read([(
+            "shapes/cube.glb".to_owned(),
+            crate::testing::described_glb(r#"{"home3d":{"aliases":"old-cube"}}"#),
+        )])
+        .0;
+        renamed.set_detailed(Library::read([("shapes/cube.glb".to_owned(), cube_glb(blue))]).0);
+        assert!(renamed.detailed_export("old-cube").is_some());
+    }
+
+    #[test]
+    fn a_detailed_kit_builds_doors() {
+        // A door with no mesh, from the detailed door kit when there is one (journal/D-new-asset-library, R1).
+        let kit = |colour: [f32; 4]| {
+            crate::testing::boxes_glb(
+                r#"{"home3d":{"kind":"kit","frame":0.06,"profile":0}}"#,
+                &[
+                    ("jamb_left", [-0.5, -0.05, 0.0], [-0.44, 0.05, 2.1], colour),
+                    ("jamb_right", [0.44, -0.05, 0.0], [0.5, 0.05, 2.1], colour),
+                    ("head", [-0.44, -0.05, 2.04], [0.44, 0.05, 2.1], colour),
+                    ("leaf", [-0.435, -0.02, 0.005], [0.435, 0.02, 2.035], colour),
+                ],
+            )
+        };
+        let mut library = Library::read([("openings/door-kit.glb".to_owned(), kit([1.0; 4]))]).0;
+        library.set_detailed(
+            Library::read([(
+                "openings/door-kit.glb".to_owned(),
+                kit([0.0, 0.0, 1.0, 1.0]),
+            )])
+            .0,
+        );
+        let (mut level, _) = door_level(None, Leaf::default());
+        level.openings[0].filling.asset = None;
+        let solids = solid::level(&level, Length::ZERO, None, &BTreeMap::new(), &[], &library);
+        let parts: Vec<_> = solids.of(Id::from_u128(2)).collect();
+        assert_ne!(parts.len(), 0);
+        assert!(parts.iter().all(|part| {
+            part.colour
+                .is_some_and(|colour| colour.b > 0.9 && colour.r < 0.1)
+        }));
     }
 
     #[test]

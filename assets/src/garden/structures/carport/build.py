@@ -47,8 +47,7 @@ def build(width, depth, height):
 
 def main():
     args = h3d_assets.arguments("A carport.", options)
-    h3d_assets.empty_scene()
-    build(args.width, args.depth, args.height)
+    h3d_assets.build_matched(lambda: build(args.width, args.depth, args.height))
     h3d_assets.describe("Carport", placement="site")
     h3d_assets.finish(args)
 

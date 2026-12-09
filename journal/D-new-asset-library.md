@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-asset-library |
-| **Date** | 2026-12-09 (initial, [R0](#r0)) |
+| **Date** | 2026-12-09 (last revision, [R1](#r1)) |
 | **Author** | Pascal Havé |
-| **Status** | adopted |
-| **Changes** | lot 5a |
+| **Status** | adopted, revised |
+| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, at 5m ([R1](#r1)) |
 | **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5k for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/etape-5-asset-library.md` (the step) |
 
 ## 1. Context
@@ -27,6 +27,9 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   show only LH3D's hanging; a door placed in home3d has no mesh at all (4h).
 * **Imported trees.** LH3D draws trees as upright pictures (`Sprite`), which the importer skips. The user wants
   trees of our own in their place, at their size (2026-12-09).
+* **Two levels of detail** ([R1](#r1)). The user found the low-poly assets right for the web and asked for more
+  elaborate ones in the native app (2026-12-09), built locally rather than committed, with refined shapes and
+  textures.
 * **The catalogue in the app.** The user browses it by category, with a picture of each asset, and places one where
   it belongs: on the floor, on a wall's face at a height (a socket, a switch), under the ceiling (a light), on the
   site (a tree, the car).
@@ -107,6 +110,13 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
 * its box from above, or a circle for a crown or a light: what exists, plus one shape;
 * its mesh's outline from above: closer to a drawing, but a silhouette to compute and clean for each asset.
 
+**Where the native app's detailed assets come from** ([R1](#r1)):
+
+* committed beside the low ones: nothing to build, but tens of megabytes in the repository, Git LFS on GitHub;
+* built by a CI job with Blender and downloaded from a release: no local Blender, a release to make for each change;
+* built locally by the same scripts at a higher level of detail, into a folder git ignores, which the native app
+  reads: the repository unchanged, Blender needed where they are built.
+
 **An asset's picture in the catalogue:**
 
 * rendered by the app's own renderer when the catalogue opens: no file, but the renderer at work for a list;
@@ -175,6 +185,14 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   rectangle (`rect`, centred where it lies) and as high as its slot's `materialTransforms` second number, the
   picture's height in metres. The sprite's `place` scale is not applied, none having been met (`docs/lh3d-format.md`);
   a size not given takes a common tree's, the report saying which.
+* **Two levels of detail** ([R1](#r1)). Each asset's script builds it at a level: `low`, as committed, embedded and
+  imported, the web's; or `high`, natively only: refined shapes (rounded edges, smooth shading, more segments, trees'
+  leaves in clusters) and, from 5n, textures baked by Blender from procedural materials named by their role (wood,
+  fabric, bark, stone, water, foliage). Both of one size, the high level fitted onto the low one's bounds: an object's box is the same whichever draws it. `cargo xtask assets
+  --detail` writes the detailed exports into `assets-hd/`, in the tree of categories, ignored by git and never
+  committed. The native app reads a detailed directory named in the settings; a detailed export stands in, natively,
+  for the asset of its name wherever it is drawn: before the project's copy, the embedded asset and the imported one,
+  the catalogue and the plan keeping the low one's metadata and picture.
 * **Pictures are rendered by Blender** at export, `<name>.png` beside the `.glb`, covered by the manifest (D-004).
 * **In plan**, an object stays its box from above and its name, or a circle for a `round` symbol; drawn symbols of
   fixtures belong to the drawings (step 6).
@@ -215,6 +233,11 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   footprint and height; one of ours put in its place keeps them, as the user asked for the carport and the pond. The
   asset's own box stays a tick away.
 * **A box or a circle rather than the mesh's outline in plan.** Enough to place and select; a drawn symbol is step 6's.
+* **Built locally rather than committed or downloaded** ([R1](#r1)), the user's answer: the repository stays small,
+  and the user has Blender where the native app runs.
+* **The detailed export before the project's copy, natively** ([R1](#r1)). A copy is the low export, carried so that
+  the project opens anywhere; the detailed one is the same asset drawn better, of the same size, and the project's
+  file never names a level.
 * **Pictures from Blender rather than the app's renderer.** Blender renders them once, with its lights; the
   catalogue then shows files, at no cost in the app.
 
@@ -241,3 +264,11 @@ a copy of those it uses, that copy first when a name is in several sources; door
 from implied kits, nodes' roles by their names' prefixes, LH3D's meshes mirrored for their hanging; library meshes
 standing by their bounds' bottom centre and scaled onto their object's box; LH3D's tree sprites imported as trees;
 pictures rendered by Blender.
+
+<a id="r1"></a>
+### R1 — 2026-12-09
+
+Lot 5m, at the user's request: detailed assets for the native app, built locally by the same scripts at a `high`
+level of detail (refined shapes, fitted onto the low level's bounds; textures to bake at 5n) into `assets-hd/`, never committed; read
+natively from a directory the settings name, a detailed export standing in for the asset of its name before the
+project's copy and the embedded asset, the low one's metadata and picture kept for the catalogue and the plan.

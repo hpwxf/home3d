@@ -88,8 +88,7 @@ def build(length, width, height, wheelbase):
 
 def main():
     args = h3d_assets.arguments("A compact electric car.", options)
-    h3d_assets.empty_scene()
-    build(args.length, args.width, args.height, args.wheelbase)
+    h3d_assets.build_matched(lambda: build(args.length, args.width, args.height, args.wheelbase))
     h3d_assets.describe("Compact electric car", placement="site")
     h3d_assets.finish(args)
 
