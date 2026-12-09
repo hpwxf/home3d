@@ -26,6 +26,31 @@ const EMBEDDED: &[(&str, &[u8])] = &[
         "openings/window-kit.png",
         include_bytes!("../../../assets/openings/window-kit.png"),
     ),
+    // A few fixtures always at hand (journal/D-new-asset-library).
+    (
+        "electrical/socket.glb",
+        include_bytes!("../../../assets/electrical/socket.glb"),
+    ),
+    (
+        "electrical/socket.png",
+        include_bytes!("../../../assets/electrical/socket.png"),
+    ),
+    (
+        "electrical/switch.glb",
+        include_bytes!("../../../assets/electrical/switch.glb"),
+    ),
+    (
+        "electrical/switch.png",
+        include_bytes!("../../../assets/electrical/switch.png"),
+    ),
+    (
+        "lights/ceiling-light.glb",
+        include_bytes!("../../../assets/lights/ceiling-light.glb"),
+    ),
+    (
+        "lights/ceiling-light.png",
+        include_bytes!("../../../assets/lights/ceiling-light.png"),
+    ),
     // What LH3D's trees become on import.
     (
         "garden/trees/broadleaf-tree.glb",
@@ -78,6 +103,10 @@ mod tests {
         }
         // What LH3D's trees become on import.
         assert!(embedded().get(h3d_lh3d::TREE_ASSET).is_some());
+        // The fixtures the ADR names.
+        for fixture in ["socket", "switch", "ceiling-light"] {
+            assert!(embedded().get(fixture).is_some(), "{fixture} embedded");
+        }
         // What new doors and windows are built from (journal/D-new-asset-library) is always there.
         for kit in ["door-kit", "window-kit"] {
             let asset = embedded()

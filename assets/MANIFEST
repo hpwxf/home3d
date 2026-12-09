@@ -1,11 +1,28 @@
 # Written by `cargo xtask assets` (journal/D-004); checked by its test. Do not edit.
 # <asset> <hash of its sources and of _lib> <Blender that exported it>
-broadleaf-tree fnv1a64:2d0184bdf1dceca6 blender-5.3.0
-conifer fnv1a64:654bad8bf00b49f1 blender-5.3.0
-door-kit fnv1a64:c84a52cc9d8f8b93 blender-5.3.0
-fruit-tree fnv1a64:c1a43fb20aa0d493 blender-5.3.0
-hedge fnv1a64:e910d21b7f64211f blender-5.3.0
-large-oak fnv1a64:5d3f2c4c0f99b6e9 blender-5.3.0
-shrub fnv1a64:acc5453eba7960d6 blender-5.3.0
-weeping-willow fnv1a64:73b35bd6771ab991 blender-5.3.0
-window-kit fnv1a64:b2f6d68576118fce blender-5.3.0
+base-cabinet fnv1a64:1c757c0ee0f102d1 blender-5.3.0
+bathtub fnv1a64:8c476af26aa82cde blender-5.3.0
+boiler fnv1a64:f04e6d1b4defbcfd blender-5.3.0
+broadleaf-tree fnv1a64:145bf1fb7a670884 blender-5.3.0
+ceiling-light fnv1a64:a535c4d9bae290dd blender-5.3.0
+conifer fnv1a64:42f2023a80c3076b blender-5.3.0
+door-kit fnv1a64:855f0d53a38ce8d5 blender-5.3.0
+fireplace fnv1a64:9b1111e3a5a4e4e3 blender-5.3.0
+fridge fnv1a64:11806e0c5b3e7bba blender-5.3.0
+fruit-tree fnv1a64:ac64e1403cd4c855 blender-5.3.0
+hedge fnv1a64:f64a5b8de6f212f5 blender-5.3.0
+hob-unit fnv1a64:4218d7083511e956 blender-5.3.0
+large-oak fnv1a64:621d48897c1289df blender-5.3.0
+oven-column fnv1a64:350e7e7377b6981a blender-5.3.0
+shower-tray fnv1a64:9f8dea6cd98d68a2 blender-5.3.0
+shrub fnv1a64:68050341a79f59e8 blender-5.3.0
+sink-unit fnv1a64:2767d9d142617790 blender-5.3.0
+socket fnv1a64:70947243ed4ba401 blender-5.3.0
+switch fnv1a64:dfbcb984a64aece4 blender-5.3.0
+wall-cabinet fnv1a64:84cc831705e1db8a blender-5.3.0
+wall-light fnv1a64:ced24e19264cd100 blender-5.3.0
+washbasin fnv1a64:ac41cce8a4693b42 blender-5.3.0
+washing-machine fnv1a64:9711bf78295b6c93 blender-5.3.0
+wc fnv1a64:b99c1fc83fdeee97 blender-5.3.0
+weeping-willow fnv1a64:a0137d4e4a6a97ab blender-5.3.0
+window-kit fnv1a64:c178649e374b1318 blender-5.3.0

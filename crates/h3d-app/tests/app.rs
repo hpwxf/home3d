@@ -6079,7 +6079,7 @@ fn asset(name: &str, extras: &str) -> PickedFile {
 /// A socket: on a wall's face, 0.3 m above the floor.
 fn socket() -> PickedFile {
     asset(
-        "socket",
+        "test-socket",
         r#"{"home3d":{"label":"Test socket","placement":"wall","height":0.3}}"#,
     )
 }
@@ -6091,15 +6091,15 @@ fn assets_zip() -> PickedFile {
     let options = zip::write::SimpleFileOptions::default();
     for (path, extras) in [
         (
-            "furniture/stool.glb",
+            "furniture/test-stool.glb",
             r#"{"home3d":{"label":"Test stool"}}"#,
         ),
         (
-            "lights/lamp.glb",
+            "lights/test-lamp.glb",
             r#"{"home3d":{"label":"Test lamp","placement":"ceiling","symbol":"round"}}"#,
         ),
         (
-            "electrical/socket.glb",
+            "electrical/test-socket.glb",
             r#"{"home3d":{"label":"Test socket","placement":"wall","height":0.3}}"#,
         ),
     ] {
@@ -6130,6 +6130,8 @@ fn editing_with_an_import(asset: PickedFile, capabilities: Capabilities) -> Harn
 fn choose_in_catalogue(harness: &mut Harness<'static, App>, label: &str) {
     harness.get_by_label("Object").click();
     harness.run();
+    // Searched first: a long catalogue scrolls, and a tap reaches only what is shown.
+    type_into(harness, "Search", label);
     harness.get_by_label(label).click();
     harness.run();
 }
@@ -6161,7 +6163,7 @@ fn a_tap_places_the_chosen_object_on_the_floor() {
     let stool = level.objects.last().unwrap();
     assert_eq!(
         stool.asset,
-        Some(h3d_core::model::AssetRef::Library("stool".to_owned()))
+        Some(h3d_core::model::AssetRef::Library("test-stool".to_owned()))
     );
     assert!(
         stool
@@ -6240,7 +6242,7 @@ fn a_socket_placed_on_a_wall_stands_on_its_face() {
             .state()
             .files()
             .unwrap()
-            .contains_key("library/socket.glb")
+            .contains_key("library/test-socket.glb")
     );
 }
 
@@ -6298,7 +6300,7 @@ fn a_project_using_an_imported_asset_opens_without_it() {
             .state()
             .files()
             .unwrap()
-            .contains_key("library/lamp.glb")
+            .contains_key("library/test-lamp.glb")
     );
     let outline = again
         .state_mut()
@@ -6353,7 +6355,7 @@ fn a_directory_of_assets_is_read_at_start() {
     disk.directories.lock().unwrap().insert(
         "/home/assets".to_owned(),
         vec![(
-            "lights/lamp.glb".to_owned(),
+            "lights/test-lamp.glb".to_owned(),
             box_glb(r#"{"home3d":{"label":"Test lamp","placement":"ceiling"}}"#),
         )],
     );

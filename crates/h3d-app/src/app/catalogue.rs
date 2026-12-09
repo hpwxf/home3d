@@ -207,9 +207,12 @@ impl App {
         }
         let mut open = self.catalogue.open;
         let mut picked = None;
+        // Most of the screen's height: a catalogue of dozens of assets, scrolled by a finger on the iPad.
+        let tall = (ctx.content_rect().height() * 0.75).max(200.0);
         egui::Window::new("Catalogue")
             .open(&mut open)
             .default_width(300.0)
+            .default_height(tall)
             .vscroll(true)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {

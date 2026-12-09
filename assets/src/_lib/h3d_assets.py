@@ -54,10 +54,10 @@ def material(name, colour, roughness=0.6, metallic=0.0, alpha=1.0):
     if alpha < 1.0:
         shader.inputs["Alpha"].default_value = alpha
         mat.surface_render_method = "BLENDED"
-    # What the picture's Workbench render shows.
+    # What the picture's Workbench render shows: a metal less so, Workbench drawing a full one nearly black.
     mat.diffuse_color = (*colour, alpha)
     mat.roughness = roughness
-    mat.metallic = metallic
+    mat.metallic = metallic * 0.3
     return mat
 
 
@@ -157,3 +157,41 @@ def finish(args):
     """Exports the scene where `args.output` says, then renders its picture where `args.picture` says."""
     export_glb(args.output)
     render_picture(args.picture)
+
+
+def cylinder(name, radius, height, base, mat, vertices=24, axis="z"):
+    """A cylinder of `radius` and `height` metres, its base's centre at `base`, along `axis`: `z`, standing on its
+    base; `y`, its base at its back (+y), reaching towards the front's -y. Its rotation applied."""
+    if axis not in ("y", "z"):
+        raise ValueError(f"a cylinder along {axis}: only y or z")
+    bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=radius, depth=height)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.data.name = name
+    if axis == "y":
+        obj.rotation_euler = (1.5707963267948966, 0.0, 0.0)
+        obj.location = (base[0], base[1] - height / 2, base[2])
+    else:
+        obj.location = (base[0], base[1], base[2] + height / 2)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    obj.data.materials.append(mat)
+    return obj
+
+
+def bevel(obj, width, segments=2):
+    """Rounds `obj`'s edges by `width` metres: a bevel modifier, applied at export."""
+    modifier = obj.modifiers.new("bevel", "BEVEL")
+    modifier.width = width
+    modifier.segments = segments
+    modifier.limit_method = "ANGLE"
+    return obj
+
+
+def main(build, label, description, **describe_as):
+    """Builds an asset: `build()` into an empty scene, described as `label` (`describe_as` passed on to `describe`),
+    exported and pictured where the command line says."""
+    args = arguments(description)
+    empty_scene()
+    build()
+    describe(label, **describe_as)
+    finish(args)
