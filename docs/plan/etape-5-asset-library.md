@@ -1,0 +1,78 @@
+# Step 5 — asset library
+
+The plan of step 5, alive while the step is open (journal/D-001). Lots done move to
+`docs/plan/avancement/etape-5.md`.
+
+## Goal
+
+home3d has objects of its own, modelled with Blender from sources kept in the repository (journal/D-004), and the
+user places them: a first catalogue of doors, windows, sanitary fixtures, kitchen units, sockets, switches, lights,
+basic furniture, trees and a car, browsed and placed in the app, on the desktop and on the iPad. Doors and windows
+show in 3D the leaves the user sets: their hinges and the side they open to, their count, swinging or sliding. The
+trees LH3D drew as upright pictures (`Sprite`, skipped by the importer) come in as trees of the catalogue, at their
+size. The reserve of 4k on LH3D's texture transforms treated.
+
+## What exists
+
+* The pipeline (D-004, lot 0e): `assets/src/<name>/build.py` run by Blender headless through `cargo xtask assets`,
+  the export tracked as `assets/<name>.glb`, `assets/MANIFEST` checked by a test without Blender. One asset so far,
+  `door` (a frame, a leaf, two lever handles, materials named `frame`, `leaf`, `handle`), parametric in width and
+  height at export time, used by nothing.
+* The model (D-005): an object (`Object`) has a name, a mesh (`AssetRef`), a position, a turn about `z` and the size
+  of its box; an opening's filling has a mesh baked into the opening's frame, the outline it was made for
+  (`fitted`, R10), its leaves (count, sliding, hinges, the face it opens to). `AssetRef::Library(name)` names one of
+  our assets, and is drawn by nothing: `solid::meshes` returns no piece for it, and its object's box stands in.
+* In 3D (D-008), a door's or window's mesh is LH3D's, stretched onto its outline; flipping a leaf in the app turns
+  its plan symbol, never its mesh (D-005, R3). A door or window placed by the user has no mesh: its symbol in plan,
+  its hole in 3D. In plan, an object is its box from above and its name.
+* Editing (D-009, D-010): objects moved, turned, raised, duplicated, deleted; no object added, none replaced. The
+  edit mode's Add group draws walls, openings, rooms, slab openings and floors.
+* The importer skips `Sprite`, `PathBasedBlock`, `PlanarTerrain` and `WallPanel` outside roofs. A tree sprite gives
+  its place, a plan symbol (a circle, its `rect` the crown's width) and, in its slot's `materialTransforms`, the
+  picture's width and height. The fixture `house.xml` has one sprite, with a place only.
+* Bundles: schema 5, read from schema 3 on (D-003, R2).
+
+## Lots
+
+| Lot | Content | Done when |
+|---|---|---|
+| **5a** | a new ADR, **the asset library**: the catalogue (a file listing each asset: its name, kept forever once released since bundles name it; its category; its label; how it is placed: on the floor, on a wall's face at a height, under the ceiling, in an opening, on the site); how the app holds it (the user's answer: a few basic assets in the binary and the wasm, within a size budget; the others imported on demand from the disk, natively a directory of assets whose tree may be its index; how an imported asset is kept in the browser and in a project that uses it); an object's mesh scaled to its box (a tree sized from its sprite); doors and windows built by the core from parts exported by Blender (frame, leaf, sash, glass, handle, rail), for any outline, one to three leaves, swinging or sliding, hinged at either end, opening to either face; LH3D's door and window meshes kept, mirrored in their opening's frame when the user flips a leaf, replaced by ours when the count of leaves or sliding changes; a picture of each asset rendered by Blender for the catalogue; an object's plan symbol (its box, or an outline drawn from its mesh from above); materials by role, overridable. D-004 and D-005 revised where they change | entry adopted, first file of its change; D-004 and D-005 revised; index current |
+| **5b** | **the library drawn**: the catalogue read by the core; `AssetRef::Library` resolved in 3D, the mesh scaled to its object's box, and in plan; `cargo xtask assets` rendering each asset's picture, the manifest covering it; the wasm's size measured | core tests: `a_library_object_is_drawn_at_its_box_s_size`, `an_unknown_library_name_draws_the_box` (a bundle from a later catalogue); `xtask` test `every_catalogue_entry_has_its_export_and_its_picture`; the wasm's size recorded |
+| **5c** | **hanging of LH3D's doors and windows**: first the count, in the import's report, of the openings whose hanging the import could not read (windows, and doors without a symbol); the hanging the mesh shows kept with it; a flip of hinges mirrors the mesh along the opening's width, a flip of side across the wall, normals and windings following | core tests: `flipping_hinges_mirrors_a_door_s_mesh`, `flipping_the_side_mirrors_it_across_the_wall`, `a_mirrored_mesh_faces_outwards` (normals against windings); `h3d-lh3d`: `the_report_counts_hangings_not_read`; the user's project in `projects/expectations.toml`; a flipped door by eye against LH3D, recorded |
+| **5d** | **our own doors and windows**: the parts in `assets/src/` (doors: frame, leaf, handle; windows: frame, sash, glass, handle; a sliding rail); the core building a door or window from them for its outline, leaves, sliding, hinges and side; a door or window placed by the user built so (closing 4h's "no mesh until step 5"); an imported one switched to ours when its count of leaves or sliding changes | core tests: `a_door_is_built_for_its_outline` (its bounds the outline's), `two_leaves_split_the_width`, `a_sliding_window_s_sashes_overlap_on_their_rails`, `flipping_hinges_moves_the_handle`; `h3d-app/tests/app.rs`: `a_placed_door_has_its_mesh`, `changing_the_leaves_of_an_imported_window_builds_ours`; by eye on the iPad |
+| **5e** | **trees**: a deciduous broadleaf, a large oak, a weeping willow, a conifer, a fruit tree, a shrub, a hedge (stretched along its length), each under a triangle budget; LH3D's tree sprites imported as broadleaf trees, crown width and height from the sprite | `xtask` test on the catalogue (every tree there); `h3d-lh3d` test on the fixture (a sprite given its symbol and transform): `a_sprite_becomes_a_tree_of_its_size`; the user's two trees in `projects/expectations.toml`; frame time on the iPad with the trees, recorded |
+| **5f** | **adding from the catalogue**: Add > Object in the edit mode opening the catalogue (categories, pictures, a search), a tap in the plan placing the asset chosen as the catalogue says (on the floor; on the wall's face tapped, at its height; under the ceiling; on the site), as one edit; Replace with… on a selected object, keeping its place and turn (an imported car replaced by ours) | `h3d-app/tests/app.rs`: `the_catalogue_lists_its_categories_and_searches`, `a_tap_places_the_chosen_object_on_the_floor`, `a_socket_placed_on_a_wall_stands_on_its_face`, `replace_with_keeps_the_place_and_the_turn`; core: `adding_an_object_is_undone` |
+| **5g** | **the catalogue, inside**: sanitary (WC, washbasin, shower tray, bathtub), kitchen (sink unit, hob, oven, fridge, base and wall cabinets), electrical (socket, switch), lights (ceiling and wall) | the catalogue's `xtask` test; each asset placed on the sample (a core test drawing them all: `every_catalogue_asset_draws`); pictures by eye |
+| **5h** | **the catalogue, furniture and car**: bed, table, chair, sofa, wardrobe, desk; a compact electric car, generic (no maker's marks), at about 4.2 × 1.8 × 1.5 m, its dimensions parameters of its script | as 5g; the car by eye |
+| **5i** | **LH3D's texture transforms on meshes** (4k's review): what a slot's `materialTransforms` means on a mesh's parts (a scale of 0.01), and the pivot of a slot's turn and shift (the element's, rather than the project's origin) | `h3d-lh3d` tests on the fixture, named at the lot once the reading is settled; the user's solar panels and textured objects by eye against LH3D, recorded |
+| **5j** | **on the iPad**: the catalogue browsed and an object placed by touch, a door's leaves flipped and seen in 3D, the trees; frame times with the catalogue placed; the wasm's size | recorded in the progress file |
+
+Each lot starts from the tests named in its row, run once failing, and is reviewed by a fresh context before it
+closes (`docs/plan/review.md`). The web build is rebuilt and served after each lot that changes the app, for the
+user to check on the iPad.
+
+## Risks
+
+* **The wasm's size**: every export in the binary grows what the iPad downloads. Mitigation: a few basic assets
+  embedded within a budget set at 5a, the others imported on demand from the disk (the user's answer); measured at
+  5b and 5j; low-poly assets.
+* **Frame time with vegetation**: trees and hedges are many triangles, and a garden may hold many. Mitigation: a
+  triangle budget per tree, crowns as clusters of a few low-poly shapes; measured on the iPad at 5e.
+* **Mirrored meshes**: a mirror turns triangles inside out. Mitigation: windings reversed with it, tested against
+  the normals (5c).
+* **Names in saved bundles**: a project names library assets; a renamed or removed asset must not break it.
+  Mitigation: names kept forever once released, an unknown name drawn as its box (5b).
+* **Assets modelled by script only**: organic shapes (trees, the car) are hard to describe in code. Mitigation:
+  stylised, low-poly shapes; a `.blend` modelled by hand stays possible (D-004).
+* **Likenesses of real products**: the repository is meant to be public. Mitigation: generic models, no maker's
+  names or marks in assets.
+
+## The user's answers (2026-12-09)
+
+| Question | Answer |
+|---|---|
+| Trees, the user's request: LH3D's are pictures, skipped by the import and ugly anyway | trees of our own, modelled with Blender; LH3D's tree sprites imported as such (5e) |
+| Which trees? | a deciduous broadleaf, a conifer, a fruit tree, shrubs and a hedge, a large oak, a weeping willow |
+| A car, the user's request | a compact electric car of the size the user named, generic (5h) |
+| Which families beyond doors, windows, sockets, switches, sanitary, trees and the car? | kitchen, basic furniture, lights |
+| The wasm's size, with the catalogue in it | some basic items embedded, the others imported on demand from the disk; natively, a directory of assets indexed, a file tree perhaps being enough |

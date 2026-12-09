@@ -52,3 +52,8 @@ Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Every lot done, the iP
 
 Plan: [etape-9-modelling-from-scratch.md](docs/plan/etape-9-modelling-from-scratch.md). Opened 2026-12-09, worked
 before steps 6 to 8. Pending: every lot; 9a to 9d may start at once from `master`, the rest once step 5 has landed.
+
+### Step 5 — asset library
+
+Plan: [etape-5-asset-library.md](docs/plan/etape-5-asset-library.md), on the branch `step-5`. Pending: every lot,
+5a (the asset library's ADR) first.
