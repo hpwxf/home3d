@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R16](#r16)) |
+| **Date** | 2026-12-09 (last revision, [R-new-squaring](#r-new-squaring)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R-new-squaring](#r-new-squaring)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -42,6 +42,9 @@ What editing must handle:
 * the user's project reproduced by hand in the app (2026-12-09, [R16](#r16)): the snap took a storey below's outer
   corner or its axis without saying which, leaving walls 5 to 10 cm askew; a window tapped beside a door was refused,
   its default width wider than the stretch left between them.
+* walls drawn by hand over a storey below, a few centimetres askew, one end snapped to a corner below and the other
+  to an axis: Align with the storey below left them askew, out of its reach at one end (step 9's reproduction,
+  [R-new-squaring](#r-new-squaring)).
 
 ## 2. Options considered
 
@@ -162,6 +165,38 @@ What editing must handle:
 * the storey below's walls drawn faintly in the edit mode, and snapped to, each wall corrected by hand;
 * a command aligning the walls nearly over those below at once;
 * **both**: the command for what lies within a few centimetres, the snapping for the rest.
+
+**Walls nearly square, aligned with the storey below** ([R-new-squaring](#r-new-squaring)):
+
+* left as drawn, the user correcting each by hand;
+* squared to their neighbours at their joints: local, but a room's walls squared to each other may stay askew to
+  the house;
+* each wall onto the first direction of a frame within 2° of it: a storey turned 1.5–2° off the storey below splits,
+  some walls onto the frame below, others onto their own, less square than drawn;
+* **the storey's walls clustered by direction, each cluster squared whole**: onto a direction of the storey below
+  when its mean lies within 2° of one, else onto its own mean when two of its walls meet at a joint, else left as
+  drawn; a wall over a wall below parallel to it.
+
+**How the squaring settles:**
+
+* in rounds, squared then lined up until a round moves nothing: a run's line through its middles creeps as ends
+  slide along walls at an angle, and on rooms 10 cm off square some storeys walk on at each press or go round a
+  cycle of presses;
+* **one pass decided from the storey as it is**: each wall's direction, each run's line, the joints seated once,
+  then lined up once; a second press finds every wall on its direction and every run on its line. Checked so, and
+  when the check fails, the storey only lined up, said.
+
+**What breaks a tie** (two lines in line at a joint, a run's line, a joint's point):
+
+* the walls' order in the level: the result hangs on it;
+* their lengths, the longer first: the alignment changes them, and the next press decides otherwise;
+* **their identifiers**: fixed, whatever the order.
+
+**About what a wall squared turns:**
+
+* about its end at a joint with a wall lined up: that corner stays, but the far end moves the whole skew, and a
+  wall between two such joints has no single end to keep;
+* **about its middle**: each end moves half the skew; its joints seated as a wall lined up seats them.
 
 **What a wall lines up on, over a wall of another thickness** (the user's choice):
 
@@ -341,8 +376,49 @@ What editing must handle:
     overlap another's footprint gives its line up too: of the two, the one moved farther, or when it has no line (a
     wall carried), the walls with one at its joints, which carried it (a lining against a façade's inner face, its
     axis over the axis below);
-  * of two walls in line meeting at a joint, over two walls below, the first keeps its line; the other keeps its far
-    end, its end at the joint seated on the first's line: both cannot be lined up;
+  * of two walls in line meeting at a joint, over two walls below, the first keeps its line (by identifier,
+    [R-new-squaring](#r-new-squaring)); the other keeps its far end, its end at the joint seated on the first's line:
+    both cannot be lined up;
+  * with the storey's command, a wall that lines up on none below is squared ([R-new-squaring](#r-new-squaring)),
+    turned about its middle onto its frame. The storey's walls joined to each other (a room, a house; not rooms
+    apart) are clustered by direction, a direction and its right angles alike, two walls within 2° of each other in
+    one cluster and those within 2° of either. A cluster's direction is the storey below's bearing within 2° of its
+    mean direction (weighted by the walls' lengths), else, when two of its walls meet at a joint (a room's corner),
+    the direction the most of its length lies exactly along (then within 2°, then the first wall by identifier: a
+    body drawn on the axes stays, its extension a little off turns to it), else none: a bay's sides, a wall alone at
+    its angle stay as drawn, held on their own axes. The bearings
+    below: the direction the most length of the walls below lies within 2° of (of equal lengths, the one the most
+    length lies exactly along, then the first wall by identifier) takes those walls, and so on with the rest; the
+    heaviest that fits a cluster, not the nearest. The pieces of a curve (a wall turning the same way by half a degree
+    or more at both its joints with the walls in line before and after it, and the walls in line with such a wall,
+    when their run strays from its chord by more than 5 cm, the reach) are left out, with no line, and the curve moved
+    whole by the move of the one place it hangs from: its pieces keep their angles; a run straying less is a façade
+    drawn unevenly, and squares. A wall turns onto its cluster's direction when within 4° of it, or onto the direction of the wall below it stands over (parallel within 2°,
+    overlapping it by half the shorter, its axis within 30 cm of its middle) when that lies within 2° of the
+    cluster's: a storey below a little off square keeps its walls' own. With no cluster direction, a wall over a
+    wall below turns parallel to it. A wall that, turned so, would come within reach of the wall below lines up on
+    it instead; a wall in line, end to end, with a wall lined up below takes that wall's direction when within 2° of
+    its own (of several, the first by identifier): a façade going on past a wall below a little off square;
+  * walls meeting end to end at a joint, each lined up below or squared onto one direction, the same, share one line:
+    the line of the first lined up among them; else the line they lie on already; else the line of the longest among
+    them square already (it keeps its place); else through their middles weighted by their lengths. A façade drawn
+    in pieces comes out straight. A wall squared alone, or held on its
+    axis, one end held by two other lines crossing there, turns or slides about that end rather than its middle;
+  * the joints are seated once as above, a wall's neighbours sliding along their own axes; a line is given up as a
+    line below is (an end moved too far, an overlap), and at a joint where two lines are in line, a wall held as
+    drawn gives its up first (unless another line crosses theirs there, about which it slides), then one squared,
+    then one lined up, every pair decided on the lines as they stand; a wall moved by however little at a joint carries
+    the others ending there, so that the joint stays one point. The pass runs again once, lining up a wall the
+    seating brought within reach and squaring nothing new;
+  * every choice hangs on the storey as it is and, for a tie (two lines in line at a joint, a run's line, a joint's
+    point), on the walls' identifiers, never on their order in the level nor their lengths: the result does not
+    hang on the walls' order, and a second press finds every wall on its direction and every run on its line, and
+    moves nothing. The pass is checked so: when a third would still move something, the storey is lined up only and
+    squared once more from there, as the next press would, kept when that settles; else kept lined up only when
+    lining up again moves nothing (`align::squared_with_below` says so, its `squared` false; `with_below` keeps its
+    count); else left as it was. Whichever it keeps, the next press finds it again and moves nothing;
+  * only the storey's command squares, not one wall alone; the lowest storey, where the command is refused, is never
+    squared;
   * a wall whose ends would move less than a tenth of a millimetre stays as it was, so that aligning twice moves
     nothing;
   * openings keep their place in plan along their wall, as the cleanup keeps them; those of the walls moved slid back
@@ -456,6 +532,55 @@ What editing must handle:
   while the wall stays selected.
 * **5 cm and 2°** rather than more: more than the offsets an import leaves, far less than a room's width, so that a
   wall lines up on the wall it stands on and never on its neighbour.
+* **Squared to the storey's frame rather than to its neighbours** ([R-new-squaring](#r-new-squaring)). The storey
+  below sets the frame the house is built on, so that a storey drawn over it comes out square to it, not only
+  square within itself. A wall over a wall below follows that wall rather than the frame: an imported storey's walls
+  may lie a degree off square to each other, and a wall squared to the frame would come out a degree off the wall it
+  stands on.
+* **A cluster squared whole rather than each wall onto the first frame within 2°.** Wall by wall, a storey turned
+  1.5–2° off the one below split: walls within 2° of the frame below went onto it, the others onto their own, and
+  rooms came out less square than drawn (half of such grids, walls up to 3.7° apart). Its mean decides for all.
+* **A cluster with corners or a bearing below rather than any wall sharing a direction.** Pieces of a curve 90°
+  apart, a bay's two sides, share a direction without being meant square; a room's walls meet at its corners.
+* **Clusters within walls joined to each other, chained by 2°, rather than across the storey or seeded.** Across
+  the storey, seven boxes apart at 1.5° steps chained into one frame and turned by up to 4.5° (the fourth review of
+  9c); seeded, walls within 2° of a seed only, a room 15 cm off left its walls 2–4° off out of its frame, and most
+  such storeys did not settle. A room's walls are joined; rooms apart are not.
+* **The bearing carrying the most length below rather than the longest wall's.** A 14 m garden wall 1.8° off the
+  house below took the frame from the house's walls, 36 m along it, and a room upstairs came out less square than
+  drawn.
+* **A curve told by its bending and its sag rather than squared or left to chance.** Pieces turning 2° or less from
+  each other fall within one cluster; squared, the curve came out kinked, or stopped a grid it hung from from
+  squaring. A curve turns one way and strays from its chord; a façade a few centimetres off turns one way then the
+  other, or, by chance one way, strays less than the reach (taken for a curve, 4–20% of such façades stayed kinked,
+  the fifth review of 9c).
+* **A façade going on past a wall below takes that wall's direction rather than the frame.** The frame gave the
+  piece over nothing another direction, and its line gave way at the joint: a kink a fifth review found where the
+  storey below, never squared, lies a degree off.
+* **With no bearing below, the direction carrying the most length exactly rather than the mean.** The mean turned a
+  body drawn on the axes by half a degree towards its extension; the body is what was drawn with care.
+* **The storey below's bearings in their order rather than the nearest.** The nearest would let a short wall below
+  pull a storey off the frame the house is built on.
+* **About its middle rather than about a corner.** Its ends move half the skew, its joints seated where its line
+  crosses its neighbours' lines as for a wall lined up; a wall between two corners has no end to prefer. A wall
+  alone with one end held by a corner of two other lines turns about that end, else that corner would turn it again
+  at the next press.
+* **A wall left as drawn held on its axis rather than free.** Free, a corner seated elsewhere turned it a little,
+  and the next press found it within a frame's reach and squared it.
+* **One pass decided from the storey as it is rather than rounds until nothing moves** (the third review of 9c).
+  Rounds never settled exactly: a run's line through its middles crept as its ends slid along walls at an angle; on
+  rooms 10 cm off square a façade walked on by 17 mm at each press, or the presses went round a cycle. Decided once,
+  each wall on its direction and each run on its line, a second press decides the same and moves nothing; over a
+  thousand grids of twenty rooms with corners up to 20 cm off, over nothing or a grid below, none moved on a second
+  press. The check costs a third pass; a storey far off square (corners 17 cm off, one or two in a hundred; 20 cm,
+  one in seven) is lined up only or left as it was, said, rather than walk; lined up only, it is squared once more
+  from there, as the next press would, so that the next press finds it settled.
+* **Identifiers rather than lengths or the walls' order to break a tie.** The order made two orders of the same walls
+  end apart by up to 37 cm; lengths changed by a press made the next decide otherwise.
+* **2° to square, as to line up, rather than the joins' 2.9°.** A skew a hand leaves between two taps, a few
+  centimetres over a few metres, is under it; a wall meant at an angle is far over it; one tolerance for walls
+  taken as parallel to those below and to the frame. A wall turns by twice that at most within its cluster, the
+  cluster's walls spread round its mean.
 * **The cleanup on demand rather than at each import.** The user's choice: the import stays what LH3D holds, and the
   cleanup is seen, reported and undone at will, in one undo for the whole project.
 
@@ -475,6 +600,14 @@ What editing must handle:
   first.
 * Walls aligned that were meant apart, or walls off by more than 5 cm the user wants aligned: the tolerance as a
   setting, or the walls to align listed and confirmed one by one.
+* Walls meant a degree or two off square, in an old house, squared by the command: the squaring as an option of its
+  own, or its walls listed and confirmed.
+* A ground floor drawn by hand, a storey with none below, which the command never squares: squaring as a command of
+  its own, on any storey.
+* Storeys far off square falling back to lining up only, seen in use: the squaring's check relaxed, or the walls
+  that would not settle listed.
+* Storeys of hundreds of walls aligned on the iPad, slow to answer (the decision compares walls pairwise: 480 walls
+  in about 0.3 s natively): the clusters and the overlaps tested through a spatial index.
 
 ## Revisions
 
@@ -620,3 +753,18 @@ axis or a face, an opening's side), for the front end to show; a direction force
 direction, or along an angle) comes before every target, the targets then giving only the length along it, the
 level's own before the storey below's; an opening is fitted to the stretch free of walls and openings it is tapped in, shrunk where narrower, else moved to the
 nearest stretch wide enough. The front end takes them up at 9n and 9o.
+
+<a id="r-new-squaring"></a>
+### R-new-squaring — 2026-12-09
+
+Lot 9c, from step 9's reproduction, where walls drawn by hand over the storey below stayed a few centimetres askew:
+`Edit::AlignWithBelow` (`h3d_core::align::with_below`, and `squared_with_below`, which says whether it squared) also
+squares the walls that line up on none below. The walls joined to each other are clustered by direction; a cluster
+goes onto the bearing below within 2° of its mean (the one carrying the most length below first), else onto its mean
+when two of its walls meet at a corner, else stays as drawn; a curve drawn in pieces stays, moved whole; a wall over
+a wall below keeps parallel to it. Walls in line end to end share one line; the joints are seated once, the storey
+lined up once more; ties go by identifier. A second press moves nothing, checked: when it would, the storey is lined
+up only (and squared once more from there) or left as it was, and `squared` says so. One wall alone
+(`wall_with_below`) is not squared, nor the lowest storey. Four fresh reviews shaped it: rounds, a bearing per wall,
+clusters across the storey or seeded, the longest wall's bearing below and ties by order or length were tried and
+dropped (field 4).

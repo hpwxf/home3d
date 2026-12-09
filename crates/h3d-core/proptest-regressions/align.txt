@@ -5,3 +5,5 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 4334c7121d4de2af17bde7f657a2b1cc25efc062b304417225999fc53daf6905 # shrinks to west = 0.0, south = 0.0, east = 0.0, north = -0.01813867598667132
+cc 1208898d0d039dd0fbc5a6fe5e6a163b003e39e5f8698bc41c112e08c8908a9b # shrinks to skew = 0.3, over = 0.048926645647130375, off = -0.003880717895103308, beyond = 0.0
+cc 9d9a1304e3ae8cba7115a2db89f09697cef40552eecadb61a0c377273d6e1f1d # shrinks to salt = 529410, amplitude = 0.02, over_grid = true, diagonal = 2.039735504023822

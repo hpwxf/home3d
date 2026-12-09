@@ -579,3 +579,89 @@ fn drawing_a_wall_a_drag_aims_it_rather_than_pans() {
     let walls = ground_walls(&harness);
     assert!((walls.last().unwrap().end - glam::DVec2::new(3.0, 2.0)).length() < 0.01);
 }
+/// Five rooms by four, 4 m square, each node moved by `off` of its index, the rows' walls then the columns', from the
+/// identifier `first`: as `h3d_core::align`'s tests draw them.
+fn rooms(off: impl Fn(usize) -> glam::DVec2, first: u128) -> Vec<h3d_core::model::Wall> {
+    let node = |i: usize, j: usize| {
+        #[expect(clippy::cast_precision_loss, reason = "a handful of rooms")]
+        let at = glam::DVec2::new(4.0 * i as f64, 4.0 * j as f64);
+        at + off(i * 5 + j)
+    };
+    let mut ends = Vec::new();
+    for j in 0..=4 {
+        for i in 0..5 {
+            ends.push((node(i, j), node(i + 1, j)));
+        }
+    }
+    for i in 0..=5 {
+        for j in 0..4 {
+            ends.push((node(i, j), node(i, j + 1)));
+        }
+    }
+    ends.into_iter()
+        .zip(first..)
+        .map(|((start, end), id)| h3d_core::model::Wall {
+            id: h3d_core::id::Id::from_u128(id),
+            start,
+            end,
+            thickness: h3d_core::units::Length::metres(0.2),
+            height_start: h3d_core::units::Length::metres(2.5),
+            height_end: h3d_core::units::Length::metres(2.5),
+            materials: h3d_core::model::WallMaterials::default(),
+        })
+        .collect()
+}
+
+/// A number in [-0.5, 0.5) drawn from `k` and `salt`, as `h3d_core::align`'s tests draw it.
+fn noise(k: usize, salt: u64) -> f64 {
+    let mut x = (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ salt;
+    x ^= x >> 31;
+    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^= x >> 29;
+    #[expect(clippy::cast_precision_loss, reason = "under ten thousand")]
+    let unit = (x % 10_000) as f64 / 10_000.0;
+    unit - 0.5
+}
+
+#[test]
+fn walls_too_far_off_to_square_are_said_so() {
+    // Over rooms square, the same rooms with corners up to 25 cm off: some cannot be squared to settle. With salt 39
+    // the storey is left as it was; with salt 1 its walls only line up.
+    for (salt, notice) in [
+        (39, "Some walls could not be squared: nothing moved"),
+        (
+            1,
+            "Aligned with the storey below: 7 walls moved; some walls could not be squared",
+        ),
+    ] {
+        let mut bundle = h3d_core::sample::bundle();
+        bundle.project.storeys[0].level = h3d_core::model::Level {
+            walls: rooms(|_| glam::DVec2::ZERO, 1),
+            ..h3d_core::model::Level::default()
+        };
+        bundle.project.storeys[1].level = h3d_core::model::Level {
+            walls: rooms(
+                |k| glam::DVec2::new(noise(k, salt), noise(k, salt + 500)) * 0.5,
+                100,
+            ),
+            ..h3d_core::model::Level::default()
+        };
+        let drawn = bundle.project.clone();
+        let file = PickedFile {
+            name: "far.h3d".to_owned(),
+            bytes: bundle.write().unwrap(),
+        };
+        let mut harness = harness_on(desktop(), Some(file), Disk::default());
+        open_menu(&mut harness, "File");
+        harness.get_by_label("Open…").click();
+        harness.run();
+        show_level(&mut harness, "First floor");
+        open_menu(&mut harness, "Edit");
+        harness.get_by_label("Align with the storey below").click();
+        harness.run();
+        harness.get_by_label(notice);
+        if salt == 39 {
+            assert_eq!(harness.state().project().unwrap(), &drawn);
+        }
+    }
+}

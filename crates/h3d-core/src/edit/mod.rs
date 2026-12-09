@@ -221,8 +221,8 @@ pub enum Edit {
         levels: Vec<LevelRef>,
     },
     /// Lines the walls of the storey `storey` up on those of the storey below it (journal/D-009, [`crate::align`]):
-    /// each wall within reach of one below put on it, the joints it holds seated again; refused on the lowest
-    /// storey.
+    /// each wall within reach of one below put on it, the others nearly square squared, the joints they hold seated
+    /// again; refused on the lowest storey.
     AlignWithBelow {
         /// The storey whose walls line up, on the one under it.
         storey: Id,

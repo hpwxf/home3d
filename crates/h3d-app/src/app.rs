@@ -760,7 +760,7 @@ impl App {
     /// Lines the storey shown's walls, or its wall `wall` alone, up on the storey below, as one edit: how many walls
     /// moved said first, from a copy; nothing recorded when they are lined up already; or why not.
     fn align(&mut self, wall: Option<Id>, ctx: &egui::Context) {
-        use h3d_core::align::{WallAligned, wall_with_below, with_below};
+        use h3d_core::align::{WallAligned, squared_with_below, wall_with_below};
         use h3d_core::edit::Edit;
         let Some(below) = self.storey_under().map(|storey| storey.level.clone()) else {
             return;
@@ -772,12 +772,17 @@ impl App {
             return;
         };
         let (id, mut copy) = (storey.id, storey.level.clone());
-        let (moved, edit, already) = match wall {
-            None => (
-                Some(with_below(&mut copy, &below)),
-                Edit::AlignWithBelow { storey: id },
-                "The walls are aligned with the storey below already",
-            ),
+        // Whether some walls could not be squared: lined up only, or left as they were (D-009).
+        let (moved, edit, already, unsquared) = match wall {
+            None => {
+                let aligned = squared_with_below(&mut copy, &below);
+                (
+                    Some(aligned.moved),
+                    Edit::AlignWithBelow { storey: id },
+                    "The walls are aligned with the storey below already",
+                    !aligned.squared,
+                )
+            }
             Some(wall) => (
                 match wall_with_below(&mut copy, &below, wall) {
                     WallAligned::Moved(moved) => Some(moved),
@@ -785,10 +790,15 @@ impl App {
                 },
                 Edit::AlignWallWithBelow { storey: id, wall },
                 "The wall is aligned with the storey below already",
+                false,
             ),
         };
         if moved == Some(0) {
-            self.saving.notice = Some(already.to_owned());
+            self.saving.notice = Some(if unsquared {
+                "Some walls could not be squared: nothing moved".to_owned()
+            } else {
+                already.to_owned()
+            });
             return;
         }
         // Refused, the edit says why.
@@ -797,8 +807,13 @@ impl App {
                 self.changed(ctx, &levels);
                 if let Some(moved) = moved {
                     let walls = if moved == 1 { "wall" } else { "walls" };
+                    let unsquared = if unsquared {
+                        "; some walls could not be squared"
+                    } else {
+                        ""
+                    };
                     self.saving.notice = Some(format!(
-                        "Aligned with the storey below: {moved} {walls} moved"
+                        "Aligned with the storey below: {moved} {walls} moved{unsquared}"
                     ));
                 }
             }
