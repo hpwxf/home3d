@@ -139,7 +139,10 @@ pub fn roof_sides(roof: &Roof) -> Option<Vec<SideSurfaces>> {
 }
 
 /// The side, its index among `roof`'s sides, whose generated top face holds `point` in plan: the slope a tap in the
-/// plan lies on, either one's on the line between two; `None` off the roof, or when the roof is not generated.
+/// plan lies on (sides in line, the first's); `None` on a line where the top faces of two different sides meet, off
+/// the roof, over a window's hole (lot 9l), or when the roof is not generated. The one lookup of a roof's side at a
+/// point, for the materials' picker (lot 9k) and the Roof tool (lot 9l); the latter also leaves a roof keeping LH3D's
+/// faces out.
 #[must_use]
 pub fn roof_side_at(roof: &Roof, point: DVec2) -> Option<usize> {
     let generated = generated(roof).ok()?;
@@ -458,30 +461,45 @@ impl Generated {
     }
 }
 
-/// Why a roof's outline and sides give no roof: the roof then draws nothing in 3D unless it keeps LH3D's faces, and a
-/// tool editing it says why (9l).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Refused {
+/// Why a roof's outline and sides give no roof: the roof then draws nothing in 3D unless it keeps LH3D's faces, and the
+/// edit that would leave it so is refused, naming this (journal/D-009, R-new-roofs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Refused {
     /// Its outline is not a simple polygon, its base not a number, or it has not one side per edge.
+    #[error("its outline crosses itself or has a side too few or too many")]
     Outline,
     /// A side of LH3D's other kinds, a pitch below 0 or past [`STEEPEST`], an overhang below 0, a thickness not above 0,
     /// or a value not a number.
+    #[error(
+        "a side is of a kind not built, pitched past 75°, overhanging less than nothing or without a thickness"
+    )]
     Side,
     /// No side is sloped: nothing makes the roof rise.
+    #[error("no side slopes: a flat roof is every side sloped at 0°")]
     NoSlope,
     /// The outline is neither convex nor made of right angles.
+    #[error("its outline is neither convex nor made of right angles")]
     Shape,
     /// Over right angles, the sloped sides differ in pitch, overhang or thickness.
+    #[error("over right angles, its sloped sides must share one pitch, overhang and thickness")]
     UnevenSlopes,
-    /// The overhangs turn an edge round (a short edge, or a notch narrower than twice them), or two edges in line
-    /// reach out differently.
+    /// The overhangs turn an edge round (a short edge, or a notch narrower than twice them), two edges in line
+    /// reach out differently, or a corner is too sharp for its eaves to stay near it.
+    #[error("its overhangs turn an edge round, or reach out past a corner too sharp")]
     Overhangs,
     /// Over right angles, the outline gives more than [`MOST_LINES`] lines along an axis.
+    #[error("its outline has too many corners")]
     TooManyLines,
     /// Over right angles, a part of the outline lies on gables alone: its roof would rise for ever.
+    #[error("a part of it lies between gables alone and would rise for ever")]
     Unbounded,
     /// The faces do not close a solid: a gable along a side the outline turns in from steps the roof.
+    #[error("its faces do not close: a gable along a side the outline turns in from steps it")]
     Open,
+    /// A window placed on a slope lies on a gable or past its side's face, top or underside, or over another window
+    /// (lot 9l).
+    #[error("a roof window must lie within its side's slope, apart from the others")]
+    Window,
 }
 
 /// How a side of the outline shapes the roof, in metres.
@@ -685,10 +703,266 @@ fn generated(roof: &Roof) -> Result<Generated, Refused> {
         carriers,
     };
     if generated.mesh(0.0).is_closed(ON) {
-        Ok(generated)
+        // The windows placed on its slopes cut their holes (lot 9l).
+        generated.cut(roof)
     } else {
         Err(Refused::Open)
     }
+}
+
+/// Whether `roof`'s outline and sides give a roof, holes cut for its windows on a slope; else why not (journal/D-009,
+/// R-new-roofs): the edit that would leave a roof without imported faces refused is refused itself.
+///
+/// # Errors
+///
+/// The generator's [`Refused`].
+pub fn generates(roof: &Roof) -> Result<(), Refused> {
+    generated(roof).map(|_| ())
+}
+
+/// How near two planes must be to be one side's: a rise within this per metre, a height within this times ten
+/// thousand metres. The generator puts the outline of right angles exactly square (to [`SQUARE`]) and its sloped
+/// sides alike (to [`SAME_RISE`]), so that its planes are a side's to these, not to [`SAME`].
+const LOOSE: f64 = 1e-6;
+
+/// Whether `one` and `other` are one plane near `at`, to [`LOOSE`].
+fn near(one: Plane, other: Plane, at: DVec2) -> bool {
+    (one.slope - other.slope).length() < LOOSE && (one.at(at) - other.at(at)).abs() < LOOSE * 1e4
+}
+
+/// The planes of `roof`'s side `side`, its top's and its underside's, from its slope's frame; `None` for a side with
+/// none (a gable) or values out of the generator's range.
+fn side_planes(roof: &Roof, side: usize) -> Option<(Plane, Plane)> {
+    let frame = crate::roofing::frame(roof, side)?;
+    let shaped = Side::of(&roof.sides[side])?;
+    let run = frame.up.truncate();
+    // The top rises `tan` per metre inwards: `up`'s rise over its run, along the run.
+    let slope = run * (frame.up.z / run.length_squared());
+    let origin = frame.origin.z - slope.dot(frame.origin.truncate());
+    Some((
+        Plane { origin, slope },
+        Plane {
+            origin: origin - shaped.depth,
+            slope,
+        },
+    ))
+}
+
+/// The hole of a window on a slope, in plan.
+#[derive(Debug, Clone)]
+struct Hole {
+    /// The side it lies on, its index among the roof's sides.
+    side: usize,
+    /// Where it opens the top face: its outline seen from above, counter-clockwise.
+    top: Vec<DVec2>,
+    /// Where it opens the underside: its outline carried square to the slope through the roof's thickness, seen from
+    /// above, counter-clockwise.
+    under: Vec<DVec2>,
+}
+
+/// The holes of `roof`'s windows on a slope; refused for one on a side with no slope or of no size.
+fn window_holes(roof: &Roof) -> Result<Vec<Hole>, Refused> {
+    let mut holes = Vec::new();
+    for (side, window) in roof
+        .sides
+        .iter()
+        .enumerate()
+        .flat_map(|(k, side)| side.windows.iter().map(move |window| (k, window)))
+    {
+        let corners = crate::roofing::window_outline(roof, side, window).ok_or(Refused::Window)?;
+        let frame = crate::roofing::frame(roof, side).ok_or(Refused::Window)?;
+        let through = frame.out * roof.sides[side].thickness.in_metres();
+        let top = Polygon::new(corners.iter().map(|p| p.truncate()).collect()).counter_clockwise();
+        let under = Polygon::new(corners.iter().map(|&p| (p - through).truncate()).collect())
+            .counter_clockwise();
+        if !(window.size.is_finite()
+            && window.size.min_element() > 0.0
+            && window.offset.is_finite())
+            || top.points().len() != 4
+        {
+            return Err(Refused::Window);
+        }
+        holes.push(Hole {
+            side,
+            top: top.points().to_vec(),
+            under: under.points().to_vec(),
+        });
+    }
+    Ok(holes)
+}
+
+/// How much area, square metres, a window's hole may leave outside its side's faces, or share with another: the
+/// booleans' rounding over a roof's extent.
+const HOLE_SLACK: f64 = 1e-6;
+
+impl Generated {
+    /// The roof with a hole cut for each of `roof`'s windows on a slope, in its side's top face and underside; refused
+    /// when one lies on a gable, past its side's faces or over another window.
+    fn cut(mut self, roof: &Roof) -> Result<Self, Refused> {
+        let holes = window_holes(roof)?;
+        if holes.is_empty() {
+            return Ok(self);
+        }
+        for (k, hole) in holes.iter().enumerate() {
+            for other in &holes[k + 1..] {
+                let shared: f64 = crate::plan::shapes::intersection(
+                    std::slice::from_ref(&hole.top),
+                    std::slice::from_ref(&other.top),
+                )
+                .iter()
+                .map(Shape::area)
+                .sum();
+                if shared > HOLE_SLACK {
+                    return Err(Refused::Window);
+                }
+            }
+        }
+        for (up, faces) in [(true, &mut self.top), (false, &mut self.underside)] {
+            for Hole { side, top, under } in &holes {
+                let hole = if up { top } else { under };
+                let (top_plane, under_plane) = side_planes(roof, *side).ok_or(Refused::Window)?;
+                let plane = if up { top_plane } else { under_plane };
+                let at = hole[0];
+                let own: Vec<usize> = (0..faces.len())
+                    .filter(|&f| near(faces[f].plane, plane, at))
+                    .collect();
+                let outlines: Vec<Vec<DVec2>> = own
+                    .iter()
+                    .map(|&f| faces[f].shape.outline.clone())
+                    .collect();
+                let left: f64 = difference(std::slice::from_ref(hole), &outlines)
+                    .iter()
+                    .map(Shape::area)
+                    .sum();
+                if left > HOLE_SLACK {
+                    return Err(Refused::Window);
+                }
+                for f in own {
+                    let face = &faces[f];
+                    let cuts: Vec<Vec<DVec2>> =
+                        face.shape.holes.iter().chain([hole]).cloned().collect();
+                    let exact: Vec<DVec2> = face
+                        .shape
+                        .contours()
+                        .flatten()
+                        .chain(hole)
+                        .copied()
+                        .collect();
+                    let shapes = snapped(
+                        difference(std::slice::from_ref(&face.shape.outline), &cuts),
+                        &exact,
+                    );
+                    let mut shapes = shapes.into_iter().filter(|shape| shape.area() > NO_AREA);
+                    let Some(first) = shapes.next() else {
+                        continue;
+                    };
+                    let rest: Vec<Face> = shapes
+                        .map(|shape| Face {
+                            shape,
+                            ..faces[f].clone()
+                        })
+                        .collect();
+                    faces[f].shape = first;
+                    faces.extend(rest);
+                }
+            }
+        }
+        Ok(self)
+    }
+}
+
+/// The parts of the windows placed on the slopes of `level`'s generated roofs, whose floor stands at `elevation`:
+/// each built from our roof window kit in `library` (journal/D-011), carried onto its slope, and the lining of its
+/// hole through the roof's thickness, square to the slope, in its side's edge material coloured after `colours`
+/// (lots 9l and 9k). A roof the generator refuses draws none; a window naming a mesh draws its hole and lining only,
+/// as an imported one's would without its mesh.
+pub(super) fn slope_windows(
+    level: &Level,
+    elevation: Length,
+    library: &crate::library::Library,
+    colours: Colours<'_>,
+) -> Vec<Part> {
+    let lift = DVec3::Z * elevation.in_metres();
+    let mut parts = Vec::new();
+    for roof in level
+        .roofs
+        .iter()
+        .filter(|roof| roof.imported_faces.is_empty())
+    {
+        if generated(roof).is_err() {
+            continue;
+        }
+        for (side, window) in roof
+            .sides
+            .iter()
+            .enumerate()
+            .flat_map(|(k, side)| side.windows.iter().map(move |window| (k, window)))
+        {
+            let (Some(frame), Some(corners)) = (
+                crate::roofing::frame(roof, side),
+                crate::roofing::window_outline(roof, side, window),
+            ) else {
+                continue;
+            };
+            // The lining, each side of the hole facing into it: from the top face's corners down to the underside's.
+            let through = frame.out * roof.sides[side].thickness.in_metres();
+            let middle = corners.iter().sum::<DVec3>() / 4.0 + lift;
+            let mut lining = Mesh::default();
+            for k in 0..4 {
+                let (a, b) = (corners[k] + lift, corners[(k + 1) % 4] + lift);
+                let inwards = (middle - a).reject_from(b - a).normalize_or_zero();
+                let quad = [a, b, b - through, a - through];
+                // Counter-clockwise seen from the hole, whichever way the corners turn (a mirrored frame's turn back).
+                let facing = (quad[1] - quad[0]).cross(quad[2] - quad[0]).dot(inwards) > 0.0;
+                let indices = if facing {
+                    [0, 1, 2, 0, 2, 3]
+                } else {
+                    [0, 2, 1, 0, 3, 2]
+                };
+                lining.add_placed(&quad, &indices, inwards);
+            }
+            // The lining in the side's edge material, which the picker sets on the roof (lot 9k); a part of the
+            // window's, it names no surface the picker lists for the window.
+            let material = roof.sides[side].materials.edge;
+            parts.push(Part {
+                element: Some(window.id),
+                surface: Surface::Roof,
+                colour: colours.of(material),
+                material,
+                slot: None,
+                picture: None,
+                mesh: lining,
+            });
+            let Some(pieces) = super::meshes::slope_window_kit(window, library) else {
+                continue;
+            };
+            let origin = frame.at(window.offset) + lift;
+            let (along, up, out) = (frame.along, frame.up, frame.out);
+            parts.extend(pieces.into_iter().map(|piece| {
+                let mut mesh = piece.mesh;
+                for p in &mut mesh.positions {
+                    *p = origin + along * p.x + up * p.y + out * p.z;
+                }
+                for n in &mut mesh.normals {
+                    *n = along * n.x + up * n.y + out * n.z;
+                }
+                // A mirrored frame turns the triangles inside out; turned back.
+                if frame.mirrored() {
+                    mesh.indices = super::mesh::reversed(&mesh.indices);
+                }
+                Part {
+                    element: Some(window.id),
+                    surface: Surface::Mesh,
+                    colour: piece.colour,
+                    material: piece.material,
+                    slot: None,
+                    picture: None,
+                    mesh,
+                }
+            }));
+        }
+    }
+    parts
 }
 
 /// Whether the counter-clockwise `points` turn left or run straight at every corner.
@@ -764,9 +1038,15 @@ fn squared(points: &[DVec2]) -> Option<(Turn, Vec<DVec2>)> {
     Some((turn, squared))
 }
 
+/// How far an eaves' corner may lie from its outline's corner, in the larger of the two edges' overhangs: a corner
+/// sharper than about 11° between equal overhangs, or an overhang beside none at a corner sharper than about 6°,
+/// would throw the eaves far out (hundreds of metres at a few hundredths of a degree), a spike no roof has, whose
+/// far points the booleans cannot hold to the micrometre.
+const SHARPEST: f64 = 10.0;
+
 /// The counter-clockwise outline `points` with each edge pushed out by its side's overhang, its corners where the
-/// pushed edges meet. `None` when two edges in line reach out differently, or when the overhangs turn an edge round
-/// or make the outline cross itself.
+/// pushed edges meet. `None` when two edges in line reach out differently, when the overhangs turn an edge round
+/// or make the outline cross itself, or when a corner is so sharp that its eaves run out past [`SHARPEST`].
 fn eaves(points: &[DVec2], sides: &[Side]) -> Option<Vec<DVec2>> {
     let n = points.len();
     let direction = |k: usize| (points[(k + 1) % n] - points[k]).normalize();
@@ -788,7 +1068,8 @@ fn eaves(points: &[DVec2], sides: &[Side]) -> Option<Vec<DVec2>> {
                 -out_before * inwards_after.y + out_after * inwards_before.y,
                 -inwards_before.x * out_after + inwards_after.x * out_before,
             ) / det;
-            Some(points[k] + s)
+            // Past a sharp corner, the eaves would run on far out: refused rather than drawn as a spike.
+            (s.length() <= SHARPEST * out_before.max(out_after)).then_some(points[k] + s)
         })
         .collect::<Option<_>>()?;
     let kept =
@@ -1495,6 +1776,20 @@ mod tests {
             refused(&notched, vec![sloped(30.0, 0.4, 0.2); 8]),
             Some(Refused::Overhangs)
         );
+        // A corner of 5°, its eaves 9.2 m out for overhangs of 0.4 m: a spike, refused; at 20°, 2.3 m out, kept.
+        let sharp = |degrees: f64| {
+            let turn = degrees.to_radians();
+            Polygon::new(vec![
+                DVec2::ZERO,
+                DVec2::new(10.0, 0.0),
+                DVec2::new(10.0 * turn.cos(), 10.0 * turn.sin()),
+            ])
+        };
+        assert_eq!(
+            refused(&sharp(5.0), vec![sloped(30.0, 0.4, 0.2); 3]),
+            Some(Refused::Overhangs)
+        );
+        assert_eq!(refused(&sharp(20.0), vec![sloped(30.0, 0.4, 0.2); 3]), None);
         let tee = Polygon::new(
             [
                 [0.0, 0.0],
@@ -1769,5 +2064,137 @@ mod tests {
             prop_assert!(left < 1e-6, "{left} m² of the outline left out");
             prop_assert!(generated.mesh(0.0).is_closed(1e-6));
         }
+    }
+
+    /// A gable roof over 8 by 6 m, sloped along `y = 0` and `y = 6`, stored either way round, with `windows` on its
+    /// side along `y = 0` (its first side counter-clockwise, its third clockwise).
+    fn windowed(clockwise: bool, windows: Vec<crate::model::SlopeWindow>) -> (Roof, usize) {
+        let mut points = [[0.0, 0.0], [8.0, 0.0], [8.0, 6.0], [0.0, 6.0]]
+            .map(DVec2::from)
+            .to_vec();
+        let slope = sloped(35.0, 0.4, 0.25);
+        let mut sides = vec![slope.clone(), gable(0.3), slope, gable(0.3)];
+        let mut side = 0;
+        if clockwise {
+            // Edge `k` reversed runs back along edge `n - 2 - k`: the side along `y = 0` is the third, from (8, 0).
+            points.reverse();
+            side = 2;
+        }
+        sides[side].windows = windows;
+        (roof(Polygon::new(points), sides), side)
+    }
+
+    fn window(id: u128, offset: [f64; 2]) -> crate::model::SlopeWindow {
+        crate::model::SlopeWindow {
+            id: Id::from_u128(id),
+            name: String::new(),
+            offset: DVec2::from(offset),
+            size: DVec2::new(0.78, 1.18),
+            asset: None,
+        }
+    }
+
+    /// The repository's roof window kit, alone in a library.
+    fn roof_window_kit() -> crate::library::Library {
+        crate::library::Library::read([
+            (
+                "openings/roof-window-kit.glb".to_owned(),
+                include_bytes!("../../../../assets/openings/roof-window-kit.glb").to_vec(),
+            ),
+            (
+                "openings/roof-window-kit.png".to_owned(),
+                include_bytes!("../../../../assets/openings/roof-window-kit.png").to_vec(),
+            ),
+        ])
+        .0
+    }
+
+    #[test]
+    fn a_window_on_a_slope_opens_its_roof_and_stands_in_the_hole() {
+        for clockwise in [false, true] {
+            // Measured from the stored edge's first point: (0, 0) counter-clockwise, (8, 0) clockwise.
+            let along = if clockwise { 8.0 - 2.0 - 0.78 } else { 2.0 };
+            let (roof, side) = windowed(clockwise, vec![window(40, [along, 1.0])]);
+            let level = crate::model::Level {
+                roofs: vec![roof.clone()],
+                ..crate::model::Level::default()
+            };
+            let mut whole = super::Mesh::default();
+            for part in roofs(&level, Length::ZERO, Colours(&[])) {
+                whole.append(&part.mesh);
+            }
+            assert!(
+                !whole.is_closed(1e-6),
+                "clockwise {clockwise}: the roof has its hole"
+            );
+            let windows = super::slope_windows(
+                &level,
+                Length::ZERO,
+                &roof_window_kit(),
+                super::Colours(&[]),
+            );
+            let lining: Vec<_> = windows
+                .iter()
+                .filter(|part| part.surface == super::Surface::Roof)
+                .collect();
+            assert_eq!(lining.len(), 1);
+            whole.append(&lining[0].mesh);
+            assert!(
+                whole.is_closed(1e-6),
+                "clockwise {clockwise}: closed by the hole's lining"
+            );
+            assert!(whole.normals_agree() && whole.volume() > 0.0);
+            // The window's hole lies 2 m along the edge from x = 0, 1 m up the slope from it, its lining square to
+            // the slope through the roof's 25 cm, its foot further in.
+            let (sin, cos) = 35f64.to_radians().sin_cos();
+            let (low, high) = lining[0].mesh.bounds().expect("a lining");
+            assert!(
+                (low.x - 2.0).abs() < 1e-6 && (high.x - 2.78).abs() < 1e-6,
+                "{low} {high}"
+            );
+            assert!((low.y - cos).abs() < 1e-6, "{low}");
+            assert!((high.y - (2.18 * cos + 0.25 * sin)).abs() < 1e-6, "{high}");
+            // The kit, built, in it: out of the roof's top face over the hole, its glass among its parts.
+            let kit: Vec<_> = windows
+                .iter()
+                .filter(|part| part.surface == super::Surface::Mesh)
+                .collect();
+            assert!(!kit.is_empty(), "built from the kit");
+            let (low, high) = kit
+                .iter()
+                .filter_map(|part| part.mesh.bounds())
+                .reduce(|(l, h), (a, b)| (l.min(a), h.max(b)))
+                .expect("the kit's parts");
+            assert!(
+                low.x > 1.99 && high.x < 2.79,
+                "within the hole along the edge: {low} {high}"
+            );
+            for part in &kit {
+                assert_eq!(part.element, Some(Id::from_u128(40)));
+                assert!(
+                    part.mesh.normals_agree(),
+                    "clockwise {clockwise}: the kit's faces out"
+                );
+            }
+            // A tap over the slope finds its side; over the hole, nothing.
+            assert_eq!(super::roof_side_at(&roof, DVec2::new(5.0, 1.0)), Some(side));
+            assert_eq!(super::roof_side_at(&roof, DVec2::new(2.4, 1.0)), None);
+        }
+    }
+
+    #[test]
+    fn a_window_off_its_slope_is_refused() {
+        // Past the side's face (over the ridge at y = 3), on a gable, over another window.
+        let (roof, _) = windowed(false, vec![window(40, [2.0, 3.0])]);
+        assert_eq!(generated(&roof).err(), Some(Refused::Window));
+        let (mut roof, _) = windowed(false, Vec::new());
+        roof.sides[1].windows.push(window(40, [1.0, 0.0]));
+        assert_eq!(generated(&roof).err(), Some(Refused::Window));
+        let (roof, _) = windowed(false, vec![window(40, [2.0, 1.0]), window(41, [2.5, 1.5])]);
+        assert_eq!(generated(&roof).err(), Some(Refused::Window));
+        // Side by side, each on its slope: kept.
+        let (roof, _) = windowed(false, vec![window(40, [2.0, 1.0]), window(41, [3.0, 1.0])]);
+        assert!(generated(&roof).is_ok());
+        assert_eq!(super::generates(&roof), Ok(()));
     }
 }

@@ -11,6 +11,7 @@ mod menus;
 mod objects;
 mod openings;
 mod regions;
+mod roofs;
 mod saving;
 mod side;
 mod split_levels;
@@ -779,12 +780,12 @@ impl App {
         if !(touched.dragging || touched.stopped) {
             match opened.apply(edit) {
                 Ok(levels) => self.changed(ctx, &levels),
-                Err(error) => self.error = Some(error.to_string()),
+                Err(error) => self.error = Some(roofs::told(&error)),
             }
             return;
         }
         let step = opened.history.drag(&mut opened.bundle.project, edit);
-        let refused = step.as_ref().err().map(ToString::to_string);
+        let refused = step.as_ref().err().map(|error| roofs::told(error));
         let ended = touched
             .stopped
             .then(|| opened.history.end_drag(&opened.bundle.project))

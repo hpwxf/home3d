@@ -26,7 +26,7 @@ mod regions;
 mod storeys;
 mod walls;
 
-use elements::{moved, put, put_several, remove, remove_several, underlay_to_level};
+use elements::{built, moved, put, put_several, remove, remove_several, underlay_to_level};
 use regions::{merge_rooms, split_room};
 use walls::{merge_walls, move_wall, split_wall};
 
@@ -148,8 +148,9 @@ pub enum Edit {
         element: Element,
     },
     /// Removes the element `id` from `level`: a wall with its openings, a roof with its windows; a measurement, an
-    /// underlay or a panel too. A measurement's end bound to an element removed is unbound, its point kept. A roof
-    /// window alone is refused: it belongs to its roof's imported shape (journal/D-005).
+    /// underlay or a panel too. A measurement's end bound to an element removed is unbound, its point kept. An
+    /// imported roof window alone is refused: it belongs to its roof's imported shape (journal/D-005); a window
+    /// placed on a slope goes alone (lot 9l).
     Remove {
         /// The level.
         level: LevelRef,
@@ -510,6 +511,10 @@ pub enum EditError {
     /// Two rooms to merge whose floors lie at different heights (journal/D-005, a split level).
     #[error("the rooms' floors lie at different heights: set them level first")]
     FloorsDiffer,
+    /// A roof put without LH3D's faces that the generator does not build (journal/D-009, R-new-roofs): it would draw
+    /// nothing.
+    #[error("the roof cannot be built")]
+    RoofNotBuilt(#[source] crate::solid::Refused),
     /// Applied, the edit would add these issues to [`Project::validate`]'s.
     #[error("the edit would break the model: {}", describe(.0))]
     Refused(Vec<Issue>),
@@ -655,7 +660,7 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     };
     let level = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
     match edit {
-        Edit::Put { element, .. } => Ok(put(level, element.clone())),
+        Edit::Put { element, .. } => built(element).map(|()| put(level, element.clone())),
         Edit::PutSeveral { elements, .. } => Ok(put_several(level, elements)),
         Edit::Remove { id, .. } => remove(level, *id),
         Edit::MoveWallEnd { wall, end, to, .. } => {

@@ -139,7 +139,7 @@ fn the_sliding_option_shows_in_a_narrow_panel() {
 }
 
 /// The edit mode's tools: Select's group and Add's, Object left out (it opens the catalogue's window over the plan).
-const TOOLS: [&str; 12] = [
+const TOOLS: [&str; 13] = [
     "Select",
     "Split",
     "Merge with…",
@@ -152,10 +152,11 @@ const TOOLS: [&str; 12] = [
     "Slab opening",
     "Slab",
     "Stair",
+    "Roof",
 ];
 
 /// The tools a tap chooses with nothing selected: Split and Merge with… wait for a selection.
-const CHOSEN: [&str; 9] = [
+const CHOSEN: [&str; 10] = [
     "Stair",
     "Wall",
     "Door",
@@ -164,6 +165,7 @@ const CHOSEN: [&str; 9] = [
     "Room",
     "Slab opening",
     "Slab",
+    "Roof",
     "Select",
 ];
 
@@ -447,4 +449,37 @@ fn the_selection_s_actions_stay_put_whatever_its_kind() {
     harness.state_mut().select(Some(table().id));
     harness.run();
     assert_eq!(rects(&harness, actions), wall, "an object");
+}
+
+#[test]
+fn the_wheel_scrolls_the_edit_mode_s_tools_in_a_short_window() {
+    // The plan alone in a window shorter than the tools: the wheel over the panel scrolls them (lot 9l's review).
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Plan view").click();
+    harness.run();
+    harness.set_size(egui::vec2(420.0, 260.0));
+    harness.run();
+    let before = harness.get_by_label("Slab").rect();
+    let over = harness.get_by_label("Add").rect().center();
+    harness.hover_at(over);
+    harness.run();
+    for _ in 0..5 {
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -60.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        harness.run();
+    }
+    for _ in 0..10 {
+        harness.step();
+    }
+    harness.run();
+    let after = harness.get_by_label("Slab").rect();
+    assert!(
+        after.top() < before.top() - 20.0,
+        "{before:?} then {after:?}"
+    );
 }

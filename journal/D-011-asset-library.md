@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-011 |
-| **Date** | 2026-12-09 (last revision, [R2](#r2)) |
+| **Date** | 2026-12-09 (last revision, [R-new-skylit](#r-new-skylit)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)); a sectional door's kit and a roof window's, at step 9's G2 ([R2](#r2)) |
+| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)); a sectional door's kit and a roof window's, at step 9's G2 ([R2](#r2)); the roof window's embedded, at 9l ([R-new-skylit](#r-new-skylit)) |
 | **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5k for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/avancement/etape-5.md` (the step) |
 
 ## 1. Context
@@ -180,9 +180,9 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
     implied as a door's kit is ([R2](#r2)): modelled as a window, its `z` up the slope and its `+y` out of the
     roof, `0` on the roof's top face; assembled as a window of one sash to the window's size on the slope, its
     frame's widths kept, then given in the window's frame (`x` along the side's edge, `y` up the slope, `z` out of
-    the roof), which the roof tool carries onto the slope, cutting the roof by the window's outline. One kit, a
-    skylight closed, whether it pivots at its middle or hangs from its top; in the repository's library, embedded
-    by the roof tool's lot when it places one.
+    the roof), which the 3D view carries onto the slope's frame (D-005, D-008), cutting the roof by the window's
+    outline. One kit, a skylight closed, whether it pivots at its middle or hangs from its top; embedded
+    ([R-new-skylit](#r-new-skylit)).
   * An imported door or window keeps LH3D's mesh, **mirrored in its opening's frame** when its hinges or its side
     differ from the hanging its mesh shows (kept with it, D-005): along the wall about the outline's middle, after
     the stretch onto the outline (D-005, R10); across it about the wall's axis. Where the import could not read that
@@ -308,3 +308,10 @@ cutting the roof are the roof tool's (9l). Both generic: a ribbed steel leaf, a 
 sectional leaf lies behind the wall's face it runs up to, as the plan draws it. Only the sectional kit is embedded,
 the embedded assets growing by 47,744 bytes (to 371,641, within the 1 MiB budget); the roof window's, which nothing
 draws until the roof tool places one, is embedded by that lot.
+
+<a id="r-new-skylit"></a>
+### R-new-skylit — 2026-12-09
+
+Lot 9l, whose roof tool places windows on a slope: the roof window's kit is embedded with the door's, the window's
+and the sectional door's, so that a window placed in a browser is drawn without the library imported first. The
+embedded assets grow by 67,995 bytes (22,676 of export, 45,319 of picture), to 439,636, within the 1 MiB budget.

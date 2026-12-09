@@ -93,6 +93,28 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
             },
         );
     }
+    // Windows placed on a slope likewise, their outline from the slope's frame (lot 9l).
+    for roof in &level.roofs {
+        for (side, window) in roof
+            .sides
+            .iter()
+            .enumerate()
+            .flat_map(|(k, side)| side.windows.iter().map(move |window| (k, window)))
+        {
+            if let Some(corners) = crate::roofing::window_outline(roof, side, window) {
+                drawing.push(
+                    Layer::Roofs,
+                    Some(window.id),
+                    Primitive::Line {
+                        points: corners.iter().map(|p| p.truncate()).collect(),
+                        closed: true,
+                        width: HAIRLINE,
+                        dashed: false,
+                    },
+                );
+            }
+        }
+    }
     // Panels (solar panels) by their face's outline seen from above, solid, over the roofs' dashed lines (journal/
     // D-007, R8).
     for panel in &level.panels {
@@ -622,6 +644,54 @@ mod tests {
         assert_eq!(points[2], DVec2::new(3.0, 3.2));
         // Its edge is the roof window's, inside the roof's outline: a tap on it selects the window.
         assert_eq!(drawing.hit(DVec2::new(2.5, 2.0), 0.02, |_| true), Some(id));
+    }
+
+    #[test]
+    fn a_window_on_a_slope_is_drawn_in_the_plan_and_selected_by_it() {
+        // A roof over 8 by 6 m, its side along y = 0 sloped at 35°, a window 2 m along it and 1 m up the slope.
+        let mut roof = crate::roofing::over(
+            Id::from_u128(9),
+            crate::Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)),
+            crate::Length::metres(2.5),
+            &crate::roofing::RoofSettings {
+                shape: crate::roofing::RoofShape::Gable,
+                pitch: crate::Angle::degrees(35.0),
+                overhang: crate::Length::metres(0.4),
+                thickness: crate::Length::metres(0.25),
+                turned: false,
+            },
+        );
+        let id = Id::from_u128(0x5c2);
+        roof.sides[0].windows.push(crate::model::SlopeWindow {
+            id,
+            name: String::new(),
+            offset: DVec2::new(2.0, 1.0),
+            size: DVec2::new(1.0, 1.0),
+            asset: None,
+        });
+        let level = Level {
+            roofs: vec![roof],
+            ..Level::default()
+        };
+        let drawing = drawing(&level, Symbols::French);
+        let lines: Vec<_> = drawing
+            .items
+            .iter()
+            .filter(|item| item.element == Some(id) && item.layer == Layer::Roofs)
+            .collect();
+        assert_eq!(lines.len(), 1);
+        let Primitive::Line { points, closed, .. } = &lines[0].primitive else {
+            panic!("a line");
+        };
+        assert!(*closed);
+        // Seen from above, a metre up the slope covers its cosine of the plan.
+        let cos = 35f64.to_radians().cos();
+        assert!(
+            points[2].abs_diff_eq(DVec2::new(3.0, 2.0 * cos), 1e-12),
+            "{}",
+            points[2]
+        );
+        assert_eq!(drawing.hit(DVec2::new(2.5, cos), 0.02, |_| true), Some(id));
     }
 
     #[test]

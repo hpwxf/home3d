@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-10 (last revision, [R-new-offset](#r-new-offset)) |
+| **Date** | 2026-12-09 (last revision, [R-new-roofs](#r-new-roofs)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R-new-fitting](#r-new-fitting)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R-new-slab](#r-new-slab)); a room's floor offset, at 9x ([R-new-offset](#r-new-offset)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R-new-fitting](#r-new-fitting)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R-new-slab](#r-new-slab)); a room's floor offset, at 9x ([R-new-offset](#r-new-offset)); the Roof tool, a roof's sides set, windows placed on a slope, at 9l ([R-new-roofs](#r-new-roofs)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -328,8 +328,11 @@ no identifier.
   marks of what it takes; several elements, of one level or more, are removed as one edit
   (`Edit::RemoveSeveral`), what one takes with it (a wall's openings, a roof's windows) passed over, one given
   twice counted once, an element not there refusing them all; a roof window among them without its roof stays, the
-  edit's name saying so, and alone is refused ([R18](#r18)). Roofs, their windows and panels are not otherwise edited in
-  this step; removing a roof window alone is refused, since it would change the roof's imported shape (D-005).
+  edit's name saying so, and alone is refused ([R18](#r18)); an imported roof window alone is
+  refused while its roof keeps LH3D's faces, since it would change the roof's imported shape (D-005); once they
+  are dropped, and a window placed on a slope always, it goes alone ([R-new-roofs](#r-new-roofs)). A roof is put whole (`Edit::Put`), its sides and its windows on a slope with it; a
+  roof without LH3D's faces that the generator does not build (D-008) is refused, `EditError::RoofNotBuilt` naming
+  the generator's reason as its source, so that a roof never vanishes for an edit ([R-new-roofs](#r-new-roofs)).
 * **A surface's material** ([R-new-materials](#r-new-materials)): `Edit::SetMaterial` sets the material of one
   surface of one element (`MaterialSlot`: a wall's left or right face, its left face's also its openings' reveals; a
   wall's top; a room's floor; the storey's floor slab's top, underside or edge; a roof side's top, underside or edge),
@@ -455,10 +458,28 @@ no identifier.
     (`snap::fitted_to_free_span`, below), none narrower than 40 cm taking one; its head no higher than the wall's top
     over it, a window's sill lowered only to keep half its height; the status bar saying when it was narrowed, moved
     beside what stood where tapped, or lowered ([R-new-fitting](#r-new-fitting)); it is built from our kits (D-011)
-    ([R5](#r5));
+    ([R5](#r5)). The Roof tool ([R-new-roofs](#r-new-roofs)), one of three choices in the side panel, each a tap: over
+    the walls, a roof along the outer faces of the walls around the tap (the largest outline of the storey's walls
+    holding it, as the Slab tool's), provided they close round something: walls that leak are not roofed, the narrowest
+    gap named (`regions::gaps`); over a room, along the outline of the smallest room holding the tap; or a window on a
+    slope, centred where tapped, on the sloped side whose face the generated roof shows there (`solid::roof_side_at`),
+    at the tool's size (the kit's, 0.78 by 1.18 m, by default). A roof stands on its storey's top: its base at the
+    storey's height (D-005); its sides from a shape (gable: over a convex outline the sides along its longest edge
+    slope, or those square to it with the ridge turned, the others are gables; over another outline the wings' ends are
+    gables, the edges between two convex corners no longer than such a neighbour; hip: all slope; shed: the longest
+    edge's side alone; flat: all at 0°), a pitch up to the generator's 75°, an overhang and a thickness
+    (`h3d_core::roofing`); on the storey shown, never the site. An outline the generator refuses as neither convex nor
+    of right angles is squared (`roofing::squared`) when every edge runs within 2° of square, as 9c squares walls, and
+    the status bar says so; else the corner farthest from square is named. What the generator refuses, or a tap off the
+    walls, a room or a slope, is said in the status bar;
   * two fingers pan and zoom, in every tool.
 
-  The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not: values typed
+  The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not: a roof one side at a
+  time (Previous side, Next side, the side drawn along its edge in the plan from its first point; another roof
+  selected shows its first): sloped or a gable (an imported side of another kind shown as neither), its pitch,
+  overhang and thickness, a drag of one a single edit, Same for every side copying them to the others; an imported
+  roof losing LH3D's faces at the first, its sides of another kind made gables, said so ([R-new-roofs](#r-new-roofs));
+  a window on a slope its size; values typed
   (lengths in metres, angles in degrees, converted once), applied once when typed (on Enter or when the field is
   left), a drag of a value one edit, a value shown never edited ([R2](#r2)), a door's leaves, Delete and Duplicate; so do the keys
   (Delete, Backspace, the usual Duplicate). Undo and Redo are buttons, with the usual shortcuts on a keyboard. The
@@ -1285,3 +1306,20 @@ edit mode, their outline kept, is the app's painting (D-010, [R-new-resized](D-0
 Lot 9x, split levels: a room's floor offset is typed in its panel, the room put with it, one edit; what stands in
 the room is not edited, its derivations following the floor (D-005). A room lowered through its storey's slab, or raised to the storey's height (where the next storey begins), is an issue of `validate`, which refuses the edit that would make
 it; two rooms of different floors are not merged.
+
+<a id="r-new-roofs"></a>
+### R-new-roofs — 2026-12-09
+
+Lot 9l, from step 9's reproduction, where no roof could be drawn: the Roof tool. Its choices are a radio in the side
+panel rather than tools of their own (over the walls, over a room, a window on a slope), so that the edit mode's panel
+grows by one button; touch first, each a tap, no outline drawn corner by corner (a room drawn so gives one). A roof
+over the walls takes their outer faces (`regions::around`, the Floor tool's), on the storey's top; over a room, its
+outline. A side's kind, pitch, overhang and thickness are set in the side panel, one side at a time, as an edit of the
+whole roof; the first such edit of an imported roof drops LH3D's faces (D-005, R14), its imported windows staying where
+LH3D put them. A put roof the generator refuses is refused with its reason (the reserve of 9a's review: an edit of an
+imported roof that would make it vanish). Windows placed on a slope are the tool's and go alone; LH3D's go only with
+their roof while it keeps LH3D's faces. After its review: a gable roof over an L or a T gabled at its wings' ends,
+its ridge turned at will over a rectangle; walls that leak not roofed, the gap named; an outline a hair off square
+squared (within 2°), else its worst corner named; LH3D's sides of other kinds made gables by the first edit; LH3D's
+roof windows removed alone once the faces are dropped (converting them to windows on a slope would take LH3D's
+glazed bays and solar panels for skylights); a side's value dragged one edit.

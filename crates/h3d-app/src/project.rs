@@ -591,7 +591,31 @@ fn describe_stair(project: &h3d_core::model::Project, id: Id) -> Option<(String,
 /// What the selection panel says of a roof, a roof window or a panel `id` of `level`; `None` for any other element.
 fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
     if let Some(roof) = level.roofs.iter().find(|r| r.id == id) {
-        return Some(("Roof".to_owned(), vec![roof.name.clone()]));
+        let mut lines = vec![roof.name.clone()];
+        // Whether its faces are LH3D's, and why the generator builds none (lot 9l): it would draw nothing.
+        if !roof.imported_faces.is_empty() {
+            lines.push("Shaped as Live Home 3D drew it, until a side changes".to_owned());
+        } else if let Err(refused) = h3d_core::solid::generates(roof) {
+            lines.push(format!("Not built: {refused}"));
+        }
+        return Some(("Roof".to_owned(), lines));
+    }
+    if let Some(window) = level
+        .roofs
+        .iter()
+        .flat_map(h3d_core::model::Roof::slope_windows)
+        .find(|w| w.id == id)
+    {
+        return Some((
+            "Roof window".to_owned(),
+            vec![
+                window.name.clone(),
+                format!(
+                    "On its slope: {:.2} by {:.2} m",
+                    window.size.x, window.size.y
+                ),
+            ],
+        ));
     }
     if let Some(window) = level
         .roofs

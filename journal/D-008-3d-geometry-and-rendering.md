@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-10 (last revision, [R-new-split](#r-new-split)) |
+| **Date** | 2026-12-10 (last revision, [R-new-skylights](#r-new-skylights)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R-new-sides](#r-new-sides)); stairs built, the void they open in the slab above derived, at 9m ([R-new-stairs](#r-new-stairs)); a storey's floor slab picked, at 9u ([R-new-picked](#r-new-picked)); split levels, at 9x ([R-new-split](#r-new-split)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R-new-sides](#r-new-sides)); stairs built, the void they open in the slab above derived, at 9m ([R-new-stairs](#r-new-stairs)); a storey's floor slab picked, at 9u ([R-new-picked](#r-new-picked)); split levels, at 9x ([R-new-split](#r-new-split)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R-new-skylights](#r-new-skylights)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -152,15 +152,24 @@ What a level's solids need of the levels around it ([R-new-stairs](#r-new-stairs
     (in any direction, within 10 µm), the highest of the roofs of its largest rectangles, each the lowest of the
     planes of the sloped sides it lies on, its sloped sides sharing one pitch, overhang and thickness; any other
     outline or mix is not generated, nor a roof whose solid would not close (a gable along a side the outline turns
-    in from), nor one whose overhangs turn an edge round (a notch narrower than twice them), nor a side pitched past
+    in from), nor one whose overhangs turn an edge round (a notch narrower than twice them) or run out past a corner
+    more than ten times the larger of its two overhangs (a corner sharper than about 11°: its eaves would be a spike
+    hundreds of metres long, [R-new-skylights](#r-new-skylights)), nor a side pitched past
     75° (the eaves are cut plumb, the thickness taken square to the slope: the edge grows as the slope's secant) or
-    of no thickness; the refusal names its reason, for a tool to show;
+    of no thickness, nor one whose windows on a slope lie off their side's face or over each other; the refusal
+    names its reason, which the edit putting such a roof gives (D-009);
   * the top's faces are the regions where one plane is the roof (pieces clipped in each cell, then the booleans of
     D-007 across cells), the underside the same under the planes lowered by each side's thickness square to its
     slope, an edge round the eaves closing them: one closed solid, in parts of `Surface::Roof`, one per side's top,
     underside and edge, each in the side's material, the palette's where it names none ([R-new-sides](#r-new-sides)):
     a face lies over the first side whose plane it lies in, an edge over its side's eaves; its windows do not cut it
     yet;
+    slope, an edge round the eaves closing them: one closed solid, one part, `Surface::Roof`, uncoloured until a
+    side names its material; each window on a slope ([R-new-skylights](#r-new-skylights)) cuts its side's top face by
+    its outline seen from above and the underside by that outline carried square to the slope through the side's
+    thickness; the hole's lining joins them, square to the slope, in the roof's colour, a part of the window's; the
+    window itself is our roof window kit (D-011) carried onto the slope's frame (D-005), turned back where the frame
+    is a mirror;
 
   a **stair** ([R-new-stairs](#r-new-stairs)) is each flight a closed solid, the sawtooth of its treads and risers seen from
   its side over a waist 15 cm thick square to its slope, laid across its width, its first riser on the floor (the
@@ -496,4 +505,15 @@ faces, and the doorways at their floors, in pieces of one height extruded from i
 meet off the walls, before the slab's step; a wall beside a lowered room down to its floor, the slab under it at
 its foot, a doorway's wall open down to it; doors, windows and objects derived from the level with each height
 raised by the floor it stands on, so that walls cut, arches and meshes follow unchanged. A stair's foot (9m) reads
-the same floor once both lots have landed.
+the same floor, its rise less it (`floors::stair_foot`).
+
+<a id="r-new-skylights"></a>
+### R-new-skylights — 2026-12-09
+
+Lot 9l, which places windows on a slope: each cuts its generated roof, top and underside, a lining square to the slope
+closing the solid again, and is drawn from the roof window kit; a window off its side's face (a gable, past a hip or
+the ridge, under the overhang's underside) or over another refuses the roof (`Refused::Window`), so that the edit
+placing it is refused rather than a hole left in the wrong face. After a review of 9a found its convex proptest
+failing on an outline with a corner of a few hundredths of a degree (its eaves 550 m out, a micrometre-wide sliver of
+the outline left uncovered by the booleans' rounding at that extent), an eaves' corner more than ten overhangs from its
+outline's corner is refused as `Overhangs`, as a turned edge is.

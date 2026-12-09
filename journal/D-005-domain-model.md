@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-10 (last revision, [R-new-floors](#r-new-floors)) |
+| **Date** | 2026-12-09 (last revision, [R-new-roofed](#r-new-roofed)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R-new-rise](#r-new-rise)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R-new-floors](#r-new-floors)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R-new-rise](#r-new-rise)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R-new-floors](#r-new-floors)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R-new-roofed](#r-new-roofed)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -155,13 +155,23 @@ GUIDs.
     `Other` keeping LH3D's code), an overhang and a thickness, from which its faces are generated (D-008; a flat roof
     every side `Slope` at a pitch of 0, no kind of its own); and, for an imported roof, the faces LH3D computed, as an
     **imported shape** drawn instead until the roof is edited, with its roof windows (their outline in space and their
-    filling's mesh, in the level's frame) ([R5](#r5), [R14](#r14)); per side also its materials and,
+    filling's mesh, in the level's frame), which stay in space once it is, then removed alone ([R5](#r5), [R14](#r14),
+    [R-new-roofed](#r-new-roofed)); per side also its materials and,
     optionally, a **panel layout**: a grid of panels on its slope (a panel's size, columns and rows, the gap between
     them, the grid's corner from the side's edge, measured on the slope from the roof's top face over the edge's
     first point, how far they stand off the roof, their tilt up from the slope, their thickness and materials),
     from which the panels are derived, and the **windows placed on its slope** (a corner and a size in the
-    slope's frame, a mesh or our kit's), their outline derived, removed only with their roof as the imported
-    ones until a tool places them ([R15](#r15));
+    slope's frame, a mesh or our kit's), their outline derived, removed alone, unlike the imported ones
+    ([R15](#r15), [R-new-roofed](#r-new-roofed)). The **slope's frame** of a side
+    (`h3d_core::roofing::frame`) has its origin on the roof's top face over the side's edge's first point as stored,
+    at the roof's base; `x` along that edge from its first point to its second, whichever way the outline turns; `y`
+    up the slope, square to the edge, inwards; `z` out of the roof: right-handed over a counter-clockwise outline, a
+    mirror over a clockwise one. A roof made in home3d **stands on its storey's top**: its base at the storey's
+    height above its floor (the storey's elevation plus its height, absolute), whatever its walls' heights. A side's
+    layout and windows are stored by the side's index: an edge split in two (`roofing::split_side`) keeps the side's
+    kind, overhang, thickness and materials on both halves, each window going to the half holding its middle, the
+    layout to the half holding its grid's first corner, each measured again from its half's first point
+    ([R-new-roofed](#r-new-roofed));
   * `Stair`: straight, L or U (which way it turns; a U's well between its flights), its flights from the foot up,
     each its count of risers, a landing between two, its width and going, where it starts (the middle of its first
     riser's foot) and the way it climbs; standing on its level, reaching the floor of the next storey up (from the
@@ -490,10 +500,20 @@ on a wall), else on the storey's floor; a window's sides are read past its wall'
 no floor) having none, so that a window in a raised room's outer wall follows the room; a room lowered through its
 storey's slab, or raised to the storey's height (where the next storey begins; not less a headroom: imported storeys
 may be shorter than any, LH3D modelling a split level as storeys a few risers apart), is an issue of `validate`, which
-refuses the edit; two rooms of different floors are not merged. A stair's foot reads the same floor at its start
-once the stairs (9m) and this lot have both landed. LH3D's floors hold no height of their own on the user's project
+refuses the edit; two rooms of different floors are not merged. A stair's foot reads the same floor a few
+centimetres inside its start, its rise less that floor (`floors::stair_foot`, at the landing of 9m beside this lot). LH3D's floors hold no height of their own on the user's project
 (`docs/lh3d-format.md`): the importer keeps every offset at zero. After review (the user's case probed at several
 partition thicknesses): the zone and the doorway replace a first reading 10 cm past a room's outline, which put a
 riser on the wrong face of a thin partition, left a trench along a raised room's walls and a door sunk a riser deep.
 At the second review: the zone narrowed to the strips along the walls an edge runs along (a room alone in a larger
 enclosure took all of it; rooms sharing one kept their trenches), and a wall going down to a lowered room's floor.
+
+<a id="r-new-roofed"></a>
+### R-new-roofed — 2026-12-09
+
+Lot 9l, the roof tool: where a roof made in home3d stands (on its storey's top, at the storey's height, rather than
+on its walls' tops, which may differ from wall to wall and change under it), the slope's frame taken from a side's
+stored edge rather than from the counter-clockwise order the generator puts the outline in (a clockwise outline's
+frame a mirror, its `z` still out of the roof), and what a split edge does with a side's windows and layout (9h's
+review). Windows placed on a slope go alone; LH3D's go only with their roof while it keeps LH3D's faces, alone once
+they are dropped (after review).

@@ -157,6 +157,7 @@ impl App {
         self.underlay_values(ui, id);
         self.leaf_values(ui, id);
         self.room_values(ui, id);
+        self.roof_values(ui, id);
         for line in lines {
             ui.label(line);
         }

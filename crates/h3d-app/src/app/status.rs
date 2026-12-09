@@ -154,6 +154,7 @@ impl App {
                 format!("{name}: tap a wall to place {one} there")
             }
             Tool::Region(region) => self.region_status(region),
+            Tool::Roof => self.roof_status(),
             Tool::Object => match self
                 .catalogue
                 .chosen

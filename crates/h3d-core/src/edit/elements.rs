@@ -53,6 +53,17 @@ pub(super) fn put_several(level: &mut Level, elements: &[Element]) -> String {
         .unwrap_or_else(|| "put nothing".to_owned())
 }
 
+/// Whether `element` may be put: a roof without LH3D's faces only if the generator builds it, its windows on a slope
+/// within their sides' faces (journal/D-009, R-new-roofs); every other element, and a roof keeping LH3D's faces, may.
+pub(super) fn built(element: &Element) -> Result<(), EditError> {
+    match element {
+        Element::Roof(roof) if roof.imported_faces.is_empty() => {
+            crate::solid::generates(roof).map_err(EditError::RoofNotBuilt)
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Removes the element `id` from `level`, with what goes with it; names what it did.
 pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
     /// Removes the item with identifier `id` from `items`; whether it was there.
@@ -90,6 +101,21 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
         "a stair"
     } else if take(&mut level.texts, id, |e| e.id) {
         "a text"
+    } else if let Some(side) = level
+        .roofs
+        .iter_mut()
+        .flat_map(|roof| &mut roof.sides)
+        .find(|side| side.windows.iter().any(|window| window.id == id))
+    {
+        // Placed on a slope by the roof tool, it goes alone (lot 9l): its hole closes.
+        side.windows.retain(|window| window.id != id);
+        "a roof window"
+    } else if let Some(roof) = level.roofs.iter_mut().find(|roof| {
+        roof.imported_faces.is_empty() && roof.windows.iter().any(|window| window.id == id)
+    }) {
+        // LH3D's, on a roof no longer keeping LH3D's faces: no longer part of an imported shape (lot 9l).
+        roof.windows.retain(|window| window.id != id);
+        "a roof window"
     } else if level.roofs.iter().any(|roof| holds_window(roof, id)) {
         return Err(EditError::RoofWindowAlone(id));
     } else {
@@ -103,15 +129,15 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
     Ok(format!("remove {kind}"))
 }
 
-/// Whether `id` is one of `roof`'s windows, imported or placed on a slope: either goes only with its roof.
+/// Whether `id` is one of `roof`'s imported windows while the roof keeps LH3D's faces, which they belong to: they go
+/// only with their roof. One placed on a slope, or LH3D's once the roof's faces are dropped, goes alone (lot 9l).
 fn holds_window(roof: &crate::model::Roof, id: Id) -> bool {
-    roof.windows.iter().any(|window| window.id == id)
-        || roof.slope_windows().any(|window| window.id == id)
+    !roof.imported_faces.is_empty() && roof.windows.iter().any(|window| window.id == id)
 }
 
 /// Removes each of `elements` from its level, with what goes with it; names what it did. An element given twice
-/// counts once; a roof window whose roof is not among them stays (journal/D-005), the name saying so, and alone is
-/// refused.
+/// counts once; an imported roof window whose roof is not among them stays (journal/D-005), the name saying so, and
+/// alone is refused; a window on a slope goes with its roof, or alone.
 pub(super) fn remove_several(
     project: &mut Project,
     elements: &[(LevelRef, Id)],
@@ -668,8 +694,8 @@ mod tests {
     }
 
     #[test]
-    fn a_window_on_a_slope_goes_with_its_roof_as_an_imported_one() {
-        // Placed on a side's slope (lot 9h), it follows the rule of LH3D's roof windows until 9l gives it a tool.
+    fn a_window_on_a_slope_goes_alone_or_with_its_roof() {
+        // Placed on a side's slope (lot 9h) by the roof tool (lot 9l): removed alone, unlike LH3D's roof windows.
         let mut house = sample::house();
         let upper = LevelRef::Storey(house.storeys[1].id);
         let roof = &mut house.storeys[1].level.roofs[0];
@@ -693,10 +719,12 @@ mod tests {
                 elements: vec![(upper, window)],
             },
         ] {
-            assert_eq!(
-                history.apply(&mut house, &edit),
-                Err(EditError::RoofWindowAlone(window))
-            );
+            history.apply(&mut house, &edit).unwrap();
+            assert_eq!(history.undo_name(), Some("remove a roof window"));
+            let level = &house.storeys[1].level;
+            assert_eq!(level.roofs.len(), 1, "its roof stays");
+            assert_eq!(level.roofs[0].slope_windows().count(), 0);
+            history.undo(&mut house);
             assert_eq!(house, before);
         }
         history
@@ -709,6 +737,103 @@ mod tests {
             .unwrap();
         assert_eq!(house.storeys[1].level.roofs, []);
         assert_eq!(history.undo_name(), Some("remove 2 elements"));
+    }
+
+    #[test]
+    fn an_edited_roof_s_imported_windows_go_alone() {
+        // LH3D's roof window goes only with its roof while the roof keeps LH3D's faces; once a side is set and the
+        // faces gone, it is no longer part of an imported shape: removed alone (lot 9l's review).
+        let mut house = sample::house();
+        let upper = LevelRef::Storey(house.storeys[1].id);
+        let window = Id::from_u128(0x5c6);
+        let roof = &mut house.storeys[1].level.roofs[0];
+        roof.windows.push(crate::model::RoofWindow {
+            id: window,
+            name: String::new(),
+            outline: vec![
+                glam::DVec3::new(2.0, 1.0, 3.0),
+                glam::DVec3::new(3.0, 1.0, 3.0),
+                glam::DVec3::new(3.0, 2.0, 3.7),
+            ],
+            asset: None,
+        });
+        let remove = Edit::Remove {
+            level: upper,
+            id: window,
+        };
+        let mut history = History::default();
+        assert_eq!(
+            history.apply(&mut house, &remove),
+            Err(EditError::RoofWindowAlone(window))
+        );
+        let mut edited = house.storeys[1].level.roofs[0].clone();
+        edited.imported_faces.clear();
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level: upper,
+                    element: Element::Roof(edited),
+                },
+            )
+            .unwrap();
+        history.apply(&mut house, &remove).unwrap();
+        assert_eq!(history.undo_name(), Some("remove a roof window"));
+        assert_eq!(house.storeys[1].level.roofs[0].windows.len(), 0);
+    }
+
+    #[test]
+    fn a_roof_the_generator_refuses_is_not_put() {
+        // A roof without LH3D's faces would draw nothing: the edit is refused, saying why (lot 9l).
+        let mut house = sample::house();
+        let upper = LevelRef::Storey(house.storeys[1].id);
+        let settings = crate::roofing::RoofSettings {
+            shape: crate::roofing::RoofShape::Gable,
+            pitch: crate::units::Angle::degrees(35.0),
+            overhang: Length::metres(0.4),
+            thickness: Length::metres(0.25),
+            turned: false,
+        };
+        let mut roof = crate::roofing::over(
+            house.fresh_id(),
+            crate::geometry::Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)),
+            Length::metres(2.5),
+            &settings,
+        );
+        let before = house.clone();
+        let mut history = History::default();
+        let mut steep = roof.clone();
+        steep.sides[0].kind = crate::model::RoofSideKind::Slope {
+            pitch: crate::units::Angle::degrees(80.0),
+        };
+        let put = |roof: crate::model::Roof| Edit::Put {
+            level: upper,
+            element: Element::Roof(roof),
+        };
+        assert_eq!(
+            history.apply(&mut house, &put(steep)),
+            Err(EditError::RoofNotBuilt(crate::solid::Refused::Side))
+        );
+        assert_eq!(house, before);
+        // A window past its side's slope, over the ridge 3 m in.
+        roof.sides[0].windows.push(crate::model::SlopeWindow {
+            id: Id::from_u128(0x5c5),
+            name: String::new(),
+            offset: DVec2::new(2.0, 3.5),
+            size: DVec2::new(0.78, 1.18),
+            asset: None,
+        });
+        assert_eq!(
+            history.apply(&mut house, &put(roof.clone())),
+            Err(EditError::RoofNotBuilt(crate::solid::Refused::Window))
+        );
+        roof.sides[0].windows[0].offset.y = 1.0;
+        history.apply(&mut house, &put(roof)).unwrap();
+        // A roof keeping LH3D's faces draws them: put as it is.
+        let mut imported = house.storeys[1].level.roofs[0].clone();
+        assert_ne!(imported.imported_faces.len(), 0);
+        imported.name = "renamed".to_owned();
+        history.apply(&mut house, &put(imported)).unwrap();
     }
 
     #[test]

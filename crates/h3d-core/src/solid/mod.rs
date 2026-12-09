@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use glam::DVec3;
 
 pub use mesh::Mesh;
-pub use roof::{SideSurfaces, roof_side_at, roof_sides};
+pub use roof::{Refused, SideSurfaces, generates, roof_side_at, roof_sides};
 
 use crate::id::Id;
 use crate::library::Library;
@@ -264,6 +264,7 @@ fn assembled(
     if let Some(rise) = at.rise {
         parts.extend(stair::stairs(level, elevation, rise, colours));
     }
+    parts.extend(roof::slope_windows(level, elevation, library, colours));
     // What the user hid is drawn in no 3D view (journal/D-005, R11).
     let hidden = level.hidden_ids();
     if !hidden.is_empty() {

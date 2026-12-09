@@ -156,9 +156,10 @@ fn split_and_merge_wait_for_a_wall_or_a_room_selected() {
 #[test]
 fn a_narrow_plan_keeps_the_tools_over_it() {
     // The views stacked, the plan 180 points wide: every tool within the plan, its name
-    // on one line, Add's tools on two lines.
+    // on one line, Add's tools on two lines. Tall enough for the house to stay clear of the panel's band under the
+    // tools' rows (the Roof tool's made one more, lot 9l: 900 points left the plan short of a third under it).
     let mut harness = editing_the_sample();
-    harness.set_size(egui::vec2(420.0, 1000.0));
+    harness.set_size(egui::vec2(420.0, 960.0));
     harness.run();
     let [_, plan] = harness.state().view_rects();
     let plan = plan.unwrap();
@@ -176,6 +177,7 @@ fn a_narrow_plan_keeps_the_tools_over_it() {
         "Room",
         "Slab opening",
         "Slab",
+        "Roof",
     ] {
         assert!(
             plan.contains_rect(rect(tool)),
@@ -202,7 +204,7 @@ fn a_narrow_plan_keeps_the_tools_over_it() {
         harness.state().plan_to_screen([9.0, 7.0]).unwrap(),
     );
     assert!(east.x - west.x > 100.0, "{west:?} {east:?}");
-    assert!(west.y > rect("Slab").bottom(), "{west:?}");
+    assert!(west.y > rect("Roof").bottom(), "{west:?}");
     harness.get_by_label("Edit mode").click();
     harness.run();
     assert!(harness.query_by_label("Wall").is_none(), "folded");

@@ -31,6 +31,7 @@ mod openings;
 mod panel;
 mod projects;
 mod regions;
+mod roofs;
 mod saving;
 mod select;
 mod split_levels;

@@ -54,6 +54,7 @@ const ADDING: &[(Tool, &str)] = &[
     (Tool::Region(Region::Floor), "Slab"),
     (Tool::Object, "Object"),
     (Tool::Stair, "Stair"),
+    (Tool::Roof, "Roof"),
 ];
 
 /// The gap between the edit mode's header and its tools beside it (points).
@@ -185,7 +186,6 @@ impl App {
     /// on their narrowest lines, the panel goes over what lies beside the plan (the side panel past its field column,
     /// the 3D view), within the window, its header where it stays when the tools fold; taller than the views, its tools scroll.
     pub(in crate::app) fn edit_panel(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        self.editing.panel = None;
         if self.opened.is_none() {
             return;
         }
@@ -211,25 +211,33 @@ impl App {
         corner.x = corner.x.min(bounds.right() - size.x).max(bounds.left());
         corner.y = corner.y.min(bounds.bottom() - size.y).max(bounds.top());
         let area = Rect::from_min_max(corner, bounds.max.max(corner));
-        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
-        ui.set_clip_rect(bounds.expand(8.0));
+        // An area of its own over the views, registered as one: where it lies over the 3D view (a short plan), the
+        // 3D view's own sense, given after the plan's, must not take the taps on its tools, and the wheel scrolls
+        // it; the windows over it paint and take taps alike (lot 9l).
         let scrolled = size.y > bounds.height();
-        self.editing.panel = Some(Rect::from_min_size(corner, size).intersect(bounds.expand(8.0)));
-        // The panel takes the taps between its tools: none reaches the plan under it.
-        ui.scope_builder(
-            egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
-            |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    if !scrolled {
-                        self.panel_contents(ui, layout, cuttable);
-                        return;
-                    }
-                    egui::ScrollArea::vertical()
-                        .max_height(bounds.height() - 2.0 * PANEL_MARGIN)
-                        .show(ui, |ui| self.panel_contents(ui, layout, cuttable));
-                });
-            },
-        );
+        egui::Area::new(ui.scope_id().with("edit mode's panel"))
+            .order(egui::Order::Middle)
+            .fixed_pos(corner)
+            .constrain(false)
+            .show(ui.ctx(), |ui| {
+                ui.set_max_size(area.size());
+                ui.set_clip_rect(bounds.expand(8.0));
+                // The panel takes the taps between its tools: none reaches the plan under it.
+                ui.scope_builder(
+                    egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
+                    |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            if !scrolled {
+                                self.panel_contents(ui, layout, cuttable);
+                                return;
+                            }
+                            egui::ScrollArea::vertical()
+                                .max_height(bounds.height() - 2.0 * PANEL_MARGIN)
+                                .show(ui, |ui| self.panel_contents(ui, layout, cuttable));
+                        });
+                    },
+                );
+            });
     }
 
     /// The panel's header and, the mode on, its tools: under the header in a narrow plan, beside it otherwise.

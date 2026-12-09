@@ -83,8 +83,8 @@ pub(super) struct Editing {
     pub(super) openings: super::openings::Openings,
     /// The Stair tool's state (lot 9m).
     pub(super) stairs: Stairs,
-    /// Where the edit mode's panel lies on screen this frame, if shown: the views' divider leaves it its taps.
-    pub(super) panel: Option<Rect>,
+    /// The Roof and Roof window tools' settings, and the roof's side the side panel shows (lot 9l).
+    pub(super) roofs: super::roofs::Roofs,
 }
 
 impl Editing {
@@ -122,7 +122,7 @@ impl Default for Editing {
             underlays: Placing::default(),
             openings: super::openings::Openings::default(),
             stairs: Stairs::default(),
-            panel: None,
+            roofs: super::roofs::Roofs::default(),
         }
     }
 }
@@ -149,6 +149,8 @@ pub(super) enum Tool {
     Underlay(Method),
     /// A tap where a stair starts, a second the way it climbs (lot 9m).
     Stair,
+    /// A tap puts a roof over the walls or the room around it, or a window on the roof's slope under it (lot 9l).
+    Roof,
 }
 
 /// What a tap with Select does to the selection (journal/D-009, R18).
@@ -446,6 +448,9 @@ impl App {
         if self.editing.tool == Tool::Stair {
             self.stair_panel(ui);
         }
+        if self.editing.tool == Tool::Roof {
+            self.roof_panel(ui);
+        }
         if self.editing.tool != Tool::Wall {
             return;
         }
@@ -486,6 +491,10 @@ impl App {
             }
             Tool::Stair => {
                 self.stair_tap(point, reach, ctx);
+                return true;
+            }
+            Tool::Roof => {
+                self.roof_tap(point, ctx);
                 return true;
             }
             Tool::Wall => {}
@@ -541,7 +550,12 @@ impl App {
             // Drawing walls, a drag aims the next one (a finger has no hover); without a chain under way, it pans.
             Tool::Wall => return self.editing.chain.is_none(),
             // Placing openings or merging, nothing is drawn: a drag pans, a tap that slips moving no wall.
-            Tool::Opening(_) | Tool::Merge | Tool::Object | Tool::Underlay(_) | Tool::Stair => {
+            Tool::Opening(_)
+            | Tool::Merge
+            | Tool::Object
+            | Tool::Underlay(_)
+            | Tool::Stair
+            | Tool::Roof => {
                 return true;
             }
             // The Slab tool drags the floor's corners; drawing a region, a drag aims its next corner.
@@ -622,6 +636,7 @@ impl App {
         self.paint_splits(painter, &to_pos);
         self.paint_placing(painter, &to_pos);
         self.paint_stair(painter, &to_pos);
+        self.paint_roof_side(painter, &to_pos);
         let Some(snapped) = self
             .editing
             .snapped
