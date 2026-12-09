@@ -169,6 +169,12 @@ fn hosts(level: &h3d_core::model::Level) -> HashMap<Id, Id> {
                 .iter()
                 .flat_map(|roof| roof.windows.iter().map(move |window| (window.id, roof.id))),
         )
+        .chain(
+            level
+                .roofs
+                .iter()
+                .flat_map(|roof| roof.slope_windows().map(move |window| (window.id, roof.id))),
+        )
         .collect()
 }
 

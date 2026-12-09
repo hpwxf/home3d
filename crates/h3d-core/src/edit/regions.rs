@@ -39,6 +39,7 @@ pub(super) fn split_room(
         name: String::new(),
         outline: smaller.counter_clockwise(),
         floor: kept.floor,
+        floor_offset: kept.floor_offset,
     };
     level.rooms.insert(index + 1, part);
     Ok("cut a room".to_owned())
@@ -461,6 +462,7 @@ mod tests {
             name: String::new(),
             outline: Polygon::new(points.iter().map(|&(x, y)| DVec2::new(x, y)).collect()),
             floor: None,
+            floor_offset: crate::units::Length::ZERO,
         };
         let merge = |east: Room| {
             let mut house = sample::house();
@@ -551,6 +553,7 @@ mod tests {
             name: String::new(),
             outline: Polygon::new(points.iter().map(|&(x, y)| DVec2::new(x, y)).collect()),
             floor: None,
+            floor_offset: crate::units::Length::ZERO,
         };
         let merge = |first: Room, second: Room| {
             let mut house = sample::house();
@@ -610,6 +613,7 @@ mod tests {
             name: String::new(),
             outline: Polygon::new(points.iter().map(|&(x, y)| DVec2::new(x, y)).collect()),
             floor: None,
+            floor_offset: crate::units::Length::ZERO,
         };
         let mut house = sample::house();
         let level = ground(&house);

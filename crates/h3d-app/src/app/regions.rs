@@ -307,6 +307,7 @@ impl App {
                     name: String::new(),
                     outline: polygon,
                     floor: None,
+                    floor_offset: h3d_core::Length::ZERO,
                 }),
                 ctx,
             ),

@@ -67,6 +67,7 @@ pub fn room_at(level: &Level, point: DVec2, fresh: Id) -> Option<Room> {
                 name: String::new(),
                 outline: outline.clone(),
                 floor: None,
+                floor_offset: Length::ZERO,
             },
             |(_, room)| room.clone(),
         );

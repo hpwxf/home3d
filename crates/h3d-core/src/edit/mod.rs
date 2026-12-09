@@ -12,8 +12,8 @@ use glam::DVec2;
 
 use crate::id::Id;
 use crate::model::{
-    FloorSlab, Issue, Level, Measurement, Object, Opening, Project, Roof, Room, SlabOpening,
-    Storey, Underlay, Wall,
+    FloorSlab, Issue, Level, Measurement, Object, Opening, Project, Roof, Room, SlabOpening, Stair,
+    Storey, Text, Underlay, Wall,
 };
 use crate::units::Length;
 
@@ -80,6 +80,10 @@ pub enum Element {
     Measurement(Measurement),
     /// An image under the plan (lot 9g).
     Underlay(Underlay),
+    /// A stair, standing on the level (lot 9h; its tool, lot 9m).
+    Stair(Stair),
+    /// A free text on the level's plan (lot 9h; its tool, lot 9q).
+    Text(Text),
 }
 
 impl Element {
@@ -95,6 +99,8 @@ impl Element {
             Self::Roof(e) => e.id,
             Self::Measurement(e) => e.id,
             Self::Underlay(e) => e.id,
+            Self::Stair(e) => e.id,
+            Self::Text(e) => e.id,
         }
     }
 
@@ -109,6 +115,8 @@ impl Element {
             Self::Roof(_) => "a roof",
             Self::Measurement(_) => "a measurement",
             Self::Underlay(_) => "an underlay",
+            Self::Stair(_) => "a stair",
+            Self::Text(_) => "a text",
         }
     }
 }

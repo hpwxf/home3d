@@ -66,6 +66,8 @@ fn style(layer: Layer) -> (&'static str, f64, &'static str) {
         Layer::Objects => ("#b4a7d6", 0.4, "#674ea7"),
         Layer::Roofs => ("none", 0.0, "#6aa84f"),
         Layer::Dimensions => ("none", 0.0, "#cc0099"),
+        Layer::Stairs => ("#d9c3a5", 0.35, "#6e5032"),
+        Layer::Texts => ("none", 0.0, "#1e1e1e"),
         Layer::Identifiers => ("none", 0.0, "#0b8043"),
     }
 }

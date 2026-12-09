@@ -57,6 +57,16 @@ fn style(layer: Layer) -> Style {
             Color32::from_rgb(190, 30, 140),
             Color32::from_rgb(190, 30, 140),
         ),
+        Layer::Stairs => (
+            Color32::from_rgba_unmultiplied(200, 170, 130, 90),
+            Color32::from_rgb(110, 80, 50),
+            Color32::from_rgb(110, 80, 50),
+        ),
+        Layer::Texts => (
+            Color32::TRANSPARENT,
+            Color32::from_rgb(30, 30, 30),
+            Color32::from_rgb(30, 30, 30),
+        ),
         Layer::Identifiers => (
             Color32::TRANSPARENT,
             Color32::from_rgb(10, 120, 60),

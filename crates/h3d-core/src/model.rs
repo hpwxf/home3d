@@ -166,7 +166,7 @@ pub struct Level {
     pub openings: Vec<Opening>,
     /// The rooms, as floor polygons.
     pub rooms: Vec<Room>,
-    /// The holes in the floor (stair voids).
+    /// The holes in the floor drawn by hand or imported (LH3D's stair voids); a stair's own is derived from it.
     pub slab_openings: Vec<SlabOpening>,
     /// The roofs.
     pub roofs: Vec<Roof>,
@@ -180,6 +180,12 @@ pub struct Level {
     /// written before them.
     #[serde(default)]
     pub panels: Vec<Panel>,
+    /// The stairs standing on this level (journal/D-005, R-new-schema); absent from bundles before schema 7.
+    #[serde(default)]
+    pub stairs: Vec<Stair>,
+    /// The free texts written on its plan (journal/D-005, R-new-schema); absent from bundles before schema 7.
+    #[serde(default)]
+    pub texts: Vec<Text>,
     /// The elements the user marked hidden (journal/D-005, R11): drawn in no 3D view, and in the plan as
     /// a setting says. Absent from bundles written before the mark.
     #[serde(default)]
@@ -314,6 +320,7 @@ impl Opening {
                 sliding: false,
                 fitted: None,
                 mesh_hanging: None,
+                leaf_kind: LeafKind::Rigid,
             },
         }
     }
@@ -459,6 +466,22 @@ pub struct Filling {
     /// drawn as it is; absent from bundles before schema 6.
     #[serde(default)]
     pub mesh_hanging: Option<Leaf>,
+    /// What its leaves are made of (journal/D-005, R-new-schema): rigid leaves, which swing or slide, or one
+    /// sectional leaf, for which `leaves`, `sliding` and the hanging are not read. Rigid in bundles before schema 7.
+    #[serde(default)]
+    pub leaf_kind: LeafKind,
+}
+
+/// What a door's leaves are made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeafKind {
+    /// Rigid leaves, side by side, each one piece: they swing on their hinges or slide along the wall.
+    #[default]
+    Rigid,
+    /// One leaf of horizontal sections hinged together, running up its side rails to lie under the ceiling: a
+    /// sectional garage door.
+    Sectional,
 }
 
 impl Filling {
@@ -580,6 +603,12 @@ pub struct Room {
     /// Its floor's material, a [`Material`]'s identifier.
     #[serde(default)]
     pub floor: Option<Id>,
+    /// How far its floor lies above its storey's floor, below where negative: a split level (journal/D-005,
+    /// R-new-schema). The objects and the stairs standing in it are measured from this floor, and an opening in a
+    /// wall it touches from the lower of the floors on the wall's two sides, once split levels are built (lot 9x);
+    /// nothing reads it before. Zero in bundles before schema 7.
+    #[serde(default)]
+    pub floor_offset: Length,
 }
 
 impl Room {
@@ -590,7 +619,8 @@ impl Room {
     }
 }
 
-/// A hole in a floor slab, such as a stair void.
+/// A hole in a floor slab, drawn by hand or imported (LH3D's stair voids); a [`Stair`]'s void is derived, not one
+/// of these (journal/D-003, R-new-void).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SlabOpening {
     /// The opening's identifier.
@@ -618,6 +648,13 @@ pub struct Roof {
     /// Its windows (journal/D-005, R5), part of the imported shape.
     #[serde(default)]
     pub windows: Vec<RoofWindow>,
+}
+
+impl Roof {
+    /// The windows placed on its sides' slopes, side by side.
+    pub fn slope_windows(&self) -> impl Iterator<Item = &SlopeWindow> {
+        self.sides.iter().flat_map(|side| &side.windows)
+    }
 }
 
 /// A window in a roof, as LH3D placed it: where it opens the roof, and its filling's mesh (journal/D-005, R5).
@@ -651,6 +688,73 @@ pub struct RoofSide {
     pub overhang: Length,
     /// The roof's thickness on this side.
     pub thickness: Length,
+    /// The materials of the generated roof's faces on this side (journal/D-005, R-new-schema); an imported roof's
+    /// faces keep their own while it keeps them. None in bundles before schema 7.
+    #[serde(default)]
+    pub materials: RoofSideMaterials,
+    /// The solar panels laid out on this side's slope, if any (journal/D-005, R-new-schema); none in bundles
+    /// before schema 7.
+    #[serde(default)]
+    pub panels: Option<PanelLayout>,
+    /// The windows placed on this side's slope (journal/D-005, R-new-schema), apart from an imported roof's
+    /// [`Roof::windows`]; none in bundles before schema 7.
+    #[serde(default)]
+    pub windows: Vec<SlopeWindow>,
+}
+
+/// A window placed on a roof side's slope by its parameters, its outline in space derived from the slope
+/// (journal/D-005, R-new-schema). Its frame is the slope's, as a [`PanelLayout`]'s.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SlopeWindow {
+    /// Its identifier.
+    pub id: Id,
+    /// Its name, possibly empty.
+    pub name: String,
+    /// Its lowest corner nearest the edge's first point, in the slope's frame.
+    pub offset: DVec2,
+    /// Its size on the slope, metres: `x` along the edge, `y` up the slope.
+    pub size: DVec2,
+    /// The mesh drawing it, if any; without one, the 3D view builds it from our kit of roof windows.
+    pub asset: Option<AssetRef>,
+}
+
+/// The materials of a roof side's faces, each a [`Material`]'s identifier; `None` where the front end's palette
+/// colours it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RoofSideMaterials {
+    /// Its top, the covering: tiles, slates, zinc.
+    pub top: Option<Id>,
+    /// Its underside: the soffit under the overhang, the ceiling of a room in the roof.
+    pub under: Option<Id>,
+    /// Its edge across the roof's thickness, at the eaves or along a gable.
+    pub edge: Option<Id>,
+}
+
+/// A grid of flat panels (solar panels) laid on a roof side's slope, from which the panels are derived (journal/D-005,
+/// R-new-schema). Its frame is the slope's: its origin on the roof's top face over the edge's first point (at the
+/// roof's base height, where the top face meets the outline), `x` along the side's edge of the roof's outline,
+/// from the edge's first point towards its second, and `y` up the slope from that edge, both measured on the slope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PanelLayout {
+    /// One panel's size on the slope, metres: `x` along the edge, `y` up the slope (a panel in portrait is the taller).
+    pub size: DVec2,
+    /// How many panels side by side along the edge.
+    pub columns: u32,
+    /// How many rows of them up the slope.
+    pub rows: u32,
+    /// The space left between two neighbouring panels, either way.
+    pub gap: Length,
+    /// Where the grid's first corner lies in the slope's frame: its lowest corner nearest the edge's first point.
+    pub offset: DVec2,
+    /// How far the panels' backs stand off the roof's top face, on their rails.
+    pub standoff: Length,
+    /// How far each panel is tilted up from the slope about its lower edge, on racks (a flat roof's panels facing
+    /// the sun); zero, laid parallel to the slope; less than a right angle.
+    pub tilt: Angle,
+    /// Each panel's thickness, from its back to its face.
+    pub thickness: Length,
+    /// The materials of the panels' faces and of the rest.
+    pub materials: PanelMaterials,
 }
 
 /// The kinds of roof side.
@@ -669,6 +773,130 @@ pub enum RoofSideKind {
         /// LH3D's code for the side.
         code: i32,
     },
+}
+
+impl PanelLayout {
+    /// Whether it lays something: a size and a thickness, a row and a column or more, its numbers finite, no
+    /// length negative, a tilt from none to less than a right angle.
+    fn is_sound(&self) -> bool {
+        let lengths = [self.gap, self.standoff, self.thickness].map(Length::in_metres);
+        self.size.is_finite()
+            && self.size.min_element() > 0.0
+            && self.offset.is_finite()
+            && lengths
+                .iter()
+                .all(|length| length.is_finite() && *length >= 0.0)
+            && self.thickness > Length::ZERO
+            && (0.0..std::f64::consts::FRAC_PI_2).contains(&self.tilt.in_radians())
+            && self.columns > 0
+            && self.rows > 0
+    }
+}
+
+/// A stair: straight, L or U, standing on the level that holds it and reaching the floor of the next storey up
+/// (journal/D-005, R-new-schema): from the site, the lowest storey's; from the top storey, which has none above,
+/// its own height above its floor; from the site of a project with no storey, nothing (no rise). Its risers share
+/// its rise, from the floor it stands on to the floor it reaches; its void in the slab above is derived from it,
+/// never stored (journal/D-003, R-new-void).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Stair {
+    /// Its identifier.
+    pub id: Id,
+    /// Its name, possibly empty.
+    pub name: String,
+    /// Where one starts up it, in plan: the middle of its first riser's foot.
+    pub start: DVec2,
+    /// The way its first flight climbs, counter-clockwise from the plan's `+x`.
+    pub direction: Angle,
+    /// Straight, L or U, and which way it turns.
+    pub shape: StairShape,
+    /// Its flights from the foot up: one for a straight stair, two for an L or a U, a landing between them.
+    pub flights: Vec<Flight>,
+    /// The width of its flights and landings, across the way they climb.
+    pub width: Length,
+    /// The going: how far each tread reaches in plan, from one riser to the next.
+    pub going: Length,
+    /// The materials of its surfaces.
+    #[serde(default)]
+    pub materials: StairMaterials,
+}
+
+/// The shapes of a stair, by how its flights follow each other.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "shape")]
+pub enum StairShape {
+    /// One flight.
+    Straight,
+    /// Two flights at a right angle, a square landing between them, as wide as the stair.
+    L {
+        /// The way the second flight leaves the landing, looking up the first.
+        turn: Turn,
+    },
+    /// Two flights side by side climbing opposite ways, a landing across both at the first one's top.
+    U {
+        /// The side the second flight lies on, looking up the first.
+        turn: Turn,
+        /// The space between the two flights, the stair's well; zero when they share their inner side.
+        gap: Length,
+    },
+}
+
+impl StairShape {
+    /// How many flights a stair of this shape has.
+    #[must_use]
+    pub fn flights(self) -> usize {
+        match self {
+            Self::Straight => 1,
+            Self::L { .. } | Self::U { .. } => 2,
+        }
+    }
+}
+
+/// A side, looking the way one climbs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Turn {
+    /// To the left.
+    Left,
+    /// To the right.
+    Right,
+}
+
+/// One flight of a stair: an unbroken run of steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Flight {
+    /// How many risers it climbs, its last one onto the landing or the floor it reaches; at least one. It runs
+    /// `(risers − 1) × going` in plan, from its first riser to its last, which stands at the landing's or the
+    /// floor's edge.
+    pub risers: u32,
+}
+
+/// The materials of a stair's surfaces, each a [`Material`]'s identifier; `None` where the front end's palette
+/// colours it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct StairMaterials {
+    /// Its treads and landings, walked on.
+    pub treads: Option<Id>,
+    /// Its risers.
+    pub risers: Option<Id>,
+    /// The rest: its sides and its underside.
+    pub sides: Option<Id>,
+}
+
+/// A free text written on a level's plan (journal/D-005, R-new-schema).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Text {
+    /// Its identifier.
+    pub id: Id,
+    /// What it says: one line or more.
+    pub content: String,
+    /// Its centre, in plan.
+    pub position: DVec2,
+    /// The height of its letters on the plan, metres: it keeps its size beside what it labels at every zoom and
+    /// print scale.
+    pub size: Length,
+    /// Its turn about its centre, counter-clockwise from reading along the plan's `+x`.
+    pub rotation: Angle,
 }
 
 /// A dimension line between two points.
@@ -780,8 +1008,8 @@ impl Project {
     /// What breaks the model's invariants: duplicate identifiers (materials' included), an opening without its wall
     /// or outside it, a wall too short to join ([`NODE_TOLERANCE`](crate::plan::joins::NODE_TOLERANCE)), a polygon
     /// that is not simple (a floor slab's included), a non-positive size or thickness (an object may be flat), an
-    /// opacity or a material's colour outside `[0, 1]`, a value that is not a number. An edit is refused when it adds
-    /// one (journal/D-009).
+    /// opacity or a material's colour outside `[0, 1]`, a stair's flights not those of its shape, a value that is not
+    /// a number. An edit is refused when it adds one (journal/D-009).
     #[must_use]
     pub fn validate(&self) -> Vec<Issue> {
         let mut issues = Vec::new();
@@ -874,10 +1102,18 @@ impl Level {
             .chain(self.slab_openings.iter().map(|e| e.id))
             .chain(self.roofs.iter().map(|e| e.id))
             .chain(self.roofs.iter().flat_map(|r| &r.windows).map(|w| w.id))
+            .chain(
+                self.roofs
+                    .iter()
+                    .flat_map(Roof::slope_windows)
+                    .map(|w| w.id),
+            )
             .chain(self.measurements.iter().map(|e| e.id))
             .chain(self.underlays.iter().map(|e| e.id))
             .chain(self.objects.iter().map(|e| e.id))
             .chain(self.panels.iter().map(|e| e.id))
+            .chain(self.stairs.iter().map(|e| e.id))
+            .chain(self.texts.iter().map(|e| e.id))
     }
 
     /// The elements hidden, with what goes with them: a hidden wall's openings, a hidden roof's windows.
@@ -894,8 +1130,10 @@ impl Level {
             self.roofs
                 .iter()
                 .filter(|roof| self.hidden.contains(&roof.id))
-                .flat_map(|roof| &roof.windows)
-                .map(|window| window.id),
+                .flat_map(|roof| {
+                    let imported = roof.windows.iter().map(|window| window.id);
+                    imported.chain(roof.slope_windows().map(|window| window.id))
+                }),
         );
         ids
     }
@@ -932,35 +1170,7 @@ impl Level {
                 issues.push(issue(id, "its outline is not a simple polygon"));
             }
         }
-        for roof in &self.roofs {
-            let sides = roof.sides.iter().all(|side| {
-                let pitch = match side.kind {
-                    RoofSideKind::Slope { pitch } => pitch.in_radians(),
-                    RoofSideKind::Gable | RoofSideKind::Other { .. } => 0.0,
-                };
-                [pitch, side.overhang.in_metres(), side.thickness.in_metres()]
-                    .iter()
-                    .all(|value| value.is_finite())
-            });
-            if !roof.base.in_metres().is_finite() || !sides {
-                issues.push(issue(roof.id, NOT_A_NUMBER));
-            }
-            if roof.sides.len() != roof.outline.points().len() {
-                issues.push(issue(
-                    roof.id,
-                    "a roof needs one side per edge of its outline",
-                ));
-            }
-            for window in &roof.windows {
-                let finite = window.outline.iter().all(|p| p.is_finite());
-                if window.outline.len() < 3 || !finite {
-                    issues.push(issue(
-                        window.id,
-                        "a roof window needs an outline of three points or more",
-                    ));
-                }
-            }
-        }
+        self.validate_roofs(issues);
         for panel in &self.panels {
             let finite = panel.face.iter().all(|p| p.is_finite());
             if panel.face.len() < 3 || !finite || panel.thickness <= Length::ZERO {
@@ -970,6 +1180,7 @@ impl Level {
                 ));
             }
         }
+        self.validate_stairs_and_texts(issues);
         for object in &self.objects {
             if !object.position.is_finite() || !object.rotation.in_radians().is_finite() {
                 issues.push(issue(object.id, NOT_A_NUMBER));
@@ -996,6 +1207,102 @@ impl Level {
             }
             if !underlay.centre.is_finite() || !underlay.rotation.in_radians().is_finite() {
                 issues.push(issue(underlay.id, NOT_A_NUMBER));
+            }
+        }
+    }
+
+    /// The roofs' issues, their sides' layouts and windows included.
+    fn validate_roofs(&self, issues: &mut Vec<Issue>) {
+        for roof in &self.roofs {
+            let sides = roof.sides.iter().all(|side| {
+                let pitch = match side.kind {
+                    RoofSideKind::Slope { pitch } => pitch.in_radians(),
+                    RoofSideKind::Gable | RoofSideKind::Other { .. } => 0.0,
+                };
+                [pitch, side.overhang.in_metres(), side.thickness.in_metres()]
+                    .iter()
+                    .all(|value| value.is_finite())
+            });
+            if !roof.base.in_metres().is_finite() || !sides {
+                issues.push(issue(roof.id, NOT_A_NUMBER));
+            }
+            if !roof
+                .sides
+                .iter()
+                .filter_map(|side| side.panels.as_ref())
+                .all(PanelLayout::is_sound)
+            {
+                issues.push(issue(
+                    roof.id,
+                    "panels laid on a roof need a size, a thickness, a tilt under a right angle, and one row and one column or more",
+                ));
+            }
+            if roof.sides.len() != roof.outline.points().len() {
+                issues.push(issue(
+                    roof.id,
+                    "a roof needs one side per edge of its outline",
+                ));
+            }
+            for window in roof.slope_windows() {
+                if !(window.offset.is_finite()
+                    && window.size.is_finite()
+                    && window.size.min_element() > 0.0)
+                {
+                    issues.push(issue(window.id, "a roof window needs a size"));
+                }
+            }
+            for window in &roof.windows {
+                let finite = window.outline.iter().all(|p| p.is_finite());
+                if window.outline.len() < 3 || !finite {
+                    issues.push(issue(
+                        window.id,
+                        "a roof window needs an outline of three points or more",
+                    ));
+                }
+            }
+        }
+    }
+
+    /// The rooms' floor offsets', the stairs' and the free texts' issues.
+    fn validate_stairs_and_texts(&self, issues: &mut Vec<Issue>) {
+        for room in &self.rooms {
+            if !room.floor_offset.in_metres().is_finite() {
+                issues.push(issue(room.id, NOT_A_NUMBER));
+            }
+        }
+        for stair in &self.stairs {
+            if !stair.start.is_finite() || !stair.direction.in_radians().is_finite() {
+                issues.push(issue(stair.id, NOT_A_NUMBER));
+            }
+            if ![stair.width, stair.going]
+                .iter()
+                .all(|length| positive(*length) && length.in_metres().is_finite())
+            {
+                issues.push(issue(stair.id, "a stair needs a width and a going"));
+            }
+            if let StairShape::U { gap, .. } = stair.shape
+                && !(gap.in_metres().is_finite() && gap >= Length::ZERO)
+            {
+                issues.push(issue(stair.id, "a stair's well is a length, none or more"));
+            }
+            if stair.flights.len() != stair.shape.flights()
+                || stair.flights.iter().any(|flight| flight.risers == 0)
+            {
+                issues.push(issue(
+                    stair.id,
+                    "a straight stair has one flight, an L or a U two, each of one riser or more",
+                ));
+            }
+        }
+        for text in &self.texts {
+            if !text.position.is_finite() || !text.rotation.in_radians().is_finite() {
+                issues.push(issue(text.id, NOT_A_NUMBER));
+            }
+            if !positive(text.size) || !text.size.in_metres().is_finite() {
+                issues.push(issue(text.id, "a text needs a size"));
+            }
+            if text.content.trim().is_empty() {
+                issues.push(issue(text.id, "a text needs something to say"));
             }
         }
     }
@@ -1039,6 +1346,11 @@ impl Level {
                         issues.push(issue(opening.id, "it reaches below its level's floor"));
                     }
                 }
+            }
+            if opening.filling.leaf_kind == LeafKind::Sectional
+                && opening.filling.kind != FillingKind::Door
+            {
+                issues.push(issue(opening.id, "only a door has a sectional leaf"));
             }
             if !(1..=MAX_LEAVES).contains(&opening.filling.leaves) {
                 issues.push(issue(
@@ -1101,6 +1413,63 @@ mod tests {
         let issues = house.validate();
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!(issues[0].element, Id::from_u128(999_999));
+    }
+
+    #[test]
+    fn a_stair_s_flights_are_those_of_its_shape_and_a_layout_lays_something() {
+        use super::{Flight, PanelLayout, Stair, StairShape, Turn};
+        let stair = Stair {
+            id: Id::from_u128(901),
+            name: String::new(),
+            start: glam::DVec2::new(5.0, 4.0),
+            direction: crate::units::Angle::ZERO,
+            shape: StairShape::Straight,
+            flights: vec![Flight { risers: 15 }],
+            width: Length::metres(0.9),
+            going: Length::metres(0.25),
+            materials: super::StairMaterials::default(),
+        };
+        let issues = |stair: &Stair| {
+            let mut house = sample::house();
+            house.storeys[0].level.stairs.push(stair.clone());
+            house.validate()
+        };
+        assert_eq!(issues(&stair), Vec::new());
+        let l = |flights: &[u32]| Stair {
+            shape: StairShape::L { turn: Turn::Left },
+            flights: flights.iter().map(|&risers| Flight { risers }).collect(),
+            ..stair.clone()
+        };
+        assert_eq!(issues(&l(&[4, 11])), Vec::new());
+        for wrong in [l(&[15]), l(&[4, 0]), l(&[4, 5, 6])] {
+            assert_eq!(issues(&wrong).len(), 1, "{wrong:?}");
+        }
+        let well = Stair {
+            shape: StairShape::U {
+                turn: Turn::Right,
+                gap: Length::metres(-0.1),
+            },
+            flights: vec![Flight { risers: 8 }, Flight { risers: 7 }],
+            ..stair.clone()
+        };
+        assert_eq!(issues(&well).len(), 1);
+
+        let layout = PanelLayout {
+            size: glam::DVec2::new(1.1, 1.7),
+            columns: 3,
+            rows: 0,
+            gap: Length::metres(0.02),
+            offset: glam::DVec2::new(0.5, 0.5),
+            standoff: Length::metres(0.1),
+            tilt: crate::units::Angle::ZERO,
+            thickness: Length::metres(0.04),
+            materials: super::PanelMaterials::default(),
+        };
+        let mut house = sample::house();
+        house.storeys[1].level.roofs[0].sides[0].panels = Some(layout.clone());
+        assert_eq!(house.validate().len(), 1, "no row");
+        house.storeys[1].level.roofs[0].sides[0].panels = Some(PanelLayout { rows: 2, ..layout });
+        assert_eq!(house.validate(), Vec::new());
     }
 
     #[test]
@@ -1386,6 +1755,95 @@ mod tests {
             case(&mut house);
             assert_ne!(house.validate(), Vec::new());
         }
+        // Schema 7's (lot 9h): infinite lengths too, which `positive` alone would take.
+        let schema_7: [fn(&mut Level); 10] = [
+            |level| level.stairs[0].width = Length::metres(f64::INFINITY),
+            |level| level.stairs[0].going = Length::metres(f64::INFINITY),
+            |level| {
+                level.stairs[0].shape = super::StairShape::U {
+                    turn: super::Turn::Left,
+                    gap: Length::metres(f64::NAN),
+                };
+                level.stairs[0].flights.push(super::Flight { risers: 2 });
+            },
+            |level| level.texts[0].size = Length::metres(f64::INFINITY),
+            |level| level.rooms[0].floor_offset = Length::metres(f64::INFINITY),
+            |level| level.roofs[0].sides[0].panels.as_mut().unwrap().offset.x = f64::NAN,
+            |level| {
+                level.roofs[0].sides[0].panels.as_mut().unwrap().thickness =
+                    Length::metres(f64::INFINITY);
+            },
+            |level| level.roofs[0].sides[0].windows[0].offset.y = f64::INFINITY,
+            |level| {
+                level.roofs[0].sides[0].panels.as_mut().unwrap().tilt =
+                    crate::units::Angle::degrees(90.0);
+            },
+            |level| level.roofs[0].sides[0].windows[0].size.x = f64::INFINITY,
+        ];
+        let mut house = sample::house();
+        with_schema_7(&mut house.storeys[1].level);
+        assert_eq!(house.validate(), Vec::new());
+        for (index, case) in schema_7.into_iter().enumerate() {
+            let mut house = house.clone();
+            case(&mut house.storeys[1].level);
+            assert_ne!(house.validate(), Vec::new(), "case {index}");
+        }
+    }
+
+    #[test]
+    fn an_empty_text_and_a_sectional_window_are_issues() {
+        let mut house = sample::house();
+        with_schema_7(&mut house.storeys[1].level);
+        let mut empty = house.clone();
+        empty.storeys[1].level.texts[0].content = " \n".to_owned();
+        assert_eq!(empty.validate().len(), 1);
+        let window = &mut house.storeys[0].level.openings[1].filling;
+        assert_eq!(window.kind, super::FillingKind::Window);
+        window.leaf_kind = super::LeafKind::Sectional;
+        assert_eq!(house.validate().len(), 1);
+        house.storeys[0].level.openings[1].filling.kind = super::FillingKind::Door;
+        assert_eq!(house.validate(), Vec::new());
+    }
+
+    /// `level`, holding a roof, given a stair, a text, a panel layout and a window on its roof's first side.
+    fn with_schema_7(level: &mut Level) {
+        level.stairs.push(super::Stair {
+            id: Id::from_u128(0x7001),
+            name: String::new(),
+            start: glam::DVec2::new(5.0, 4.0),
+            direction: crate::units::Angle::ZERO,
+            shape: super::StairShape::Straight,
+            flights: vec![super::Flight { risers: 15 }],
+            width: Length::metres(0.9),
+            going: Length::metres(0.25),
+            materials: super::StairMaterials::default(),
+        });
+        level.texts.push(super::Text {
+            id: Id::from_u128(0x7002),
+            content: "Attic".to_owned(),
+            position: glam::DVec2::new(2.0, 2.0),
+            size: Length::metres(0.3),
+            rotation: crate::units::Angle::ZERO,
+        });
+        let side = &mut level.roofs[0].sides[0];
+        side.panels = Some(super::PanelLayout {
+            size: glam::DVec2::new(1.1, 1.7),
+            columns: 3,
+            rows: 2,
+            gap: Length::metres(0.02),
+            offset: glam::DVec2::new(0.5, 0.5),
+            standoff: Length::metres(0.1),
+            tilt: crate::units::Angle::ZERO,
+            thickness: Length::metres(0.04),
+            materials: super::PanelMaterials::default(),
+        });
+        side.windows.push(super::SlopeWindow {
+            id: Id::from_u128(0x7003),
+            name: String::new(),
+            offset: glam::DVec2::new(2.0, 1.0),
+            size: glam::DVec2::new(0.78, 1.18),
+            asset: None,
+        });
     }
 
     #[test]

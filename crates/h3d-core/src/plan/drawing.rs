@@ -35,6 +35,8 @@ pub enum Layer {
     Rooms,
     /// Holes in the floor.
     SlabOpenings,
+    /// Stairs: their treads, their way up, their cut (lot 9h; drawn from lot 9m).
+    Stairs,
     /// Walls, cut by their openings.
     Walls,
     /// Doors and windows.
@@ -45,21 +47,25 @@ pub enum Layer {
     Roofs,
     /// Dimension lines.
     Dimensions,
+    /// Free texts (lot 9h; drawn from lot 9q).
+    Texts,
     /// Each element's short identifier, for pointing at it (`Id::short`).
     Identifiers,
 }
 
 impl Layer {
     /// Every layer, bottom first.
-    pub const ALL: [Layer; 9] = [
+    pub const ALL: [Layer; 11] = [
         Layer::Underlays,
         Layer::Rooms,
         Layer::SlabOpenings,
+        Layer::Stairs,
         Layer::Walls,
         Layer::Openings,
         Layer::Objects,
         Layer::Roofs,
         Layer::Dimensions,
+        Layer::Texts,
         Layer::Identifiers,
     ];
 
@@ -70,11 +76,13 @@ impl Layer {
             Layer::Underlays => "Underlays",
             Layer::Rooms => "Rooms",
             Layer::SlabOpenings => "Slab openings",
+            Layer::Stairs => "Stairs",
             Layer::Walls => "Walls",
             Layer::Openings => "Doors and windows",
             Layer::Objects => "Objects",
             Layer::Roofs => "Roofs",
             Layer::Dimensions => "Dimensions",
+            Layer::Texts => "Texts",
             Layer::Identifiers => "Identifiers",
         }
     }

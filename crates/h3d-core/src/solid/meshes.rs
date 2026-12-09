@@ -1034,6 +1034,7 @@ mod tests {
                 sliding: false,
                 fitted: None,
                 mesh_hanging: None,
+                leaf_kind: crate::model::LeafKind::Rigid,
             },
         };
         let files = BTreeMap::from([("meshes/w.glb".to_owned(), cube_glb([1.0; 4]))]);

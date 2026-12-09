@@ -7,7 +7,7 @@ translation always gives the same word. A new term goes here when an entry first
 
 | English | French | Meaning |
 |---|---|---|
-| step (of the plan) | étape | a stage of `PLAN.md` |
+| step (of the plan) | étape | a stage of `PLAN.md`; a stair's step is « marche » (Building) |
 | lot | lot | a unit of work within a step (`0a`, `1c`) |
 | revision | révision | a dated change to a journal entry, `Rn` |
 | progress file | fichier d'avancement | `docs/plan/avancement/etape-N.md` |
@@ -44,10 +44,10 @@ translation always gives the same word. A new term goes here when an entry first
 | wall | mur | a parametric element: an axis, a thickness, a height |
 | opening | ouverture, baie | a hole in a wall, possibly filled by a door or a window |
 | slab | dalle | a floor or ceiling element bounded by a polygon |
-| room | pièce | a named region of a storey, with its floor slab |
+| room | pièce | a named region of a storey; its floor lies over the storey's floor slab, at the storey's floor or a floor offset above or below it, and it has no slab of its own (D-005) |
 | roof, roof side | toit, pan de toit | |
 | panel | panneau | a flat panel of an outline and a thickness, as LH3D's `WallPanel`: a solar panel on a roof (`Panel`) |
-| roof window | fenêtre de toit | a window or a glazed bay laid in a roof's slope, or upright in a gable (`RoofWindow`) |
+| roof window | fenêtre de toit | a window or a glazed bay laid in a roof's slope, or upright in a gable: imported in space (`RoofWindow`), or placed on a side's slope (`SlopeWindow`) |
 | plan (view) | plan, vue en plan | a horizontal cut seen from above |
 | section | coupe | a vertical cut |
 | elevation | élévation, façade | an exterior vertical view, uncut |
@@ -59,7 +59,19 @@ translation always gives the same word. A new term goes here when an entry first
 | level | niveau | the site or a storey: what elements belong to, with an elevation (D-005) |
 | site | terrain | the level outside the building: fences, low walls, the site underlay, outdoor objects |
 | measurement, dimension line | cote, ligne de cote | a distance between two points, drawn with its value |
-| slab opening | trémie | a hole in a floor (a stair void) |
+| slab opening | trémie | a hole in a floor drawn by hand; a stair's void in the slab above is derived from the stair (D-003) |
+| stair | escalier | straight, L or U: flights of steps from the floor it stands on to the next storey's (`Stair`, D-005) |
+| flight | volée | an unbroken run of a stair's steps, between its foot, a landing and its top |
+| step (of a stair) | marche | one level of a stair: its tread and the riser below it (not a step of the plan, « étape ») |
+| riser | contremarche | the upright face of a step; also the one between two floors of a split level |
+| tread, going | dessus de marche, giron | the flat of a step, walked on; how far it reaches in plan from one riser to the next |
+| landing | palier | the flat between two flights of a stair, or at its top |
+| well (of a stair) | jour (d'escalier) | the space between the two flights of a U stair |
+| split level | demi-niveau | a storey whose floor lies at several heights: a room's floor offset above or below its storey's, a riser where they meet (D-005) |
+| floor offset | décalage du sol | how far a room's floor lies above its storey's floor, below where negative (D-005) |
+| free text | texte libre | a text written on a level's plan, sized in metres on the plan (`Text`, D-005) |
+| sectional (door, leaf) | sectionnelle (porte) | a leaf of horizontal sections hinged together, running up side rails to lie under the ceiling: a garage door (D-005) |
+| panel layout | calepinage (des panneaux) | a grid of solar panels laid on a roof side's slope, the panels derived from it (D-005) |
 | pitch | pente | a roof side's angle with the horizontal |
 | gable | pignon | a roof side that stays vertical |
 | hip, hip roof | arêtier, toit en croupe | the edge rising from a corner where two sloped sides meet; a roof sloped on every side (D-008) |

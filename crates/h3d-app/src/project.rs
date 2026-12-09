@@ -35,6 +35,10 @@ pub enum ElementKind {
     Panel,
     /// An underlay image.
     Underlay,
+    /// A stair (lot 9h; drawn and selected in the plan from 9m).
+    Stair,
+    /// A free text (lot 9h; drawn and selected in the plan from 9q).
+    Text,
 }
 
 impl ElementKind {
@@ -54,6 +58,8 @@ impl ElementKind {
             Self::Dimension => "Dimension",
             Self::Panel => "Panel",
             Self::Underlay => "Underlay",
+            Self::Stair => "Stair",
+            Self::Text => "Text",
         }
     }
 }
@@ -269,6 +275,19 @@ fn elements_of(level: &Level) -> Vec<Element> {
     );
     elements.extend(
         level
+            .roofs
+            .iter()
+            .flat_map(h3d_core::model::Roof::slope_windows)
+            .map(|w| element(w.id, ElementKind::RoofWindow, &w.name)),
+    );
+    elements.extend(
+        level
+            .stairs
+            .iter()
+            .map(|s| element(s.id, ElementKind::Stair, &s.name)),
+    );
+    elements.extend(
+        level
             .objects
             .iter()
             .map(|o| element(o.id, ElementKind::Object, &o.name)),
@@ -291,6 +310,10 @@ fn elements_of(level: &Level) -> Vec<Element> {
             .iter()
             .map(|u| element(u.id, ElementKind::Underlay, "")),
     );
+    elements.extend(level.texts.iter().map(|t| {
+        let first = t.content.lines().next().unwrap_or_default();
+        element(t.id, ElementKind::Text, first)
+    }));
     elements
 }
 
@@ -594,6 +617,52 @@ mod tests {
         for query in ["door", "kitchen", "0000ffff"] {
             assert!(!element.matches(query), "{query:?}");
         }
+    }
+
+    #[test]
+    fn the_list_holds_stairs_texts_and_windows_on_a_slope() {
+        // Schema 7's (lot 9h): a bundle holding them lists them, to be selected and removed before their tools come.
+        use glam::DVec2;
+        use h3d_core::model::{Flight, SlopeWindow, Stair, StairMaterials, StairShape, Text};
+        use h3d_core::{Angle, Id, Length};
+        let mut level = h3d_core::sample::house().storeys[1].level.clone();
+        level.stairs.push(Stair {
+            id: Id::from_u128(0x7001),
+            name: "Cellar stair".to_owned(),
+            start: DVec2::new(5.0, 4.0),
+            direction: Angle::ZERO,
+            shape: StairShape::Straight,
+            flights: vec![Flight { risers: 15 }],
+            width: Length::metres(0.9),
+            going: Length::metres(0.25),
+            materials: StairMaterials::default(),
+        });
+        level.texts.push(Text {
+            id: Id::from_u128(0x7002),
+            content: "Attic\nfloored".to_owned(),
+            position: DVec2::new(2.0, 2.0),
+            size: Length::metres(0.3),
+            rotation: Angle::ZERO,
+        });
+        level.roofs[0].sides[0].windows.push(SlopeWindow {
+            id: Id::from_u128(0x7003),
+            name: "Velux".to_owned(),
+            offset: DVec2::new(2.0, 1.0),
+            size: DVec2::new(0.78, 1.18),
+            asset: None,
+        });
+        let listed = super::elements_of(&level);
+        let find = |id: u128| listed.iter().find(|e| e.id == Id::from_u128(id)).cloned();
+        let (stair, text, window) = (find(0x7001), find(0x7002), find(0x7003));
+        assert_eq!(
+            stair.map(|e| (e.kind, e.name)),
+            Some((super::ElementKind::Stair, "Cellar stair".to_owned()))
+        );
+        assert_eq!(
+            text.map(|e| (e.kind, e.name)),
+            Some((super::ElementKind::Text, "Attic".to_owned()))
+        );
+        assert_eq!(window.map(|e| e.kind), Some(super::ElementKind::RoofWindow));
     }
 
     #[test]
