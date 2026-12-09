@@ -731,7 +731,7 @@ fn a_wall_drawn_by_its_face_lies_beside_the_taps() {
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
     let before = ground_walls(&harness).len();
-    harness.get_by_label("Left face").click();
+    harness.get_by_label("Left").click();
     harness.run();
     // An L in the living room, by the walls' left faces, the tool's 0.2 m thick.
     for at in [[1.0, 2.0], [3.0, 2.0]] {
@@ -760,7 +760,7 @@ fn a_wall_drawn_by_its_face_lies_beside_the_taps() {
     );
     assert!(near(b.end.left, [3.0, 4.0]), "{b:?}");
     // The right face, a closed square drawn clockwise: every wall outside the taps, the last joined to the first.
-    harness.get_by_label("Right face").click();
+    harness.get_by_label("Right").click();
     harness.run();
     for at in [[1.0, 5.0], [1.0, 6.0], [2.0, 6.0], [2.0, 5.0], [1.0, 5.0]] {
         tap_model(&mut harness, at);
@@ -957,9 +957,10 @@ fn the_target_and_the_point_are_said_before_the_tap() {
     assert!(x.starts_with("5.75"), "{x}");
     // Within the side panel's field column, every row of the tool.
     for label in [
-        "Left face",
+        "Alignment",
+        "Left",
         "Axis",
-        "Right face",
+        "Right",
         "Right angle",
         "x (m)",
         "y (m)",
@@ -977,7 +978,7 @@ fn a_thickness_changed_mid_chain_keeps_the_walls_before_straight() {
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
     let before = ground_walls(&harness).len();
-    harness.get_by_label("Left face").click();
+    harness.get_by_label("Left").click();
     harness.run();
     for at in [[1.0, 2.0], [3.0, 2.0]] {
         tap_model(&mut harness, at);
@@ -1042,7 +1043,7 @@ fn a_corner_too_sharp_for_a_face_is_refused() {
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
     let before = ground_walls(&harness).len();
-    harness.get_by_label("Left face").click();
+    harness.get_by_label("Left").click();
     harness.run();
     for at in [[1.0, 2.0], [4.0, 2.0], [1.5, 2.25]] {
         tap_model(&mut harness, at);
@@ -1063,7 +1064,7 @@ fn undoing_a_face_drawn_corner_puts_the_wall_before_back() {
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
     let before = ground_walls(&harness).len();
-    harness.get_by_label("Left face").click();
+    harness.get_by_label("Left").click();
     harness.run();
     for at in [[1.0, 5.0], [3.0, 5.0], [3.0, 6.5]] {
         tap_model(&mut harness, at);
@@ -1117,4 +1118,78 @@ fn an_undo_while_a_field_is_dragged_ends_the_chain() {
     // Ended: the next tap starts a chain rather than drawing from (1, 2).
     tap_model(&mut harness, [1.0, 5.0]);
     assert_eq!(ground_walls(&harness).len(), before + 1);
+}
+
+#[test]
+fn the_alignment_s_choices_lie_on_one_line_under_its_name() {
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let name = harness.get_by_label("Alignment").rect();
+    let choices = ["Left", "Axis", "Right"].map(|label| harness.get_by_label(label).rect());
+    for choice in &choices {
+        assert!(
+            choice.top() >= name.bottom() - 0.5,
+            "{choice:?} under {name:?}"
+        );
+        assert!(
+            (choice.center().y - choices[0].center().y).abs() < 0.5,
+            "{choices:?}: one line"
+        );
+        assert!(choice.right() <= 172.0 + 0.5, "{choice:?}");
+    }
+    // Shift said in the status bar before the first tap too, as while the chain goes on.
+    harness.get_by_label_contains("shift or Right angle squares it");
+    tap_model(&mut harness, [1.0, 2.0]);
+    harness.get_by_label_contains("shift or Right angle squares it");
+}
+
+#[test]
+fn a_wall_drawn_inside_another_along_it_is_refused() {
+    // The user's walls (2026-12-09): a wall 0.61 m thick, one standing on it, then one started where they meet, by its
+    // right face, 0.2 m thick: its axis 0.1 m into the thick wall, it ran inside it, and the thick wall's end, read as
+    // standing on it, came out with a slanted face.
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    let type_point = |harness: &mut Harness<'static, App>, x: &str, y: &str| {
+        for (field, text) in [("x (m)", x), ("y (m)", y)] {
+            harness.get_by_label(field).focus();
+            harness.run();
+            harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+            harness.run();
+            harness.get_by_label(field).type_text(text);
+            harness.run();
+        }
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+    };
+    let end_chain = |harness: &mut Harness<'static, App>| {
+        let pos = harness.state().plan_to_screen([2.0, 5.5]).unwrap();
+        harness.hover_at(pos);
+        harness.run();
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+    };
+    crate::type_into(&mut harness, "Wall thickness (m)", "0.61");
+    type_point(&mut harness, "3.45", "4.19");
+    type_point(&mut harness, "3.45", "2.71");
+    end_chain(&mut harness);
+    crate::type_into(&mut harness, "Wall thickness (m)", "0.2");
+    type_point(&mut harness, "3.45", "3.066");
+    type_point(&mut harness, "5.05", "3.066");
+    end_chain(&mut harness);
+    assert_eq!(ground_walls(&harness).len(), before + 2);
+    harness.get_by_label("Right").click();
+    harness.run();
+    type_point(&mut harness, "3.45", "3.066");
+    type_point(&mut harness, "3.45", "2.046");
+    assert_eq!(ground_walls(&harness).len(), before + 2, "refused");
+    harness.get_by_label_contains("inside another wall");
+    // Beside it, flush with its face, it is drawn: by its right face from the thick wall's east face.
+    end_chain(&mut harness);
+    type_point(&mut harness, "3.755", "2.71");
+    type_point(&mut harness, "3.755", "1.7");
+    assert_eq!(ground_walls(&harness).len(), before + 3);
 }

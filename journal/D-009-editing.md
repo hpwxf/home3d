@@ -372,13 +372,15 @@ What editing must handle:
     panel with an angle, draws the next wall along the aim; any other edit, another level, tool or project, a redo
     or Escape ends the chain, and an undo of its last wall takes it back, the chain going on from that wall's start
     ([R-new-faces](#r-new-faces)). Its points give the walls' left face, their axis or their right face, the user's
-    choice, greyed while a chain goes on: each wall's axis lies half its thickness beside its points' line, and ends
+    choice (Alignment: Left, Axis, Right), greyed while a chain goes on: each wall's axis lies half its thickness beside its points' line, and ends
     where it meets the next one's, each beside its points by its own thickness (changed mid-chain, the wall before
     keeps its own), the wall before put again in the same edit (`Edit::PutSeveral`), the first too when the chain
     closes; a corner past a wall's other end is refused, saying why, and so is a corner farther from its point than
     D-007's mitre limit (`MITRE_LIMIT` times the thicker wall), or turning straight back, by a face. Corners are met
     within the chain only: a chain drawn by a face that starts or ends on an existing wall's end has its axis's end
-    half a thickness beside it, beyond the joins' tolerance, and does not join it there (the roadmap's reserve). Shift, or Right angle for a
+    half a thickness beside it, beyond the joins' tolerance, and does not join it there (the roadmap's reserve). A
+    wall that would run inside another along it (nearly parallel, their bodies overlapping across and along by more
+    than a centimetre) is refused, saying so: a wall drawn by a face from a point on a thick wall's axis. Shift, or Right angle for a
     finger, forces each point square to the wall before, the first to the plan's axes (`snap::Constraint::Square`).
     Where the next point would land is shown before every tap, the first too: what it snapped to marked in the plan
     (a point's own place, its kind named, "below" for the storey below's) and said in the status bar with its
@@ -767,6 +769,9 @@ What editing must handle:
 * **Shift and a toggle rather than shift alone**, as Several beside Select: the iPad has no shift.
 * **The target shown before the first tap too.** The first point is the one the reproduction found askew, on a corner
   or an axis below; the status bar says it in words, the plan marks it, the `x` and `y` fields give its place.
+* **A wall inside another along it refused rather than drawn.** It is no wall of its own, and the joins read the
+  other's end lying on it as a T, slanting that wall's face (the user's walls, 2026-12-09); the cleanup would merge
+  it only if the two were alike.
 * **Every length or point that draws nothing says why.** The length typed then Enter that drew nothing came, as far
   as it was reproduced, from no chain being under way (an undo had ended it): the keys went nowhere and Enter said
   nothing.
@@ -1123,4 +1128,8 @@ wall goes on from that wall's start. The length typed that once drew nothing, wi
 reproduced: an undo had ended the chain, and keys typed with no chain went nowhere; they now say so, as a field's text
 that is not a number does. After its review: each wall's line beside its points by its own thickness, a corner past
 the mitre limit refused, digits typed before a chain dropped when it starts, an undo during a drag ending the chain,
-numbers not finite refused; corners met within the chain only, the joins with existing walls a reserve.
+numbers not finite refused; corners met within the chain only, the joins with existing walls a reserve. After the
+user's check in a web build: the choice named Alignment, Left, Axis, Right on one line; shift said in the status bar
+before the first tap; a wall running inside another along it refused (the user's walls of two thicknesses: one drawn
+by its right face from where a 0.2 m wall stood on a 0.61 m one, its axis 0.1 m into the thick wall, ran inside it,
+and the thick wall's end, read as standing on it, came out with a slanted face).

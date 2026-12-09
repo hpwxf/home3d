@@ -76,6 +76,40 @@ fn corner(at: DVec2, before: (DVec2, f64), after: (DVec2, f64), thicker: f64) ->
     }
 }
 
+/// Whether `wall` would run inside a wall of `level` along it: the two nearly parallel (within D-007's 2.9°), their
+/// bodies overlapping across and along by more than a centimetre. Such a wall is no wall of its own; its neighbour's
+/// end lying on it is then read as standing on it, its face slanted (the user's walls drawn by a face from a point on
+/// a thick wall's axis, 2026-12-09).
+fn lies_inside(wall: &Wall, level: &h3d_core::model::Level) -> bool {
+    let Some(along) = (wall.end - wall.start).try_normalize() else {
+        return false;
+    };
+    level
+        .walls
+        .iter()
+        .filter(|other| other.id != wall.id)
+        .any(|other| {
+            let Some(direction) = (other.end - other.start).try_normalize() else {
+                return false;
+            };
+            let across = (wall.thickness + other.thickness).in_metres() / 2.0 - 0.01;
+            let off = |at: DVec2| (at - other.start).perp_dot(direction).abs();
+            let at = |point: DVec2| (point - other.start).dot(direction);
+            let (low, high) = (
+                at(wall.start).min(at(wall.end)),
+                at(wall.start).max(at(wall.end)),
+            );
+            let length = (other.end - other.start).length();
+            along.perp_dot(direction).abs() < 0.05
+                && off(wall.start).max(off(wall.end)) < across
+                && high.min(length) - low.max(0.0) > 0.01
+        })
+}
+
+/// The message for a wall refused by [`lies_inside`].
+const INSIDE: &str = "the wall would run inside another wall along it: start it on that wall's face, or change its \
+                      alignment";
+
 /// The message for a corner refused as [`Meeting::TooSharp`].
 const TOO_SHARP: &str =
     "the corner is too sharp for walls drawn by a face: turn less, or draw them by their axis";
@@ -111,11 +145,12 @@ impl App {
         });
         // The line the points give, greyed while a chain goes on: its walls keep the line they started with.
         let free = self.editing.chain.is_none();
+        ui.label("Alignment");
         in_column(ui, |ui| {
             for (by, name, hover) in [
                 (
                     DrawnBy::LeftFace,
-                    "Left face",
+                    "Left",
                     "The points give the wall's left face, looking along it: the wall lies right of them",
                 ),
                 (
@@ -125,7 +160,7 @@ impl App {
                 ),
                 (
                     DrawnBy::RightFace,
-                    "Right face",
+                    "Right",
                     "The points give the wall's right face, looking along it: the wall lies left of them",
                 ),
             ] {
@@ -505,7 +540,7 @@ impl App {
             "Wall: tap where it ends, or type its length then Enter; tap the last point to stop, the first to close; \
              shift or Right angle squares it"
         } else {
-            "Wall: tap where the wall starts"
+            "Wall: tap where the wall starts; shift or Right angle squares it"
         };
         let Some(preview) = self.editing.preview else {
             return base.to_owned();
@@ -578,6 +613,9 @@ fn chain_walls(
         }
         None => beside(to),
     };
+    if lies_inside(&new, level) {
+        return Err(INSIDE.to_owned());
+    }
     walls.push((new, along, "the wall"));
     // A corner past a wall's other end would turn it round: too short for its thickness at that angle.
     if let Some((_, _, which)) = walls
