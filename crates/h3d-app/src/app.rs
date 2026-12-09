@@ -102,15 +102,6 @@ fn cleaned(report: h3d_core::cleanup::CleanUp) -> String {
 /// The status bar's height, one line whatever it says: the views above it keep their size (points).
 const STATUS_HEIGHT: f32 = 24.0;
 
-/// The view a selection was made in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum View {
-    /// The plan, or the element list.
-    Plan,
-    /// The 3D view.
-    ThreeD,
-}
-
 /// The home3d application, one value for the native and the web build (journal/D-002).
 #[derive(Debug)]
 pub struct App {
@@ -155,10 +146,14 @@ pub struct App {
     layers: BTreeSet<Layer>,
     /// Whether the site shows, faded, under a storey.
     site_under: bool,
-    /// The element tapped last.
+    /// The element tapped last: the selection's last, whose fields, handles and tools the panels show.
     selected: Option<Id>,
-    /// Where it was tapped: in 3D, hiding a plan layer leaves it, as the 3D view still shows it.
-    selected_in: View,
+    /// The rest of the selection, in the order added, before `selected` (journal/D-009, R-new-several): empty but
+    /// for a shift or command tap, the edit mode's Several, a rectangle, or several picked in the element list.
+    also_selected: Vec<Id>,
+    /// The elements of the selection tapped in the 3D view: hiding a plan layer leaves them, as the 3D view still
+    /// shows them; each its own, in a set picked in both views.
+    picked_in_3d: BTreeSet<Id>,
     /// What the element list searches for.
     element_query: String,
     /// The element list's order (lot 4o).
@@ -284,7 +279,8 @@ impl App {
                 .collect(),
             site_under: true,
             selected: None,
-            selected_in: View::Plan,
+            also_selected: Vec::new(),
+            picked_in_3d: BTreeSet::new(),
             element_query: String::new(),
             element_order: elements::ElementOrder::ByCategory,
             elements_scrolled: None,
@@ -422,7 +418,7 @@ impl App {
         self.opened_at = self.generation;
         self.plans = None;
         self.textures.clear();
-        self.selected = None;
+        self.select(None);
         self.refit();
         self.orbit = None;
         self.walk = None;
@@ -581,7 +577,7 @@ impl App {
             return;
         }
         opened.level = index;
-        self.selected = None;
+        self.select(None);
         // A gesture or a chain of walls belongs to the level it started on.
         self.editing.forget_gesture();
         self.refit();
@@ -607,10 +603,14 @@ impl App {
         if self.settings.autosave {
             self.keep(ctx);
         }
-        if let (Some(opened), Some(id)) = (&self.opened, self.selected)
-            && !opened.holds(id)
-        {
-            self.selected = None;
+        // What the edit or the undo took is no longer selected; the rest stays (journal/D-009, R-new-several).
+        if let Some(opened) = &self.opened {
+            let held: Vec<Id> = self
+                .selection()
+                .into_iter()
+                .filter(|&id| opened.holds(id))
+                .collect();
+            self.keep_selected(|id| held.contains(&id));
         }
         ctx.request_repaint();
     }
@@ -857,10 +857,33 @@ impl App {
         }
     }
 
-    /// Removes the element selected, with what goes with it (a wall's openings), as an edit.
+    /// Removes the elements selected, with what goes with them (a wall's openings), as one edit.
     fn delete(&mut self, ctx: &egui::Context) {
-        if let Some(id) = self.selected {
-            self.remove(id, ctx);
+        let selection = self.selection();
+        // The set gone, Several goes with it: one finger pans again.
+        if !selection.is_empty() {
+            self.editing.picking = editing::Picking::One;
+        }
+        match selection[..] {
+            [] => {}
+            [id] => self.remove(id, ctx),
+            _ => self.remove_several(&selection, ctx),
+        }
+    }
+
+    /// Removes the elements `ids`, each with what goes with it, as one edit undone at once; or says why not.
+    fn remove_several(&mut self, ids: &[Id], ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let project = &opened.bundle.project;
+        let elements = ids
+            .iter()
+            .filter_map(|&id| Some((h3d_core::edit::LevelRef::holding(project, id)?, id)))
+            .collect();
+        match opened.apply(&h3d_core::edit::Edit::RemoveSeveral { elements }) {
+            Ok(levels) => self.changed(ctx, &levels),
+            Err(error) => self.error = Some(error.to_string()),
         }
     }
 
@@ -970,6 +993,7 @@ impl App {
         } else if ctx.input_mut(|input| input.consume_shortcut(&undo)) {
             self.undo(ctx);
         } else if let Some(id) = self.selected
+            && self.also_selected.is_empty()
             && ctx.input_mut(|input| {
                 input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::D))
             })
@@ -985,23 +1009,71 @@ impl App {
         self.plans().is_some_and(|plans| plans.below.is_some())
     }
 
-    /// The element selected, of any level, if any.
+    /// The element selected last, of any level, if any: the one the panels show when one alone is selected.
     #[must_use]
     pub fn selected(&self) -> Option<Id> {
         self.selected
     }
 
-    /// Selects the element `id`, of any level, as a tap on it in the plan does (or a click in the element list);
-    /// `None` clears the selection.
+    /// The elements selected, in the order they were added, the last [`App::selected`]; one at most but for
+    /// several picked at once (journal/D-009, R-new-several).
+    #[must_use]
+    pub fn selection(&self) -> Vec<Id> {
+        self.also_selected
+            .iter()
+            .copied()
+            .chain(self.selected)
+            .collect()
+    }
+
+    /// Whether more than one element is selected: the panels then show the set, not one element's fields.
+    pub(super) fn several_selected(&self) -> bool {
+        !self.also_selected.is_empty()
+    }
+
+    /// Selects the element `id` alone, of any level, as a tap on it in the plan does (or a click in the element
+    /// list); `None` clears the selection.
     pub fn select(&mut self, id: Option<Id>) {
         self.selected = id;
-        self.selected_in = View::Plan;
+        self.also_selected.clear();
+        self.picked_in_3d.clear();
+    }
+
+    /// Adds the element `id` to the selection, last, or takes it out if it is in it already, as a shift or command
+    /// tap does (journal/D-009, R-new-several).
+    pub fn toggle_selected(&mut self, id: Id) {
+        if self.selected == Some(id) {
+            self.selected = self.also_selected.pop();
+        } else if let Some(at) = self.also_selected.iter().position(|&held| held == id) {
+            self.also_selected.remove(at);
+        } else {
+            self.also_selected.extend(self.selected);
+            self.selected = Some(id);
+        }
+    }
+
+    /// Adds the elements `ids` to the selection, in their order, those already in it left where they are.
+    pub(super) fn add_to_selection(&mut self, ids: &[Id]) {
+        for &id in ids {
+            if !self.selection().contains(&id) {
+                self.toggle_selected(id);
+            }
+        }
+    }
+
+    /// Keeps of the selection the elements `keep` accepts, in their order; the last kept is the one the panels show.
+    fn keep_selected(&mut self, keep: impl Fn(Id) -> bool) {
+        let mut kept = self.selection();
+        kept.retain(|&id| keep(id));
+        self.picked_in_3d.retain(|id| kept.contains(id));
+        self.selected = kept.pop();
+        self.also_selected = kept;
     }
 
     /// Selects the element `id` as a tap on it in the 3D view does: hiding a plan layer then leaves it selected.
     pub fn select_in_3d(&mut self, id: Option<Id>) {
-        self.selected = id;
-        self.selected_in = View::ThreeD;
+        self.select(id);
+        self.picked_in_3d.extend(id);
     }
 
     /// The drawing of the level shown, as it is painted; `None` without a project.
@@ -1038,10 +1110,11 @@ impl App {
     }
 
     /// A tap in the plan at `point`, within `tolerance`, outside an edit tool: the element of the level shown under
-    /// it, else a site's object drawn under the storey shown, else nothing, selected.
-    fn select_in_plan(&mut self, point: glam::DVec2, tolerance: f64) {
+    /// it, else a site's object drawn under the storey shown, else nothing, selected; with `adding` (a shift or
+    /// command tap, the edit mode's Several), the element added to the selection or taken out of it.
+    fn select_in_plan(&mut self, point: glam::DVec2, tolerance: f64, adding: bool) {
         let layers = &self.layers;
-        self.selected = self
+        let hit = self
             .plans
             .as_ref()
             .and_then(|plans| {
@@ -1053,18 +1126,38 @@ impl App {
                 self.site_object_at(point, tolerance)
                     .map(|object| object.id)
             });
+        match hit {
+            Some(id) if adding => {
+                self.toggle_selected(id);
+                // Taken in the plan now, or taken out.
+                self.picked_in_3d.remove(&id);
+            }
+            // A tap on nothing clears the selection, Several or not: the way out for a finger.
+            _ => self.select(hit),
+        }
     }
 
     /// Forgets a selection made in the plan when the plan drew it and draws nothing of it any more: its layer was
-    /// hidden, or the site no longer drawn under the storey for one of the site's objects. A selection made in 3D
-    /// stays, the 3D view showing it still; so does one the plan never drew.
+    /// hidden, or the site no longer drawn under the storey for one of the site's objects; each element of the
+    /// selection alike. What was tapped in 3D stays, the 3D view showing it still; so does what the plan never drew.
     pub(super) fn forget_hidden_selection(&mut self) {
-        let (Some(id), Some(plans)) = (self.selected, &self.plans) else {
-            return;
-        };
-        if self.selected_in == View::ThreeD {
+        if self.plans.is_none() {
             return;
         }
+        let gone: Vec<Id> = self
+            .selection()
+            .into_iter()
+            .filter(|&id| !self.picked_in_3d.contains(&id) && self.hidden_from_plan(id))
+            .collect();
+        self.keep_selected(|id| !gone.contains(&id));
+    }
+
+    /// Whether the plan drew the element `id` and draws nothing of it any more, its layer hidden or the site no
+    /// longer under the storey.
+    fn hidden_from_plan(&self, id: Id) -> bool {
+        let Some(plans) = &self.plans else {
+            return false;
+        };
         let site_object = plans.site.is_some()
             && self.opened.as_ref().is_some_and(|opened| {
                 opened.level > 0
@@ -1077,8 +1170,7 @@ impl App {
                         .any(|o| o.id == id)
             });
         if site_object && !self.site_under {
-            self.selected = None;
-            return;
+            return true;
         }
         let drawing = match &plans.site {
             Some(site) if site_object => site,
@@ -1090,9 +1182,7 @@ impl App {
             .iter()
             .filter(|item| item.element == Some(id) && item.layer != Layer::Identifiers)
             .peekable();
-        if drawn.peek().is_some() && !drawn.any(|item| self.layers.contains(&item.layer)) {
-            self.selected = None;
-        }
+        drawn.peek().is_some() && !drawn.any(|item| self.layers.contains(&item.layer))
     }
 
     /// The diagnostics: frame times, the 3D scene, the underlays on the GPU, the platform's capabilities. In a window
@@ -1250,7 +1340,18 @@ impl App {
             let picked = self
                 .scene()
                 .and_then(|scene| scene.pick(&shown, origin.as_dvec3(), direction.as_dvec3()));
-            self.select_in_3d(picked);
+            match picked {
+                // A shift or command tap, or Several, adds to the selection or takes out, as in the plan.
+                Some(id) if adding(ui) || self.editing.several() => {
+                    self.toggle_selected(id);
+                    if self.selection().contains(&id) {
+                        self.picked_in_3d.insert(id);
+                    } else {
+                        self.picked_in_3d.remove(&id);
+                    }
+                }
+                _ => self.select_in_3d(picked),
+            }
         }
         let painter = ui.painter_at(rect);
         // Under the scene, which covers it, for a view without a GPU.
@@ -1263,7 +1364,7 @@ impl App {
                 rect,
                 scene: self.scene().cloned(),
                 shown,
-                selected: self.selected,
+                selected: self.selection(),
             };
             painter.add(eframe::egui_wgpu::Callback::new_paint_callback(
                 rect, callback,
@@ -1329,7 +1430,8 @@ impl App {
             });
             let tolerance = f64::from(tap_tolerance(touch) / plan.scale);
             if !self.edit_tap(point, tolerance, ui.ctx()) {
-                self.select_in_plan(point, tolerance);
+                let adding = adding(ui) || self.editing.several();
+                self.select_in_plan(point, tolerance, adding);
             }
         }
         let hovered = response
@@ -1346,12 +1448,13 @@ impl App {
         if let (Some(opened), Some(plans)) = (&self.opened, &self.plans) {
             let files = &opened.bundle.files;
             let site_hidden = opened.bundle.project.site.hidden_ids();
+            let selection = self.selection();
             let mut painting = Painting {
                 painter: &painter,
                 rect,
                 view: &plan,
                 layers: &self.layers,
-                selected: self.selected,
+                selected: &selection,
                 opacity: SITE_UNDER,
                 hidden: &site_hidden,
             };
@@ -1407,12 +1510,18 @@ fn paint_storey_below(
     let walls = BTreeSet::from([Layer::Walls]);
     Painting {
         layers: &walls,
-        selected: None,
+        selected: &[],
         opacity: STOREY_BELOW,
         hidden,
         ..*painting
     }
     .paint(below, files, textures);
+}
+
+/// Whether a tap adds to the selection rather than replacing it: shift or command held (journal/D-009,
+/// R-new-several).
+fn adding(ui: &egui::Ui) -> bool {
+    ui.input(|input| input.modifiers.shift || input.modifiers.command)
 }
 
 /// Turns, pans and zooms the orbit with a drag (a right or middle one pans), two fingers, a wheel.

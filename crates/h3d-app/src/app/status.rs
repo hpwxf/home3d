@@ -97,6 +97,9 @@ impl App {
         }
         let cuttable = self.cuttable();
         match self.editing.tool() {
+            Tool::Select if self.editing.several() => "Several: tap an element to add it to the selection or \
+                take it out, drag a rectangle to add what it holds, tap nothing to clear; Delete removes them all"
+                .to_owned(),
             Tool::Select => {
                 let base = "Select: tap an element to select it; drag a wall, an opening, an object or a handle to \
                     move it";

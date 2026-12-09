@@ -108,6 +108,10 @@ impl App {
     /// each kind's in the same places whatever the element (journal/D-010); what it says of itself last, its lines as
     /// many as it has to say. Rows within the field column ([`FIELD_COLUMN`]).
     fn selection_panel(&mut self, ui: &mut egui::Ui) {
+        if self.several_selected() {
+            self.several_panel(ui);
+            return;
+        }
         let (Some(opened), Some(id)) = (&mut self.opened, self.selected) else {
             return;
         };
@@ -149,6 +153,45 @@ impl App {
         for line in lines {
             ui.label(line);
         }
+    }
+
+    /// Several elements selected (journal/D-009, R-new-several): their count and their kinds, then the actions' row
+    /// in its places, Delete removing them all as one edit; Copy id and Hide greyed, one element's.
+    fn several_panel(&mut self, ui: &mut egui::Ui) {
+        let Some(opened) = &self.opened else {
+            return;
+        };
+        let selection = self.selection();
+        // Over every level, in the selection's order: a site's object drawn under the storey, an element tapped in 3D
+        // upstairs.
+        let all = opened.all_elements();
+        let mut kinds: Vec<(&str, usize)> = Vec::new();
+        for id in &selection {
+            let Some(element) = all.iter().find(|element| element.id == *id) else {
+                continue;
+            };
+            let name = element.kind.name();
+            match kinds.iter_mut().find(|(kind, _)| *kind == name) {
+                Some((_, count)) => *count += 1,
+                None => kinds.push((name, 1)),
+            }
+        }
+        ui.separator();
+        ui.heading(format!("{} elements", selection.len()));
+        let kinds: Vec<String> = kinds
+            .iter()
+            .map(|(kind, count)| format!("{count} × {kind}"))
+            .collect();
+        ui.add(egui::Label::new(kinds.join(", ")).truncate());
+        in_column(ui, |ui| {
+            if ui.button("Delete").clicked() {
+                self.delete(ui.ctx());
+            }
+            ui.add_enabled(false, egui::Button::new("Copy id"))
+                .on_disabled_hover_text("One element's: select it alone");
+            ui.add_enabled(false, egui::Button::new("Hide"))
+                .on_disabled_hover_text("One element's: select it alone");
+        });
     }
 
     /// A door's or window's leaves, set by hand: their hinges, the face they open to, their count and sliding, and

@@ -12,7 +12,8 @@ use glam::DVec2;
 
 use crate::id::Id;
 use crate::model::{
-    FloorSlab, Issue, Level, Object, Opening, Project, Room, SlabOpening, Storey, Wall,
+    FloorSlab, Issue, Level, Measurement, Object, Opening, Project, Roof, Room, SlabOpening,
+    Storey, Underlay, Wall,
 };
 use crate::units::Length;
 
@@ -21,7 +22,7 @@ mod history;
 mod regions;
 mod walls;
 
-use elements::{moved, put, remove};
+use elements::{moved, put, remove, remove_several};
 use regions::{merge_rooms, split_room};
 use walls::{merge_walls, move_wall, split_wall};
 
@@ -73,6 +74,12 @@ pub enum Element {
     SlabOpening(SlabOpening),
     /// A placed object.
     Object(Object),
+    /// A roof, with its windows (lot 9g).
+    Roof(Roof),
+    /// A dimension line (lot 9g).
+    Measurement(Measurement),
+    /// An image under the plan (lot 9g).
+    Underlay(Underlay),
 }
 
 impl Element {
@@ -85,6 +92,9 @@ impl Element {
             Self::Room(e) => e.id,
             Self::SlabOpening(e) => e.id,
             Self::Object(e) => e.id,
+            Self::Roof(e) => e.id,
+            Self::Measurement(e) => e.id,
+            Self::Underlay(e) => e.id,
         }
     }
 
@@ -96,6 +106,9 @@ impl Element {
             Self::Room(_) => "a room",
             Self::SlabOpening(_) => "a slab opening",
             Self::Object(_) => "an object",
+            Self::Roof(_) => "a roof",
+            Self::Measurement(_) => "a measurement",
+            Self::Underlay(_) => "an underlay",
         }
     }
 }
@@ -128,6 +141,13 @@ pub enum Edit {
         level: LevelRef,
         /// The element.
         id: Id,
+    },
+    /// Removes several elements at once, each as [`Edit::Remove`] removes it, as one edit undone at once (lot 9g): the
+    /// selection deleted. An element already taken by another of them (a wall's opening, a roof's window) is passed
+    /// over; one its level does not hold refuses the whole edit.
+    RemoveSeveral {
+        /// The elements, each with its level: a storey's and the site's objects drawn under it may go together.
+        elements: Vec<(LevelRef, Id)>,
     },
     /// Moves one end of the wall `wall` to `to`, in plan. The other walls' ends at that end's node move by as much,
     /// and those standing on the wall (a T) as the point of its axis they stand at does; each wall's openings keep
@@ -295,6 +315,15 @@ impl Edit {
                 vec![LevelRef::Storey(*storey)]
             }
             Self::CleanUpWalls { levels } => levels.clone(),
+            Self::RemoveSeveral { elements } => {
+                let mut levels: Vec<LevelRef> = Vec::new();
+                for (level, _) in elements {
+                    if !levels.contains(level) {
+                        levels.push(*level);
+                    }
+                }
+                levels
+            }
         }
     }
 }
@@ -354,6 +383,9 @@ pub enum EditError {
         "lined up on the wall below, this wall would come apart from its neighbours or overlap one"
     )]
     CannotAlign,
+    /// A roof window removed without its roof: it belongs to its roof's imported shape (journal/D-005).
+    #[error("a roof window goes only with its roof")]
+    RoofWindowAlone(Id),
     /// A wall merged with itself.
     #[error("a wall cannot be merged with itself")]
     SameWall,
@@ -384,7 +416,12 @@ fn describe(issues: &[Issue]) -> String {
 pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     let before = snapshots(project, &edit.levels())?;
     let mut known = count(project.validate());
-    let refused = match change(project, edit) {
+    // Several removed at once span levels: theirs, apart from the edits of one.
+    let changed = match edit {
+        Edit::RemoveSeveral { elements } => remove_several(project, elements),
+        _ => change(project, edit),
+    };
+    let refused = match changed {
         Ok(name) => {
             // A mark names an element: gone with it (a wall removed takes its openings', a merge the walls').
             for level in edit.levels() {
@@ -473,7 +510,9 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         };
     }
     let [level] = edit.levels()[..] else {
-        unreachable!("every edit but the floor's and the cleanup's names one level")
+        unreachable!(
+            "every edit but the floor's, the cleanup's and a removal of several names one level"
+        )
     };
     let level = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
     match edit {
@@ -518,9 +557,10 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         }
         Edit::SetFloor { .. }
         | Edit::CleanUpWalls { .. }
+        | Edit::RemoveSeveral { .. }
         | Edit::AlignWithBelow { .. }
         | Edit::AlignWallWithBelow { .. } => {
-            unreachable!("handled above")
+            unreachable!("handled above, a removal of several by `apply`")
         }
     }
 }
@@ -828,12 +868,31 @@ mod tests {
                 }
                 put(Element::Object(object))
             }
+            8 => removing_several(level_ref, level, element)?,
             9 => Edit::CleanUpWalls {
                 levels: vec![level_ref],
             },
             10 => aligning(level_ref, None)?,
             11 => aligning(level_ref, Some(level.walls[pick(level.walls.len())?].id))?,
             _ => floor_edit(project, level_ref, flag, by)?,
+        })
+    }
+
+    /// Several at once (lot 9g): every other element of `level` from the one `from` picks, a wall's openings among
+    /// them maybe; `None` for a level holding nothing.
+    fn removing_several(
+        level_ref: LevelRef,
+        level: &crate::model::Level,
+        from: Index,
+    ) -> Option<Edit> {
+        let ids: Vec<Id> = level.ids().collect();
+        let first = (!ids.is_empty()).then(|| from.index(ids.len()))?;
+        Some(Edit::RemoveSeveral {
+            elements: ids[first..]
+                .iter()
+                .step_by(2)
+                .map(|&id| (level_ref, id))
+                .collect(),
         })
     }
 

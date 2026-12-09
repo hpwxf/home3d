@@ -211,77 +211,90 @@ impl Opened {
     /// and their identifier, in the level's order, walls first.
     #[must_use]
     pub fn elements(&self) -> Vec<Element> {
-        let level = self.shown();
-        let element = |id: Id, kind: ElementKind, name: &str| Element {
-            id,
-            kind,
-            name: name.to_owned(),
-        };
-        let mut elements: Vec<Element> = level
-            .walls
-            .iter()
-            .map(|w| element(w.id, ElementKind::Wall, ""))
-            .collect();
-        elements.extend(level.openings.iter().map(|o| {
-            let kind = match o.filling.kind {
-                FillingKind::Door => ElementKind::Door,
-                FillingKind::Window => ElementKind::Window,
-                FillingKind::None => ElementKind::Opening,
-            };
-            element(o.id, kind, &o.filling.name)
-        }));
-        elements.extend(
-            level
-                .rooms
-                .iter()
-                .map(|r| element(r.id, ElementKind::Room, &r.name)),
-        );
-        elements.extend(
-            level
-                .slab_openings
-                .iter()
-                .map(|o| element(o.id, ElementKind::SlabOpening, "")),
-        );
-        elements.extend(
-            level
-                .roofs
-                .iter()
-                .map(|r| element(r.id, ElementKind::Roof, &r.name)),
-        );
-        elements.extend(
-            level
-                .roofs
-                .iter()
-                .flat_map(|r| &r.windows)
-                .map(|w| element(w.id, ElementKind::RoofWindow, &w.name)),
-        );
-        elements.extend(
-            level
-                .objects
-                .iter()
-                .map(|o| element(o.id, ElementKind::Object, &o.name)),
-        );
-        elements.extend(
-            level
-                .measurements
-                .iter()
-                .map(|m| element(m.id, ElementKind::Dimension, "")),
-        );
-        elements.extend(
-            level
-                .panels
-                .iter()
-                .map(|p| element(p.id, ElementKind::Panel, &p.name)),
-        );
-        elements.extend(
-            level
-                .underlays
-                .iter()
-                .map(|u| element(u.id, ElementKind::Underlay, "")),
-        );
-        elements
+        elements_of(self.shown())
     }
 
+    /// The elements of the project's levels, as the element list shows them, each level's in its order: the kinds
+    /// of a selection drawn from several levels (lot 9g).
+    #[must_use]
+    pub fn all_elements(&self) -> Vec<Element> {
+        self.bundle.project.levels().flat_map(elements_of).collect()
+    }
+}
+
+/// The elements of `level`, as the element list shows them, in the level's order, walls first.
+fn elements_of(level: &Level) -> Vec<Element> {
+    let element = |id: Id, kind: ElementKind, name: &str| Element {
+        id,
+        kind,
+        name: name.to_owned(),
+    };
+    let mut elements: Vec<Element> = level
+        .walls
+        .iter()
+        .map(|w| element(w.id, ElementKind::Wall, ""))
+        .collect();
+    elements.extend(level.openings.iter().map(|o| {
+        let kind = match o.filling.kind {
+            FillingKind::Door => ElementKind::Door,
+            FillingKind::Window => ElementKind::Window,
+            FillingKind::None => ElementKind::Opening,
+        };
+        element(o.id, kind, &o.filling.name)
+    }));
+    elements.extend(
+        level
+            .rooms
+            .iter()
+            .map(|r| element(r.id, ElementKind::Room, &r.name)),
+    );
+    elements.extend(
+        level
+            .slab_openings
+            .iter()
+            .map(|o| element(o.id, ElementKind::SlabOpening, "")),
+    );
+    elements.extend(
+        level
+            .roofs
+            .iter()
+            .map(|r| element(r.id, ElementKind::Roof, &r.name)),
+    );
+    elements.extend(
+        level
+            .roofs
+            .iter()
+            .flat_map(|r| &r.windows)
+            .map(|w| element(w.id, ElementKind::RoofWindow, &w.name)),
+    );
+    elements.extend(
+        level
+            .objects
+            .iter()
+            .map(|o| element(o.id, ElementKind::Object, &o.name)),
+    );
+    elements.extend(
+        level
+            .measurements
+            .iter()
+            .map(|m| element(m.id, ElementKind::Dimension, "")),
+    );
+    elements.extend(
+        level
+            .panels
+            .iter()
+            .map(|p| element(p.id, ElementKind::Panel, &p.name)),
+    );
+    elements.extend(
+        level
+            .underlays
+            .iter()
+            .map(|u| element(u.id, ElementKind::Underlay, "")),
+    );
+    elements
+}
+
+impl Opened {
     /// The level shown.
     #[must_use]
     pub fn shown(&self) -> &Level {

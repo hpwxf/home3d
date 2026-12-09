@@ -5,7 +5,7 @@
 use eframe::egui::{self, Color32, Rect};
 use h3d_core::model::FillingKind;
 
-use super::{App, Tool};
+use super::{App, Picking, Tool};
 use crate::app::regions::Region;
 use crate::app::side::triangle;
 use crate::app::splits::Cuttable;
@@ -28,15 +28,18 @@ fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     );
 }
 
-/// The names of the tools acting on the selection, in their order.
-const SELECTING: [&str; 3] = ["Select", "Split", "Merge with…"];
+/// The names of the tools acting on the selection, in their order; Several, Select's toggle, after it.
+const SELECTING: [&str; 4] = ["Select", SEVERAL, "Split", "Merge with…"];
+
+/// Select's toggle: taps add to the selection, a drag draws a rectangle (journal/D-009, R-new-several).
+const SEVERAL: &str = "Several";
 
 /// The action after them, shown when the selection is a wall of a storey with one below (journal/D-009, R13):
 /// it lines that wall up on the storey below, the Edit menu's Align with the storey below for one wall.
 const ALIGN_WALL: &str = "Align with below";
 
 /// [`SELECTING`] and [`ALIGN_WALL`], as the first group shows them with a wall selected upstairs.
-const SELECTING_ALL: [&str; 4] = ["Select", "Split", "Merge with…", ALIGN_WALL];
+const SELECTING_ALL: [&str; 5] = ["Select", SEVERAL, "Split", "Merge with…", ALIGN_WALL];
 
 /// The tools that add, in their order: Object places what the catalogue chooses (lot 5f).
 const ADDING: &[(Tool, &str)] = &[
@@ -279,6 +282,8 @@ impl App {
         }
         if response.clicked() {
             self.editing.on = !on;
+            // Several is the edit mode's: left, it goes back to one at a time.
+            self.editing.picking = Picking::One;
             self.end_gesture(ui.ctx());
             self.editing.forget_gesture();
         }
@@ -287,10 +292,12 @@ impl App {
     /// The edit mode's tools: Select, then Split and Merge with…, greyed until the selection is one they act on; under
     /// them, Add's. Each group fills lines `room` points wide at most, a name never cut.
     fn tool_rows(&mut self, ui: &mut egui::Ui, cuttable: Option<Cuttable>, room: f32) {
+        // Several is no tool: `None`, a toggle beside Select.
         let selecting = [
-            (Tool::Select, "Select", true),
-            (Tool::Split, "Split", cuttable.is_some()),
-            (Tool::Merge, "Merge with…", cuttable.is_some()),
+            (Some(Tool::Select), "Select", true),
+            (None, SEVERAL, true),
+            (Some(Tool::Split), "Split", cuttable.is_some()),
+            (Some(Tool::Merge), "Merge with…", cuttable.is_some()),
         ];
         // Shown only when it applies (`tools_band` leaves it out).
         let names = if self.aligning(cuttable) {
@@ -302,6 +309,10 @@ impl App {
             row(ui, |ui| {
                 for &(tool, name, enabled) in &selecting[line.start..line.end.min(SELECTING.len())]
                 {
+                    let Some(tool) = tool else {
+                        self.several_button(ui);
+                        continue;
+                    };
                     // A merge of walls waiting to be confirmed: Merge with… asks to be tapped again, in the warning's
                     // colour.
                     if tool == Tool::Merge && self.editing.splits.forcing.is_some() {
@@ -359,6 +370,26 @@ impl App {
     /// Whether Align with below shows: a wall selected on a storey with one below.
     fn aligning(&self, cuttable: Option<Cuttable>) -> bool {
         cuttable == Some(Cuttable::Wall) && self.storey_under().is_some()
+    }
+
+    /// Several, a toggle beside Select: on, a tap adds to the selection or takes out, a drag draws a rectangle
+    /// selecting what it holds; tapped while another tool is chosen, Select comes back with it.
+    fn several_button(&mut self, ui: &mut egui::Ui) {
+        let on = self.editing.picking == Picking::Several && self.editing.tool == Tool::Select;
+        let response = ui
+            .add(egui::Button::selectable(on, SEVERAL).wrap_mode(egui::TextWrapMode::Extend))
+            .on_hover_text(
+                "Tap to add to the selection or take out, drag a rectangle to select what it holds; \
+                 shift does as much",
+            );
+        if response.clicked() {
+            self.editing.picking = if self.editing.tool == Tool::Select {
+                self.editing.picking.toggled()
+            } else {
+                self.editing.choose(Tool::Select);
+                Picking::Several
+            };
+        }
     }
 
     /// A tool's button: chosen when tapped, if `enabled`.

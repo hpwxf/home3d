@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R17](#r17)) |
+| **Date** | 2026-12-09 (last revision, [R-new-several](#r-new-several)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -127,6 +127,13 @@ What editing must handle:
 * in the model, saved with it and undone with it;
 * **in the app**, a matter of what the user looks at.
 
+**Several selected, without a keyboard** ([R-new-several](#r-new-several)): the iPad has no shift.
+
+* a long press adding to the selection: egui tells it from a drag that starts slowly badly, and nothing shows it;
+* a drag from empty space drawing a rectangle in the Select tool: one finger would no longer pan there, as it does
+  everywhere else;
+* **a toggle beside Select, Several**: taps add, a drag draws a rectangle, as shift does on a keyboard.
+
 **Snapping:**
 
 * in the app, against what is painted, in pixels;
@@ -217,10 +224,14 @@ What editing must handle:
   it changes, each by `Site` or its storey's identifier: one level for all but the cleanup, which runs on every
   level. One function applies it with its consequences; the app builds edits from the user's gestures and never
   changes the model otherwise.
-* **What the edits act on:** walls, openings, rooms, slab openings, objects, storeys' floor slabs, and any
+* **What the edits act on:** walls, openings, rooms, slab openings, objects, roofs, measurements and underlays
+  (`Element`, the last three put whole, [R-new-several](#r-new-several)), storeys' floor slabs, and any
   element's hidden mark ([R7](#r7)). A wall is cut in two, a room cut along a line or merged with a room it touches
   ([R8](#r8)). A removal also takes measurements, underlays, panels and whole roofs, and the
-  marks of what it takes. Roofs, their windows and panels are not otherwise edited in
+  marks of what it takes; several elements, of one level or more, are removed as one edit
+  (`Edit::RemoveSeveral`), what one takes with it (a wall's openings, a roof's windows) passed over, one given
+  twice counted once, an element not there refusing them all; a roof window among them without its roof stays, the
+  edit's name saying so, and alone is refused ([R-new-several](#r-new-several)). Roofs, their windows and panels are not otherwise edited in
   this step; removing a roof window alone is refused, since it would change the roof's imported shape (D-005).
 * **What an edit keeps:**
   * a wall's end that moves carries what is joined to it: the other walls' ends at the same node (by the rule of
@@ -281,7 +292,20 @@ What editing must handle:
   left), a drag of a value one edit, a value shown never edited ([R2](#r2)), a door's leaves, Delete and Duplicate; so do the keys
   (Delete, Backspace, the usual Duplicate). Undo and Redo are buttons, with the usual shortcuts on a keyboard. The
   cleanup is a button of the project. The 3D view's gestures only select and look.
-* **The selection is the app's**, not the model's: an edit or an undo that removes the selected element clears it.
+* **The selection is the app's**, not the model's, and a set ([R-new-several](#r-new-several)): its elements in the
+  order they were added, the last the one whose fields, handles and tools show. A tap selects one alone; a shift or
+  command tap, in the plan, in 3D or in the Elements list, adds one or takes it out; in the edit mode, Several beside
+  Select does as much for a finger, in the plan, in 3D and in the list, and with Several or shift a drag in the plan
+  draws a rectangle adding what it holds whole (`Drawing::held`: every item of the element on a visible layer inside
+  it), as a tap would take it: the level shown's elements and the site's objects drawn under the storey, not
+  underlays, which no tap selects; a tap on nothing clears it. With Several on, one finger draws the rectangle
+  wherever it starts and the selection shows no handles, two fingers pan; Several goes off when the edit mode is left
+  or the selection deleted. What was tapped in 3D stays selected when a plan layer hides it, each element its own.
+  Delete, Backspace, the side panel's Delete and the bin of a row selected with others remove them all as one edit,
+  undone at once. With several, the side panel shows their count and kinds, Delete, and Copy id and Hide greyed;
+  there are no handles, Split and Merge with… are greyed, Duplicate is one element's, and a drag moves what it
+  starts on, alone, selecting it. An edit or an undo that removes selected elements takes them out of the set, the
+  rest staying; an undo gives back the elements, not the selection.
 * **Snapping in the core** (`h3d_core::snap`), within a reach: points first (walls' ends and footprint corners,
   rooms', slabs' and floors' corners), the nearest within reach; else lines (walls' axes and faces), the nearest;
   else, or along a line found, steps from the point drawn or dragged from (the wall's other end for a dragged end,
@@ -483,6 +507,10 @@ What editing must handle:
   drag inside it could never pan.
 * **The selection in the app rather than the model.** What the user looks at is not the house; undoing a selection
   would be noise.
+* **Several, a toggle, rather than a long press or a rectangle from empty space** ([R-new-several](#r-new-several)):
+  with it off, one finger keeps panning where it panned, and the toggle shows what a tap will do; on, it draws, which
+  is why it goes off with the set deleted or the mode left. The rectangle holds elements
+  whole rather than touching them: a room or a wall running past it is not taken by a box drawn round a cupboard.
 * **Snapping in the core rather than in the app.** The same rules for the tests, the plan and, later, sections; the
   app gives only a reach.
 * **Targets by class rather than the nearest of any kind.** A length step is always within half a centimetre: taken
@@ -606,6 +634,8 @@ What editing must handle:
   its own, on any storey.
 * Storeys far off square falling back to lining up only, seen in use: the squaring's check relaxed, or the walls
   that would not settle listed.
+* Several elements to be moved or copied at once: a drag of the set, its handles, Duplicate on several.
+* Several found awkward on the iPad: a long press, or a rectangle from empty space.
 * Storeys of hundreds of walls aligned on the iPad, slow to answer (the decision compares walls pairwise: 480 walls
   in about 0.3 s natively): the clusters and the overlaps tested through a spatial index.
 
@@ -768,3 +798,14 @@ up only (and squared once more from there) or left as it was, and `squared` says
 (`wall_with_below`) is not squared, nor the lowest storey. Four fresh reviews shaped it: rounds, a bearing per wall,
 clusters across the storey or seeded, the longest wall's bearing below and ties by order or length were tried and
 dropped (field 4).
+
+<a id="r-new-several"></a>
+### R-new-several — 2026-12-09
+
+Lot 9g, from step 9's reproduction, where clearing a level took one tap and one Delete per element: the selection a
+set, in the order its elements were added, the last the one the panels show (field 3); a shift or command tap, Several
+beside Select for a finger (field 2), a rectangle in the plan holding elements whole, several rows of the Elements
+list; `Edit::RemoveSeveral` removing them as one edit, over one level or more; `Element` covering roofs, measurements
+and underlays. Moving several at once is left to a later lot (field 5). After its review: a roof window without its
+roof stays rather than refusing the set; Several also in 3D, off once the set is deleted or the mode left, no
+handles while on; the rectangle takes what a tap takes (the site's objects under the storey, no underlay).

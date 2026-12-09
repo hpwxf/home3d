@@ -41,6 +41,9 @@ pub(super) struct Editing {
     pub(super) without_storey_below: bool,
     /// The tool a tap or a drag in the plan uses.
     tool: Tool,
+    /// What a tap with Select does to the selection: Several, beside Select, for a finger (journal/D-009,
+    /// R-new-several).
+    pub(super) picking: Picking,
     /// What the drag under way moves, if any.
     grab: Option<Grab>,
     /// Where the drag's point snapped last, for its guide.
@@ -80,6 +83,7 @@ impl Default for Editing {
             on: false,
             without_storey_below: false,
             tool: Tool::Select,
+            picking: Picking::One,
             grab: None,
             snapped: None,
             chain: None,
@@ -116,6 +120,26 @@ pub(super) enum Tool {
     Object,
 }
 
+/// What a tap with Select does to the selection (journal/D-009, R-new-several).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Picking {
+    /// Selects the element tapped alone; shift or command adds it.
+    One,
+    /// Several, a toggle beside Select: a tap adds to the selection or takes out, a drag draws a rectangle selecting
+    /// what it holds, as shift does on a keyboard; for a finger, which has no shift.
+    Several,
+}
+
+impl Picking {
+    /// The other way.
+    pub(super) fn toggled(self) -> Self {
+        match self {
+            Self::One => Self::Several,
+            Self::Several => Self::One,
+        }
+    }
+}
+
 /// Walls being drawn one after another, each from the last point.
 #[derive(Debug, Clone, Copy)]
 struct Chain {
@@ -149,6 +173,11 @@ impl Editing {
     /// The tool chosen.
     pub(super) fn tool(&self) -> Tool {
         self.tool
+    }
+
+    /// Whether a tap in the plan adds to the selection, the mode on, Select chosen with Several.
+    pub(super) fn several(&self) -> bool {
+        self.on && self.tool == Tool::Select && self.picking == Picking::Several
     }
 
     /// Whether the Wall tool's chain is under way.
@@ -236,6 +265,8 @@ enum Grab {
         index: usize,
         targets: Targets,
     },
+    /// A rectangle drawn from `from` to `to`, selecting what it holds when the drag ends (lot 9g).
+    Rectangle { from: DVec2, to: DVec2 },
     /// Nothing: the drag pans.
     Pan,
 }
@@ -422,7 +453,12 @@ impl App {
                 Stroke::new(2.0, orange),
             ));
         }
-        if let Some(id) = self.shown_selection()
+        if let Some(Grab::Rectangle { from, to }) = self.editing.grab {
+            paint_rectangle(painter, Rect::from_two_pos(to_pos(from), to_pos(to)));
+        }
+        // With Several, a drag draws a rectangle: no handle to show.
+        if !self.editing.several()
+            && let Some(id) = self.shown_selection()
             && let Some((level, _)) = self.holding_level(id)
         {
             if let Some(object) = level.objects.iter().find(|o| o.id == id) {
@@ -492,4 +528,11 @@ impl App {
             Target::Free => {}
         }
     }
+}
+
+/// The rectangle being drawn, selecting what it holds, at `rect` on screen.
+fn paint_rectangle(painter: &egui::Painter, rect: Rect) {
+    let blue = Color32::from_rgb(40, 150, 220);
+    painter.rect_filled(rect, 0.0, blue.gamma_multiply(0.12));
+    painter.rect_stroke(rect, 0.0, Stroke::new(1.0, blue), egui::StrokeKind::Inside);
 }

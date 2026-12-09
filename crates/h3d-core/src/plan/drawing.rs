@@ -223,6 +223,32 @@ impl Drawing {
             .and_then(|item| item.element)
     }
 
+    /// The elements a box from `low` to `high` holds whole, for a selection by a rectangle (journal/D-009): each with an
+    /// item on a layer `shown` accepts, and every such item of its own inside the box, a text by its anchor; in the
+    /// order they are first drawn. Its short identifier, which stands where its label does, is no part of it.
+    #[must_use]
+    pub fn held(&self, low: DVec2, high: DVec2, shown: impl Fn(Layer) -> bool) -> Vec<Id> {
+        let (mut held, mut out) = (Vec::new(), std::collections::HashSet::new());
+        for item in &self.items {
+            let Some(id) = item.element else { continue };
+            if !shown(item.layer) || item.layer == Layer::Identifiers {
+                continue;
+            }
+            let inside = item
+                .primitive
+                .points()
+                .iter()
+                .all(|p| p.cmpge(low).all() && p.cmple(high).all());
+            if !inside {
+                out.insert(id);
+            } else if !held.contains(&id) {
+                held.push(id);
+            }
+        }
+        held.retain(|id| !out.contains(id));
+        held
+    }
+
     /// The items on `layer`.
     pub fn on(&self, layer: Layer) -> impl Iterator<Item = &Item> {
         self.items.iter().filter(move |item| item.layer == layer)
@@ -359,6 +385,57 @@ mod tests {
     use glam::DVec2;
 
     use super::{Layer, Primitive};
+
+    #[test]
+    fn a_box_holds_the_elements_drawn_whole_within_it() {
+        let project = crate::sample::house();
+        let ground = &project.storeys[0].level;
+        let drawing = crate::plan::drawing(ground, crate::plan::Symbols::French);
+        // About the east wall and the window's leaf swung in: the wall and its window, not the rooms, the wall between
+        // them or the measurement, which reach beyond.
+        let (east, window) = (ground.walls[1].id, ground.openings[1].id);
+        let held = drawing.held(DVec2::new(7.5, -0.5), DVec2::new(9.6, 7.5), |_| true);
+        assert_eq!(held, [east, window]);
+        // Its layer hidden, an element is not held; the window's layer hidden, the wall alone.
+        let held = drawing.held(DVec2::new(7.5, -0.5), DVec2::new(9.6, 7.5), |layer| {
+            layer != Layer::Openings
+        });
+        assert_eq!(held, [east]);
+        // A box short of the wall's ends holds the window alone.
+        assert_eq!(
+            drawing.held(DVec2::new(7.5, 1.0), DVec2::new(9.6, 6.0), |_| true),
+            [window]
+        );
+    }
+
+    #[test]
+    fn an_identifier_sticking_out_of_a_box_is_no_part_of_its_element() {
+        use super::{Anchor, Drawing, Size};
+        use crate::id::Id;
+        use crate::units::Angle;
+        let id = Id::from_u128(7);
+        let mut drawing = Drawing::default();
+        drawing.push(
+            Layer::Objects,
+            Some(id),
+            Primitive::line(vec![DVec2::ZERO, DVec2::ONE], false, Size::Points(1.0)),
+        );
+        drawing.push(
+            Layer::Identifiers,
+            Some(id),
+            Primitive::Text {
+                at: DVec2::new(5.0, 5.0),
+                text: id.short(),
+                height: Size::Points(8.0),
+                rotation: Angle::ZERO,
+                anchor: Anchor::Centre,
+            },
+        );
+        assert_eq!(
+            drawing.held(DVec2::splat(-0.5), DVec2::splat(1.5), |_| true),
+            [id]
+        );
+    }
 
     #[test]
     fn a_tap_finds_the_topmost_element() {
