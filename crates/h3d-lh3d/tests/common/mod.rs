@@ -66,3 +66,25 @@ pub fn user_project() -> Option<PathBuf> {
     found.sort();
     found.into_iter().next()
 }
+
+/// The repository's own library (`assets/`, journal/D-011), read as the app reads one.
+pub fn repository_library() -> h3d_core::library::Library {
+    fn files(base: &Path, dir: &Path, found: &mut Vec<(String, Vec<u8>)>) {
+        for entry in std::fs::read_dir(dir).expect("assets/ reads").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                files(base, &path, found);
+            } else {
+                let relative = path.strip_prefix(base).expect("below the base");
+                found.push((
+                    relative.to_string_lossy().replace('\\', "/"),
+                    std::fs::read(&path).expect("a file reads"),
+                ));
+            }
+        }
+    }
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut found = Vec::new();
+    files(&root, &root, &mut found);
+    h3d_core::library::Library::read(found).0
+}

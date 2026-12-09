@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-002 |
-| **Date** | 2026-12-09 (last revision, [R5](#r5)) |
+| **Date** | 2026-12-09 (last revision, [R6](#r6)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R4](#r4)); saving on demand, saved dates and managing the projects kept, outside a step ([R5](#r5)) |
+| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R4](#r4)); saving on demand, saved dates and managing the projects kept, outside a step ([R5](#r5)); our assets imported, kept, at 5k ([R6](#r6)) |
 | **Relations** | D-003 (the model the stack renders and the bundle it stores); `make_sound` journal/D-007 (egui chosen there too); `pdf-shrinker` journal/D-018 (the same core in the browser, on GitHub Pages) |
 
 ## 1. Context
@@ -110,7 +110,13 @@ project kept with the date it was saved, and several removed or one renamed at o
     are asked about before they are lost (another project opened, the window's close button), save first then go
     on; macOS's ⌘Q excepted, which winit does not ask the app about (a reserve, roadmap);
   * the settings in eframe's storage, `localStorage` in a browser, written as soon as they change;
-  * all of it behind the `Platform` trait: its `save_file`, and its `store`, which only a browser has.
+  * our assets the user imports (D-011) kept as the files imported, for the next session to import
+    again ([R6](#r6)): in a browser in an `IndexedDB` store of their own (`assets`, the database's
+    version 3), apart from the projects; on the desktop in the app's data folder (`assets/` in eframe's storage
+    directory); natively also a directory of assets named in the settings, and one of detailed assets
+    (D-011, R1), both read in place at each start;
+  * all of it behind the `Platform` trait: its `save_file`, its `store`, which only a browser has, and its
+    `keep_asset` and `kept_assets`.
 * **`egui`/`eframe` with an own `wgpu` renderer** ([R2](#r2)): the 3D view is a paint callback drawing our pipeline
   inside egui's render pass, the plan is drawn with egui's painter. `egui-wgpu` picks WebGPU when the page has it and
   falls back to WebGL2 by itself; the renderer keeps to what WebGL2 allows.
@@ -237,3 +243,13 @@ are lost. Each keeping records its date and time, in a third object store (`save
 projects kept before read without a date. File > In this browser > Manage… removes several projects at once, asked
 first, and renames one, refusing a name taken; the name kept under is the project's name. The page asks before its
 tab closes or reloads while changes would be lost.
+
+<a id="r6"></a>
+### R6 — 2026-12-09
+
+Lot 5k, for step 5's library (D-011): the assets the user imports are kept for the next session, as
+the files imported (an export or a zip), so that a session imports them again as the user did; in a browser in an
+`IndexedDB` store of their own beside the projects (the database's version 3), on the desktop in the app's data
+folder. Natively, a directory of assets named in the settings is read in place at each start, a library the user
+fills by hand, and a directory of detailed assets (`cargo xtask assets --detail`'s), which stand in for the low ones
+(lot 5m). `Platform` gains `keep_asset` and `kept_assets`, which a platform without storage leaves empty.

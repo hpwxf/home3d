@@ -128,19 +128,94 @@ fn rooms_and_roofs() {
 #[test]
 fn what_is_left_out_is_counted() {
     let report = fixture().report;
-    assert_eq!(report.skipped["Sprite: out of scope for now"], 1);
+    assert_eq!(report.skipped.get("Sprite: out of scope for now"), None);
+    assert_eq!(report.converted["Sprite (as a broadleaf tree)"], 2);
     assert_eq!(
         report.skipped["RoomSlab ceilings: derived from the storey"],
         1
     );
     assert_eq!(report.converted["Wall"], 5);
-    assert_eq!(report.notes.len(), 2, "{:#?}", report.notes);
+    assert_eq!(report.notes.len(), 4, "{:#?}", report.notes);
     assert!(report.notes.iter().any(|note| note.contains("by geometry")));
     assert!(
         report
             .notes
             .iter()
             .any(|note| note.contains("bounding box stands in"))
+    );
+}
+
+#[test]
+fn a_sprite_becomes_a_tree_of_its_size() {
+    // LH3D's upright picture of a tree, 4 m across in plan, its picture 5.5 m high: our broadleaf tree in its place
+    // (journal/D-011).
+    let imported = fixture();
+    let tree = imported
+        .bundle
+        .project
+        .site
+        .objects
+        .iter()
+        .find(|object| object.name == "Tree 1")
+        .expect("the sprite imported as an object");
+    assert_eq!(
+        tree.asset,
+        Some(h3d_core::model::AssetRef::Library(
+            h3d_lh3d::TREE_ASSET.to_owned()
+        ))
+    );
+    assert!(
+        (tree.size - glam::DVec3::new(4.0, 4.0, 5.5)).length() < 1e-9,
+        "{}",
+        tree.size
+    );
+    assert!(
+        (tree.position - glam::DVec3::new(12.0, 8.0, 0.0)).length() < 1e-9,
+        "{}",
+        tree.position
+    );
+    // Drawn with the tree of the repository's library, not a box.
+    let library = common::repository_library();
+    let solids =
+        h3d_core::solid::project(&imported.bundle.project, &imported.bundle.files, &library);
+    assert!(
+        solids[0].of(tree.id).any(|part| part.colour.is_some()),
+        "its mesh drawn"
+    );
+    // A sprite whose size LH3D does not give: a common tree's, the report saying what was missing.
+    let common = imported
+        .bundle
+        .project
+        .site
+        .objects
+        .iter()
+        .find(|object| object.name == "Tree 2")
+        .expect("the second sprite");
+    assert!((common.size - glam::DVec3::new(5.0, 5.0, 7.0)).length() < 1e-9);
+    assert!(imported.report.notes.iter().any(|note| {
+        note.contains("its plan symbol's rectangle and its picture's height not given")
+    }));
+}
+
+#[test]
+fn the_report_counts_hangings_not_read() {
+    // The window's symbol shows no swing; the doors' do (journal/D-005, R13).
+    let imported = fixture();
+    let notes = &imported.report.notes;
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.starts_with("doors and windows whose hanging was not read: 1 ")),
+        "{notes:#?}"
+    );
+    // Without a mesh, no hanging is kept for one.
+    assert!(
+        imported
+            .bundle
+            .project
+            .levels()
+            .flat_map(|level| &level.openings)
+            .all(|opening| opening.filling.mesh_hanging.is_none())
     );
 }
 
@@ -172,8 +247,14 @@ fn measurements_underlays_and_north() {
 #[test]
 fn the_car_keeps_its_place_and_size() {
     let imported = fixture();
-    let car = &imported.bundle.project.site.objects[0];
-    assert_eq!(car.name, "Car");
+    let car = imported
+        .bundle
+        .project
+        .site
+        .objects
+        .iter()
+        .find(|object| object.name == "Car")
+        .expect("the car");
     assert_eq!(car.position, glam::DVec3::new(11.0, 2.0, 0.0));
     assert!((car.rotation.in_degrees() - 90.0).abs() < 1e-4);
     // The fixture's mesh is not a real Ogre mesh: the bounding box LH3D records stands in.
@@ -202,6 +283,12 @@ struct Expectations {
     roof_windows: usize,
     /// How many flat panels (solar panels) it holds.
     panels: usize,
+    /// How many trees LH3D draws as pictures (`Sprite`), ours once imported (lot 5e); absent, not checked.
+    #[serde(default)]
+    trees: Option<usize>,
+    /// How many doors and windows hang as the import could not read (lot 5c); absent, not checked.
+    #[serde(default)]
+    hangings_unread: Option<usize>,
     /// How many materials its elements' own texture transforms make (lot 4k): their tile sizes differing from their
     /// materials', or turned; absent, not checked.
     #[serde(default)]
@@ -262,8 +349,23 @@ fn the_user_project_matches_what_lh3d_displays() {
             variants
         );
     }
-    let objects: Vec<_> = project.levels().flat_map(|level| &level.objects).collect();
+    if let Some(unread) = expected.hangings_unread {
+        let note = format!("doors and windows whose hanging was not read: {unread} ");
+        assert!(
+            imported.report.notes.iter().any(|n| n.starts_with(&note)),
+            "{note} expected: {:#?}",
+            imported.report.notes
+        );
+    }
+    // LH3D's pieces of furniture, apart from its trees, which become ours (lot 5e).
+    let (trees, objects): (Vec<_>, Vec<_>) = project
+        .levels()
+        .flat_map(|level| &level.objects)
+        .partition(|object| matches!(object.asset, Some(h3d_core::model::AssetRef::Library(_))));
     assert_eq!(objects.len(), expected.objects);
+    if let Some(expected) = expected.trees {
+        assert_eq!(trees.len(), expected);
+    }
     assert!(
         objects.iter().all(|object| object.asset.is_some()),
         "every object's mesh converts: {:#?}",

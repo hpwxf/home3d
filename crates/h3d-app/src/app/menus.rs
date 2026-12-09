@@ -84,6 +84,10 @@ impl App {
         if ui.button("Open the sample house").clicked() {
             self.request_open(Opened::sample(), ui.ctx());
         }
+        // Our assets not embedded, from the disk: an export, or a zip of a tree of them (journal/D-011).
+        if ui.button("Import assets…").clicked() {
+            self.platform.pick_file(&self.inbox, ui.ctx());
+        }
         self.kept_menu(ui);
         if let Some(opened) = &self.opened {
             ui.separator();
@@ -219,14 +223,22 @@ impl App {
     pub(super) fn windows(&mut self, ctx: &egui::Context) {
         self.manage_window(ctx);
         if self.windows.is_open(Window::Settings) {
+            let mut read = false;
             let modal = egui::Modal::new(egui::Id::unique("settings")).show(ctx, |ui| {
                 ui.heading("Settings");
                 self.settings.ui(ui);
+                read = self.asset_directory_ui(ui);
                 ui.separator();
                 ui.button("Close").clicked()
             });
-            if modal.inner || modal.should_close() {
+            let closed = modal.inner || modal.should_close();
+            if closed {
                 self.windows.keep(Window::Settings, false);
+            }
+            let changed = self.asset_directory != self.asset_directory_read
+                || self.detailed_directory != self.detailed_directory_read;
+            if read || (closed && changed) {
+                self.read_assets(ctx);
             }
         }
         // Over the views' top right, clear of the side panel and the menu bar.

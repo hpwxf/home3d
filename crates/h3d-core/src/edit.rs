@@ -1631,10 +1631,14 @@ mod tests {
         }
         // In 3D, a hole through the wall: its volume less by the door's, 0.9 by 2.1 m by the wall's thickness.
         let volume = |house: &Project| -> f64 {
-            crate::solid::project(house, &std::collections::BTreeMap::new())[1]
-                .of(wall.id)
-                .map(|part| part.mesh.volume())
-                .sum()
+            crate::solid::project(
+                house,
+                &std::collections::BTreeMap::new(),
+                &crate::library::Library::default(),
+            )[1]
+            .of(wall.id)
+            .map(|part| part.mesh.volume())
+            .sum()
         };
         let hole = 0.9 * 2.1 * wall.thickness.in_metres();
         let lost = volume(&sample::house()) - volume(&house);
@@ -1643,7 +1647,11 @@ mod tests {
 
     /// The volume of the floor slab of `house`'s storey `index`, as the 3D view builds it.
     fn slab_volume(house: &Project, index: usize) -> f64 {
-        crate::solid::project(house, &std::collections::BTreeMap::new())[index + 1]
+        crate::solid::project(
+            house,
+            &std::collections::BTreeMap::new(),
+            &crate::library::Library::default(),
+        )[index + 1]
             .parts
             .iter()
             .filter(|part| part.surface == crate::solid::Surface::Slab)
@@ -3740,5 +3748,34 @@ mod tests {
                 Ok(())
             })?;
         }
+    }
+
+    #[test]
+    fn adding_an_object_is_undone() {
+        // An object of our library placed from the catalogue (lot 5f): one edit, undone as any.
+        let mut house = crate::sample::house();
+        let before = house.clone();
+        let level = LevelRef::Storey(house.storeys[0].id);
+        let tree = crate::model::Object {
+            id: house.fresh_id(),
+            name: "Broadleaf tree".to_owned(),
+            asset: Some(crate::model::AssetRef::Library("broadleaf-tree".to_owned())),
+            position: glam::DVec3::new(3.0, 3.0, 0.0),
+            rotation: crate::units::Angle::ZERO,
+            size: glam::DVec3::new(6.2, 6.2, 7.7),
+        };
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Object(tree.clone()),
+                },
+            )
+            .unwrap();
+        assert_eq!(house.storeys[0].level.objects.last(), Some(&tree));
+        history.undo(&mut house);
+        assert_eq!(house, before);
     }
 }

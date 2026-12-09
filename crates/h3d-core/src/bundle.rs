@@ -1,5 +1,6 @@
 //! The project bundle, `.h3d` (journal/D-003): a zip holding `model.json` (the model, versioned, readable),
-//! `images/` (underlays, photos), `meshes/` (glTF binary) and `textures/` (materials' pictures).
+//! `images/` (underlays, photos), `meshes/` (glTF binary), `textures/` (materials' pictures) and `library/` (copies of
+//! our assets the project uses and the app does not embed, journal/D-011).
 //!
 //! It works on bytes, not files, so the browser build reads and writes it too (journal/D-002). The same project
 //! always gives the same bytes: entries are sorted, dated and permissioned identically, and the JSON is
@@ -17,8 +18,10 @@ use crate::model::{AssetRef, Project};
 /// The model's schema version; a reader refuses a newer one rather than misread it. 2: materials, roof faces with
 /// theirs. 3: materials' textures and levels' panels, which an older reader would drop without a word (journal/D-005,
 /// R6, R7). 4: the outline a resized door's or window's mesh was made for (journal/D-005, R10). 5: the
-/// elements marked hidden (journal/D-005, R11).
-pub const SCHEMA_VERSION: u32 = 5;
+/// elements marked hidden (journal/D-005, R11). 6: the hanging a door's or window's mesh shows (journal/D-005,
+/// R13); a bundle may carry copies of our assets (`library/`), which an older reader would refuse as an
+/// unexpected file rather than as a newer schema.
+pub const SCHEMA_VERSION: u32 = 6;
 
 /// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
 /// with defaults or migrating the one before (journal/D-003, R2). Older ones came before the user saved any
@@ -31,14 +34,14 @@ pub const EXTENSION: &str = "h3d";
 const MODEL: &str = "model.json";
 const FORMAT: &str = "home3d";
 /// The only directories a bundle may hold files in.
-const DIRECTORIES: [&str; 3] = ["images/", "meshes/", "textures/"];
+const DIRECTORIES: [&str; 4] = ["images/", "library/", "meshes/", "textures/"];
 
 /// A project and the files it refers to.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Bundle {
     /// The model.
     pub project: Project,
-    /// The other files, by their path in the bundle (`images/…`, `meshes/…`, `textures/…`).
+    /// The other files, by their path in the bundle (`images/…`, `library/…`, `meshes/…`, `textures/…`).
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
@@ -73,7 +76,7 @@ pub enum BundleError {
         "written by an older home3d (schema {0}, this one reads from {KEPT_SINCE}): import its LH3D project again"
     )]
     OlderVersion(u32),
-    /// A file sits outside `images/`, `meshes/` and `textures/`, or its path is not plain.
+    /// A file sits outside `images/`, `library/`, `meshes/` and `textures/`, or its path is not plain.
     #[error("unexpected file in the bundle: {0}")]
     BadPath(String),
     /// The model refers to a file the bundle does not hold.
@@ -82,11 +85,40 @@ pub enum BundleError {
 }
 
 impl Bundle {
-    /// The bundle as zip bytes.
+    /// The bundle as zip bytes, every file it holds: what a browser keeps, an undo there naming again a mesh an edit
+    /// dropped (journal/D-002, D-011).
     ///
     /// # Errors
-    /// A file outside `images/`, `meshes/` and `textures/`, or a file the model refers to and the bundle lacks.
+    /// A file outside `images/`, `library/`, `meshes/` and `textures/`, or a file the model refers to and the bundle
+    /// lacks.
     pub fn write(&self) -> Result<Vec<u8>, BundleError> {
+        self.zipped(|_| true)
+    }
+
+    /// The bundle as zip bytes for a file the user saves or exports: a mesh (`meshes/`) or a copy of one of our
+    /// assets (`library/`) that no element names is left out, one an undo might have wanted while the project was
+    /// open (journal/D-011).
+    ///
+    /// # Errors
+    /// As [`Bundle::write`].
+    pub fn write_pruned(&self) -> Result<Vec<u8>, BundleError> {
+        let named: std::collections::BTreeSet<&str> =
+            referenced_files(&self.project).into_iter().collect();
+        let copies: std::collections::BTreeSet<String> = self
+            .project
+            .levels()
+            .flat_map(library_names)
+            .flat_map(|name| [format!("library/{name}.glb"), format!("library/{name}.png")])
+            .collect();
+        self.zipped(|path| {
+            !(path.starts_with("meshes/") || path.starts_with("library/"))
+                || named.contains(path)
+                || copies.contains(path)
+        })
+    }
+
+    /// The bundle as zip bytes, its files those `kept` keeps.
+    fn zipped(&self, kept: impl Fn(&str) -> bool) -> Result<Vec<u8>, BundleError> {
         self.check_files()?;
         let json = self.model_json()?;
 
@@ -97,7 +129,7 @@ impl Bundle {
         zip.start_file(MODEL, fixed.compression_method(CompressionMethod::Deflated))?;
         zip.write_all(&json)?;
         // Images and meshes are compressed already: stored as they are.
-        for (path, bytes) in &self.files {
+        for (path, bytes) in self.files.iter().filter(|(path, _)| kept(path)) {
             zip.start_file(
                 path.as_str(),
                 fixed.compression_method(CompressionMethod::Stored),
@@ -209,6 +241,35 @@ fn in_bundle(asset: Option<&AssetRef>) -> Option<&str> {
     }
 }
 
+/// The names of our assets a level's elements name (journal/D-011), whose copies a bundle may carry.
+fn library_names(level: &crate::model::Level) -> impl Iterator<Item = &str> {
+    level
+        .objects
+        .iter()
+        .filter_map(|object| named(object.asset.as_ref()))
+        .chain(
+            level
+                .openings
+                .iter()
+                .filter_map(|opening| named(opening.filling.asset.as_ref())),
+        )
+        .chain(
+            level
+                .roofs
+                .iter()
+                .flat_map(|roof| &roof.windows)
+                .filter_map(|window| named(window.asset.as_ref())),
+        )
+}
+
+/// The name of our asset `asset` names, if it names one.
+fn named(asset: Option<&AssetRef>) -> Option<&str> {
+    match asset {
+        Some(AssetRef::Library(name)) => Some(name.as_str()),
+        _ => None,
+    }
+}
+
 /// The bundle files the model refers to: underlay images and meshes (objects', doors' and windows', roof
 /// windows').
 fn referenced_files(project: &Project) -> Vec<&str> {
@@ -286,6 +347,48 @@ mod tests {
         assert_eq!(
             sample_bundle().write().unwrap(),
             sample_bundle().write().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_bundle_carries_copies_of_library_assets() {
+        // A copy of one of our assets not embedded in the app, which an object names (journal/D-011).
+        let mut bundle = sample_bundle();
+        bundle.project.storeys[0]
+            .level
+            .objects
+            .push(crate::model::Object {
+                id: crate::id::Id::from_u128(9999),
+                name: "Stool".to_owned(),
+                asset: Some(crate::model::AssetRef::Library("stool".to_owned())),
+                position: glam::DVec3::new(2.0, 2.0, 0.0),
+                rotation: crate::units::Angle::degrees(0.0),
+                size: glam::DVec3::splat(0.4),
+            });
+        bundle
+            .files
+            .insert("library/stool.glb".to_owned(), b"glTF".to_vec());
+        let read = Bundle::read(&bundle.write().unwrap()).unwrap();
+        assert_eq!(
+            read.files.get("library/stool.glb").map(Vec::as_slice),
+            Some(&b"glTF"[..])
+        );
+    }
+
+    #[test]
+    fn a_save_drops_meshes_no_element_names() {
+        // A door switched to our kit leaves its LH3D mesh, an undone placement its asset's copy: kept while the
+        // project is open, an undo may want them; not saved (journal/D-011).
+        let mut bundle = sample_bundle();
+        for orphan in ["meshes/old-door.glb", "library/stool.glb"] {
+            bundle.files.insert(orphan.to_owned(), b"glTF".to_vec());
+        }
+        let read = Bundle::read(&bundle.write_pruned().unwrap()).unwrap();
+        assert!(!read.files.contains_key("meshes/old-door.glb"));
+        assert!(!read.files.contains_key("library/stool.glb"));
+        assert!(
+            read.files.contains_key("images/site-plan.png"),
+            "pictures are kept"
         );
     }
 

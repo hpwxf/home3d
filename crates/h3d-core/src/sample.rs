@@ -120,6 +120,7 @@ fn opening(
             leaves: 1,
             sliding: false,
             fitted: None,
+            mesh_hanging: None,
         },
     }
 }

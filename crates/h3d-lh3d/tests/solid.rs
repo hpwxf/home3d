@@ -20,7 +20,11 @@ fn the_user_project_builds_closed_solids() {
     let imported = import(&Lh3dFile::read(&std::fs::read(path).unwrap()).unwrap()).unwrap();
     let project = &imported.bundle.project;
     let started = std::time::Instant::now();
-    let all = h3d_core::solid::project(project, &imported.bundle.files);
+    let all = h3d_core::solid::project(
+        project,
+        &imported.bundle.files,
+        &h3d_core::library::Library::default(),
+    );
     let elapsed = started.elapsed();
     let (mut solids, mut open, mut missing) = (0, Vec::new(), Vec::new());
     for (level, level_solids) in project.levels().zip(&all) {
@@ -107,7 +111,8 @@ fn meshes_drawn(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) ->
         let with_mesh = level
             .objects
             .iter()
-            .filter(|object| object.asset.is_some())
+            // The importer's meshes; a tree it made ours is the library's (lot 5e).
+            .filter(|object| matches!(object.asset, Some(h3d_core::model::AssetRef::Bundle(_))))
             .map(|object| object.id)
             .chain(
                 level
@@ -226,6 +231,7 @@ fn roof_windows_cut(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]
             floors[index],
             &std::collections::BTreeMap::new(),
             &project.materials,
+            &h3d_core::library::Library::default(),
         );
         for roof in &level.roofs {
             for window in &roof.windows {

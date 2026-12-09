@@ -34,7 +34,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | **2** — plan view (2026-12-07) | ✅ plan geometry derived in the core (D-007): wall joins as LH3D makes them, door and window symbols, labels, dimensions, underlays; the app opens a `.h3d` or `.lhzd`, draws and selects, 60 fps on the iPad | [etape-2](docs/plan/avancement/etape-2.md) |
 | **3** — 3D view (2026-12-08) | ✅ meshes derived in the core (D-008): walls cut by their openings, slabs, roofs with their windows, panels, LH3D's meshes; materials, glass and textures; orbit and walk cameras, selection in 3D, 60 fps on the iPad | [etape-3](docs/plan/avancement/etape-3.md) |
 | **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | in progress, [etape-4](docs/plan/avancement/etape-4.md) |
-| **5** — asset library | Blender sources and export scripts, a first catalogue | in progress, on the branch `step-5` |
+| **5** — asset library (2026-12-09) | ✅ a library of self-describing `.glb` exports built by Blender from tracked sources (D-011), embedded or imported and kept; a catalogue placing them; trees for LH3D's pictures; doors and windows from kits, LH3D's mirrored to their hanging; detailed, textured assets natively | [etape-5](docs/plan/avancement/etape-5.md) |
 | **6** — drawings | plans to scale with dimensions, elevations, sections; PDF, SVG and DXF export | — |
 | **7** — technical networks | electricity, water, telecom, drainage as graphs of runs and fixtures, in plan and 3D | — |
 | **8** — located notes | notes anchored to points or elements, with photos | — |

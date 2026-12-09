@@ -182,7 +182,7 @@ fn kind_name(kind: FillingKind) -> &'static str {
 
 /// The wall of `level` under `point`, and how far along its axis from its start: the nearest whose body, widened by
 /// `reach` (metres), holds the point between its ends.
-fn wall_under(level: &Level, point: DVec2, reach: f64) -> Option<(Wall, f64)> {
+pub(super) fn wall_under(level: &Level, point: DVec2, reach: f64) -> Option<(Wall, f64)> {
     level
         .walls
         .iter()

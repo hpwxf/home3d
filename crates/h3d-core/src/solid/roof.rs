@@ -46,6 +46,7 @@ pub(super) fn roofs(level: &Level, elevation: Length, colours: Colours<'_>) -> V
                     surface: Surface::Roof,
                     colour: colours.of(material),
                     material,
+                    picture: None,
                     mesh,
                 }),
         );

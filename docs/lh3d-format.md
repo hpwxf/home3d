@@ -75,7 +75,10 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   opening the other way. Its hinges are at the opening's `-x` end, or at its `+x` end when the opening is mirrored:
   its `materialContour` then starts at its far end (`F1M1 0 1 2.1 0 2.1 0 0 1 0` rather than `F1M0 0 1 0 1 2.1 0
   2.1`); found by comparing three single doors with LH3D's plan, `flags` and the scales telling them apart in no way.
-  The window symbols draw a frame, the glazing and mullions, no swing.
+  The window symbols draw a frame, the glazing and mullions, no swing: a window's hanging is not read, nor a door's
+  whose symbol has no rectangle, and the importer counts both (lot 5c). A door's 3D mesh shows the hanging its symbol
+  does, as the importer keeps it (`Filling::mesh_hanging`) to mirror the mesh when the user flips a leaf; to compare
+  with LH3D's 3D view by eye (lot 5j).
 * **RoomSlab**: `materialContour` relative to `place`; `slabType` 0 is the floor (its area is the one LH3D displays),
   1 the ceiling.
 * **Roof**: `customContour` its base outline, `place` `z` its base height in the storey. One `RoofSide` per edge,
@@ -87,6 +90,15 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   label is RTF.
 * **Image**: the item of its plan representation names the file (`image2Dname`, in `Images/`) and its rectangle
   `rect="x,y,width,height"` in metres around `place`; `image2DOpacity` its opacity.
+* **Sprite**: an upright picture, a tree on the user's project: its `place`; a plan symbol (`viewType="4"`, an item
+  `shared_circle.svg` whose `rect` is the crown's square); one slot, its material a picture, its `materialTransforms`
+  `_0` giving the picture's width and height in metres (its width the rectangle's).
+  Imported as our broadleaf tree (lot 5e), every sprite: its box the rectangle, centred where it lies, as high as the
+  second number. No sprite of the user's project has a `scale` in its `place`: whether LH3D writes the rectangle and
+  the transform scaled is not known, and the scale is not applied. Not yet compared with LH3D's 3D view by eye.
+* **A car** (`Furniture` of LH3D's library): its mesh's box, `meshAabb`, longer along the element's own `y` than
+  along `x` on the user's project: a car lies along `y`. Which end is its front is not established; ours faces `-y`,
+  as every asset of ours (lot 5h).
 * **Furniture**: the item of its 3D representation names its mesh (`mesh3Dname`, in `Meshes/`) and its bounding box
   (`meshAabb`, `aabb`); `place` may scale it.
 * **North**: `projectSetup`'s `worldOrientationAngle` (radians), imported as is: its sign and reference against the
@@ -155,7 +167,12 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
   differs), a shift in copies, a turn in degrees counter-clockwise; `1,1,0,0,0` is a 1 m tile, the identity only on a
   1 m material. On the user's project: walls (tiles of 0.5 to 2.56 m, no turn), roofs, slabs, rooms' floors, doors,
   windows, furniture (down to 0.01), and the solar panels' faces turned 90°. Read for the slots the conversion reads of
-  surfaces the core derives; a mesh's parts ignore it (what 0.01 means on a mesh is not known). Turned and shifted about
+  surfaces the core derives; a mesh's parts ignore it. On a mesh's parts (lot 5i, on the user's project): of 135
+  transforms of furniture's, doors' and windows' slots, 118 are of materials of LH3D's library (`fx/…`) or without a
+  texture, where a transform changes nothing (every scale of 0.01 or 0.04 is among them); of the 17 of a textured
+  material, 6 give its own tile size and 11 another (1.28 or 2.56 m for tiles of 1.52, 2 or 2.2 m): what that size
+  does to a mesh's own texture coordinates is not established, to compare with LH3D's 3D view by eye. Turned and
+  shifted about
   the project's origin, not the element's: LH3D's pivot is not known, so a panel's cells may not line up with its edges
   as LH3D draws them.
 

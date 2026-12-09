@@ -24,9 +24,17 @@ translation always gives the same word. A new term goes here when an entry first
 | English | French | Meaning |
 |---|---|---|
 | asset | asset, objet de bibliothèque | an object of our own (door, socket, furniture), built with Blender (D-004) |
-| source (of an asset) | source | what an asset is built from: `assets/src/<name>/` |
+| source (of an asset) | source | what an asset is built from: `assets/src/<category>/…/<name>/` |
 | export | export | the `.glb` file Blender writes from a source |
 | manifest | manifeste | `assets/MANIFEST`, the hash of each asset's sources at its last export |
+| library | bibliothèque | a directory tree of exports, its folders the categories (D-011) |
+| catalogue | catalogue | the library as the app shows it: categories, pictures, a search |
+| embedded asset | asset embarqué | an asset built into the binary and the wasm, always at hand |
+| imported asset | asset importé | an asset the user adds from the disk, kept by the app; a project using it carries a copy |
+| level of detail | niveau de détail | `low`, an asset as committed and drawn on the web; `high`, built locally for the native app (`assets-hd/`) |
+| kit | kit | a door's or window's export whose parts, named by their role, the core assembles for an opening |
+| hanging | pose (d'un vantail) | a leaf's hinges' end and the face it opens to, together |
+| sprite | sprite | LH3D's upright picture of a tree, replaced on import by a tree of the library |
 
 ## Building
 
@@ -63,6 +71,9 @@ translation always gives the same word. A new term goes here when an entry first
 | sliding (leaf) | coulissant | a leaf that slides along the wall rather than swing |
 | jamb | tableau, jambage | the side of an opening, where a leaf hangs or closes |
 | leaf | vantail | the moving part of a door or window |
+| sash | ouvrant | a window's leaf: a frame of a narrow profile holding its glass |
+| profile (of a sash) | profilé | a sash's or frame's member, its width seen from the front, kept when a kit stretches |
+| rail | rail | the track a sliding leaf runs on |
 | pole of inaccessibility | pôle d'inaccessibilité | the point inside a polygon farthest from its outline, where a room's label goes |
 | layer (of a drawing) | couche | a family of primitives shown or hidden together: walls, rooms, dimensions… (not an underlay, « calque ») |
 | reference object | objet de référence | an object placed to size a space (the car in the garage) |

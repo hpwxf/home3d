@@ -7,6 +7,10 @@ target/
 # No trailing slash: in a second working tree (git worktree, jj workspace) `projects` is a link to the main one's, and must be ignored too.
 /projects
 
+# The detailed assets `cargo xtask assets --detail` builds for the native app: local, never committed
+# (journal/D-011, R1).
+/assets-hd
+
 # Blender autosaves and backups; the .blend sources themselves are tracked.
 *.blend1
 *.blend2

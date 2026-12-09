@@ -11,7 +11,7 @@ use h3d_core::Bundle;
 use h3d_core::bundle::{KEPT_SINCE, SCHEMA_VERSION};
 use h3d_core::id::Id;
 use h3d_core::model::{
-    AssetRef, Colour, Material, MaterialTexture, MeshFit, Object, Panel, PanelMaterials,
+    AssetRef, Colour, Leaf, Material, MaterialTexture, MeshFit, Object, Panel, PanelMaterials,
     RoofSideKind, RoofWindow, SlabMaterials, WallMaterials,
 };
 use h3d_core::units::{Angle, Length};
@@ -217,6 +217,7 @@ fn every_field() -> Bundle {
     door.asset = Some(AssetRef::Bundle("meshes/door.glb".to_owned()));
     door.leaf.flip_hinges();
     door.leaf.flip_side();
+    door.mesh_hanging = Some(Leaf::default());
     door.leaves = 2;
     door.sliding = true;
     door.fitted = Some(MeshFit {

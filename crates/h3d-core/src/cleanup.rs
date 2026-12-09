@@ -485,7 +485,9 @@ fn overlapping(level: &Level) -> Option<(usize, usize)> {
 }
 
 /// An opening moved onto a wall running the other way: its outline mirrored along the wall, its leaf's hinges and
-/// side the same in plan. Its position, given as the plan place of its old origin, becomes that of its new one.
+/// side the same in plan. Its position, given as the plan place of its old origin, becomes that of its new one. Its
+/// `mesh_hanging` stays: a turned mesh, mirrored both ways, is half-turned as the opening is (and no opening with a
+/// mesh is turned so far).
 pub(crate) fn turn(opening: &mut crate::model::Opening) {
     let Some((low, high)) = opening.outline.bounds() else {
         return;
@@ -595,6 +597,7 @@ mod tests {
                 leaves: 1,
                 sliding: false,
                 fitted: None,
+                mesh_hanging: None,
             },
         }
     }

@@ -92,6 +92,10 @@ impl App {
         let Some((level, object)) = holding(&opened.bundle.project, id) else {
             return;
         };
+        // Another asset in its place and turn (lot 5f).
+        if ui.button("Replace with…").clicked() {
+            self.replace_with(id);
+        }
         let degrees = object.rotation.in_degrees();
         let mut turned = None;
         egui::Grid::new(("object angle", id)).show(ui, |ui| {

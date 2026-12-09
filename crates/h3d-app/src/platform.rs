@@ -161,6 +161,19 @@ pub enum Delivery {
         /// Its `model.json`, newer than the bundle's.
         model: Vec<u8>,
     },
+    /// Something about our assets the user should know (one not kept, one kept that does not read), which ends no
+    /// opening under way.
+    AssetsNews(String),
+    /// The assets kept from earlier sessions, each as the user imported it (an export or a zip), and those of the
+    /// settings' directory, each as its path below it and its bytes (journal/D-011).
+    Assets {
+        /// The files the user imported.
+        kept: Vec<PickedFile>,
+        /// The directory's exports and pictures.
+        directory: Vec<(String, Vec<u8>)>,
+        /// The detailed directory's exports, each as its path below it and its bytes.
+        detailed: Vec<(String, Vec<u8>)>,
+    },
 }
 
 /// Where the platform's deliveries arrive. On the web the file picker and the browser's storage answer after the
@@ -291,6 +304,23 @@ pub trait Platform: Debug {
     /// Whether the page asks before it is closed or reloaded, `on` while changes would be lost: a browser tells the
     /// app nothing of a tab closed, so the page asks itself. Nothing elsewhere: the desktop's window asks the app.
     fn guard_unload(&self, _on: bool) {}
+
+    /// Keeps `file`, an export or a zip of them the user imported, so that the next session imports it again
+    /// (journal/D-011): in a browser in its storage, natively in the app's data folder. Nothing where
+    /// the platform keeps none; a failure is said in `inbox`.
+    fn keep_asset(&self, _file: &PickedFile, _inbox: &Inbox, _ctx: &egui::Context) {}
+
+    /// Delivers ([`Delivery::Assets`]) the assets kept from earlier sessions and, natively, those of `directory` (the
+    /// settings' directory of assets, read in place) and of `detailed` (the settings' directory of detailed assets,
+    /// journal/D-011, R1); nothing where the platform keeps none.
+    fn kept_assets(
+        &self,
+        _directory: Option<&str>,
+        _detailed: Option<&str>,
+        _inbox: &Inbox,
+        _ctx: &egui::Context,
+    ) {
+    }
 }
 
 /// A dropped file's name, from the path egui gives (the name alone in a browser).
@@ -323,6 +353,7 @@ impl Platform for Native {
     fn pick_file(&self, inbox: &Inbox, ctx: &egui::Context) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Projects", &[h3d_core::bundle::EXTENSION, "lhzd"])
+            .add_filter("Assets", &["glb", "zip"])
             .add_filter("All files", &["*"])
             .pick_file()
         else {
@@ -377,6 +408,95 @@ impl Platform for Native {
         });
         ctx.request_repaint();
     }
+
+    /// Into the app's data folder (`assets/` in eframe's storage directory), whole or not at all.
+    fn keep_asset(&self, file: &PickedFile, inbox: &Inbox, ctx: &egui::Context) {
+        // The file's name alone: a name given never reaches outside the folder.
+        let (Some(folder), Some(name)) = (
+            kept_assets_folder(),
+            std::path::Path::new(&file.name).file_name(),
+        ) else {
+            inbox.deliver(Delivery::AssetsNews(format!(
+                "{}: not kept for the next session: no folder for the app's data",
+                file.name
+            )));
+            ctx.request_repaint();
+            return;
+        };
+        let written = std::fs::create_dir_all(&folder)
+            .and_then(|()| write_whole(&folder.join(name), &file.bytes));
+        if let Err(error) = written {
+            inbox.deliver(Delivery::AssetsNews(format!(
+                "{}: not kept for the next session: {error}",
+                file.name
+            )));
+            ctx.request_repaint();
+        }
+    }
+
+    /// The app's data folder's files, by name, and `directory`'s exports and pictures, read now; what does not read
+    /// is said, the rest delivered.
+    fn kept_assets(
+        &self,
+        directory: Option<&str>,
+        detailed: Option<&str>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
+        let mut news = Vec::new();
+        let mut kept = Vec::new();
+        if let Some(folder) = kept_assets_folder() {
+            match std::fs::read_dir(&folder) {
+                Ok(entries) => {
+                    for entry in entries {
+                        let read = entry.and_then(|entry| {
+                            let name = entry.file_name().to_string_lossy().into_owned();
+                            if !entry.file_type()?.is_file() || name.ends_with(".saving") {
+                                return Ok(None);
+                            }
+                            Ok(Some(PickedFile {
+                                name,
+                                bytes: std::fs::read(entry.path())?,
+                            }))
+                        });
+                        match read {
+                            Ok(Some(file)) => kept.push(file),
+                            Ok(None) => {}
+                            Err(error) => {
+                                news.push(format!("an asset kept cannot be read: {error}"));
+                            }
+                        }
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => news.push(format!("the assets kept cannot be read: {error}")),
+            }
+        }
+        // By name: of two claiming one name, the same wins at every start.
+        kept.sort_by(|a: &PickedFile, b| a.name.cmp(&b.name));
+        let mut walk = |directory: Option<&str>| {
+            let mut read = Vec::new();
+            if let Some(directory) = directory {
+                let root = std::path::Path::new(directory);
+                for error in files_below(root, root, 0, &mut read) {
+                    news.push(format!("{directory}: {error}"));
+                }
+                read.sort_by(|a: &(String, Vec<u8>), b| a.0.cmp(&b.0));
+            }
+            read
+        };
+        let read = walk(directory);
+        let detailed = walk(detailed);
+        if !news.is_empty() {
+            inbox.deliver(Delivery::AssetsNews(news.join("; ")));
+        }
+        inbox.deliver(Delivery::Assets {
+            kept,
+            directory: read,
+            detailed,
+        });
+        ctx.request_repaint();
+    }
 }
 
 /// `path`, ending with the bundle's extension: where a dialog does not add it (GTK, Windows), a name typed without it
@@ -404,6 +524,69 @@ fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&beside);
     }
     written
+}
+
+/// Where the native app keeps the assets the user imported: `assets/` in eframe's storage directory.
+#[cfg(not(target_arch = "wasm32"))]
+fn kept_assets_folder() -> Option<std::path::PathBuf> {
+    eframe::storage_dir("home3d").map(|folder| folder.join("assets"))
+}
+
+/// How deep below a directory of assets `files_below` looks: categories rarely nest more, and a directory named by
+/// mistake (a home folder) is not read whole.
+#[cfg(not(target_arch = "wasm32"))]
+const ASSETS_DEPTH: usize = 6;
+
+/// The exports and pictures below `dir`, `depth` folders below `root`, each as its path below `root` (`/` between
+/// folders) and its bytes; and what could not be read, the walk going on. Links are not followed (a cycle never
+/// ends), hidden folders and files and `src` folders (sources beside their exports) are left out, and nothing deeper
+/// than [`ASSETS_DEPTH`] is read.
+#[cfg(not(target_arch = "wasm32"))]
+fn files_below(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    depth: usize,
+    found: &mut Vec<(String, Vec<u8>)>,
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => return vec![format!("{}: {error}", dir.display())],
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                errors.push(format!("{}: {error}", dir.display()));
+                continue;
+            }
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            errors.push(format!("{}: cannot be read", path.display()));
+            continue;
+        };
+        if name.starts_with('.') || kind.is_symlink() {
+            continue;
+        }
+        if kind.is_dir() {
+            if name != "src" && depth < ASSETS_DEPTH {
+                errors.extend(files_below(root, &path, depth + 1, found));
+            }
+            continue;
+        }
+        let wanted = path.extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("glb") || extension.eq_ignore_ascii_case("png")
+        });
+        if let (true, Ok(relative)) = (wanted, path.strip_prefix(root)) {
+            match std::fs::read(&path) {
+                Ok(bytes) => found.push((relative.to_string_lossy().replace('\\', "/"), bytes)),
+                Err(error) => errors.push(format!("{}: {error}", path.display())),
+            }
+        }
+    }
+    errors
 }
 
 /// Where Save may write a file read from `path` again: a bundle's place, not an LH3D project's, which home3d never
@@ -529,6 +712,57 @@ impl Platform for Web {
             ctx.request_repaint();
         });
     }
+
+    /// Into the browser's storage beside the projects, under the file's name.
+    fn keep_asset(&self, file: &PickedFile, inbox: &Inbox, ctx: &egui::Context) {
+        let (inbox, ctx, name) = (inbox.clone(), ctx.clone(), file.name.clone());
+        let promise = h3d_keep_asset(&name, &file.bytes);
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(why) = settled(promise).await {
+                inbox.deliver(Delivery::AssetsNews(format!(
+                    "{name}: not kept for the next session: {why}"
+                )));
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    /// The assets the browser keeps; a browser reads no directory.
+    fn kept_assets(
+        &self,
+        _directory: Option<&str>,
+        _detailed: Option<&str>,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
+        let (inbox, ctx) = (inbox.clone(), ctx.clone());
+        wasm_bindgen_futures::spawn_local(async move {
+            let kept = match settled(h3d_assets()).await {
+                Ok(value) => js_sys::Array::from(&value)
+                    .iter()
+                    .filter_map(|pair| {
+                        let pair = js_sys::Array::from(&pair);
+                        Some(PickedFile {
+                            name: pair.get(0).as_string()?,
+                            bytes: js_sys::Uint8Array::new(&pair.get(1)).to_vec(),
+                        })
+                    })
+                    .collect(),
+                Err(why) => {
+                    inbox.deliver(Delivery::AssetsNews(format!(
+                        "the assets kept cannot be read: {why}"
+                    )));
+                    Vec::new()
+                }
+            };
+            inbox.deliver(Delivery::Assets {
+                kept,
+                directory: Vec::new(),
+                detailed: Vec::new(),
+            });
+            ctx.request_repaint();
+        });
+    }
 }
 
 /// The page's own script for what `web-sys` makes long-winded: `IndexedDB`'s requests turned into promises, and a
@@ -536,11 +770,15 @@ impl Platform for Web {
 /// files change), `models` (its `model.json`, written at each keeping) and `saved` (the time of the keeping, in
 /// milliseconds since 1970, from the database's version 2: a project kept before has none), all in one transaction,
 /// a new name chosen in it too (two tabs importing at once cannot take the same). Bytes are copied before anything
-/// waits, while the view on the module's memory is still valid; a failure comes back as its message.
+/// waits, while the view on the module's memory is still valid; a failure comes back as its message. Our assets the
+/// user imports have a store of their own, `assets`, by their file's name (the database's version 3, its stores
+/// created when missing, whatever version it held).
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(inline_js = r#"
 const DB = 'home3d';
 const STORES = ['bundles', 'models', 'saved'];
+// The assets the user imported, by their file's name (journal/D-011): apart from the projects.
+const ASSETS = 'assets';
 function why(error) {
   return error && error.name ? `${error.name}: ${error.message}` : String(error);
 }
@@ -549,10 +787,10 @@ function open() {
     // Given up after a while: a connection that opens later is closed at once, never left open.
     let late = false;
     const timer = setTimeout(() => { late = true; reject('the browser storage does not answer'); }, 20000);
-    const request = indexedDB.open(DB, 2);
+    const request = indexedDB.open(DB, 3);
     request.onupgradeneeded = () => {
       const db = request.result;
-      for (const store of STORES) {
+      for (const store of [...STORES, ASSETS]) {
         if (!db.objectStoreNames.contains(store)) db.createObjectStore(store);
       }
     };
@@ -626,6 +864,20 @@ export function h3d_keep(name, fresh, model, bundle) {
     };
   });
 }
+export function h3d_keep_asset(name, bytes) {
+  const b = bytes.slice();
+  return run([ASSETS], 'readwrite', (tx, watch) => {
+    watch(tx.objectStore(ASSETS).put(b, name));
+  });
+}
+export function h3d_assets() {
+  return run([ASSETS], 'readonly', (tx, watch, done) => {
+    const store = tx.objectStore(ASSETS);
+    watch(store.getAllKeys()).onsuccess = (k) => {
+      watch(store.getAll()).onsuccess = (v) => done(k.target.result.map((key, i) => [key, v.target.result[i]]));
+    };
+  });
+}
 export function h3d_get(store, name) {
   return run([store], 'readonly', (tx, watch, done) => {
     watch(tx.objectStore(store).get(name)).onsuccess = (e) => done(e.target.result);
@@ -681,6 +933,8 @@ extern "C" {
     fn h3d_list() -> js_sys::Promise;
     fn h3d_keep(name: &str, fresh: bool, model: &[u8], bundle: &[u8]) -> js_sys::Promise;
     fn h3d_get(store: &str, name: &str) -> js_sys::Promise;
+    fn h3d_keep_asset(name: &str, bytes: &[u8]) -> js_sys::Promise;
+    fn h3d_assets() -> js_sys::Promise;
     fn h3d_forget(names: &js_sys::Array) -> js_sys::Promise;
     fn h3d_rename(from: &str, to: &str) -> js_sys::Promise;
     fn h3d_download(name: &str, bytes: &[u8]);
@@ -886,6 +1140,30 @@ pub fn current() -> Box<dyn Platform> {
 
 #[cfg(test)]
 mod tests {
+    /// A directory of assets as a user may fill one: a category, a hidden folder, sources, a link looping back.
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_of_assets_is_read_safely() {
+        let root = std::env::temp_dir().join(format!("home3d-assets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["garden/trees", ".git", "garden/src/oak", "locked"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("garden/trees/oak.glb"), b"glTF").unwrap();
+        std::fs::write(root.join("garden/trees/oak.png"), b"PNG").unwrap();
+        std::fs::write(root.join("garden/trees/notes.txt"), b"no").unwrap();
+        std::fs::write(root.join(".git/x.glb"), b"glTF").unwrap();
+        std::fs::write(root.join("garden/src/oak/oak.glb"), b"glTF").unwrap();
+        std::os::unix::fs::symlink(&root, root.join("garden/trees/loop")).unwrap();
+        let mut found = Vec::new();
+        let errors = super::files_below(&root, &root, 0, &mut found);
+        found.sort();
+        let paths: Vec<&str> = found.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(paths, ["garden/trees/oak.glb", "garden/trees/oak.png"]);
+        assert!(errors.is_empty(), "{errors:?}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     use super::SavedAt;
 
     #[test]

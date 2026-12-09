@@ -1,0 +1,222 @@
+//! The repository's `assets/` read as a library (journal/D-004, D-011): every export describes itself
+//! and has its picture, as the app will read it.
+
+use std::path::{Path, PathBuf};
+
+use h3d_core::library::{AssetKind, Library, Placement, PlanSymbol};
+
+/// Every file under `dir`, as its path below `base` and its bytes.
+fn files(base: &Path, dir: &Path, found: &mut Vec<(String, Vec<u8>)>) {
+    for entry in std::fs::read_dir(dir).expect("assets/ reads").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files(base, &path, found);
+        } else {
+            let relative = path.strip_prefix(base).expect("below the base");
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            found.push((relative, std::fs::read(&path).expect("a file reads")));
+        }
+    }
+}
+
+#[test]
+fn the_repository_s_assets_form_a_library() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut found = Vec::new();
+    files(&root, &root, &mut found);
+    let (library, issues) = Library::read(found);
+    assert!(issues.is_empty(), "{issues:?}");
+    assert!(!library.is_empty());
+    for asset in library.assets() {
+        assert!(asset.picture.is_some(), "{}: no picture", asset.name);
+        assert!(!asset.category.is_empty(), "{}: in no category", asset.name);
+    }
+    for (kit, label) in [("door-kit", "Door"), ("window-kit", "Window")] {
+        let asset = library.get(kit).unwrap_or_else(|| panic!("{kit}"));
+        assert_eq!(asset.category, ["openings"]);
+        assert_eq!(asset.metadata.kind, AssetKind::Kit);
+        assert_eq!(asset.metadata.label, label);
+        let sizes = asset.metadata.kit.expect("a kit's sizes");
+        assert!(sizes.frame.in_metres() > 0.0, "{kit}: its frame's width");
+    }
+    // The trees the user asked for (2026-12-09), each a tree of the site, round in plan but the hedge, light enough
+    // for a garden of them on the iPad.
+    for tree in [
+        "broadleaf-tree",
+        "large-oak",
+        "weeping-willow",
+        "conifer",
+        "fruit-tree",
+        "shrub",
+        "hedge",
+    ] {
+        let asset = library.get(tree).unwrap_or_else(|| panic!("{tree}"));
+        assert_eq!(asset.metadata.kind, AssetKind::Tree, "{tree}");
+        assert_eq!(asset.metadata.placement, Placement::Site, "{tree}");
+        let round = asset.metadata.symbol == PlanSymbol::Round;
+        assert_eq!(round, tree != "hedge", "{tree}");
+        let triangles = triangles(&asset.export);
+        assert!(triangles <= TREE_TRIANGLES, "{tree}: {triangles} triangles");
+    }
+    // Where the fixtures go: on a wall's face at their height (metres), under the ceiling.
+    let wall = |height: f64| Placement::Wall {
+        height: h3d_core::Length::metres(height),
+    };
+    for (name, placement, symbol) in [
+        ("socket", wall(0.3), PlanSymbol::Box),
+        ("switch", wall(1.1), PlanSymbol::Box),
+        ("wall-cabinet", wall(1.45), PlanSymbol::Box),
+        ("boiler", wall(1.2), PlanSymbol::Box),
+        ("wall-light", wall(1.8), PlanSymbol::Box),
+        ("ceiling-light", Placement::Ceiling, PlanSymbol::Round),
+        ("wc", Placement::Floor, PlanSymbol::Box),
+        ("fridge", Placement::Floor, PlanSymbol::Box),
+        ("bed", Placement::Floor, PlanSymbol::Box),
+        ("table", Placement::Floor, PlanSymbol::Box),
+        ("chair", Placement::Floor, PlanSymbol::Box),
+        ("sofa", Placement::Floor, PlanSymbol::Box),
+        ("desk", Placement::Floor, PlanSymbol::Box),
+        ("wardrobe", Placement::Floor, PlanSymbol::Box),
+        ("carport", Placement::Site, PlanSymbol::Box),
+        ("pond", Placement::Site, PlanSymbol::Box),
+        ("garden-bench", Placement::Floor, PlanSymbol::Box),
+        ("log-pile", Placement::Site, PlanSymbol::Box),
+        ("swing-gate", Placement::Site, PlanSymbol::Box),
+        ("sliding-gate", Placement::Site, PlanSymbol::Box),
+        ("compact-car", Placement::Site, PlanSymbol::Box),
+    ] {
+        let asset = library.get(name).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(asset.metadata.placement, placement, "{name}");
+        assert_eq!(asset.metadata.symbol, symbol, "{name}");
+    }
+}
+
+/// The most triangles a tree may have (`assets/src/_lib/h3d_trees.py`'s budget).
+const TREE_TRIANGLES: usize = 3000;
+
+/// How many triangles an export holds.
+fn triangles(export: &[u8]) -> usize {
+    let gltf = gltf::Gltf::from_slice(export).expect("a glTF binary");
+    gltf.document
+        .meshes()
+        .flat_map(|mesh| mesh.primitives())
+        .map(|primitive| {
+            primitive.indices().map_or_else(
+                || {
+                    primitive
+                        .get(&gltf::Semantic::Positions)
+                        .map_or(0, |a| a.count())
+                },
+                |a| a.count(),
+            ) / 3
+        })
+        .sum()
+}
+
+#[test]
+fn every_catalogue_asset_draws() {
+    // Each asset placed alone, at its own size: drawn with its mesh's parts, not a box (journal/D-011).
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut found = Vec::new();
+    files(&root, &root, &mut found);
+    let (library, _) = Library::read(found);
+    let mut drawn = 0;
+    for asset in library
+        .assets()
+        .filter(|asset| asset.metadata.kind != AssetKind::Kit)
+    {
+        // Its box stretched, as a user resizes it: the mesh fills it.
+        let size = asset
+            .size()
+            .unwrap_or_else(|| panic!("{}: no triangle", asset.name))
+            * glam::DVec3::new(1.5, 0.8, 1.2);
+        let level = h3d_core::model::Level {
+            objects: vec![h3d_core::model::Object {
+                id: h3d_core::Id::from_u128(1),
+                name: asset.metadata.label.clone(),
+                asset: Some(h3d_core::model::AssetRef::Library(asset.name.clone())),
+                position: glam::DVec3::ZERO,
+                rotation: h3d_core::Angle::ZERO,
+                size,
+            }],
+            ..h3d_core::model::Level::default()
+        };
+        let solids = h3d_core::solid::level(
+            &level,
+            h3d_core::Length::ZERO,
+            None,
+            &std::collections::BTreeMap::new(),
+            &[],
+            &library,
+        );
+        assert!(
+            solids.parts.iter().any(|part| part.colour.is_some()),
+            "{}: drawn as a box",
+            asset.name
+        );
+        let (low, high) = solids.bounds().expect("drawn");
+        assert!(
+            ((high - low) - size).abs().max_element() < 1e-4 * size.max_element(),
+            "{}: {} != {size}",
+            asset.name,
+            high - low
+        );
+        drawn += 1;
+    }
+    assert!(drawn >= 24, "{drawn} assets drawn");
+}
+
+#[test]
+fn the_car_lies_along_y_facing_its_front() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut found = Vec::new();
+    files(&root, &root, &mut found);
+    let (library, _) = Library::read(found);
+    // The car lies along y, as LH3D's do, its front facing -y as every asset's; at a compact car's size.
+    let car = library.get("compact-car").unwrap();
+    let size = car.size().unwrap();
+    assert!(
+        size.y > 4.0
+            && size.y < 4.4
+            && size.x > 1.6
+            && size.x < 2.0
+            && size.z > 1.4
+            && size.z < 1.6,
+        "{size}"
+    );
+    let level = h3d_core::model::Level {
+        objects: vec![h3d_core::model::Object {
+            id: h3d_core::Id::from_u128(1),
+            name: String::new(),
+            asset: Some(h3d_core::model::AssetRef::Library("compact-car".to_owned())),
+            position: glam::DVec3::ZERO,
+            rotation: h3d_core::Angle::ZERO,
+            size,
+        }],
+        ..h3d_core::model::Level::default()
+    };
+    let solids = h3d_core::solid::level(
+        &level,
+        h3d_core::Length::ZERO,
+        None,
+        &std::collections::BTreeMap::new(),
+        &[],
+        &library,
+    );
+    // Its headlamps, the palest parts, at its front.
+    let lamp = h3d_core::model::Colour::linear([0.95, 0.95, 0.9, 1.0]);
+    let lamps: Vec<_> = solids
+        .parts
+        .iter()
+        .filter(|part| {
+            part.colour
+                .is_some_and(|colour| (colour.r - lamp.r).abs() < 0.01)
+        })
+        .filter_map(|part| part.mesh.bounds())
+        .collect();
+    assert!(!lamps.is_empty(), "its headlamps");
+    assert!(
+        lamps.iter().all(|(_, high)| high.y < -size.y / 2.0 + 0.1),
+        "at its front, -y"
+    );
+}

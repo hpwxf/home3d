@@ -24,7 +24,7 @@ fn the_fixture_reads() {
     assert_eq!(inventory.serialize_version, "335");
     assert_eq!(inventory.classes["Wall"], 5);
     assert_eq!(inventory.classes["RoofSide"], 4);
-    assert_eq!(inventory.classes["Sprite"], 1);
+    assert_eq!(inventory.classes["Sprite"], 2);
 }
 
 #[test]

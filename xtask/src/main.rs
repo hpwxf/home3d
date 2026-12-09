@@ -65,7 +65,10 @@ const USAGE: &str = "usage: cargo xtask <command>
   adr land            numbers a line's provisional identifiers, its last change before landing
   web                 builds the app for the browser into dist/web/
   serve [--port N]    builds, then serves dist/web/ to the local network (default port 8642)
-  assets [<name>…]    exports the assets (all, or those named) with Blender, headless; rewrites assets/MANIFEST";
+  assets [<name>…]    exports the assets (all, or those named) with Blender, headless; rewrites assets/MANIFEST
+  assets --detail [<name>…]
+                      exports them at the high level of detail into assets-hd/, for the native app: local, never
+                      committed";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -86,6 +89,14 @@ fn main() -> ExitCode {
             .parse()
             .with_context(|| format!("not a port: {port}"))
             .and_then(|port| web::build(&root).and_then(|dir| serve::run(&dir, port))),
+        ["assets", rest @ ..] if rest.contains(&"--detail") => {
+            let names: Vec<String> = rest
+                .iter()
+                .filter(|&&arg| arg != "--detail")
+                .map(|&name| name.to_owned())
+                .collect();
+            assets::build_detailed(&root, &names)
+        }
         ["assets", names @ ..] => {
             let names: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
             assets::build(&root, &names)

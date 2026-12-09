@@ -5,7 +5,8 @@ use glam::DVec2;
 
 use crate::Id;
 use crate::geometry::Polygon;
-use crate::model::{Level, Measurement, Opening, Wall};
+use crate::library::{Library, PlanSymbol};
+use crate::model::{AssetRef, Level, Measurement, Opening, Wall};
 use crate::units::Angle;
 
 use super::drawing::{Anchor, Drawing, Layer, Primitive, Size};
@@ -37,9 +38,16 @@ const TICK: f64 = 0.07;
 /// How precisely a room's label is placed, metres.
 const LABEL_PRECISION: f64 = 0.01;
 
-/// The drawing of `level`, its doors and windows in the convention `symbols`.
+/// The drawing of `level`, its doors and windows in the convention `symbols`, its objects as their boxes.
 #[must_use]
 pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {
+    drawing_in(level, symbols, &Library::default())
+}
+
+/// The drawing of `level`, its doors and windows in the convention `symbols`, its objects of our assets as `library`
+/// says they are drawn (a circle for a crown or a light, journal/D-011), the others as their boxes.
+#[must_use]
+pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing {
     let mut drawing = Drawing::default();
     underlays(&mut drawing, level);
     rooms(&mut drawing, level);
@@ -56,7 +64,7 @@ pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {
             super::symbols::opening(&mut drawing, wall, opening, symbols);
         }
     }
-    objects(&mut drawing, level);
+    objects(&mut drawing, level, library);
     for roof in &level.roofs {
         drawing.push(
             Layer::Roofs,
@@ -272,15 +280,34 @@ pub(crate) fn cut(wall: &Wall, opening: &Opening) -> Option<Vec<DVec2>> {
     ])
 }
 
-/// Each object's box from above, and its name.
-fn objects(drawing: &mut Drawing, level: &Level) {
+/// How many sides the circle a round object is drawn as has.
+const ROUND_SIDES: u32 = 32;
+
+/// Each object's box from above, or the ellipse it holds when `library` says the asset is round, and its name.
+fn objects(drawing: &mut Drawing, level: &Level, library: &Library) {
     for object in &level.objects {
         let centre = object.position.truncate();
         let half = object.size.truncate() / 2.0;
         let turn = DVec2::from_angle(object.rotation.in_radians());
-        let corners: Vec<DVec2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        let round = matches!(&object.asset, Some(AssetRef::Library(name))
+            if library.get(name).is_some_and(|asset| asset.metadata.symbol == PlanSymbol::Round));
+        let shape: Vec<DVec2> = if round {
+            (0..ROUND_SIDES)
+                .map(|i| {
+                    DVec2::from_angle(f64::from(i) * std::f64::consts::TAU / f64::from(ROUND_SIDES))
+                })
+                .collect()
+        } else {
+            vec![
+                DVec2::new(-1.0, -1.0),
+                DVec2::new(1.0, -1.0),
+                DVec2::new(1.0, 1.0),
+                DVec2::new(-1.0, 1.0),
+            ]
+        };
+        let corners: Vec<DVec2> = shape
             .into_iter()
-            .map(|(x, y)| centre + turn.rotate(DVec2::new(x, y) * half))
+            .map(|p| centre + turn.rotate(p * half))
             .collect();
         if Polygon::new(corners.clone()).area() > 0.0 {
             drawing.push(
@@ -413,6 +440,62 @@ mod tests {
                 _ => None,
             })
             .sum()
+    }
+
+    #[test]
+    fn a_round_asset_is_drawn_as_a_circle() {
+        // A tree 4 m across: a crown in plan, its box's inscribed circle (journal/D-011).
+        let (library, _) = crate::library::Library::read([(
+            "garden/tree.glb".to_owned(),
+            crate::testing::described_glb(r#"{"home3d":{"kind":"tree","symbol":"round"}}"#),
+        )]);
+        let level = crate::model::Level {
+            objects: vec![crate::model::Object {
+                id: crate::id::Id::from_u128(5),
+                name: String::new(),
+                asset: Some(crate::model::AssetRef::Library("tree".to_owned())),
+                position: glam::DVec3::new(10.0, 10.0, 0.0),
+                rotation: crate::units::Angle::degrees(30.0),
+                size: glam::DVec3::new(4.0, 4.0, 6.0),
+            }],
+            ..crate::model::Level::default()
+        };
+        let outline = |library: &crate::library::Library| {
+            super::drawing_in(&level, Symbols::French, library)
+                .on(Layer::Objects)
+                .find_map(|item| match &item.primitive {
+                    Primitive::Line { points, .. } => Some(points.clone()),
+                    _ => None,
+                })
+                .expect("an outline")
+        };
+        let circle = outline(&library);
+        assert!(circle.len() >= 24, "{} points", circle.len());
+        assert!(
+            circle
+                .iter()
+                .all(|p| (p.distance(DVec2::new(10.0, 10.0)) - 2.0).abs() < 1e-9)
+        );
+        // Without the library's word, its box.
+        assert_eq!(outline(&crate::library::Library::default()).len(), 4);
+        // A box 4 m by 2 m, turned 30°: the ellipse it holds, turned with it.
+        let mut level = level;
+        level.objects[0].size = glam::DVec3::new(4.0, 2.0, 6.0);
+        let ellipse = super::drawing_in(&level, Symbols::French, &library)
+            .on(Layer::Objects)
+            .find_map(|item| match &item.primitive {
+                Primitive::Line { points, .. } => Some(points.clone()),
+                _ => None,
+            })
+            .expect("an outline");
+        let back = DVec2::from_angle(-30_f64.to_radians());
+        for p in ellipse {
+            let q = back.rotate(p - DVec2::new(10.0, 10.0));
+            assert!(
+                ((q.x / 2.0).powi(2) + (q.y / 1.0).powi(2) - 1.0).abs() < 1e-9,
+                "{q}"
+            );
+        }
     }
 
     #[test]

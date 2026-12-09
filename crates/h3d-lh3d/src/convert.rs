@@ -96,6 +96,7 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
         corners: Vec::new(),
         materials,
         variants: HashMap::new(),
+        hangings_unread: 0,
     };
     for note in notes {
         importer.report.note(note);
@@ -131,10 +132,22 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
                 let object = importer.object(node, site_frame)?;
                 project.site.objects.push(object);
             }
+            "Sprite" => {
+                let tree = importer.tree(node, site_frame)?;
+                project.site.objects.push(tree);
+            }
             other => importer.skip(other),
         }
     }
     project.materials.clone_from(&importer.materials);
+    if importer.hangings_unread > 0 {
+        importer.report.note(format!(
+            "doors and windows whose hanging was not read: {} (a window's symbol shows none, a door's may lack \
+             its rectangle); their hinges and the face they open to taken as the default, their meshes drawn as LH3D \
+             hangs them until the app is told which hanging they show",
+            importer.hangings_unread
+        ));
+    }
     for issue in project.validate() {
         importer
             .report
@@ -162,7 +175,15 @@ struct Importer<'f> {
     materials: Vec<h3d_core::model::Material>,
     /// The variant of a material an element's slot transform makes, by the material and the transform's text.
     variants: HashMap<(Id, String), Id>,
+    /// How many doors and windows hang as the import could not read (journal/D-005, R13).
+    hangings_unread: usize,
 }
+
+/// Our asset a tree LH3D draws as a picture becomes (journal/D-011), embedded in the app.
+pub const TREE_ASSET: &str = "broadleaf-tree";
+/// A common tree's width and height, metres, for a sprite whose size LH3D does not give.
+const TREE_WIDTH: f64 = 5.0;
+const TREE_HEIGHT: f64 = 7.0;
 
 /// North, from `projectSetup`'s `worldOrientationAngle`, as LH3D stores it (`docs/lh3d-format.md`).
 fn north(project: Node<'_, '_>) -> Angle {
@@ -176,7 +197,7 @@ impl Importer<'_> {
     /// Records an object left out, with its reason.
     fn skip(&mut self, class: &str) {
         let why = match class {
-            "Sprite" | "PathBasedBlock" | "PlanarTerrain" | "WallPanel" => {
+            "PathBasedBlock" | "PlanarTerrain" | "WallPanel" => {
                 format!("{class}: out of scope for now")
             }
             "RoomSlab (ceiling)" => "RoomSlab ceilings: derived from the storey".to_owned(),
@@ -269,6 +290,7 @@ impl Importer<'_> {
                 }
                 "Measurement" => level.measurements.push(self.measurement(item, frame)?),
                 "Furniture" => level.objects.push(self.object(item, frame)?),
+                "Sprite" => level.objects.push(self.tree(item, frame)?),
                 "Image" => {
                     if let Some(underlay) = self.underlay(item, frame)? {
                         level.underlays.push(underlay);
@@ -446,6 +468,59 @@ impl Importer<'_> {
         })
     }
 
+    /// LH3D's upright picture of a tree (`Sprite`) as our broadleaf tree (journal/D-011): its crown
+    /// its plan symbol's rectangle (`viewType="4"`), centred where the rectangle is, as high as its picture (its
+    /// slot's `materialTransforms`' second number, the picture's height in metres). Its place's scale is not applied:
+    /// no sprite seen has one, and whether LH3D writes the rectangle and the transform scaled or not is not known. A
+    /// size LH3D does not give takes a common tree's, the report saying which.
+    fn tree(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Object, Error> {
+        let id = guid(node)?;
+        let place = Place::of(node)?;
+        let rect = child(node, "representations")
+            .into_iter()
+            .flat_map(|representations| representations.children())
+            .filter(|representation| representation.attribute("viewType") == Some("4"))
+            .flat_map(|representation| representation.descendants())
+            .filter_map(|item| item.attribute("rect"))
+            .map(crate::xml::numbers)
+            .find_map(|rect| match rect[..] {
+                [x, y, width, height] if width > 0.0 && height > 0.0 => Some((
+                    DVec2::new(x + width / 2.0, y + height / 2.0),
+                    DVec2::new(width, height),
+                )),
+                _ => None,
+            });
+        let height = child(node, "materialTransforms")
+            .and_then(|transforms| transforms.attribute("_0"))
+            .map(crate::xml::numbers)
+            .and_then(|numbers| numbers.get(1).copied())
+            .filter(|height| *height > 0.0);
+        let missing: Vec<&str> = [
+            rect.is_none().then_some("its plan symbol's rectangle"),
+            height.is_none().then_some("its picture's height"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !missing.is_empty() {
+            self.report.note(format!(
+                "tree {id}: {} not given, a common tree's taken ({TREE_WIDTH} m across, {TREE_HEIGHT} m high)",
+                missing.join(" and ")
+            ));
+        }
+        let (offset, crown) = rect.unwrap_or((DVec2::ZERO, DVec2::splat(TREE_WIDTH)));
+        let local = frame.then(&place);
+        self.report.converted("Sprite (as a broadleaf tree)");
+        Ok(Object {
+            id,
+            name: node.attribute("customName").unwrap_or_default().to_owned(),
+            asset: Some(AssetRef::Library(TREE_ASSET.to_owned())),
+            position: local.apply(offset).extend(place.location.z),
+            rotation: Angle::radians(local.rotation),
+            size: crown.extend(height.unwrap_or(TREE_HEIGHT)),
+        })
+    }
+
     fn wall(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Wall, Error> {
         let place = Place::of(node)?;
         let local = frame.then(&place);
@@ -549,6 +624,7 @@ impl Importer<'_> {
         let id = guid(node)?;
         let filling_node =
             child_objects(node).find(|item| matches!(class(*item), "Door" | "Window"));
+        let mut hanging_read = false;
         let mut filling = filling_node.map_or(
             Filling {
                 kind: FillingKind::None,
@@ -558,6 +634,7 @@ impl Importer<'_> {
                 leaves: 1,
                 sliding: false,
                 fitted: None,
+                mesh_hanging: None,
             },
             |item| {
                 let kind = if class(item) == "Door" {
@@ -566,6 +643,8 @@ impl Importer<'_> {
                     FillingKind::Window
                 };
                 let symbol = Symbol::of(item);
+                hanging_read = kind == FillingKind::Door
+                    && symbol.as_ref().is_some_and(|symbol| symbol.side.is_some());
                 Filling {
                     kind,
                     name: item.attribute("customName").unwrap_or_default().to_owned(),
@@ -577,11 +656,19 @@ impl Importer<'_> {
                     leaves: symbol.as_ref().map_or(1, Symbol::leaves),
                     sliding: symbol.as_ref().is_some_and(Symbol::sliding),
                     fitted: None,
+                    mesh_hanging: None,
                 }
             },
         );
         if let Some(item) = filling_node {
             filling.asset = self.filling_mesh(item, frame, (wall, position), id)?;
+            if !hanging_read {
+                self.hangings_unread += 1;
+            }
+        }
+        // The hanging its mesh shows, where the symbol told it (journal/D-005, R13).
+        if hanging_read && filling.asset.is_some() {
+            filling.mesh_hanging = Some(filling.leaf);
         }
         self.report
             .converted(match (filling.kind, filling.asset.is_some()) {
@@ -1328,6 +1415,11 @@ mod tests {
     /// The fixture's project with its front door given a 3D mesh: a slab of a door, 0.9 by 0.1 by 2.1 m, centred on
     /// the filling's place, as LH3D's door meshes are.
     fn fixture_with_a_door_mesh() -> crate::Lh3dFile {
+        fixture_with_a_door_mesh_and(|xml| xml)
+    }
+
+    /// [`fixture_with_a_door_mesh`], its `project.xml` passed through `edit` last.
+    fn fixture_with_a_door_mesh_and(edit: impl Fn(String) -> String) -> crate::Lh3dFile {
         use std::io::Write as _;
 
         let xml = include_str!("../tests/fixtures/house.xml").replacen(
@@ -1342,6 +1434,7 @@ mod tests {
             xml.contains("door.mesh"),
             "the fixture's front door has its mesh"
         );
+        let xml = edit(xml);
         let (x0, x1, y0, y1, z1) = (-0.45_f32, 0.45, -0.05, 0.05, 2.1);
         let mesh = crate::ogre::Mesh {
             parts: vec![crate::ogre::Part {
@@ -1434,6 +1527,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &imported.bundle.project.materials,
+            &h3d_core::library::Library::default(),
         );
         let mesh = &solids
             .of(window.id)
@@ -1487,6 +1581,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &imported.bundle.project.materials,
+            &h3d_core::library::Library::default(),
         );
         let mesh = &solids
             .of(window.id)
@@ -1751,6 +1846,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &project.materials,
+            &h3d_core::library::Library::default(),
         );
         let colours: Vec<_> = solids.of(door.id).map(|part| part.colour).collect();
         let material = |n: u128| {
@@ -1909,6 +2005,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &[],
+            &h3d_core::library::Library::default(),
         );
         let pane = &solids.of(window.id).next().expect("the window's mesh").mesh;
         let (low, high) = pane.bounds().expect("the pane has triangles");
@@ -2013,6 +2110,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &[],
+            &h3d_core::library::Library::default(),
         );
         let pane = &solids.of(window).next().expect("the window's mesh").mesh;
         let uvs: Vec<[f64; 2]> = pane.uvs.iter().map(glam::DVec2::to_array).collect();
@@ -2035,6 +2133,8 @@ mod tests {
             imported.bundle.files.contains_key(path),
             "its mesh in the bundle"
         );
+        // The hanging its symbol shows is the one its mesh shows (journal/D-005, R13).
+        assert_eq!(door.filling.mesh_hanging, Some(door.filling.leaf));
         // Its mesh, read back as the 3D view reads it, lies in the opening: 0 to 0.9 along the wall, across its
         // middle, up from the floor.
         let level = project
@@ -2047,6 +2147,7 @@ mod tests {
             None,
             &imported.bundle.files,
             &imported.bundle.project.materials,
+            &h3d_core::library::Library::default(),
         );
         let part = solids
             .of(door.id)
@@ -2071,6 +2172,36 @@ mod tests {
                 .converted
                 .get("Opening (door, with its mesh)"),
             Some(&1)
+        );
+    }
+
+    #[test]
+    fn a_door_whose_symbol_has_no_rectangle_hangs_unread() {
+        // The front door, its mesh kept, its symbol's rectangle gone: its hanging is not read, and its mesh's is not
+        // known (journal/D-005, R13).
+        let file = fixture_with_a_door_mesh_and(|xml| {
+            let edited = xml.replacen(r#" rect="-0.45,-0.075,0.9,0.975""#, "", 1);
+            assert_ne!(edited, xml, "the front door's rectangle removed");
+            edited
+        });
+        let imported = crate::import(&file).expect("the fixture imports");
+        let door = imported
+            .bundle
+            .project
+            .levels()
+            .flat_map(|level| &level.openings)
+            .find(|opening| opening.filling.name == "Front door")
+            .expect("the front door");
+        assert!(door.filling.asset.is_some(), "its mesh kept");
+        assert_eq!(door.filling.mesh_hanging, None);
+        assert!(
+            imported
+                .report
+                .notes
+                .iter()
+                .any(|note| note.starts_with("doors and windows whose hanging was not read: 2 ")),
+            "{:#?}",
+            imported.report.notes
         );
     }
 
