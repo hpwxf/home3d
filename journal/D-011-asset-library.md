@@ -7,7 +7,7 @@
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
 | **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)) |
-| **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5k for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/etape-5-asset-library.md` (the step) |
+| **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5k for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/avancement/etape-5.md` (the step) |
 
 ## 1. Context
 

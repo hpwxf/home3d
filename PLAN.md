@@ -34,7 +34,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | **2** — plan view (2026-12-07) | ✅ plan geometry derived in the core (D-007): wall joins as LH3D makes them, door and window symbols, labels, dimensions, underlays; the app opens a `.h3d` or `.lhzd`, draws and selects, 60 fps on the iPad | [etape-2](docs/plan/avancement/etape-2.md) |
 | **3** — 3D view (2026-12-08) | ✅ meshes derived in the core (D-008): walls cut by their openings, slabs, roofs with their windows, panels, LH3D's meshes; materials, glass and textures; orbit and walk cameras, selection in 3D, 60 fps on the iPad | [etape-3](docs/plan/avancement/etape-3.md) |
 | **4** — editing | walls, rooms, openings, furniture; undo, save, open on desktop and tablet | in progress, [etape-4](docs/plan/avancement/etape-4.md) |
-| **5** — asset library | Blender sources and export scripts, a first catalogue | in progress, on the branch `step-5` |
+| **5** — asset library (2026-12-09) | ✅ a library of self-describing `.glb` exports built by Blender from tracked sources (D-011), embedded or imported and kept; a catalogue placing them; trees for LH3D's pictures; doors and windows from kits, LH3D's mirrored to their hanging; detailed, textured assets natively | [etape-5](docs/plan/avancement/etape-5.md) |
 | **6** — drawings | plans to scale with dimensions, elevations, sections; PDF, SVG and DXF export | — |
 | **7** — technical networks | electricity, water, telecom, drainage as graphs of runs and fixtures, in plan and 3D | — |
 | **8** — located notes | notes anchored to points or elements, with photos | — |
@@ -52,11 +52,3 @@ Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Every lot done, the iP
 
 Plan: [etape-9-modelling-from-scratch.md](docs/plan/etape-9-modelling-from-scratch.md). Opened 2026-12-09, worked
 before steps 6 to 8. Pending: every lot; 9a to 9d may start at once from `master`, the rest once step 5 has landed.
-
-### Step 5 — asset library
-
-Plan: [etape-5-asset-library.md](docs/plan/etape-5-asset-library.md), on the branch `step-5`. Done: 5a (the asset
-library's ADR, D-011), 5b (the library drawn), 5c (LH3D's meshes mirrored for their hanging), 5d (our
-doors and windows), 5e (trees), 5f (the catalogue), 5k (imported assets kept), 5g (the catalogue, inside), 5h
-(furniture, the car), 5l (the garden's structures), 5i (LH3D's texture transforms on meshes, read in part), 5m
-(detailed assets for the native app), 5n (their textures). Pending: 5j.
