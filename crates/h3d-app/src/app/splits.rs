@@ -5,7 +5,7 @@
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
 use h3d_core::Id;
-use h3d_core::edit::{Edit, EditError, LevelRef};
+use h3d_core::edit::{Edit, LevelRef};
 use h3d_core::snap::{LENGTH_STEP, Snapped, Target};
 use h3d_core::units::Length;
 
@@ -277,11 +277,7 @@ impl App {
                 }
                 // Out of line, apart or unlike: merged only once confirmed, if forcing would merge them (tried on a
                 // copy: too far or too askew, it says so at once).
-                Err(
-                    error @ (EditError::WallsNotInLine
-                    | EditError::ThicknessDiffers
-                    | EditError::TopsDiffer),
-                ) => {
+                Err(error) if error.forceable() => {
                     let forced = Edit::MergeWalls {
                         level,
                         keep,

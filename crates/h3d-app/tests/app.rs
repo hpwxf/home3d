@@ -4934,6 +4934,27 @@ fn an_object_dragged_keeps_its_height() {
             < 0.1,
         "{moved:?}"
     );
+    // The Objects layer off: no handle drawn, the status bar promising none.
+    harness.get_by_label_contains("drag the object's handle to turn it");
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Objects").click();
+    harness.run();
+    close_menus(&mut harness);
+    assert!(
+        harness
+            .query_by_label_contains("drag the object's handle")
+            .is_none()
+    );
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Objects").click();
+    harness.run();
+    close_menus(&mut harness);
+    harness.state_mut().select(Some(table().id));
+    harness.run();
     // Deleted, as any element.
     harness.key_press(egui::Key::Delete);
     harness.run();
@@ -5098,4 +5119,31 @@ fn a_merge_of_walls_out_of_line_asks_to_be_forced() {
     assert!(harness.query_by_label("Force merge").is_none());
     // The south wall, 7 m away, is not offered: too far even forced.
     harness.get_by_label_contains("too far apart or too askew");
+    // Asked, then Escape, another tool, or another selection: forgotten each time.
+    let ask = |harness: &mut Harness<'static, App>| {
+        harness.state_mut().select(Some(north));
+        harness.run();
+        harness.get_by_label("Merge with…").click();
+        harness.run();
+        tap_model(harness, [2.0, 7.03]);
+        harness.get_by_label("Force merge");
+    };
+    ask(&mut harness);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("Force merge").is_none(), "Escape");
+    ask(&mut harness);
+    harness.get_by_label("Door").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Force merge").is_none(),
+        "another tool"
+    );
+    ask(&mut harness);
+    harness.state_mut().select(Some(ground_wall(0)));
+    harness.run();
+    assert!(
+        harness.query_by_label("Force merge").is_none(),
+        "another selection"
+    );
 }

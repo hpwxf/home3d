@@ -11,7 +11,7 @@ use crate::model::{
     FloorSlab, Issue, Level, Object, Opening, Project, Room, SlabOpening, Storey, Wall,
 };
 use crate::plan::joins::{self, Which};
-use crate::units::Length;
+use crate::units::{Angle, Length};
 
 /// A level of a project, named so that the name stays right when storeys are added, removed or reordered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -174,9 +174,10 @@ pub enum Edit {
         other: Id,
     },
     /// Merges the wall `other` of `level` into `keep` (lot 4x): two walls in line, end to end, of one thickness,
-    /// made one from the far end of each, `keep`'s identifier kept, `other`'s openings and bindings moved onto it.
+    /// made one from the far end of each, `keep`'s identifier kept, `other`'s openings moved onto it, a dimension's
+    /// end bound to it unbound.
     /// Forced (lot 4y), walls out of line or of two thicknesses are merged too, straight from far end to far end,
-    /// `keep`'s thickness kept, within [`FORCED_MERGE_REACH`] and [`FORCED_MERGE_TURN`].
+    /// `keep`'s thickness kept, within [`FORCED_MERGE_REACH`] and [`FORCED_MERGE_TURN`], no third wall at the joint.
     MergeWalls {
         /// The level.
         level: LevelRef,
@@ -211,6 +212,17 @@ pub enum Edit {
         /// Its new floor slab.
         floor: Option<FloorSlab>,
     },
+}
+
+impl EditError {
+    /// Whether a merge of walls refused for this reason is made once forced ([`Edit::MergeWalls`]'s `force`).
+    #[must_use]
+    pub fn forceable(&self) -> bool {
+        matches!(
+            self,
+            Self::WallsNotInLine | Self::ThicknessDiffers | Self::TopsDiffer
+        )
+    }
 }
 
 impl Edit {
@@ -291,6 +303,9 @@ pub enum EditError {
         "each wall holds a door or a window drawn by a mesh, and they run opposite ways: one would turn round"
     )]
     MeshWouldTurn,
+    /// Two walls out of line, a third standing where they join: merged, it would be left apart.
+    #[error("another wall stands where they join: merged, it would be left apart")]
+    JointHeld,
     /// Two walls to merge, even forced, too far apart or turned too far from each other.
     #[error("the walls are too far apart or too askew to be merged, even forced")]
     TooFarToMerge,
@@ -929,11 +944,12 @@ fn rehome(level: &mut Level, were: &[Wall], merged: &Wall) {
     }
 }
 
-/// How far apart the nearest ends of two walls may be for a forced merge to join them (metres).
-pub const FORCED_MERGE_REACH: f64 = 1.0;
+/// How far apart the nearest ends of two walls may be for a forced merge to join them.
+pub const FORCED_MERGE_REACH: Length = Length::metres(1.0);
 
-/// How far two walls may turn from each other for a forced merge to join them, in degrees.
-pub const FORCED_MERGE_TURN: f64 = 45.0;
+/// How far the second wall of a forced merge may turn from the first's way, going on from their joint: a quarter
+/// turn's half.
+pub const FORCED_MERGE_TURN: Angle = Angle::radians(std::f64::consts::FRAC_PI_4);
 
 /// Whether `second` goes on from `first` in line, end to end, within `slack` (metres) across and along, and a degree.
 fn runs_on(first: &Wall, second: &Wall, slack: f64) -> bool {
@@ -985,7 +1001,32 @@ fn merge_walls(level: &mut Level, keep: Id, other: Id, force: bool) -> Result<St
         })
         .expect("four pairs of ends");
     let (joint_first, joint_second) = (ends(&first)[near_first], ends(&second)[near_second]);
-    if !force {
+    if force {
+        // Going on from the joint: the second's way out of it within the turn of the first's way into it, so that
+        // neither a wall folding back nor a piece within the first is merged.
+        let into = joint_first.0 - ends(&first)[1 - near_first].0;
+        let out = ends(&second)[1 - near_second].0 - joint_second.0;
+        let turn = into.normalize_or_zero().dot(out.normalize_or_zero());
+        if joint_first.0.distance(joint_second.0) > FORCED_MERGE_REACH.in_metres()
+            || turn < FORCED_MERGE_TURN.in_radians().cos()
+        {
+            return Err(EditError::TooFarToMerge);
+        }
+        // Out of line, a wall standing at their joint would be left apart from the merged wall.
+        let joint = [joint_first.0, joint_second.0];
+        let held = level.walls.iter().any(|wall| {
+            wall.id != keep
+                && wall.id != other
+                && [wall.start, wall.end].iter().any(|end| {
+                    joint
+                        .iter()
+                        .any(|at| end.distance(*at) <= crate::plan::joins::NODE_TOLERANCE * 10.0)
+                })
+        });
+        if !in_line && held {
+            return Err(EditError::JointHeld);
+        }
+    } else {
         if !in_line {
             return Err(EditError::WallsNotInLine);
         }
@@ -995,10 +1036,6 @@ fn merge_walls(level: &mut Level, keep: Id, other: Id, force: bool) -> Result<St
         if (joint_first.1 - joint_second.1).in_metres().abs() > IN_LINE {
             return Err(EditError::TopsDiffer);
         }
-    } else if joint_first.0.distance(joint_second.0) > FORCED_MERGE_REACH
-        || direction.perp_dot(second.direction()).abs() > FORCED_MERGE_TURN.to_radians().sin()
-    {
-        return Err(EditError::TooFarToMerge);
     }
     let meshed = |wall: Id| {
         level
@@ -2034,19 +2071,6 @@ mod tests {
         (back.start, back.end) = (back.end, back.start);
         let mut placed = Opening::new(door, &back, FillingKind::Door, Length::metres(1.5));
         placed.filling.asset = Some(AssetRef::Library("door".to_owned()));
-        let mut house = sample::house();
-        let mut history = History::default();
-        history
-            .apply(
-                &mut house,
-                &Edit::SplitWall {
-                    level,
-                    wall: south,
-                    at: Length::metres(4.0),
-                    new,
-                },
-            )
-            .unwrap();
         for opening in &mut house.storeys[0].level.openings {
             if opening.wall == south {
                 opening.filling.asset = Some(AssetRef::Library("door".to_owned()));
@@ -2081,6 +2105,108 @@ mod tests {
                 }
             ),
             Err(EditError::MeshWouldTurn)
+        );
+    }
+
+    #[test]
+    fn a_forced_merge_neither_folds_nor_shortens_nor_leaves_a_wall_apart() {
+        use crate::model::Wall;
+        let house = sample::house();
+        let level = ground(&house);
+        let south = house.storeys[0].level.walls[0].clone();
+        let piece = |start: [f64; 2], end: [f64; 2]| Wall {
+            id: Id::from_u128(0xd4_0001),
+            start: DVec2::from(start),
+            end: DVec2::from(end),
+            ..south.clone()
+        };
+        let forced = |other: Wall| {
+            let mut house = sample::house();
+            house.storeys[0].level.walls.push(other);
+            History::default().apply(
+                &mut house,
+                &Edit::MergeWalls {
+                    level,
+                    keep: south.id,
+                    other: Id::from_u128(0xd4_0001),
+                    force: true,
+                },
+            )
+        };
+        // The south wall runs from (0, 0) to (9, 0): a piece within it, a wall folding back, a V of 40°.
+        for other in [
+            piece([7.0, 0.05], [8.5, 0.05]),
+            piece([9.0, 0.0], [5.0, 0.5]),
+            piece([9.0, 0.0], [6.70, -1.93]),
+        ] {
+            assert_eq!(
+                forced(other.clone()),
+                Err(EditError::TooFarToMerge),
+                "{other:?}"
+            );
+        }
+        // Cut at 4 m, its eastern part 5 cm off: merged, forced; with a partition standing at the joint, refused.
+        let mut house = sample::house();
+        let mut history = History::default();
+        let new = Id::from_u128(0xd4_0002);
+        history
+            .apply(
+                &mut house,
+                &Edit::SplitWall {
+                    level,
+                    wall: south.id,
+                    at: Length::metres(4.0),
+                    new,
+                },
+            )
+            .unwrap();
+        let mut part = house.storeys[0].level.wall(new).unwrap().clone();
+        part.start.y += 0.05;
+        part.end.y += 0.05;
+        part.thickness = Length::metres(0.3);
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Wall(part),
+                },
+            )
+            .unwrap();
+        let merge = Edit::MergeWalls {
+            level,
+            keep: south.id,
+            other: new,
+            force: true,
+        };
+        let mut free = house.clone();
+        History::default().apply(&mut free, &merge).unwrap();
+        let merged = free.storeys[0].level.wall(south.id).unwrap();
+        assert_eq!(
+            merged.thickness, south.thickness,
+            "the kept wall's thickness"
+        );
+        assert!(
+            merged.end.distance(DVec2::new(9.0, 0.05)) < 1e-9,
+            "{merged:?}"
+        );
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Wall(Wall {
+                        id: Id::from_u128(0xd4_0003),
+                        start: DVec2::new(4.0, 0.0),
+                        end: DVec2::new(4.0, 3.0),
+                        ..south.clone()
+                    }),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            History::default().apply(&mut house, &merge),
+            Err(EditError::JointHeld)
         );
     }
 
@@ -2198,6 +2324,19 @@ mod tests {
                 force: false,
             };
             History::default().apply(&mut house, &edit).unwrap();
+            let merged = house.storeys[0]
+                .level
+                .wall(Id::from_u128(keep))
+                .unwrap()
+                .clone();
+            let ends = [merged.start, merged.end];
+            let expected = [DVec2::new(2.0, -2.0), DVec2::new(12.5, -2.0 + tilt)];
+            assert!(
+                expected
+                    .iter()
+                    .all(|e| ends.iter().any(|end| end.distance(*e) < 1e-9)),
+                "{merged:?}"
+            );
         }
     }
 

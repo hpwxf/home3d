@@ -177,3 +177,43 @@ impl App {
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use glam::{DVec2, DVec3};
+    use h3d_core::Id;
+    use h3d_core::edit::{Edit, Element, LevelRef};
+    use h3d_core::model::Object;
+    use h3d_core::units::Angle;
+
+    use super::turned;
+
+    fn rotation(edit: &Edit) -> f64 {
+        match edit {
+            Edit::Put {
+                element: Element::Object(object),
+                ..
+            } => object.rotation.in_degrees(),
+            other => panic!("not an object put: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_turn_by_the_handle_stays_within_a_half_turn_either_way() {
+        let object = Object {
+            id: Id::from_u128(1),
+            name: String::new(),
+            asset: None,
+            position: DVec3::ZERO,
+            rotation: Angle::degrees(30.0),
+            size: DVec3::ONE,
+        };
+        // The handle dragged west-south-west: 105° counter-clockwise from facing north... as -255° unwrapped.
+        let towards = Angle::degrees(195.0).in_radians();
+        let point = DVec2::from_angle(towards) * 2.0;
+        let degrees = rotation(&turned(LevelRef::Site, &object, point));
+        assert!((degrees - 105.0).abs() < 1e-9, "{degrees}");
+        // On the object's middle: no direction, as it was.
+        assert!((rotation(&turned(LevelRef::Site, &object, DVec2::ZERO)) - 30.0).abs() < 1e-9);
+    }
+}

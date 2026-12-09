@@ -252,19 +252,22 @@ What editing must handle:
   the first's way unless only the other holds doors or windows drawn by meshes (turned with a wall, a mesh would turn
   round in 3D; both holding some, running opposite ways, is refused); the openings of both where they are in plan,
   turned where their wall changed way; a dimension's end bound to the other unbound, as when a wall is removed.
-  Walls out of line, apart, unlike or stepped are merged only once the user confirms: the status bar says why, and
-  Merge with… becomes Force merge, in the warning's colour, offered only if forcing would merge them: a forced merge
-  runs straight from the far end of one to the far end of the other, refused beyond 1 m between their nearest ends
-  or 45° between them; a tap elsewhere, another tool, Escape or another selection forgets it. Either tool goes back to Select once it has cut or merged, when
-  the selection no longer fits it, or on Escape (a cut under way ended first); a refused tap keeps it, saying why.
+  Walls out of line, apart, unlike or stepped are merged only once the user confirms: the status bar says why, the
+  wall tapped is outlined as the selection is, and Merge with… becomes Force merge, dark on the warning's colour,
+  offered only if forcing would merge them: a forced merge runs straight from the far end of one to the far end of
+  the other, the first's thickness kept, refused beyond 1 m between their nearest ends, when the second turns more
+  than 45° from the first's way going on from their joint (a wall folding back, a piece within the first), or when
+  another wall stands at their joint (it would be left apart); a tap elsewhere, another tool, Escape or another
+  selection forgets it. Either tool goes back to Select once it has cut or merged, when the selection no longer fits
+  it, or on Escape (a cut under way ended first); a refused tap keeps it, saying why.
 * **Furniture** ([R11](#r11)): with Select, a drag on an object moves it in plan, its height kept, a side of its box
   within the tap's reach of a wall's face, parallel within a degree and facing it, standing on that face (along each
   of the box's axes, on each side the face it would meet first, so that walls in line of two thicknesses take it
   into neither, then the nearer side; into a corner, on both; outside a wall too: `h3d_core::snap::against_walls`);
   selected, its turning handle stands ahead of it, 0.4 m past its front along its own `y`, a drag of it (not on the
   object itself, which a drag moves however far out the plan is zoomed) turning it about its middle by 15° steps, its
-  angle from -180° to 180°, one edit. The selection panel types its angle (degrees) and its height above the floor (metres);
-  Duplicate puts its copy beside it along its width, 10 cm apart, with its mesh, size, angle and height.
+  angle from -180° to 180°, one edit. The selection panel types its angle (degrees) and its height above the floor
+  (metres); Duplicate puts its copy beside it along its width, 10 cm apart, with its mesh, size, angle and height.
 * **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
   level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
   anything:

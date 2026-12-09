@@ -496,9 +496,10 @@ impl App {
                     // A merge of walls waiting to be confirmed: Merge with… asks to be tapped again, in the warning's
                     // colour.
                     if tool == Tool::Merge && self.editing.splits.forcing.is_some() {
-                        let text =
-                            egui::RichText::new("Force merge").color(ui.visuals().warn_fg_color);
-                        let button = egui::Button::selectable(true, text)
+                        // Dark on the warning's colour: readable, whatever the theme's selection.
+                        let text = egui::RichText::new("Force merge").color(Color32::BLACK);
+                        let button = egui::Button::new(text)
+                            .fill(ui.visuals().warn_fg_color)
                             .wrap_mode(egui::TextWrapMode::Extend);
                         if ui.add(button).clicked() {
                             self.force_merge(ui.ctx());
@@ -1218,6 +1219,26 @@ impl App {
             rect.center() + egui::vec2(offset.x, offset.y)
         };
         let orange = Color32::from_rgb(230, 120, 20);
+        // The wall a merge waits to be forced with, outlined as the selection is: the tap took it.
+        if let (Some(opened), Some((_, other))) = (&self.opened, self.editing.splits.forcing)
+            && let Some(wall) = opened.shown().wall(other)
+        {
+            let across = wall.direction().perp() * (wall.thickness.in_metres() / 2.0);
+            let corners: Vec<Pos2> = [
+                wall.start + across,
+                wall.end + across,
+                wall.end - across,
+                wall.start - across,
+            ]
+            .into_iter()
+            .map(to_pos)
+            .collect();
+            painter.add(egui::Shape::convex_polygon(
+                corners,
+                Color32::from_rgba_unmultiplied(255, 140, 0, 90),
+                Stroke::new(2.0, orange),
+            ));
+        }
         if let (Some(opened), Some(id)) = (&self.opened, self.shown_selection()) {
             if let Some(object) = opened.shown().objects.iter().find(|o| o.id == id) {
                 painter.line_segment(
