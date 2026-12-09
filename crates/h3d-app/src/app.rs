@@ -149,7 +149,7 @@ pub struct App {
     /// The element tapped last: the selection's last, whose fields, handles and tools the panels show.
     selected: Option<Id>,
     /// The rest of the selection, in the order added, before `selected` (journal/D-009, R-new-several): empty but
-    /// for a shift or command tap, the edit mode's Several, a rectangle, or several picked in the element list.
+    /// for a shift or command tap, Select several in the edit mode, a rectangle, or several picked in the element list.
     also_selected: Vec<Id>,
     /// The elements of the selection tapped in the 3D view: hiding a plan layer leaves them, as the 3D view still
     /// shows them; each its own, in a set picked in both views.
@@ -860,7 +860,7 @@ impl App {
     /// Removes the elements selected, with what goes with them (a wall's openings), as one edit.
     fn delete(&mut self, ctx: &egui::Context) {
         let selection = self.selection();
-        // The set gone, Several goes with it: one finger pans again.
+        // The set gone, selecting several goes with it: one finger pans again.
         if !selection.is_empty() {
             self.editing.picking = editing::Picking::One;
         }
@@ -1111,7 +1111,7 @@ impl App {
 
     /// A tap in the plan at `point`, within `tolerance`, outside an edit tool: the element of the level shown under
     /// it, else a site's object drawn under the storey shown, else nothing, selected; with `adding` (a shift or
-    /// command tap, the edit mode's Several), the element added to the selection or taken out of it.
+    /// command tap, Select several in the edit mode), the element added to the selection or taken out of it.
     fn select_in_plan(&mut self, point: glam::DVec2, tolerance: f64, adding: bool) {
         let layers = &self.layers;
         let hit = self
@@ -1132,7 +1132,7 @@ impl App {
                 // Taken in the plan now, or taken out.
                 self.picked_in_3d.remove(&id);
             }
-            // A tap on nothing clears the selection, Several or not: the way out for a finger.
+            // A tap on nothing clears the selection, several or not: the way out for a finger.
             _ => self.select(hit),
         }
     }
@@ -1341,7 +1341,7 @@ impl App {
                 .scene()
                 .and_then(|scene| scene.pick(&shown, origin.as_dvec3(), direction.as_dvec3()));
             match picked {
-                // A shift or command tap, or Several, adds to the selection or takes out, as in the plan.
+                // A shift or command tap, or Select several, adds to the selection or takes out, as in the plan.
                 Some(id) if adding(ui) || self.editing.several() => {
                     self.toggle_selected(id);
                     if self.selection().contains(&id) {

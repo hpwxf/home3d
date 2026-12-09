@@ -601,11 +601,11 @@ fn a_shift_tap_adds_to_the_selection() {
 
 #[test]
 fn several_adds_by_taps_for_a_finger() {
-    // The iPad has no shift: Several, beside Select, makes taps add; a tap on nothing clears.
+    // The iPad has no shift: Select tapped again selects several, taps adding; a tap on nothing clears.
     let mut harness = editing_the_sample();
     let walls = ground_walls(&harness);
     let (south, east) = (walls[0].id, walls[1].id);
-    harness.get_by_label("Several").click();
+    harness.get_by_label("Select").click();
     harness.run();
     crate::tap_model(&mut harness, [9.0, 5.5]);
     crate::tap_model(&mut harness, [3.5, 0.0]);
@@ -626,9 +626,9 @@ fn a_rectangle_selects_what_it_holds() {
     let mut harness = editing_the_sample();
     let level = ground_level(&harness);
     let (east, window) = (level.walls[1].id, level.openings[1].id);
-    // Several on, a drag from outside the house draws a rectangle round the east wall and its window's leaf: they
+    // Select several, a drag from outside the house draws a rectangle round the east wall and its window's leaf: they
     // are selected, not the rooms nor the measurement, which reach beyond; nothing moves.
-    harness.get_by_label("Several").click();
+    harness.get_by_label("Select").click();
     harness.run();
     drag_in_plan(&mut harness, [9.6, 7.5], [7.5, -0.5]);
     assert_eq!(harness.state().selection(), [east, window]);
@@ -700,26 +700,43 @@ fn a_shift_drag_draws_a_rectangle_and_moves_nothing() {
 }
 
 #[test]
-fn several_is_a_toggle_turned_off_by_a_delete_and_by_leaving_the_edit_mode() {
+fn select_tapped_again_selects_several_until_a_delete_or_leaving_the_edit_mode() {
+    // At the user's check: no button of its own; Select tapped again, chosen already, says it in its name.
     let mut harness = editing_the_sample();
-    harness.get_by_label("Several").click();
+    assert!(harness.query_by_label("Several").is_none());
+    assert!(crate::chosen_tool(&harness, "Select"));
+    harness.get_by_label("Select").click();
     harness.run();
-    assert!(crate::chosen_tool(&harness, "Several"));
+    assert!(crate::chosen_tool(&harness, "Select several"));
+    // Again, back to one at a time.
+    harness.get_by_label("Select several").click();
+    harness.run();
+    assert!(crate::chosen_tool(&harness, "Select"));
+    // Chosen from another tool, Select selects one at a time.
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.get_by_label("Wall").click();
+    harness.run();
+    harness.get_by_label("Select").click();
+    harness.run();
+    assert!(crate::chosen_tool(&harness, "Select"));
+    harness.get_by_label("Select").click();
+    harness.run();
     crate::tap_model(&mut harness, [9.0, 5.5]);
     crate::tap_model(&mut harness, [3.5, 0.0]);
-    // The set gone, Several goes with it: one finger pans again.
+    // The set gone, several goes with it: one finger pans again.
     harness.key_press(egui::Key::Delete);
     harness.run();
-    assert!(!crate::chosen_tool(&harness, "Several"));
-    harness.get_by_label("Several").click();
+    assert!(crate::chosen_tool(&harness, "Select"));
+    harness.get_by_label("Select").click();
     harness.run();
-    assert!(crate::chosen_tool(&harness, "Several"));
+    assert!(crate::chosen_tool(&harness, "Select several"));
     // Left, the edit mode takes it with it.
     harness.get_by_label("Edit mode").click();
     harness.run();
     harness.get_by_label("Edit mode").click();
     harness.run();
-    assert!(!crate::chosen_tool(&harness, "Several"));
+    assert!(crate::chosen_tool(&harness, "Select"));
 }
 
 #[test]
@@ -743,15 +760,15 @@ fn a_tap_in_3d_adds_with_shift_or_several() {
     let picked = harness.state().selected().unwrap();
     assert_ne!(picked, south);
     assert_eq!(harness.state().selection(), [south, picked]);
-    // With Several, a plain tap does as much: there again, it takes it out.
-    harness.get_by_label("Several").click();
+    // Select several, a plain tap does as much: there again, it takes it out.
+    harness.get_by_label("Select").click();
     harness.run();
     tap(&mut harness, centre);
     assert_eq!(harness.state().selection(), [south]);
 }
 
 /// The sample with a small object on the site, in the living room's corner where the plan draws it under the ground
-/// floor, and a small underlay inside the living room, open in the edit mode, Several on.
+/// floor, and a small underlay inside the living room, open in the edit mode, selecting several.
 fn with_site_object_and_underlay() -> (Harness<'static, App>, h3d_core::Id, h3d_core::Id) {
     let mut bundle = h3d_core::sample::bundle();
     let (object, underlay) = (
@@ -789,7 +806,7 @@ fn with_site_object_and_underlay() -> (Harness<'static, App>, h3d_core::Id, h3d_
     harness.run();
     harness.get_by_label("Edit mode").click();
     harness.run();
-    harness.get_by_label("Several").click();
+    harness.get_by_label("Select").click();
     harness.run();
     (harness, object, underlay)
 }
@@ -815,4 +832,17 @@ fn several_kinds_are_counted_over_their_levels() {
     harness.run();
     harness.get_by_label("2 elements");
     harness.get_by_label("1 × Wall, 1 × Object");
+}
+
+#[test]
+fn select_several_moves_no_tool_and_the_status_bar_tells_a_finger() {
+    // The iPad has no hover: the status bar says how to select several. Select's name growing, the tools beside
+    // it stay where they are.
+    let mut harness = editing_the_sample();
+    harness.get_by_label_contains("tap Select again to select several");
+    let split = harness.get_by_label("Split").rect();
+    harness.get_by_label("Select").click();
+    harness.run();
+    assert!(crate::chosen_tool(&harness, "Select several"));
+    assert_eq!(harness.get_by_label("Split").rect(), split);
 }

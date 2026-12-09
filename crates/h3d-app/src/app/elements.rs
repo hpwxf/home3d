@@ -1,8 +1,8 @@
 //! The Elements window (journal/D-008, lots 4o and 4q): the level's elements found by identifier or name, as a tree
 //! (a wall's openings under it, a roof's windows under it, as they are hidden with it), by category or the hidden
 //! first; a row's box hides or shows its element, its bin deletes it once confirmed in place; the selection shown,
-//! scrolled to as it changes; a shift or command click, or the edit mode's Several, adds a row to the selection, and
-//! the bin of a row selected with others deletes them all (lot 9g).
+//! scrolled to as it changes; a shift or command click, or Select several in the edit mode, adds a row to the
+//! selection, and the bin of a row selected with others deletes them all (lot 9g).
 
 use std::collections::{HashMap, HashSet};
 

@@ -41,7 +41,7 @@ pub(super) struct Editing {
     pub(super) without_storey_below: bool,
     /// The tool a tap or a drag in the plan uses.
     tool: Tool,
-    /// What a tap with Select does to the selection: Several, beside Select, for a finger (journal/D-009,
+    /// What a tap with Select does to the selection: several, Select tapped again, for a finger (journal/D-009,
     /// R-new-several).
     pub(super) picking: Picking,
     /// What the drag under way moves, if any.
@@ -125,8 +125,9 @@ pub(super) enum Tool {
 pub(super) enum Picking {
     /// Selects the element tapped alone; shift or command adds it.
     One,
-    /// Several, a toggle beside Select: a tap adds to the selection or takes out, a drag draws a rectangle selecting
-    /// what it holds, as shift does on a keyboard; for a finger, which has no shift.
+    /// Select several, Select tapped again once chosen (journal/D-009, R-new-twice): a tap adds to the selection or
+    /// takes out, a drag draws a rectangle selecting what it holds, as shift does on a keyboard; for a finger, which
+    /// has no shift.
     Several,
 }
 
@@ -175,7 +176,7 @@ impl Editing {
         self.tool
     }
 
-    /// Whether a tap in the plan adds to the selection, the mode on, Select chosen with Several.
+    /// Whether a tap in the plan adds to the selection, the mode on, Select chosen to select several.
     pub(super) fn several(&self) -> bool {
         self.on && self.tool == Tool::Select && self.picking == Picking::Several
     }
@@ -456,7 +457,7 @@ impl App {
         if let Some(Grab::Rectangle { from, to }) = self.editing.grab {
             paint_rectangle(painter, Rect::from_two_pos(to_pos(from), to_pos(to)));
         }
-        // With Several, a drag draws a rectangle: no handle to show.
+        // Selecting several, a drag draws a rectangle: no handle to show.
         if !self.editing.several()
             && let Some(id) = self.shown_selection()
             && let Some((level, _)) = self.holding_level(id)

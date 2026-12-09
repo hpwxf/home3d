@@ -58,7 +58,8 @@ impl App {
         } else if response.drag_started()
             && let Some(origin) = ui.input(|input| input.pointer.press_origin())
         {
-            // The Floor tool grabs the floor's corners alone; with shift, command or Several, a drag draws a rectangle.
+            // The Floor tool grabs the floor's corners alone; with shift, command or Select several, a drag draws a
+            // rectangle.
             let rectangle = self.editing.tool == Tool::Select
                 && (self.editing.picking == Picking::Several
                     || ui.input(|input| input.modifiers.shift || input.modifiers.command));

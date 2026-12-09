@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-several](#r-new-several)) |
+| **Date** | 2026-12-09 (last revision, [R-new-twice](#r-new-twice)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -132,7 +132,10 @@ What editing must handle:
 * a long press adding to the selection: egui tells it from a drag that starts slowly badly, and nothing shows it;
 * a drag from empty space drawing a rectangle in the Select tool: one finger would no longer pan there, as it does
   everywhere else;
-* **a toggle beside Select, Several**: taps add, a drag draws a rectangle, as shift does on a keyboard.
+* a toggle beside Select, Several: taps add, a drag draws a rectangle, as shift does on a keyboard; a button more,
+  which the user did not like ([R-new-twice](#r-new-twice));
+* **Select tapped again, chosen already: Select several**, its name saying so, tapped again back to one: the same,
+  with no button more ([R-new-twice](#r-new-twice)).
 
 **Snapping:**
 
@@ -294,12 +297,13 @@ What editing must handle:
   cleanup is a button of the project. The 3D view's gestures only select and look.
 * **The selection is the app's**, not the model's, and a set ([R-new-several](#r-new-several)): its elements in the
   order they were added, the last the one whose fields, handles and tools show. A tap selects one alone; a shift or
-  command tap, in the plan, in 3D or in the Elements list, adds one or takes it out; in the edit mode, Several beside
-  Select does as much for a finger, in the plan, in 3D and in the list, and with Several or shift a drag in the plan
+  command tap, in the plan, in 3D or in the Elements list, adds one or takes it out; in the edit mode, Select tapped
+  again once chosen, named Select several then, does as much for a finger, in the plan, in 3D and in the list (tapped
+  again, or another tool chosen, back to one, [R-new-twice](#r-new-twice)), and with it or shift a drag in the plan
   draws a rectangle adding what it holds whole (`Drawing::held`: every item of the element on a visible layer inside
   it), as a tap would take it: the level shown's elements and the site's objects drawn under the storey, not
-  underlays, which no tap selects; a tap on nothing clears it. With Several on, one finger draws the rectangle
-  wherever it starts and the selection shows no handles, two fingers pan; Several goes off when the edit mode is left
+  underlays, which no tap selects; a tap on nothing clears it. Selecting several, one finger draws the rectangle
+  wherever it starts and the selection shows no handles, two fingers pan; it goes back to one when the edit mode is left
   or the selection deleted. What was tapped in 3D stays selected when a plan layer hides it, each element its own.
   Delete, Backspace, the side panel's Delete and the bin of a row selected with others remove them all as one edit,
   undone at once. With several, the side panel shows their count and kinds, Delete, and Copy id and Hide greyed;
@@ -507,9 +511,10 @@ What editing must handle:
   drag inside it could never pan.
 * **The selection in the app rather than the model.** What the user looks at is not the house; undoing a selection
   would be noise.
-* **Several, a toggle, rather than a long press or a rectangle from empty space** ([R-new-several](#r-new-several)):
-  with it off, one finger keeps panning where it panned, and the toggle shows what a tap will do; on, it draws, which
-  is why it goes off with the set deleted or the mode left. The rectangle holds elements
+* **Select tapped again, rather than a long press, a rectangle from empty space or a button of its own**
+  ([R-new-several](#r-new-several), [R-new-twice](#r-new-twice)): selecting one, one finger keeps panning where it
+  panned, and Select's name shows what a tap will do; selecting several, it draws, which is why it goes back to one
+  with the set deleted or the mode left. The user found a button more for it one too many. The rectangle holds elements
   whole rather than touching them: a room or a wall running past it is not taken by a box drawn round a cupboard.
 * **Snapping in the core rather than in the app.** The same rules for the tests, the plan and, later, sections; the
   app gives only a reach.
@@ -635,7 +640,8 @@ What editing must handle:
 * Storeys far off square falling back to lining up only, seen in use: the squaring's check relaxed, or the walls
   that would not settle listed.
 * Several elements to be moved or copied at once: a drag of the set, its handles, Duplicate on several.
-* Several found awkward on the iPad: a long press, or a rectangle from empty space.
+* Select several found awkward on the iPad, or turned on by a double tap on Select (egui counts each tap): a long
+  press, or a rectangle from empty space.
 * Storeys of hundreds of walls aligned on the iPad, slow to answer (the decision compares walls pairwise: 480 walls
   in about 0.3 s natively): the clusters and the overlaps tested through a spatial index.
 
@@ -809,3 +815,11 @@ list; `Edit::RemoveSeveral` removing them as one edit, over one level or more; `
 and underlays. Moving several at once is left to a later lot (field 5). After its review: a roof window without its
 roof stays rather than refusing the set; Several also in 3D, off once the set is deleted or the mode left, no
 handles while on; the rectangle takes what a tap takes (the site's objects under the storey, no underlay).
+
+<a id="r-new-twice"></a>
+### R-new-twice — 2026-12-09
+
+At the user's check of 9g in a web build ("I don't much like the Several button; a second click on Select, already
+chosen, could do the job"): the Several toggle removed; Select tapped again, chosen already, selects several, its
+name Select several and still chosen, tapped again back to one; another tool chosen, one. What selecting several does
+is unchanged (fields 2, 3, 4).

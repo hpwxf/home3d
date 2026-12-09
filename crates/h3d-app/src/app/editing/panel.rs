@@ -28,18 +28,20 @@ fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     );
 }
 
-/// The names of the tools acting on the selection, in their order; Several, Select's toggle, after it.
-const SELECTING: [&str; 4] = ["Select", SEVERAL, "Split", "Merge with…"];
+/// The names of the tools acting on the selection, in their order, Select's the longer it takes: the lines laid out
+/// for it, they stay put when it changes.
+const SELECTING: [&str; 3] = [SELECT_SEVERAL, "Split", "Merge with…"];
 
-/// Select's toggle: taps add to the selection, a drag draws a rectangle (journal/D-009, R-new-several).
-const SEVERAL: &str = "Several";
+/// Select's name tapped again, chosen already: taps add to the selection, a drag draws a rectangle (journal/D-009,
+/// R-new-twice).
+const SELECT_SEVERAL: &str = "Select several";
 
 /// The action after them, shown when the selection is a wall of a storey with one below (journal/D-009, R13):
 /// it lines that wall up on the storey below, the Edit menu's Align with the storey below for one wall.
 const ALIGN_WALL: &str = "Align with below";
 
 /// [`SELECTING`] and [`ALIGN_WALL`], as the first group shows them with a wall selected upstairs.
-const SELECTING_ALL: [&str; 5] = ["Select", SEVERAL, "Split", "Merge with…", ALIGN_WALL];
+const SELECTING_ALL: [&str; 4] = [SELECT_SEVERAL, "Split", "Merge with…", ALIGN_WALL];
 
 /// The tools that add, in their order: Object places what the catalogue chooses (lot 5f).
 const ADDING: &[(Tool, &str)] = &[
@@ -282,7 +284,7 @@ impl App {
         }
         if response.clicked() {
             self.editing.on = !on;
-            // Several is the edit mode's: left, it goes back to one at a time.
+            // Selecting several is the edit mode's: left, it goes back to one at a time.
             self.editing.picking = Picking::One;
             self.end_gesture(ui.ctx());
             self.editing.forget_gesture();
@@ -292,12 +294,16 @@ impl App {
     /// The edit mode's tools: Select, then Split and Merge with…, greyed until the selection is one they act on; under
     /// them, Add's. Each group fills lines `room` points wide at most, a name never cut.
     fn tool_rows(&mut self, ui: &mut egui::Ui, cuttable: Option<Cuttable>, room: f32) {
-        // Several is no tool: `None`, a toggle beside Select.
+        // Select's name says when it selects several.
+        let select = if self.editing.several() {
+            SELECT_SEVERAL
+        } else {
+            "Select"
+        };
         let selecting = [
-            (Some(Tool::Select), "Select", true),
-            (None, SEVERAL, true),
-            (Some(Tool::Split), "Split", cuttable.is_some()),
-            (Some(Tool::Merge), "Merge with…", cuttable.is_some()),
+            (Tool::Select, select, true),
+            (Tool::Split, "Split", cuttable.is_some()),
+            (Tool::Merge, "Merge with…", cuttable.is_some()),
         ];
         // Shown only when it applies (`tools_band` leaves it out).
         let names = if self.aligning(cuttable) {
@@ -309,10 +315,6 @@ impl App {
             row(ui, |ui| {
                 for &(tool, name, enabled) in &selecting[line.start..line.end.min(SELECTING.len())]
                 {
-                    let Some(tool) = tool else {
-                        self.several_button(ui);
-                        continue;
-                    };
                     // A merge of walls waiting to be confirmed: Merge with… asks to be tapped again, in the warning's
                     // colour.
                     if tool == Tool::Merge && self.editing.splits.forcing.is_some() {
@@ -327,7 +329,12 @@ impl App {
                         continue;
                     }
                     let response = self.tool_button(ui, tool, name, enabled);
-                    if tool != Tool::Select {
+                    if tool == Tool::Select {
+                        response.on_hover_text(
+                            "Tap again to select several: a tap adds or takes out, a drag draws a rectangle \
+                             selecting what it holds; shift does as much",
+                        );
+                    } else {
                         response.on_disabled_hover_text("Select a wall or a room first");
                     }
                 }
@@ -372,26 +379,6 @@ impl App {
         cuttable == Some(Cuttable::Wall) && self.storey_under().is_some()
     }
 
-    /// Several, a toggle beside Select: on, a tap adds to the selection or takes out, a drag draws a rectangle
-    /// selecting what it holds; tapped while another tool is chosen, Select comes back with it.
-    fn several_button(&mut self, ui: &mut egui::Ui) {
-        let on = self.editing.picking == Picking::Several && self.editing.tool == Tool::Select;
-        let response = ui
-            .add(egui::Button::selectable(on, SEVERAL).wrap_mode(egui::TextWrapMode::Extend))
-            .on_hover_text(
-                "Tap to add to the selection or take out, drag a rectangle to select what it holds; \
-                 shift does as much",
-            );
-        if response.clicked() {
-            self.editing.picking = if self.editing.tool == Tool::Select {
-                self.editing.picking.toggled()
-            } else {
-                self.editing.choose(Tool::Select);
-                Picking::Several
-            };
-        }
-    }
-
     /// A tool's button: chosen when tapped, if `enabled`.
     fn tool_button(
         &mut self,
@@ -400,13 +387,27 @@ impl App {
         name: &str,
         enabled: bool,
     ) -> egui::Response {
+        // Select as wide as Select several: its name growing moves no tool beside it.
+        let least = if tool == Tool::Select {
+            text_width(ui, SELECT_SEVERAL, &egui::TextStyle::Body)
+                + 2.0 * ui.spacing().button_padding.x
+        } else {
+            0.0
+        };
         let response = ui.add_enabled(
             enabled,
             // A name kept whole: wrapped, a narrow panel would spell it letter by letter.
             egui::Button::selectable(self.editing.tool == tool, name)
-                .wrap_mode(egui::TextWrapMode::Extend),
+                .wrap_mode(egui::TextWrapMode::Extend)
+                .min_size(egui::vec2(least, 0.0)),
         );
         if response.clicked() {
+            // Select tapped again, chosen already, selects several, or one again; any tool chosen, one.
+            self.editing.picking = if tool == Tool::Select && self.editing.tool == Tool::Select {
+                self.editing.picking.toggled()
+            } else {
+                Picking::One
+            };
             self.editing.choose(tool);
             // The Object tool places what the catalogue chooses.
             if tool == Tool::Object {
