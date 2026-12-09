@@ -100,6 +100,8 @@ translation always gives the same word. A new term goes here when an entry first
 | material | matériau | what a surface is made of: a name and a colour, its opacity below 1 for glass, and possibly a texture (D-005) |
 | texture, tile size | texture, taille du motif | a picture repeated over a surface; the size one copy of it covers, metres (D-005, R6) |
 | surface (of a solid) | surface | what a part of a solid is (a wall's face, a reveal, a slab, a room's floor, a roof…), for its colour (D-008) |
+| material slot | emplacement de matériau | one surface of one element that names its material (a wall's face or top, a room's floor, a slab's or a roof side's top, underside or edge), what the materials' picker sets (D-009) |
+| sheet face | face d'une plaque | a slab's or a roof side's top, underside or edge (D-005) |
 | orbit camera, walk camera | caméra orbitale, caméra de visite | turning round the house from outside; walking at eye height through it (D-008) |
 | edit | modification | a change of the model, a value the core applies with its consequences, undone as one step (D-009) |
 | history, undo, redo | historique, annuler, rétablir | the edits applied, taken back and applied again in order (D-009) |

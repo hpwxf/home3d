@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R24](#r24)) |
+| **Date** | 2026-12-09 (last revision, [R-new-materials](#r-new-materials)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -298,6 +298,21 @@ What editing must handle:
   twice counted once, an element not there refusing them all; a roof window among them without its roof stays, the
   edit's name saying so, and alone is refused ([R18](#r18)). Roofs, their windows and panels are not otherwise edited in
   this step; removing a roof window alone is refused, since it would change the roof's imported shape (D-005).
+* **A surface's material** ([R-new-materials](#r-new-materials)): `Edit::SetMaterial` sets the material of one
+  surface of one element (`MaterialSlot`: a wall's left or right face, its left face's also its openings' reveals; a
+  wall's top; a room's floor; the storey's floor slab's top, underside or edge; a roof side's top, underside or edge),
+  a material of the project's table or none (the front end's palette), refused for a material the table lacks, an
+  element, a side or a slab that is not there; its level snapshotted, it is undone alone, the element's other surfaces
+  and its shape as they were. A material added to the table (a picture imported as a new material's texture, stored
+  in the bundle's `textures/`) is not an edit: the table only grows by it, an undo of the surface it was set on leaves
+  it there unused, saved with the project; a picture the project holds already, byte for byte, gives its material
+  again, and one longer than 1024 pixels is kept made that long. The picker (Edit > Materials…, a window, D-010)
+  lists the selection's surfaces (a generated roof's those its sides draw: a gable its edge alone, a side whose slope
+  lies in an earlier side's plane its edge alone, said so) and the floor slab's of the storey the selection stands
+  on, or of the storey shown; it sets one of them: the one tapped last on the selection's last element, in 3D the
+  part the ray met, which names its surface (D-008), in the plan a wall's face on the tap's side of its axis, the
+  roof's side whose generated top holds the tap, a room's floor; else the first listed; each chosen in the window
+  too. A surface chosen that the window no longer lists (another level shown, another selection) is dropped.
 * **What an edit keeps:**
   * a wall's end that moves carries what is joined to it: the other walls' ends at the same node (by the rule of
     D-007: within half the thicker wall) move by the same amount, and the other walls' ends standing on the wall
@@ -354,7 +369,9 @@ What editing must handle:
   drag records it first, then takes it back. Only recorded states are saved (lot 4c).
 * **The app derives again only the levels an edit changed**: a counter per level, their plan and their solids built
   again; every level after an edit of the storeys ([R22](#r22)), the level shown kept by its
-  identifier, a storey shown that is removed giving way to the one below it. The textures are built when a project opens; no edit of this step changes the materials. While a drag
+  identifier, a storey shown that is removed giving way to the one below it. The textures are built when a project
+  opens, and again when the table gains a textured material ([R-new-materials](#r-new-materials)); no edit changes
+  the table. While a drag
   moves, the plan follows each frame, the 3D view when the drag ends.
 * **An edit mode in the plan** (the user's choice). Outside it, one finger pans and a tap selects, as now. In it,
   tools:
@@ -1138,3 +1155,19 @@ user's check in a web build: the choice named Alignment, Left, Axis, Right on on
 before the first tap; a wall running inside another along it refused (the user's walls of two thicknesses: one drawn
 by its right face from where a 0.2 m wall stood on a 0.61 m one, its axis 0.1 m into the thick wall, ran inside it,
 and the thick wall's end, read as standing on it, came out with a slanted face).
+
+<a id="r-new-materials"></a>
+### R-new-materials — 2026-12-09
+
+Lot 9k, from step 9's reproduction, where no material could be set on a wall's face, a slab, a room's floor, a roof or
+a wall's top: `Edit::SetMaterial` sets one surface's (`MaterialSlot`), undone alone; a picture imported as a new
+material's texture adds it to the table outside the history, the table only growing (a material unused is harmless,
+and the history snapshots levels, not the table, until a lot makes it snapshot the whole project). Which face a tap
+means: in 3D the face the ray met, each solid's part naming its surface (D-008); in the plan, where a wall is one band,
+the face on the tap's side of its axis, the side of a roof whose generated slope holds the tap. The picker is a
+window (Edit > Materials…), the side panel's field column being the tools' and the selection's (D-010): it lists the
+selection's surfaces, the storey's floor slab's, and the project's materials, a tap on one setting it; it sets only a
+surface it lists, so that nothing changes out of sight. After review: a roof lists only the faces its sides draw; a
+picture imported twice is one material; a large picture is kept smaller. A wall's ends, a panel's,
+a stair's surfaces and an imported roof's faces are not offered: an imported roof keeps LH3D's materials until it is
+edited (lot 9l), its sides' then showing.

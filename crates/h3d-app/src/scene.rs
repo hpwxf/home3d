@@ -5,7 +5,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use h3d_core::library::Library;
-use h3d_core::model::{Colour, WallFace};
+use h3d_core::model::{Colour, Material, MaterialSlot, WallFace};
 use h3d_core::solid::{self, LibraryPicture, Solids, Surface};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -211,7 +211,8 @@ impl LevelMesh {
 }
 
 /// The texture array's layers and what each material and library picture samples. The materials' are built when a
-/// project opens: no edit changes them (journal/D-009), so the scenes built after an edit share them. The library
+/// project opens, and again when a material is added (a picture imported, lot 9k): no edit changes them
+/// (journal/D-009), so the scenes built after an edit share them. The library
 /// pictures' follow, added as the objects dressed in them appear (journal/D-011, R1).
 #[derive(Debug, Clone)]
 pub(crate) struct SceneTextures {
@@ -258,6 +259,14 @@ impl SceneTextures {
             library_version: 0,
             library: BTreeMap::new(),
         }
+    }
+
+    /// Whether they hold every textured material of `materials`: a material added since needs them built again.
+    fn cover(&self, materials: &[Material]) -> bool {
+        materials
+            .iter()
+            .filter(|material| material.texture.is_some())
+            .all(|material| self.tints.contains_key(&material.id))
     }
 
     /// These textures with the library pictures `all`'s parts are dressed in, read from the export each is drawn from
@@ -433,6 +442,9 @@ impl Scene {
             })
             .collect();
         let solids_done = crate::stats::since_start_ms();
+        // A material added since they were built (a picture imported, lot 9k): built again, every level packed again.
+        let kept = kept.filter(|textures| textures.cover(&project.materials));
+        let repacked = previous.is_some() && kept.is_none();
         let textures_kept = kept.is_some();
         let textures = kept
             .unwrap_or_else(|| Arc::new(SceneTextures::of(bundle, opened)))
@@ -447,10 +459,12 @@ impl Scene {
         let levels: Vec<LevelMesh> = all
             .iter()
             .enumerate()
-            .map(|(index, solids)| match reused(index) {
-                Some(scene) => scene.levels[index].clone(),
-                None => LevelMesh::of(solids, layers, tints, &textures.library),
-            })
+            .map(
+                |(index, solids)| match reused(index).filter(|_| !repacked) {
+                    Some(scene) => scene.levels[index].clone(),
+                    None => LevelMesh::of(solids, layers, tints, &textures.library),
+                },
+            )
             .collect();
         let packed = crate::stats::since_start_ms();
         let report = SceneReport {
@@ -496,19 +510,23 @@ impl Scene {
         }
     }
 
-    /// The element a ray from `origin` along `direction` meets first among the levels `shown`: `None` when it meets
-    /// nothing, or first a part of no element (a storey's slab).
-    pub(crate) fn pick(
+    /// What a ray from `origin` along `direction` meets first among the levels `shown`: the level's index, the
+    /// element (`None` for a part of no element, a storey's slab, which hides what is behind it) and the surface whose
+    /// material dresses the part, for the materials' picker; `None` when it meets nothing.
+    pub(crate) fn pick_part(
         &self,
         shown: &[usize],
         origin: glam::DVec3,
         direction: glam::DVec3,
-    ) -> Option<Id> {
+    ) -> Option<(usize, Option<Id>, Option<MaterialSlot>)> {
         shown
             .iter()
-            .filter_map(|&level| self.solids.get(level)?.hit(origin, direction))
+            .filter_map(|&level| {
+                let (part, distance) = self.solids.get(level)?.hit_part(origin, direction)?;
+                Some(((level, part.element, part.slot), distance))
+            })
             .min_by(|a, b| a.1.total_cmp(&b.1))
-            .and_then(|(element, _)| element)
+            .map(|(met, _)| met)
     }
 
     /// The parts of the elements `ids` in the levels `shown`, tinted with [`SELECTION`], to draw over the scene:
@@ -919,6 +937,72 @@ mod tests {
                 .iter()
                 .any(|v| v.colour == [255; 4])
         );
+    }
+
+    #[test]
+    fn a_textured_material_added_builds_the_textures_again() {
+        // The sample's car dressed in a library picture, layer 0 while no material is textured.
+        let mut bundle = h3d_core::sample::bundle();
+        let mut library = h3d_core::library::Library::default();
+        library.set_detailed(
+            h3d_core::library::Library::read([(
+                "shapes/cube.glb".to_owned(),
+                textured_glb(&four_pixels([255, 0, 0, 255])),
+            )])
+            .0,
+        );
+        bundle.project.site.objects[0].asset =
+            Some(h3d_core::model::AssetRef::Library("cube".to_owned()));
+        let scene = Scene::with(&bundle, (&library, 1), 1, None, 1);
+        assert!(scene.levels[0].vertices.iter().any(|v| v.layer == 0));
+        // A picture imported as a material (lot 9k), set on a ground floor's wall: that level alone changed.
+        bundle.files.insert(
+            "textures/blue.png".to_owned(),
+            four_pixels([0, 0, 255, 255]),
+        );
+        let id = bundle.project.fresh_id();
+        bundle.project.materials.push(h3d_core::model::Material {
+            id,
+            name: "Blue".to_owned(),
+            colour: Colour::linear([0.0, 0.0, 1.0, 1.0]),
+            texture: Some(h3d_core::model::MaterialTexture {
+                image: "textures/blue.png".to_owned(),
+                tint: Colour::linear([1.0; 4]),
+                size: glam::DVec2::ONE,
+                transform: h3d_core::model::MaterialTexture::IDENTITY,
+                cut_out: false,
+            }),
+        });
+        let ground = h3d_core::edit::LevelRef::Storey(bundle.project.storeys[0].id);
+        let wall = bundle.project.storeys[0].level.walls[0].id;
+        h3d_core::edit::apply(
+            &mut bundle.project,
+            &h3d_core::edit::Edit::SetMaterial {
+                level: ground,
+                slot: h3d_core::model::MaterialSlot::WallFace {
+                    wall,
+                    face: h3d_core::model::WallFace::Left,
+                },
+                material: Some(id),
+            },
+        )
+        .unwrap();
+        let again = scene.rebuilt(&bundle, (&library, 1), 2, &[1], vec![0; 4]);
+        assert!(
+            !Arc::ptr_eq(&again.textures, &scene.textures),
+            "built again"
+        );
+        assert_ne!(again.textures.id, scene.textures.id, "uploaded again");
+        assert_eq!(again.textures.pictures.len(), 2);
+        // The material's layer first: the wall's face samples it.
+        assert_eq!(
+            again.textures.pictures[0][0].get_pixel(0, 0).0,
+            [0, 0, 255, 255]
+        );
+        assert!(again.levels[1].vertices.iter().any(|v| v.layer == 0));
+        // The site, unchanged, packed again: its car samples the library picture's new layer.
+        assert!(again.levels[0].vertices.iter().any(|v| v.layer == 1));
+        assert!(!again.levels[0].vertices.iter().any(|v| v.layer == 0));
     }
 
     /// The sample, its render (the walls' outside) textured with a picture of four pixels tiling 0.5 by 0.25 m.

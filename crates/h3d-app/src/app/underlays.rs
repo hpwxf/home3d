@@ -18,12 +18,9 @@ use std::collections::BTreeSet;
 use h3d_core::plan::Layer;
 
 use super::editing::Tool;
-use super::{App, Plans, STOREY_BELOW_UNDERLAYS, Touched};
+use super::{App, Asked, Plans, STOREY_BELOW_UNDERLAYS, Touched};
 use crate::painting::{Painting, Textures};
-use crate::platform::PickedFile;
-
-/// The pictures an underlay is made from, by their extension: those the app decodes (journal/D-007).
-const PICTURES: [&str; 3] = ["png", "jpg", "jpeg"];
+use crate::platform::{PickedFile, is_picture};
 
 /// How much of the plan view an imported picture covers, its longer side across (a fraction): seen whole, its points
 /// within reach of a tap.
@@ -47,8 +44,6 @@ pub(super) enum Method {
 /// An underlay being placed, and the points tapped so far.
 #[derive(Debug, Default)]
 pub(super) struct Placing {
-    /// Whether the platform's picker was asked for a picture: the next one picked becomes an underlay.
-    awaiting: bool,
     /// The underlay placed, and its level; `None` once the gesture is forgotten.
     underlay: Option<(LevelRef, Id)>,
     /// The points of its picture tapped, in order.
@@ -89,12 +84,6 @@ impl Placing {
             self.picture.pop();
         }
     }
-}
-
-/// Whether the file `name` is a picture an underlay may be made from, by its extension.
-fn is_picture(name: &str) -> bool {
-    name.rsplit_once('.')
-        .is_some_and(|(_, extension)| PICTURES.contains(&extension.to_ascii_lowercase().as_str()))
 }
 
 /// The longest side a picture keeps once imported (pixels): a plan's lines still read at a scan's usual resolution,
@@ -209,20 +198,20 @@ impl App {
     /// Level > Import underlay…: the platform's picker asked for a picture, which becomes an underlay of the level
     /// shown when it arrives.
     pub(super) fn import_underlay(&mut self, ctx: &egui::Context) {
-        self.editing.underlays.awaiting = true;
-        self.platform.pick_file(&self.inbox, ctx);
+        self.asked = Some(Asked::Underlay);
+        self.platform.pick_picture(&self.inbox, ctx);
     }
 
     /// Whether an underlay waits for a picture: whatever file arrives next is the picker's answer to it, a picture or
     /// refused as one, never a project opened.
     pub(super) fn underlay_awaited(&self) -> bool {
-        self.editing.underlays.awaiting
+        self.asked == Some(Asked::Underlay)
     }
 
     /// Nothing waits for a picture any more: the picker's answer to Import underlay… could not be read, or another
     /// file is asked for or dropped, a cancelled picker telling nothing.
     pub(super) fn underlay_unread(&mut self) {
-        self.editing.underlays.awaiting = false;
+        self.asked = None;
     }
 
     /// The file `file` Import underlay… asked for: a PNG or a JPEG made an underlay of the level shown, turned as
@@ -232,7 +221,7 @@ impl App {
     /// outside the history: an undo takes the underlay back, the file stays unused, and a save leaves it out (the
     /// browser's keeping holds it, an undo there naming it again).
     pub(super) fn underlay_arrived(&mut self, file: &PickedFile, ctx: &egui::Context) {
-        self.editing.underlays.awaiting = false;
+        self.asked = None;
         if !is_picture(&file.name) {
             self.error = Some(format!(
                 "{}: PNG or JPEG only for an underlay; convert a PDF or a HEIC photo to one first",

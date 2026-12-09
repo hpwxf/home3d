@@ -16,10 +16,11 @@ use std::collections::BTreeMap;
 use glam::DVec3;
 
 pub use mesh::Mesh;
+pub use roof::{SideSurfaces, roof_side_at, roof_sides};
 
 use crate::id::Id;
 use crate::library::Library;
-use crate::model::{Colour, FloorSlab, Level, Material, Project, WallFace};
+use crate::model::{Colour, FloorSlab, Level, Material, MaterialSlot, Project, WallFace};
 use crate::units::Length;
 
 /// What a part of a solid is: for the front end's palette, where the model gives the part no colour.
@@ -86,6 +87,10 @@ pub struct Part {
     pub colour: Option<Colour>,
     /// The model's material it is dressed in, if any: its texture's, where it has one (journal/D-008, R9).
     pub material: Option<Id>,
+    /// The surface of its element of the level whose material dresses it, for the materials' picker to set from a
+    /// tap in 3D (lot 9k): `None` for what the picker does not set (a mesh's parts, a panel's, a wall's ends, an
+    /// imported roof's faces).
+    pub slot: Option<MaterialSlot>,
     /// The picture its library export embeds and dresses it in, if any: a detailed asset's baked texture
     /// (journal/D-011, R1), read with its mesh's own coordinates, its colour the tint.
     pub picture: Option<LibraryPicture>,
@@ -122,11 +127,19 @@ impl Solids {
     /// ones culled (from inside a wall, as a walk stands, the wall is not seen), a see-through part's both.
     #[must_use]
     pub fn hit(&self, origin: DVec3, direction: DVec3) -> Option<(Option<Id>, f64)> {
+        self.hit_part(origin, direction)
+            .map(|(part, distance)| (part.element, distance))
+    }
+
+    /// The part a ray from `origin` along `direction` meets first, as [`Solids::hit`] meets it, and how far: its
+    /// element and the surface whose material dresses it, for a tap in 3D to name a face (lot 9k).
+    #[must_use]
+    pub fn hit_part(&self, origin: DVec3, direction: DVec3) -> Option<(&Part, f64)> {
         self.parts
             .iter()
             .filter_map(|part| {
                 let both_faces = part.colour.is_some_and(Colour::is_see_through);
-                Some((part.element, part.mesh.hit(origin, direction, both_faces)?))
+                Some((part, part.mesh.hit(origin, direction, both_faces)?))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
@@ -438,6 +451,57 @@ mod tests {
     }
 
     #[test]
+    fn a_ray_names_the_surface_it_meets() {
+        use crate::model::{MaterialSlot, SheetFace, WallFace};
+        let house = sample::house();
+        let solids = project(&house, &BTreeMap::new(), &Library::default());
+        let (ground, level) = (&solids[1], &house.storeys[0].level);
+        let slot = |origin: DVec3, direction: DVec3| {
+            ground
+                .hit_part(origin, direction)
+                .and_then(|(part, _)| part.slot)
+        };
+        let east = level
+            .walls
+            .iter()
+            .find(|wall| wall.start.x > 8.9 && wall.end.x > 8.9)
+            .expect("the east wall")
+            .id;
+        // The outer walls run counter-clockwise: from inside, their left face.
+        assert_eq!(
+            slot(DVec3::new(8.0, 2.0, 1.0), DVec3::X),
+            Some(MaterialSlot::WallFace {
+                wall: east,
+                face: WallFace::Left
+            })
+        );
+        assert_eq!(
+            slot(DVec3::new(20.0, 2.0, 1.0), -DVec3::X),
+            Some(MaterialSlot::WallFace {
+                wall: east,
+                face: WallFace::Right
+            })
+        );
+        assert_eq!(
+            slot(DVec3::new(9.0, 2.0, 5.0), -DVec3::Z),
+            Some(MaterialSlot::WallTop { wall: east })
+        );
+        let room = level
+            .rooms
+            .iter()
+            .find(|room| room.outline.contains(DVec2::new(2.0, 2.0)))
+            .expect("a room at (2, 2)");
+        assert_eq!(
+            slot(DVec3::new(2.0, 2.0, 2.0), -DVec3::Z),
+            Some(MaterialSlot::Floor { room: room.id })
+        );
+        assert_eq!(
+            slot(DVec3::new(2.0, 2.0, -5.0), DVec3::Z),
+            Some(MaterialSlot::Slab(SheetFace::Under))
+        );
+    }
+
+    #[test]
     fn a_wall_cut_a_hair_from_its_door_s_side_stays_closed() {
         use crate::edit::{Edit, History, LevelRef};
         // The door a few micrometres off, as LH3D's numbers are; the cut at its side, as a tap gives it.
@@ -731,6 +795,7 @@ mod tests {
                 surface: super::Surface::Slab,
                 colour: None,
                 material: None,
+                slot: None,
                 picture: None,
                 mesh: whole(&solids, west),
             },

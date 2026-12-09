@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-09 (last revision, [R12](#r12)) |
+| **Date** | 2026-12-09 (last revision, [R-new-sides](#r-new-sides)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R-new-sides](#r-new-sides)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -151,8 +151,10 @@ and sides (D-005) ([R12](#r12)).
     of no thickness; the refusal names its reason, for a tool to show;
   * the top's faces are the regions where one plane is the roof (pieces clipped in each cell, then the booleans of
     D-007 across cells), the underside the same under the planes lowered by each side's thickness square to its
-    slope, an edge round the eaves closing them: one closed solid, one part, `Surface::Roof`, uncoloured until a
-    side names its material; its windows do not cut it yet;
+    slope, an edge round the eaves closing them: one closed solid, in parts of `Surface::Roof`, one per side's top,
+    underside and edge, each in the side's material, the palette's where it names none ([R-new-sides](#r-new-sides)):
+    a face lies over the first side whose plane it lies in, an edge over its side's eaves; its windows do not cut it
+    yet;
 
   a **panel** (D-005, R7) is a closed slab of its outer face set back by its thickness, the face
   in its own material, the back and edges in the other ([R10](#r10)); a **room's
@@ -187,10 +189,17 @@ and sides (D-005) ([R12](#r12)).
   size; a mesh keeps its own (glTF's `TEXCOORD_0`, from LH3D's Ogre meshes). The front end packs every texture of the
   project into one 2D texture array of 256 × 256 layers (`Rgba8UnormSrgb`, as WebGL2 allows; larger pictures
   downscaled, smaller ones upscaled), with mipmaps made on the CPU as 3h makes them but averaged in linear light,
-  sampled with repeat; a level stays one draw.
+  sampled with repeat; a level stays one draw. The array is built again when a textured material is added
+  ([R-new-sides](#r-new-sides)).
 * **The selection shows** as a second draw of the selected element's parts, tinted the plan's orange and blended,
   over the scene, the depth test passing on equal so that it lies on its own triangles; the level's buffers are not
   rewritten ([R8](#r8)).
+* **A part names the surface of its element whose material dresses it** (`Part::slot`, [R-new-sides](#r-new-sides)):
+  a wall's face (its reveals the left face's), its top; a room's floor; the floor slab's top, underside or edge; a
+  generated roof side's top, underside or edge; none for a mesh's parts, a panel's, a wall's ends and an imported
+  roof's faces. `Solids::hit_part` gives the part a ray meets, for the materials' picker (D-009); `solid::roof_sides`
+  says which faces a generated roof draws over each side, `solid::roof_side_at` which side's top holds a point of
+  the plan.
 * **Picking is a ray in the core** (`Solids::hit`, `Mesh::hit`): from the camera through the tapped point, against
   the shown levels' triangles as the view draws them (an opaque part's front faces, a see-through part's both); the
   nearest hit's element is selected, the same selection as the plan's
@@ -403,3 +412,15 @@ level, hence one pitch, overhang and thickness for them. The underside lies unde
 slope; the solid is checked closed before it is drawn. After review: a refusal names its reason (`Refused`), for the
 roof tool to show rather than let a roof vanish; pitches are capped at 75°, the eaves being cut plumb; a side needs a
 thickness. Roof windows do not cut a generated roof yet (9l places them).
+
+<a id="r-new-sides"></a>
+### R-new-sides — 2026-12-09
+
+Lot 9k: a generated roof (R12) was one part with no material; D-005 gives each side materials for its top, underside
+and edge. The generator now keeps, for each face of the top and the underside, the first side whose plane it lies in
+(sides in line share one plane, and the first's materials), and for each piece of the edge round the eaves its
+side; the solid is one part per side's surface, together the same closed mesh. Each part names the surface of its
+element whose material dresses it (`Part::slot`), so that a tap in 3D names a face, which neither the element nor
+`Surface` said (a slab's three surfaces are one `Surface`, a roof's sides too). The texture array, built once when a
+project opens (R9), is built again, every level packed again, when the project's table holds a textured material it
+does not: a picture imported as a material (D-009).

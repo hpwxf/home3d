@@ -39,6 +39,7 @@ pub(super) fn meshes(
                 surface: Surface::Mesh,
                 colour: piece.colour,
                 material: piece.material,
+                slot: None,
                 picture: None,
                 mesh: moved(
                     piece.mesh,
@@ -83,6 +84,7 @@ pub(super) fn meshes(
                 surface: Surface::Mesh,
                 colour: piece.colour,
                 material: piece.material,
+                slot: None,
                 picture: None,
                 mesh,
             }
@@ -99,6 +101,7 @@ pub(super) fn meshes(
             surface: Surface::Mesh,
             colour: piece.colour,
             material: piece.material,
+            slot: None,
             picture: None,
             mesh: moved(piece.mesh, |p| p + lift, |n| n),
         }));
@@ -135,6 +138,7 @@ fn objects(
                     surface: Surface::Mesh,
                     colour: piece.colour,
                     material: piece.material,
+                    slot: None,
                     picture: asset
                         .zip(piece.image)
                         .map(|(name, image)| super::LibraryPicture {
@@ -154,6 +158,7 @@ fn objects(
                 surface: Surface::Mesh,
                 colour: None,
                 material: None,
+                slot: None,
                 picture: None,
                 mesh,
             });

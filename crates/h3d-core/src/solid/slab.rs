@@ -3,7 +3,7 @@
 
 use glam::{DVec2, DVec3};
 
-use crate::model::{FloorSlab, Level, SlabOpening};
+use crate::model::{FloorSlab, Level, MaterialSlot, SheetFace, SlabOpening};
 use crate::plan::Shape;
 use crate::plan::shapes::difference;
 use crate::units::Length;
@@ -62,17 +62,18 @@ pub(super) fn floor(
     }
     let materials = floor.materials;
     [
-        (upper_face, materials.top),
-        (edge, materials.edge),
-        (under, materials.under),
+        (upper_face, SheetFace::Top, materials.top),
+        (edge, SheetFace::Edge, materials.edge),
+        (under, SheetFace::Under, materials.under),
     ]
     .into_iter()
-    .filter(|(mesh, _)| !mesh.is_empty())
-    .map(|(mesh, material)| Part {
+    .filter(|(mesh, _, _)| !mesh.is_empty())
+    .map(|(mesh, face, material)| Part {
         element: None,
         surface: Surface::Slab,
         colour: colours.of(material),
         material,
+        slot: Some(MaterialSlot::Slab(face)),
         picture: None,
         mesh,
     })
@@ -125,6 +126,7 @@ pub(super) fn floors(level: &Level, elevation: Length, colours: Colours<'_>) -> 
                 surface: Surface::Floor,
                 colour: colours.of(room.floor),
                 material: room.floor,
+                slot: Some(MaterialSlot::Floor { room: room.id }),
                 picture: None,
                 mesh,
             })

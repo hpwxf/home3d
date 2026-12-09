@@ -117,6 +117,56 @@ impl Project {
     }
 }
 
+/// One surface of an element of a level that names its material: what the materials' picker sets (lot 9k,
+/// journal/D-009, R-new-materials). Not stored: an edit and a solid's part name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaterialSlot {
+    /// A wall's face on one side of its axis; the left face's material also dresses its openings' reveals.
+    WallFace {
+        /// The wall.
+        wall: Id,
+        /// Which side, looking from its start to its end.
+        face: WallFace,
+    },
+    /// A wall's top.
+    WallTop {
+        /// The wall.
+        wall: Id,
+    },
+    /// A room's floor.
+    Floor {
+        /// The room.
+        room: Id,
+    },
+    /// A surface of the level's storey's floor slab.
+    Slab(SheetFace),
+    /// A surface of a generated roof over one of its sides.
+    RoofSide {
+        /// The roof.
+        roof: Id,
+        /// The side, its index among the roof's sides (the outline's edges).
+        side: usize,
+        /// Which of its surfaces.
+        face: SheetFace,
+    },
+}
+
+/// A surface of a solid that is a sheet: a floor slab, or a roof over one of its sides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SheetFace {
+    /// Its upper face: a slab's top, under the rooms' floors; a roof's covering.
+    Top,
+    /// Its lower face: a slab's underside, the ceiling of the storey below; a roof's soffit and ceiling.
+    Under,
+    /// Its edge across its thickness: round a slab's outline and its voids, along a roof's eaves and gables.
+    Edge,
+}
+
+impl SheetFace {
+    /// Every face, top first.
+    pub const ALL: [Self; 3] = [Self::Top, Self::Under, Self::Edge];
+}
+
 /// A storey of the building.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Storey {

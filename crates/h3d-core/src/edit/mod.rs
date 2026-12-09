@@ -13,14 +13,15 @@ use glam::DVec2;
 
 use crate::id::Id;
 use crate::model::{
-    FloorSlab, Issue, Level, Measurement, Object, Opening, Project, Roof, Room, SlabOpening, Stair,
-    Storey, Text, Underlay, Wall,
+    FloorSlab, Issue, Level, MaterialSlot, Measurement, Object, Opening, Project, Roof, Room,
+    SlabOpening, Stair, Storey, Text, Underlay, Wall,
 };
 use crate::units::Length;
 
 mod elements;
 mod follow;
 mod history;
+mod materials;
 mod regions;
 mod storeys;
 mod walls;
@@ -30,6 +31,7 @@ use regions::{merge_rooms, split_room};
 use walls::{merge_walls, move_wall, split_wall};
 
 pub use history::History;
+pub use materials::material_of;
 pub use walls::{FORCED_MERGE_REACH, FORCED_MERGE_TURN, carried};
 
 /// A level of a project, named so that the name stays right when storeys are added, removed or reordered.
@@ -323,6 +325,17 @@ pub enum Edit {
         /// The elements added or replacing, in order; the edit is named after the last.
         elements: Vec<Element>,
     },
+    /// Sets the material of one surface of an element of `level`, a material of the project's, or takes it off
+    /// (`None`: the front end's palette colours it) (lot 9k): undone alone, the element's other surfaces and its
+    /// shape as they were.
+    SetMaterial {
+        /// The level.
+        level: LevelRef,
+        /// The surface.
+        slot: MaterialSlot,
+        /// Its new material.
+        material: Option<Id>,
+    },
 }
 
 impl EditError {
@@ -383,7 +396,8 @@ impl Edit {
             | Self::SplitRoom { level, .. }
             | Self::MergeRooms { level, .. }
             | Self::MergeWalls { level, .. }
-            | Self::PutSeveral { level, .. } => vec![*level],
+            | Self::PutSeveral { level, .. }
+            | Self::SetMaterial { level, .. } => vec![*level],
             Self::SetFloor { storey, .. }
             | Self::AlignWithBelow { storey }
             | Self::AlignWallWithBelow { storey, .. }
@@ -471,6 +485,12 @@ pub enum EditError {
     /// A room merged with itself.
     #[error("a room cannot be merged with itself")]
     SameRoom,
+    /// A material set on a surface that the project's table does not hold.
+    #[error("no material {0} in the project")]
+    NoMaterial(Id),
+    /// A floor slab's surface set on a level that has none: the site, or a storey without one.
+    #[error("this level has no floor slab")]
+    NoFloorSlab,
     /// Applied, the edit would add these issues to [`Project::validate`]'s.
     #[error("the edit would break the model: {}", describe(.0))]
     Refused(Vec<Issue>),
@@ -512,6 +532,12 @@ pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
             underlay_to_level(project, *underlay, *from, *to)
         }
         _ if edit.whole() => storeys::change(project, edit),
+        // A floor slab's surface is its storey's, not its level's: apart from the edits of one level's elements.
+        Edit::SetMaterial {
+            level,
+            slot,
+            material,
+        } => materials::set_material(project, *level, *slot, *material),
         _ => change(project, edit),
     };
     let refused = match changed {
@@ -647,9 +673,10 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         | Edit::AddStorey { .. }
         | Edit::RemoveStorey { .. }
         | Edit::SetStorey { .. }
-        | Edit::UnderlayToLevel { .. } => {
+        | Edit::UnderlayToLevel { .. }
+        | Edit::SetMaterial { .. } => {
             unreachable!(
-                "handled above, a removal of several, the storeys' edits and an underlay's level by `apply`"
+                "handled above, a removal of several, the storeys' edits, an underlay's level and a material by `apply`"
             )
         }
     }
@@ -975,7 +1002,7 @@ mod tests {
             level: level_ref,
             element,
         };
-        Some(match what % 18 {
+        Some(match what % 19 {
             0 => Edit::Move {
                 level: level_ref,
                 id: level.walls[pick(level.walls.len())?].id,
@@ -1106,8 +1133,8 @@ mod tests {
         })
     }
 
-    /// The floor slab's edit, the edits of the storeys themselves (lot 9i) and an underlay given to another level (lot
-    /// 9j), from `choice`.
+    /// The floor slab's edit, the edits of the storeys themselves (lot 9i), an underlay given to another level (lot
+    /// 9j) and a surface's material (lot 9k), from `choice`.
     fn later_edit(
         project: &Project,
         (level_ref, level): (LevelRef, &crate::model::Level),
@@ -1115,9 +1142,10 @@ mod tests {
         fresh: Id,
     ) -> Option<Edit> {
         let (what, _, element, dx, dy, flag, _) = choice;
-        match what % 18 {
+        match what % 19 {
             13 => floor_edit(project, level_ref, flag, DVec2::new(dx, dy)),
             17 => underlay_edit(project, level_ref, level, element),
+            18 => setting_material(project, level_ref, level, element, flag),
             _ => storey_edit(project, level_ref, what, fresh, (dx, dy)),
         }
     }
@@ -1138,6 +1166,61 @@ mod tests {
             underlay,
             from: level_ref,
             to,
+        })
+    }
+
+    /// A surface's material (lot 9k): of the surfaces of `level` (its walls' faces and tops, its rooms' floors, its roofs'
+    /// sides', its storey's slab's), the one `which` picks set to a material of the project's when `flag`, else to none
+    /// (the palette's).
+    fn setting_material(
+        project: &Project,
+        level_ref: LevelRef,
+        level: &crate::model::Level,
+        which: Index,
+        flag: bool,
+    ) -> Option<Edit> {
+        use crate::model::{MaterialSlot, SheetFace, WallFace};
+        let mut slots: Vec<MaterialSlot> = Vec::new();
+        for wall in &level.walls {
+            for face in [WallFace::Left, WallFace::Right] {
+                slots.push(MaterialSlot::WallFace {
+                    wall: wall.id,
+                    face,
+                });
+            }
+            slots.push(MaterialSlot::WallTop { wall: wall.id });
+        }
+        slots.extend(
+            level
+                .rooms
+                .iter()
+                .map(|room| MaterialSlot::Floor { room: room.id }),
+        );
+        for roof in &level.roofs {
+            for side in 0..roof.sides.len() {
+                slots.extend(SheetFace::ALL.map(|face| MaterialSlot::RoofSide {
+                    roof: roof.id,
+                    side,
+                    face,
+                }));
+            }
+        }
+        if level_ref != LevelRef::Site {
+            slots.extend(SheetFace::ALL.map(MaterialSlot::Slab));
+        }
+        let slot = *slots.get(which.index(slots.len().max(1)))?;
+        let material = flag
+            .then(|| {
+                project
+                    .materials
+                    .get(which.index(project.materials.len().max(1)))
+            })
+            .flatten()
+            .map(|material| material.id);
+        Some(Edit::SetMaterial {
+            level: level_ref,
+            slot,
+            material,
         })
     }
 
@@ -1183,7 +1266,7 @@ mod tests {
             return None;
         };
         let storey = project.storeys.iter().find(|s| s.id == id)?;
-        Some(match what % 18 {
+        Some(match what % 19 {
             14 => {
                 let above = dx > 0.0;
                 let elevation = if above {

@@ -6,6 +6,7 @@ mod editing;
 mod elements;
 mod kept;
 mod loading;
+mod materials;
 mod menus;
 mod objects;
 mod openings;
@@ -214,6 +215,20 @@ pub struct App {
     detailed_directory_read: String,
     /// The detailed assets read from it, standing in for the low ones of their names.
     detailed: h3d_core::library::Library,
+    /// The materials' picker: the surface it sets (lot 9k).
+    picker: materials::Picker,
+    /// What the platform's picker was last asked for, a picture for an underlay or a material; the next file it
+    /// delivers answers it, a cancel or another file asked for or dropped forgetting it.
+    asked: Option<Asked>,
+}
+
+/// What a picture was asked of the platform's picker for (lots 9j and 9k).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// An underlay of the level shown (Level > Import underlay…).
+    Underlay,
+    /// A material's texture (the Materials window's New from a picture…).
+    Material,
 }
 
 /// Whether an element is hidden, and how (journal/D-005, R11).
@@ -320,6 +335,8 @@ impl App {
             detailed_directory: String::new(),
             detailed_directory_read: String::new(),
             detailed: h3d_core::library::Library::default(),
+            picker: materials::Picker::default(),
+            asked: None,
         };
         if let Some(storage) = storage {
             app.restore_settings(storage);
@@ -1235,6 +1252,9 @@ impl App {
             // A tap on nothing clears the selection, several or not: the way out for a finger.
             _ => self.select(hit),
         }
+        if let Some(id) = hit {
+            self.material_tapped_in_plan(id, point);
+        }
     }
 
     /// Forgets a selection made in the plan when the plan drew it and draws nothing of it any more: its layer was
@@ -1437,9 +1457,10 @@ impl App {
             );
             let (origin, direction) = crate::camera::ray(view_projection, ndc);
             let shown = self.shown_levels();
-            let picked = self
+            let met = self
                 .scene()
-                .and_then(|scene| scene.pick(&shown, origin.as_dvec3(), direction.as_dvec3()));
+                .and_then(|scene| scene.pick_part(&shown, origin.as_dvec3(), direction.as_dvec3()));
+            let picked = met.and_then(|(_, element, _)| element);
             match picked {
                 // A shift or command tap, or Select several, adds to the selection or takes out, as in the plan.
                 Some(id) if adding(ui) || self.editing.several() => {
@@ -1451,6 +1472,10 @@ impl App {
                     }
                 }
                 _ => self.select_in_3d(picked),
+            }
+            // The face met, for the materials' picker (lot 9k).
+            if let Some((level, element, slot)) = met {
+                self.material_tapped_in_3d(level, element, slot);
             }
         }
         let painter = ui.painter_at(rect);

@@ -24,6 +24,7 @@ mod catalogue;
 mod edit_mode;
 mod elements;
 mod kept;
+mod materials;
 mod menus;
 mod objects;
 mod openings;

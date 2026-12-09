@@ -9,7 +9,7 @@ use glam::{DVec2, DVec3};
 
 use crate::geometry::Polygon;
 use crate::id::Id;
-use crate::model::{Level, Opening, Wall, WallFace};
+use crate::model::{Level, MaterialSlot, Opening, Wall, WallFace};
 use crate::plan::shapes::{difference, intersection, signed_area};
 use crate::plan::{Footprint, Shape, cut, flush, footprints};
 use crate::units::Length;
@@ -278,6 +278,19 @@ fn parts(wall: &Wall, faces: Faces, colours: Colours<'_>) -> Vec<Part> {
         surface,
         colour: colours.of(material),
         material,
+        // The reveals take the left face's material: a tap on one sets it.
+        slot: match surface {
+            Surface::WallFace(face) => Some(MaterialSlot::WallFace {
+                wall: wall.id,
+                face,
+            }),
+            Surface::Reveal => Some(MaterialSlot::WallFace {
+                wall: wall.id,
+                face: WallFace::Left,
+            }),
+            Surface::WallTop => Some(MaterialSlot::WallTop { wall: wall.id }),
+            _ => None,
+        },
         picture: None,
         mesh,
     })

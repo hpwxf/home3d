@@ -17,7 +17,7 @@
 use glam::{DVec2, DVec3};
 
 use crate::geometry::Polygon;
-use crate::model::{Level, Roof, RoofSide, RoofSideKind};
+use crate::model::{Level, MaterialSlot, Roof, RoofSide, RoofSideKind, SheetFace};
 use crate::plan::Shape;
 use crate::plan::shapes::{difference, signed_area};
 use crate::units::{Angle, Length};
@@ -29,24 +29,39 @@ use super::{Colours, Part, Surface};
 const NO_AREA: f64 = 1e-12;
 
 /// The parts of every roof of `level`, whose floor stands at `elevation`: an imported roof's one per material its
-/// faces name, a generated roof's one.
+/// faces name, a generated roof's one per surface (top, underside, edge) of each of its sides.
 pub(super) fn roofs(level: &Level, elevation: Length, colours: Colours<'_>) -> Vec<Part> {
     let lift = DVec3::Z * elevation.in_metres();
     let mut parts = Vec::new();
     for roof in &level.roofs {
-        // LH3D's faces while the roof keeps them, until it is edited (journal/D-005); ours otherwise, coloured by the
-        // front end's palette until a side names its material.
+        // LH3D's faces while the roof keeps them, until it is edited (journal/D-005); ours otherwise, each side's
+        // top, underside and edge in the side's materials, the front end's palette where it names none.
         if roof.imported_faces.is_empty() {
             // Refused, it draws nothing: a tool editing it says why (9l).
             if let Ok(generated) = generated(roof) {
-                parts.push(Part {
-                    element: Some(roof.id),
-                    surface: Surface::Roof,
-                    colour: None,
-                    material: None,
-                    picture: None,
-                    mesh: generated.mesh(elevation.in_metres()),
-                });
+                parts.extend(generated.pieces(elevation.in_metres()).into_iter().map(
+                    |(side, face, mesh)| {
+                        let materials = roof.sides[side].materials;
+                        let material = match face {
+                            SheetFace::Top => materials.top,
+                            SheetFace::Under => materials.under,
+                            SheetFace::Edge => materials.edge,
+                        };
+                        Part {
+                            element: Some(roof.id),
+                            surface: Surface::Roof,
+                            colour: colours.of(material),
+                            material,
+                            slot: Some(MaterialSlot::RoofSide {
+                                roof: roof.id,
+                                side,
+                                face,
+                            }),
+                            picture: None,
+                            mesh,
+                        }
+                    },
+                ));
             }
             continue;
         }
@@ -76,12 +91,75 @@ pub(super) fn roofs(level: &Level, elevation: Length, colours: Colours<'_>) -> V
                     surface: Surface::Roof,
                     colour: colours.of(material),
                     material,
+                    // An imported roof's faces keep LH3D's materials: the picker sets a generated roof's sides.
+                    slot: None,
                     picture: None,
                     mesh,
                 }),
         );
     }
     parts
+}
+
+/// The surfaces a generated roof draws over one of its sides, for the materials' picker (lot 9k).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SideSurfaces {
+    /// Those drawn, in [`SheetFace::ALL`]'s order: a slope's top, underside and edge; a gable's edge alone; a slope
+    /// whose plane an earlier side's is (sides in line), its edge alone.
+    pub faces: Vec<SheetFace>,
+    /// The side, its index among the roof's sides, whose materials this side's slope takes: an earlier side in its
+    /// plane; `None` for a slope of its own or a gable.
+    pub slope_of: Option<usize>,
+}
+
+/// What the roof generated from `roof`'s outline and sides draws over each side, in the sides' order, whether or not
+/// the roof still keeps LH3D's faces (which it draws instead until edited); `None` when it is not generated.
+#[must_use]
+pub fn roof_sides(roof: &Roof) -> Option<Vec<SideSurfaces>> {
+    let generated = generated(roof).ok()?;
+    let pieces = generated.pieces(0.0);
+    let n = generated.sides.len();
+    let mut out: Vec<SideSurfaces> = (0..n)
+        .map(|side| SideSurfaces {
+            faces: SheetFace::ALL
+                .into_iter()
+                .filter(|&face| pieces.iter().any(|(s, f, _)| (*s, *f) == (side, face)))
+                .collect(),
+            slope_of: None,
+        })
+        .collect();
+    for (k, carrier) in generated.carriers.iter().enumerate() {
+        if let Some(carrier) = *carrier
+            && carrier != k
+        {
+            out[generated.sides[k]].slope_of = Some(generated.sides[carrier]);
+        }
+    }
+    Some(out)
+}
+
+/// The side, its index among `roof`'s sides, whose generated top face holds `point` in plan: the slope a tap in the
+/// plan lies on, either one's on the line between two; `None` off the roof, or when the roof is not generated.
+#[must_use]
+pub fn roof_side_at(roof: &Roof, point: DVec2) -> Option<usize> {
+    let generated = generated(roof).ok()?;
+    let holding: Vec<usize> = generated
+        .top
+        .iter()
+        .filter(|face| {
+            Polygon::new(face.shape.outline.clone()).contains(point)
+                && !face
+                    .shape
+                    .holes
+                    .iter()
+                    .any(|hole| Polygon::new(hole.clone()).contains(point))
+        })
+        .map(|face| generated.sides[face.side])
+        .collect();
+    match holding[..] {
+        [side, ..] if holding.iter().all(|&other| other == side) => Some(side),
+        _ => None,
+    }
 }
 
 /// How far, metres, a window may lie off a roof face's plane and still open it. LH3D lays a window halfway through
@@ -240,6 +318,8 @@ struct Face {
     shape: Shape,
     /// Its plane.
     plane: Plane,
+    /// The first edge of the counter-clockwise outline whose plane it lies in: the side whose materials dress it.
+    side: usize,
 }
 
 impl Face {
@@ -275,6 +355,11 @@ struct Generated {
     underside: Vec<Face>,
     /// The outline pushed out by the sides' overhangs, counter-clockwise.
     eaves: Vec<DVec2>,
+    /// For each edge of the counter-clockwise outline (and of the eaves), its side's index among the roof's sides.
+    sides: Vec<usize>,
+    /// For each edge of the counter-clockwise outline, the first edge whose plane its own is (itself but for sides
+    /// in line), whose side's materials its slope takes; `None` for a gable.
+    carriers: Vec<Option<usize>>,
 }
 
 impl Generated {
@@ -282,8 +367,35 @@ impl Generated {
     /// out, as one closed mesh.
     fn mesh(&self, lift: f64) -> Mesh {
         let mut mesh = Mesh::default();
+        for (_, _, piece) in self.pieces(lift) {
+            mesh.append(&piece);
+        }
+        mesh
+    }
+
+    /// Its solid as [`Generated::mesh`] gives it, in pieces: each side's top, underside and edge (the side's index
+    /// among the roof's sides), those with no triangles left out.
+    fn pieces(&self, lift: f64) -> Vec<(usize, SheetFace, Mesh)> {
+        /// The mesh of `side`'s `face` among `pieces`, added empty if new.
+        fn piece(
+            pieces: &mut Vec<(usize, SheetFace, Mesh)>,
+            side: usize,
+            face: SheetFace,
+        ) -> &mut Mesh {
+            let at = pieces
+                .iter()
+                .position(|(s, f, _)| (*s, *f) == (side, face))
+                .unwrap_or_else(|| {
+                    pieces.push((side, face, Mesh::default()));
+                    pieces.len() - 1
+                });
+            &mut pieces[at].2
+        }
+        let mut pieces: Vec<(usize, SheetFace, Mesh)> = Vec::new();
         for (faces, up) in [(&self.top, true), (&self.underside, false)] {
             for face in faces {
+                let face_of = if up { SheetFace::Top } else { SheetFace::Under };
+                let mesh = piece(&mut pieces, self.sides[face.side], face_of);
                 let triangles = triangles(&face.shape);
                 let placed: Vec<DVec3> = triangles
                     .points
@@ -329,7 +441,7 @@ impl Generated {
                     continue;
                 };
                 // Counter-clockwise seen from outside: along the eaves at the bottom, back along them at the top.
-                mesh.add_placed(
+                piece(&mut pieces, self.sides[k], SheetFace::Edge).add_placed(
                     &[
                         p.extend(p_under + lift),
                         q.extend(q_under + lift),
@@ -341,7 +453,8 @@ impl Generated {
                 );
             }
         }
-        mesh
+        pieces.retain(|(_, _, mesh)| !mesh.is_empty());
+        pieces
     }
 }
 
@@ -463,6 +576,7 @@ impl Turn {
                 origin: face.plane.origin,
                 slope: self.plan(face.plane.slope),
             },
+            side: face.side,
         }
     }
 }
@@ -477,14 +591,22 @@ fn generated(roof: &Roof) -> Result<Generated, Refused> {
         return Err(Refused::Outline);
     }
     // Counter-clockwise, each side still on its edge: reversed, edge `j` runs back along edge `n - 2 - j`.
-    let (points, sides): (Vec<DVec2>, Vec<&RoofSide>) = if roof.outline.signed_area() > 0.0 {
-        (outline.to_vec(), roof.sides.iter().collect())
+    let counter_clockwise = roof.outline.signed_area() > 0.0;
+    let original: Vec<usize> = (0..n)
+        .map(|j| {
+            if counter_clockwise {
+                j
+            } else {
+                (2 * n - 2 - j) % n
+            }
+        })
+        .collect();
+    let points: Vec<DVec2> = if counter_clockwise {
+        outline.to_vec()
     } else {
-        (
-            outline.iter().rev().copied().collect(),
-            (0..n).map(|j| &roof.sides[(2 * n - 2 - j) % n]).collect(),
-        )
+        outline.iter().rev().copied().collect()
     };
+    let sides: Vec<&RoofSide> = original.iter().map(|&j| &roof.sides[j]).collect();
     let mut sides: Vec<Side> = sides
         .into_iter()
         .map(Side::of)
@@ -542,8 +664,15 @@ fn generated(roof: &Roof) -> Result<Generated, Refused> {
             })
             .collect()
     };
+    let tops = planes(false);
+    let carriers = (0..n)
+        .map(|k| {
+            let plane = tops[k]?;
+            (0..=k).find(|&j| tops[j].is_some_and(|other| other.is(plane, near)))
+        })
+        .collect();
     let generated = Generated {
-        top: envelope(&cells, &eaves, &planes(false), near)
+        top: envelope(&cells, &eaves, &tops, near)
             .into_iter()
             .map(|face| turn.face(face))
             .collect(),
@@ -552,6 +681,8 @@ fn generated(roof: &Roof) -> Result<Generated, Refused> {
             .map(|face| turn.face(face))
             .collect(),
         eaves: eaves.iter().map(|&p| turn.plan(p)).collect(),
+        sides: original,
+        carriers,
     };
     if generated.mesh(0.0).is_closed(ON) {
         Ok(generated)
@@ -780,6 +911,14 @@ fn envelope(cells: &[Cell], eaves: &[DVec2], planes: &[Option<Plane>], near: DVe
             )
         })
         .collect();
+    // Each distinct plane's first edge, whose side dresses it.
+    let first: Vec<usize> = (0..distinct.len())
+        .map(|k| {
+            of.iter()
+                .position(|&d| d == Some(k))
+                .expect("a distinct plane is an edge's")
+        })
+        .collect();
     // Each cell's pieces: where each of its planes is its lowest.
     let pieces: Vec<(usize, Vec<DVec2>)> = cells
         .iter()
@@ -842,7 +981,11 @@ fn envelope(cells: &[Cell], eaves: &[DVec2], planes: &[Option<Plane>], near: DVe
             shapes
                 .into_iter()
                 .filter(|shape| shape.area() > NO_AREA)
-                .map(|shape| Face { shape, plane }),
+                .map(|shape| Face {
+                    shape,
+                    plane,
+                    side: first[k],
+                }),
         );
     }
     faces
@@ -1027,6 +1170,153 @@ mod tests {
         let mesh = generated.mesh(0.0);
         assert!(mesh.is_closed(1e-6), "a closed slab");
         assert!(mesh.volume() > 0.0);
+    }
+
+    #[test]
+    fn a_generated_roof_s_sides_take_their_materials() {
+        use crate::model::{Colour, Level, Material, MaterialSlot, SheetFace};
+        let material = |n: u16| Material {
+            id: Id::from_u128(u128::from(n)),
+            name: format!("material {n}"),
+            colour: Colour::linear([f32::from(n) / 10.0, 0.2, 0.3, 1.0]),
+            texture: None,
+        };
+        let materials: Vec<Material> = (1..=4).map(material).collect();
+        let id = |n: u128| Some(Id::from_u128(n));
+        for clockwise in [false, true] {
+            let mut points = [[0.0, 0.0], [9.0, 0.0], [9.0, 7.0], [0.0, 7.0]].map(DVec2::from);
+            if clockwise {
+                points.reverse();
+            }
+            // Side `k` along the edge from `points[k]`: sloped, gable, sloped, gable either way.
+            let slope = sloped(35.0, 0.4, 0.25);
+            let mut sides = vec![slope.clone(), gable(0.3), slope, gable(0.3)];
+            sides[0].materials = crate::model::RoofSideMaterials {
+                top: id(1),
+                under: id(2),
+                edge: id(3),
+            };
+            sides[1].materials.edge = id(4);
+            let roof = roof(Polygon::new(points.to_vec()), sides);
+            let level = Level {
+                roofs: vec![roof.clone()],
+                ..Level::default()
+            };
+            let parts = roofs(&level, Length::ZERO, Colours(&materials));
+            let mut whole = super::Mesh::default();
+            for part in &parts {
+                whole.append(&part.mesh);
+            }
+            assert!(whole.is_closed(1e-6), "the sides' parts close the roof");
+            let of = |side: usize, face: SheetFace| {
+                parts
+                    .iter()
+                    .filter(|part| {
+                        part.slot
+                            == Some(MaterialSlot::RoofSide {
+                                roof: roof.id,
+                                side,
+                                face,
+                            })
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert!(
+                parts.iter().all(|part| part.element == Some(roof.id)
+                    && matches!(part.slot, Some(MaterialSlot::RoofSide { roof: r, .. }) if r == roof.id)),
+                "every part a side's surface of its roof"
+            );
+            // Side 0's top faces away from its edge, out and up, in its material and colour.
+            let out = (points[0] + points[1]) / 2.0 - DVec2::new(4.5, 3.5);
+            let top = of(0, SheetFace::Top);
+            assert!(!top.is_empty(), "clockwise {clockwise}");
+            for part in &top {
+                assert_eq!(
+                    (part.material, part.colour),
+                    (id(1), Some(materials[0].colour))
+                );
+                for normal in &part.mesh.normals {
+                    assert!(
+                        normal.z > 0.0 && normal.truncate().dot(out) > 0.0,
+                        "{normal}"
+                    );
+                }
+            }
+            for part in of(0, SheetFace::Under) {
+                assert_eq!(part.material, id(2));
+                assert!(part.mesh.normals.iter().all(|n| n.z < 0.0));
+            }
+            assert!(of(0, SheetFace::Edge).iter().all(|p| p.material == id(3)));
+            assert_ne!(of(0, SheetFace::Edge).len(), 0);
+            // A gable has no slope of its own, its edge only.
+            assert_eq!(of(1, SheetFace::Top).len(), 0);
+            let gable_edge = of(1, SheetFace::Edge);
+            assert!(!gable_edge.is_empty() && gable_edge.iter().all(|p| p.material == id(4)));
+            // A side naming none: the palette's.
+            assert!(
+                of(2, SheetFace::Top)
+                    .iter()
+                    .all(|p| p.material.is_none() && p.colour.is_none())
+            );
+        }
+    }
+
+    #[test]
+    fn a_tap_in_plan_names_the_slope_under_it() {
+        use super::{SideSurfaces, roof_side_at, roof_sides};
+        use crate::model::SheetFace;
+        // Sloped along `x`, gables at both ends: a tap a metre from the west gable lies on the south slope.
+        let slope = sloped(35.0, 0.4, 0.25);
+        let gabled = roof(
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(9.0, 7.0)),
+            vec![slope.clone(), gable(0.3), slope.clone(), gable(0.3)],
+        );
+        assert_eq!(roof_side_at(&gabled, DVec2::new(1.0, 3.0)), Some(0));
+        assert_eq!(roof_side_at(&gabled, DVec2::new(8.0, 4.0)), Some(2));
+        // Off the roof, none.
+        assert_eq!(roof_side_at(&gabled, DVec2::new(20.0, 3.0)), None);
+        let all = SheetFace::ALL.to_vec();
+        let edge = vec![SheetFace::Edge];
+        assert_eq!(
+            roof_sides(&gabled),
+            Some(vec![
+                SideSurfaces {
+                    faces: all.clone(),
+                    slope_of: None
+                },
+                SideSurfaces {
+                    faces: edge.clone(),
+                    slope_of: None
+                },
+                SideSurfaces {
+                    faces: all.clone(),
+                    slope_of: None
+                },
+                SideSurfaces {
+                    faces: edge.clone(),
+                    slope_of: None
+                },
+            ])
+        );
+        // Two sides in line on the south: the second's slope is the first's.
+        let split = roof(
+            Polygon::new(
+                [[0.0, 0.0], [4.0, 0.0], [9.0, 0.0], [9.0, 7.0], [0.0, 7.0]]
+                    .map(DVec2::from)
+                    .to_vec(),
+            ),
+            vec![slope.clone(), slope.clone(), gable(0.3), slope, gable(0.3)],
+        );
+        let sides = roof_sides(&split).expect("a roof");
+        assert_eq!(
+            sides[1],
+            SideSurfaces {
+                faces: edge,
+                slope_of: Some(0)
+            }
+        );
+        assert_eq!(sides[0].faces, all);
+        assert_eq!(roof_side_at(&split, DVec2::new(6.0, 1.0)), Some(0));
     }
 
     #[test]
@@ -1279,10 +1569,15 @@ mod tests {
         // Edited, it drops them (journal/D-005): generated from its outline and sides, a closed slab of other points.
         let mut edited = level;
         edited.roofs[0].imported_faces.clear();
+        // One part per side's surface (lot 9k): two slopes' tops, undersides and edges, two gables' edges.
         let drawn = roofs(&edited, Length::ZERO, Colours(&house.materials));
-        assert_eq!(drawn.len(), 1);
-        assert!(drawn[0].mesh.is_closed(1e-6));
-        assert!(!drawn[0].mesh.positions.iter().all(|&p| holds(&imported, p)));
+        assert_eq!(drawn.len(), 8);
+        let mut whole = super::Mesh::default();
+        for part in &drawn {
+            whole.append(&part.mesh);
+        }
+        assert!(whole.is_closed(1e-6));
+        assert!(!whole.positions.iter().all(|&p| holds(&imported, p)));
     }
 
     /// The outline of the cells of a 3 × 3 grid that `mask` sets, columns `widths` wide and rows `heights` high,
