@@ -71,6 +71,8 @@ translation always gives the same word. A new term goes here when an entry first
 | waist (of a stair) | paillasse | the slab under a flight's steps, its thickness taken square to its slope (D-008) |
 | split level | demi-niveau | a storey whose floor lies at several heights: a room's floor offset above or below its storey's, a riser where they meet (D-005) |
 | floor offset | décalage du sol | how far a room's floor lies above its storey's floor, below where negative (D-005) |
+| floor zone | zone de sol | the floor a room's offset raises or lowers: its outline, out to the faces of the walls it runs along (D-005) |
+| doorway | baie de passage | the wall's thickness under a door, a floor of its own at the higher of its two sides (D-005) |
 | free text | texte libre | a text written on a level's plan, sized in metres on the plan (`Text`, D-005) |
 | sectional (door, leaf) | sectionnelle (porte) | a leaf of horizontal sections hinged together, running up side rails to lie under the ceiling: a garage door (D-005) |
 | panel layout | calepinage (des panneaux) | a grid of solar panels laid on a roof side's slope, the panels derived from it (D-005) |

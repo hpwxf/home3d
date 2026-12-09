@@ -571,6 +571,9 @@ fn describe_stair(project: &h3d_core::model::Project, id: Id) -> Option<(String,
     let flights: Vec<String> = stair.flights.iter().map(|f| f.risers.to_string()).collect();
     lines.push(format!("Risers: {}", flights.join(" + ")));
     if let Some(rise) = project.stair_rise(index).filter(|_| stair.risers() > 0) {
+        // From the floor it stands on, a split level's (lot 9x).
+        let level = project.levels().nth(index)?;
+        let rise = rise - h3d_core::floors::stair_foot(level, stair);
         lines.push(format!(
             "Riser height: {:.1} cm of a {:.2} m rise",
             rise.in_metres() / f64::from(stair.risers()) * 100.0,

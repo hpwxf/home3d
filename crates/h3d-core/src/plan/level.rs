@@ -1,6 +1,8 @@
 //! A level's drawing (journal/D-007): underlays, rooms, slab openings, stairs, walls joined and cut by their openings,
 //! objects, roofs and dimension lines.
 
+use std::fmt::Write as _;
+
 use glam::DVec2;
 
 use crate::Id;
@@ -17,6 +19,8 @@ use super::symbols::Symbols;
 
 /// Thin lines: outlines and hairlines.
 const HAIRLINE: Size = Size::Points(1.0);
+/// A riser between two floors of a split level: heavier than a room's outline, which it runs along.
+const RISER: Size = Size::Points(2.0);
 /// A room's name and area.
 const ROOM_TEXT: Size = Size::Points(12.0);
 /// An object's name.
@@ -172,7 +176,8 @@ fn underlays(drawing: &mut Drawing, level: &Level) {
     }
 }
 
-/// Each room's floor, then its name and area at its pole of inaccessibility.
+/// Each room's floor, then its name and area at its pole of inaccessibility, its floor offset beside the area; then
+/// the risers of a split level, each with its room (journal/D-007, R-new-riser).
 fn rooms(drawing: &mut Drawing, level: &Level) {
     for room in &level.rooms {
         let outline = room.outline.points().to_vec();
@@ -187,7 +192,11 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
         let Some(at) = pole(&[&outline], LABEL_PRECISION) else {
             continue;
         };
-        let area = format!("{:.1} m²", room.area());
+        let mut area = format!("{:.1} m²", room.area());
+        // A split level's floor, on the area's line so that the label keeps its two (lot 9x).
+        if room.floor_offset != crate::units::Length::ZERO {
+            let _ = write!(area, ", {:+.2} m", room.floor_offset.in_metres());
+        }
         let text = if room.name.is_empty() {
             area
         } else {
@@ -203,6 +212,13 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
                 rotation: Angle::radians(0.0),
                 anchor: Anchor::Centre,
             },
+        );
+    }
+    for riser in crate::floors::risers(level) {
+        drawing.push(
+            Layer::Rooms,
+            Some(riser.room),
+            Primitive::line(vec![riser.from, riser.to], false, RISER),
         );
     }
 }

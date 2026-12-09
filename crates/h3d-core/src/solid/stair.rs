@@ -66,8 +66,9 @@ impl Faces {
 }
 
 /// The solids of `level`'s stairs, its floor at `elevation`, each climbing `rise` to the floor it reaches
-/// ([`crate::model::Project::stair_rise`]): its treads and landings, its risers, and the rest (sides and underside),
-/// each a part in its material. A stair hidden is left out by the caller, as every element.
+/// ([`crate::model::Project::stair_rise`]) from the floor it stands on, a split level's
+/// ([`crate::floors::stair_foot`]): its treads and landings, its risers, and the rest (sides and underside), each a
+/// part in its material. A stair hidden is left out by the caller, as every element.
 pub(super) fn stairs(
     level: &Level,
     elevation: Length,
@@ -77,7 +78,10 @@ pub(super) fn stairs(
     level
         .stairs
         .iter()
-        .flat_map(|stair| built(stair, elevation.in_metres(), rise, colours))
+        .flat_map(|stair| {
+            let foot = crate::floors::stair_foot(level, stair);
+            built(stair, (elevation + foot).in_metres(), rise - foot, colours)
+        })
         .collect()
 }
 

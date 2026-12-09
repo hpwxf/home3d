@@ -134,3 +134,34 @@ fn a_stair_needs_a_floor_above_and_its_risers_follow_the_level() {
     assert_eq!(harness.state().project().unwrap().site.stairs.len(), 0);
     harness.get_by_label_contains("show a storey to place a stair on it");
 }
+
+#[test]
+fn a_stair_started_in_a_raised_room_climbs_from_its_floor() {
+    // At the landing of 9m beside 9x: the kitchen raised 0.9 m within the ground floor's 2.7 m, a stair started in it
+    // climbs the 1.8 m left, 10 risers of 18 cm, as `validate` and its solid reckon it; 15 over the storey's 2.7 m
+    // would each climb 12 cm there, under the least, and the tap be refused.
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[0].level.rooms[1].floor_offset = h3d_core::units::Length::metres(0.9);
+    let picked = h3d_app::platform::PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness =
+        crate::harness_picking(h3d_app::platform::Capabilities::default(), Some(picked));
+    crate::open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness.get_by_label("Stair").click();
+    harness.run();
+    // Before a start, the storey's floor: 15 risers of 18 cm.
+    harness.get_by_label("Riser: 18.0 cm");
+    tap_model(&mut harness, [7.3, 1.0]);
+    // Started in the kitchen: its floor, 10 risers of 18 cm.
+    harness.get_by_label("Riser: 18.0 cm");
+    tap_model(&mut harness, [7.3, 3.0]);
+    let stairs = ground_level(&harness).stairs;
+    assert_eq!(stairs.len(), 1, "placed, not refused");
+    assert_eq!(stairs[0].risers(), 10);
+}

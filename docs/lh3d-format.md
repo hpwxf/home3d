@@ -80,7 +80,9 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   does, as the importer keeps it (`Filling::mesh_hanging`) to mirror the mesh when the user flips a leaf; to compare
   with LH3D's 3D view by eye (lot 5j).
 * **RoomSlab**: `materialContour` relative to `place`; `slabType` 0 is the floor (its area is the one LH3D displays),
-  1 the ceiling.
+  1 the ceiling. A floor's `place` `z` is zero on every storey of the user's project, a ceiling's not (lot 9x): no
+  floor there lies off its storey's, and a split level drawn in LH3D was not seen; the importer leaves every room's
+  floor offset at zero rather than read a `z` whose meaning on a floor is a guess.
 * **Roof**: `customContour` its base outline, `place` `z` its base height in the storey. One `RoofSide` per edge,
   with `roofAttributes` `_0="kind,value,?,thickness,overhang"`: kind 0 is a slope whose `value` is the pitch's
   cotangent (5.671282 for 10°, 3.73205 for 15°), kind 1 appears on gables, kind 2 once. `roofFaces` hold the faces LH3D

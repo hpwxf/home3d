@@ -7,6 +7,7 @@
 
 use glam::{DVec2, DVec3};
 
+use crate::floors::Floors;
 use crate::geometry::Polygon;
 use crate::id::Id;
 use crate::model::{Level, MaterialSlot, Opening, Wall, WallFace};
@@ -46,8 +47,14 @@ struct Cut {
 }
 
 /// The parts of every wall of `level`, whose floor stands at `elevation`: per wall, its two faces, its edges and
-/// its reveals.
-pub(super) fn walls(level: &Level, elevation: Length, colours: Colours<'_>) -> Vec<Part> {
+/// its reveals. A wall beside a lowered room of a split level, `floors`, goes down to its floor
+/// ([`Floors::foot`]).
+pub(super) fn walls(
+    level: &Level,
+    elevation: Length,
+    floors: Option<&Floors>,
+    colours: Colours<'_>,
+) -> Vec<Part> {
     let cuts: Vec<Cut> = level
         .openings
         .iter()
@@ -70,7 +77,12 @@ pub(super) fn walls(level: &Level, elevation: Length, colours: Colours<'_>) -> V
                 plan,
                 flush,
                 bounds,
-                sill: extent.sill.in_metres(),
+                // A doorway of a split level is the slab's, at its floor: its wall is open under it down to its
+                // foot, so that no face of the wall lies on the doorway's floor.
+                sill: match floors {
+                    Some(floors) if floors.is_doorway(opening.id) => floors.foot(wall.id),
+                    _ => extent.sill.in_metres(),
+                },
                 head: extent.head.in_metres(),
             })
         })
@@ -85,11 +97,12 @@ pub(super) fn walls(level: &Level, elevation: Length, colours: Colours<'_>) -> V
             .iter()
             .filter(|o| o.wall == wall.id)
             .collect();
+        let foot = floors.map_or(0.0, |floors| floors.foot(wall.id));
         parts.extend(solid(
             wall,
             &footprint,
             (&cuts, &own),
-            elevation.in_metres(),
+            (elevation.in_metres(), foot),
             colours,
         ));
     }
@@ -155,12 +168,13 @@ enum Lid {
     Top,
 }
 
-/// One wall's solid: its bands, each a prism of the footprint less the cuts spanning it.
+/// One wall's solid: its bands, each a prism of the footprint less the cuts spanning it, from its `foot` (metres
+/// above the level's `floor`, zero but beside a lowered room) to its top.
 fn solid(
     wall: &Wall,
     footprint: &Footprint,
     (cuts, own): (&[Cut], &[&Opening]),
-    floor: f64,
+    (floor, foot): (f64, f64),
     colours: Colours<'_>,
 ) -> Vec<Part> {
     let top = Top::of(wall);
@@ -201,12 +215,12 @@ fn solid(
                 > NO_AREA
         })
         .collect();
-    // The heights where the wall's plan changes, the floor first and its top last.
-    let mut heights = vec![0.0];
+    // The heights where the wall's plan changes, its foot first and its top last.
+    let mut heights = vec![foot];
     let mut within: Vec<f64> = crossing
         .iter()
         .flat_map(|(cut, _)| [cut.sill, cut.head])
-        .filter(|&z| z > SAME_HEIGHT && z < highest - SAME_HEIGHT)
+        .filter(|&z| z > foot + SAME_HEIGHT && z < highest - SAME_HEIGHT)
         .collect();
     within.sort_by(f64::total_cmp);
     for z in within {

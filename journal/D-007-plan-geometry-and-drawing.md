@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-09 (last revision, [R-new-stairplan](#r-new-stairplan)) |
+| **Date** | 2026-12-10 (last revision, [R-new-riser](#r-new-riser)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R-new-stairplan](#r-new-stairplan)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R-new-stairplan](#r-new-stairplan)); a split level's risers at 9x ([R-new-riser](#r-new-riser)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -18,7 +18,8 @@ of step 1 already draws a level, without joins.
 
 What the model gives (D-005): wall axes with a centred thickness, openings as a position and an outline along their
 wall, rooms as polygons, measurements as two points and an offset, objects as a position, a rotation and a size,
-underlays as a picture and its rectangle. Joins are not stored: they come from geometry.
+underlays as a picture and its rectangle. Joins are not stored: they come from geometry. Since: a room's floor
+raised or lowered within its storey (D-005), whose step a plan shows ([R-new-riser](#r-new-riser)).
 
 What the drawing must handle:
 
@@ -146,7 +147,10 @@ What the drawing must handle:
   prints decide that height). What it covers is the void it opens in the floor it reaches (D-008); the plan of the
   storey above does not draw that void yet.
 * **Room labels at the pole of inaccessibility**, our own short implementation (grid refinement), with the room's
-  name and area.
+  name and area, and its floor offset after the area where it has one ([R-new-riser](#r-new-riser)).
+* **A split level's risers** ([R-new-riser](#r-new-riser)) on the rooms' layer, each a line of 2 points along the edge of a room's
+  floor or of a doorway, on its face towards the lower floor (D-005, `h3d_core::floors::risers`), tied to its room: heavier than the room's outline it runs along, selecting the
+  room. No arrow up nor height written on it: the offsets in the labels say which side is higher.
 * **Dimension marks** are built in the core: extension lines, the dimension line at its offset, ticks, the value as
   text centred above the line, rotated with it and kept upright.
 * **The app draws with egui's painter**: triangles as an `egui::Mesh`, lines and arcs as paths, text as galleys,
@@ -194,6 +198,9 @@ What the drawing must handle:
   labels: the painter draws that, with text, hit areas and clipping for free. Our pipeline is kept for 3D.
 * **`image` with two decoders rather than `png` alone or `egui_extras`.** LH3D's underlays are PNG, but a scan may be
   JPEG; `egui_extras` hides the decoded size, which we need to downscale for the iPad.
+* **A riser as a heavier line rather than a step's symbol** ([R-new-riser](#r-new-riser)): one riser between two floors is a
+  line on a paper plan; an arrow or a hatch belongs to the stairs' symbols (lot 9m), and step 6's printed plans may
+  settle a convention for both.
 * **`rfd` behind the `Platform` trait rather than our own file input.** It gives native dialogs and the web's file
   input with one API; the trait keeps the switch to our own input local if Safari refuses it.
 
@@ -312,3 +319,10 @@ Lot 9m: stairs (D-005, schema 7) drawn in plan on their layer (9h's `Layer::Stai
 landing, a U's well) derived in `plan` once and shared with the solids and the void they open (D-008). Drawn whole,
 without the convention's cut line and dashed upper steps: a plan view has no cutting height yet; the print plans of
 step 6 may add one. The fill makes a tap anywhere on the stair select it, as a room's does.
+
+<a id="r-new-riser"></a>
+### R-new-riser — 2026-12-10
+
+Lot 9x, split levels: a riser, where floors of two heights meet off the walls (D-005), is drawn on the rooms' layer
+as a line twice a hairline's width along the edge of a room's floor or of a doorway, tied to its room; a room's label gives its floor offset
+after its area, so that the label keeps its two lines and its identifier's place below it.

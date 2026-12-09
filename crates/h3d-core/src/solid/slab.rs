@@ -4,10 +4,11 @@
 
 use glam::{DVec2, DVec3};
 
+use crate::floors::Floors;
 use crate::id::Id;
 use crate::model::{FloorSlab, Level, MaterialSlot, SheetFace};
 use crate::plan::Shape;
-use crate::plan::shapes::difference;
+use crate::plan::shapes::{difference, intersection};
 use crate::units::Length;
 
 use super::mesh::{Frame, Mesh, reversed, snapped, triangles};
@@ -32,19 +33,27 @@ pub(super) fn voids(level: &Level, below: Option<&Level>) -> Vec<Vec<DVec2>> {
 
 /// The floor slab under a level whose floor stands at `elevation`, as its top, its edge and its underside, each in
 /// its material; nothing when nothing is left of it. `cuts`, the level's [`voids`], go through it. Its parts carry
-/// `element`: its storey's identifier, which selects it (journal/D-009, R-new-slab), or none.
+/// `element`: its storey's identifier, which selects it (journal/D-009, R-new-slab), or none. Its top follows the
+/// floors of a split level, `floors`, raised or lowered over it ([`heights`]); its underside stays.
 pub(super) fn floor(
     floor: &FloorSlab,
     cuts: &[Vec<DVec2>],
+    floors: Option<&Floors>,
     elevation: Length,
     element: Option<Id>,
     colours: Colours<'_>,
 ) -> Vec<Part> {
-    let top = elevation.in_metres();
-    let thickness = floor.thickness.in_metres();
-    let bottom = top - thickness;
+    let level = elevation.in_metres();
+    let bottom = level - floor.thickness.in_metres();
     let (mut upper_face, mut edge, mut under) = (Mesh::default(), Mesh::default(), Mesh::default());
-    for shape in difference(&[floor.outline.points().to_vec()], cuts) {
+    let raised = floors.map_or_else(Vec::new, Floors::raised);
+    for (shape, offset) in heights(floor, cuts, &raised) {
+        let top = level + offset;
+        let thickness = top - bottom;
+        // Lowered through the slab, which `validate` refuses: nothing left of it there.
+        if thickness <= 0.0 {
+            continue;
+        }
         let triangles = triangles(&shape);
         let upper: Vec<DVec3> = triangles.points.iter().map(|&p| p.extend(top)).collect();
         upper_face.add_placed(&upper, &triangles.indices, DVec3::Z);
@@ -97,26 +106,60 @@ pub(super) fn floor(
     .collect()
 }
 
+/// The slab's outline less `cuts`, in pieces each at one height above the storey's floor, metres (journal/D-008,
+/// R-new-split): each of `raised`'s floors ([`Floors::raised`]: doorways, then rooms' zones from the highest down)
+/// over what the ones before it left, the rest at the storey's floor. The whole of it at the storey's floor without
+/// them.
+fn heights(
+    floor: &FloorSlab,
+    cuts: &[Vec<DVec2>],
+    raised: &[(Vec<Vec<DVec2>>, f64)],
+) -> Vec<(Shape, f64)> {
+    let outline = floor.outline.points().to_vec();
+    let mut taken = cuts.to_vec();
+    let mut pieces = Vec::new();
+    for (contours, height) in raised {
+        for part in intersection(contours, std::slice::from_ref(&outline)) {
+            let mut away = taken.clone();
+            away.extend(part.holes);
+            pieces.extend(
+                difference(&[part.outline], &away)
+                    .into_iter()
+                    .map(|shape| (shape, *height)),
+            );
+        }
+        taken.extend(contours.iter().cloned());
+    }
+    pieces.extend(
+        difference(&[outline], &taken)
+            .into_iter()
+            .map(|shape| (shape, 0.0)),
+    );
+    pieces
+}
+
 /// How far, metres, a room's floor lies over its slab's top: as a floor covering would, and enough for the depth
 /// buffer to tell them apart at the distances the orbit fits a house to (D-008, R3).
-const FLOOR_OVER_SLAB: f64 = 0.005;
+pub(super) const FLOOR_OVER_SLAB: f64 = 0.005;
 
 /// Under this area, square metres, what is left of a room's floor by its voids is a sliver of the booleans.
 const SLIVER: f64 = 1e-6;
 
 /// The floor of every room of `level`, whose floor stands at `elevation`: the room's polygon less `voids`, the level's
-/// [`voids`], which go through the slab under it, just over the slab and facing up.
+/// [`voids`], which go through the slab under it, just over the slab and facing up, at its floor offset.
 pub(super) fn floors(
     level: &Level,
     voids: &[Vec<DVec2>],
     elevation: Length,
     colours: Colours<'_>,
 ) -> Vec<Part> {
-    let z = elevation.in_metres() + FLOOR_OVER_SLAB;
+    let level_z = elevation.in_metres() + FLOOR_OVER_SLAB;
     level
         .rooms
         .iter()
         .filter_map(|room| {
+            // Raised or lowered within its storey (journal/D-005, R15).
+            let z = level_z + room.floor_offset.in_metres();
             let mut mesh = Mesh::default();
             // The booleans also turn a room drawn clockwise, as LH3D draws some, counter-clockwise.
             let exact: Vec<DVec2> = room

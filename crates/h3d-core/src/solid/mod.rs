@@ -7,6 +7,7 @@ mod kit;
 mod mesh;
 mod meshes;
 mod panel;
+mod riser;
 mod roof;
 mod slab;
 mod stair;
@@ -238,14 +239,27 @@ fn assembled(
 ) -> Solids {
     let (level, elevation) = (at.level, at.elevation);
     let colours = Colours(materials);
+    // A split level's floors, and openings and objects measured from the floor they stand on (journal/D-005).
+    let floors = crate::floors::is_split(level).then(|| crate::floors::Floors::of(level));
+    let standing = crate::floors::from_the_storey_floor(level, at.floor, floors.as_ref());
     let voids = slab::voids(level, at.below);
-    let mut parts = wall::walls(level, elevation, colours);
+    let mut parts = wall::walls(&standing, elevation, floors.as_ref(), colours);
     if let Some(floor) = at.floor {
-        parts.extend(slab::floor(floor, &voids, elevation, at.slab, colours));
+        parts.extend(slab::floor(
+            floor,
+            &voids,
+            floors.as_ref(),
+            elevation,
+            at.slab,
+            colours,
+        ));
     }
     parts.extend(slab::floors(level, &voids, elevation, colours));
+    if let Some(floors) = &floors {
+        parts.extend(riser::risers(floors, elevation));
+    }
     parts.extend(roof::roofs(level, elevation, colours));
-    parts.extend(meshes::meshes(level, elevation, files, library));
+    parts.extend(meshes::meshes(&standing, elevation, files, library));
     parts.extend(panel::panels(level, elevation, colours));
     if let Some(rise) = at.rise {
         parts.extend(stair::stairs(level, elevation, rise, colours));

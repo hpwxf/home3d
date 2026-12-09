@@ -33,6 +33,7 @@ mod projects;
 mod regions;
 mod saving;
 mod select;
+mod split_levels;
 mod splits;
 mod stairs;
 mod status;

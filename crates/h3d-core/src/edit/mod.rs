@@ -507,6 +507,9 @@ pub enum EditError {
     /// A floor slab's surface set on a level that has none: the site, or a storey without one.
     #[error("this level has no floor slab")]
     NoFloorSlab,
+    /// Two rooms to merge whose floors lie at different heights (journal/D-005, a split level).
+    #[error("the rooms' floors lie at different heights: set them level first")]
+    FloorsDiffer,
     /// Applied, the edit would add these issues to [`Project::validate`]'s.
     #[error("the edit would break the model: {}", describe(.0))]
     Refused(Vec<Issue>),

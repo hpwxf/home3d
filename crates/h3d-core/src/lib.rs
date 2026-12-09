@@ -6,6 +6,7 @@ pub mod align;
 pub mod bundle;
 pub mod cleanup;
 pub mod edit;
+pub mod floors;
 pub mod geometry;
 pub mod id;
 pub mod library;

@@ -75,11 +75,45 @@ impl Stairs {
 }
 
 impl App {
-    /// The rise of a stair on the level shown, to the floor it reaches; `None` without one (the site, its ground at
-    /// the lowest floor's height or above).
+    /// The rise of a stair on the level shown, to the floor it reaches, from the floor its start tapped stands on (a
+    /// split level's, [`Self::stair_foot_here`]); `None` without one (the site, its ground at the lowest floor's height
+    /// or above).
     pub(super) fn stair_rise(&self) -> Option<Length> {
+        self.stair_rise_over(self.stair_foot_here(None))
+    }
+
+    /// The rise of a stair on the level shown standing on `foot`, above the storey's floor: as `validate`, the stair's
+    /// solid and the selection panel reckon it (`floors::stair_foot`, lot 9x).
+    fn stair_rise_over(&self, foot: Length) -> Option<Length> {
         let opened = self.opened.as_ref()?;
-        opened.bundle.project.stair_rise(opened.level)
+        Some(opened.bundle.project.stair_rise(opened.level)? - foot)
+    }
+
+    /// The floor the stair being placed stands on, above the storey's floor (a split level's, journal/D-005): read as
+    /// `floors::stair_foot` reads it once the way it climbs, towards `towards`, is known, else at the start tapped;
+    /// before a start is tapped on the level shown, the storey's floor.
+    fn stair_foot_here(&self, towards: Option<DVec2>) -> Length {
+        let (Some(opened), Some((on, start))) = (&self.opened, self.editing.stairs.start) else {
+            return Length::ZERO;
+        };
+        let Some(level) = (Some(on) == self.shown_level())
+            .then(|| opened.bundle.project.levels().nth(opened.level))
+            .flatten()
+        else {
+            return Length::ZERO;
+        };
+        match towards
+            .map(|to| to - start)
+            .filter(|way| way.length() > 1e-6)
+        {
+            Some(way) => {
+                h3d_core::floors::foot_at(level, start, Angle::radians(way.y.atan2(way.x)))
+            }
+            None if h3d_core::floors::is_split(level) => {
+                h3d_core::floors::floor_at(level, start).unwrap_or(Length::ZERO)
+            }
+            None => Length::ZERO,
+        }
     }
 
     /// The level shown, as an edit names it.
@@ -88,15 +122,15 @@ impl App {
         LevelRef::at(&opened.bundle.project, opened.level)
     }
 
-    /// The risers the tool gives a stair: as typed on the level shown, else as many as its rise asks of
-    /// [`DEFAULT_RISER`]; two at least, one per flight.
-    fn stair_risers(&self) -> u32 {
+    /// The risers the tool gives a stair standing on `foot`: as typed on the level shown, else as many as its rise
+    /// asks of [`DEFAULT_RISER`]; two at least, one per flight.
+    fn stair_risers(&self, foot: Length) -> u32 {
         let typed = self.editing.stairs.risers;
         let shown = self.shown_level();
         if let Some((_, risers)) = typed.filter(|(level, _)| Some(*level) == shown) {
             return risers;
         }
-        let rise = self.stair_rise().map_or(0.0, Length::in_metres);
+        let rise = self.stair_rise_over(foot).map_or(0.0, Length::in_metres);
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
@@ -115,7 +149,7 @@ impl App {
         if way.length() < 1e-6 {
             return None;
         }
-        let risers = self.stair_risers();
+        let risers = self.stair_risers(self.stair_foot_here(Some(to)));
         let (shape, flights) = match tool.kind {
             Kind::Straight => (StairShape::Straight, vec![risers]),
             Kind::L => (StairShape::L { turn: tool.turn }, halves(risers)),
@@ -149,8 +183,9 @@ impl App {
     pub(super) fn stair_panel(&mut self, ui: &mut egui::Ui) {
         ui.separator();
         ui.heading("Stair tool");
-        let risers = self.stair_risers();
-        let rise = self.stair_rise();
+        let foot = self.stair_foot_here(None);
+        let risers = self.stair_risers(foot);
+        let rise = self.stair_rise_over(foot);
         let shown = self.shown_level();
         let tool = &mut self.editing.stairs;
         ui.horizontal(|ui| {

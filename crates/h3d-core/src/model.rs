@@ -210,6 +210,14 @@ pub struct Storey {
 impl Storey {
     /// The height a storey made by the user takes until set (lot 9i), as the Wall tool's walls.
     pub const DEFAULT_HEIGHT: Length = Length::metres(2.5);
+
+    /// How high a room's floor may be raised within the storey, never reached (journal/D-005, R-new-floors): its
+    /// height, where the next storey begins. Not less a headroom: an imported storey may be shorter than any (LH3D
+    /// models a split level as storeys a few risers apart).
+    #[must_use]
+    pub fn highest_floor(&self) -> Length {
+        self.height
+    }
 }
 
 /// A floor slab: an outline and a thickness below the storey's elevation.
@@ -682,10 +690,11 @@ pub struct Room {
     /// Its floor's material, a [`Material`]'s identifier.
     #[serde(default)]
     pub floor: Option<Id>,
-    /// How far its floor lies above its storey's floor, below where negative: a split level (journal/D-005,
-    /// R15). The objects and the stairs standing in it are measured from this floor, and an opening in a
-    /// wall it touches from the lower of the floors on the wall's two sides, once split levels are built (lot 9x);
-    /// nothing reads it before. Zero in bundles before schema 7.
+    /// How far its floor lies above its storey's floor, below where negative, never through the storey's floor
+    /// slab nor up to [`Storey::highest_floor`]: a split level (journal/D-005, R15, R-new-floors). Its floor
+    /// reaches the faces of the walls enclosing it; the objects and the stairs standing on it are measured from it,
+    /// a door from its doorway's floor, a window from the lower of its wall's two sides ([`crate::floors`]). Zero in
+    /// bundles before schema 7.
     #[serde(default)]
     pub floor_offset: Length,
 }
@@ -1116,8 +1125,8 @@ impl Project {
     /// next storey's floor; from the top storey, which has none above, its own height; from the site, whose ground
     /// lies at zero, to the lowest storey's floor (journal/D-005, R15). `None` where it climbs nothing: from
     /// the site of a project with no storey or whose lowest floor lies at the ground or under it (the sample, most
-    /// imports), up to a floor no higher; and past the last level. Measured from the storey's floor, rooms' floor
-    /// offsets aside until split levels are built (lot 9x).
+    /// imports), up to a floor no higher; and past the last level. Measured from the storey's floor: a stair standing on
+    /// a split level's raised or lowered floor climbs this less [`crate::floors::stair_foot`], which callers subtract.
     #[must_use]
     pub fn stair_rise(&self, level: usize) -> Option<Length> {
         let rise = match level.checked_sub(1) {
@@ -1142,8 +1151,8 @@ impl Project {
     /// or outside it, a wall too short to join ([`NODE_TOLERANCE`](crate::plan::joins::NODE_TOLERANCE)), a polygon
     /// that is not simple (a floor slab's included), a non-positive size or thickness (an object may be flat), an
     /// opacity or a material's colour outside `[0, 1]`, a stair's flights not those of its shape or its risers too
-    /// high or too low for the floor it reaches, a value that is not a number. An edit is refused when it adds one
-    /// (journal/D-009).
+    /// high or too low for the floor it reaches, a room lowered through its storey's floor slab or raised to
+    /// [`Storey::highest_floor`], a value that is not a number. An edit is refused when it adds one (journal/D-009).
     #[must_use]
     pub fn validate(&self) -> Vec<Issue> {
         let mut issues = Vec::new();
@@ -1193,6 +1202,23 @@ impl Project {
                 if !positive(floor.thickness) {
                     issues.push(issue(storey.id, "a floor slab must have a thickness"));
                 }
+                // A room lowered as deep as its slab would leave no slab under it (lot 9x).
+                for room in &storey.level.rooms {
+                    if room.floor_offset < Length::ZERO && -room.floor_offset >= floor.thickness {
+                        issues.push(issue(
+                            room.id,
+                            "a room's floor cannot be lowered through its storey's floor slab",
+                        ));
+                    }
+                }
+            }
+            for room in &storey.level.rooms {
+                if room.floor_offset > Length::ZERO && room.floor_offset >= storey.highest_floor() {
+                    issues.push(issue(
+                        room.id,
+                        "a room's floor must stay under its storey's height",
+                    ));
+                }
             }
         }
         for level in self.levels() {
@@ -1214,6 +1240,8 @@ impl Project {
                 continue;
             };
             for stair in level.stairs.iter().filter(|stair| stair.risers() > 0) {
+                // From the floor it stands on, a split level's (lot 9x).
+                let rise = rise - crate::floors::stair_foot(level, stair);
                 let each = rise.in_metres() / f64::from(stair.risers());
                 if each.is_finite() && !climbable.contains(&each) {
                     issues.push(issue(stair.id, UNCLIMBABLE));
