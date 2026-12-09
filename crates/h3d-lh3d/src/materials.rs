@@ -219,8 +219,9 @@ pub(crate) fn mean_colour(bytes: &[u8]) -> Option<[f32; 3]> {
 }
 
 /// An element's own transform of the texture in one of its slots, as LH3D's `materialTransforms` gives it
-/// (`sx,sy,ox,oy,angle`): the share of the material's tile one copy of the picture covers, across and down it; a
-/// shift of the picture, in copies; a turn, degrees counter-clockwise.
+/// (`sx,sy,ox,oy,angle`): the size one copy of the picture covers, metres across and down it, in place of the
+/// material's tile (LH3D writes the material's own tile size there unless the element's differs: 201 of the user's
+/// 236 textured slots); a shift of the picture, in copies; a turn, degrees counter-clockwise.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SlotTransform {
     scale: [f64; 2],
@@ -229,7 +230,8 @@ pub(crate) struct SlotTransform {
 }
 
 impl SlotTransform {
-    /// The transform `text` gives (`sx,sy,ox,oy,angle`); `None` when it is no transform, or the identity.
+    /// The transform `text` gives (`sx,sy,ox,oy,angle`); `None` when it is no transform, a size not positive or a
+    /// number not finite.
     pub(crate) fn parse(text: &str) -> Option<Self> {
         let values: Vec<f64> = text
             .split(',')
@@ -243,23 +245,27 @@ impl SlotTransform {
             offset: [ox, oy],
             degrees,
         };
-        let identity = [sx - 1.0, sy - 1.0, ox, oy, degrees]
-            .iter()
-            .all(|value| value.abs() < 1e-12);
         // Infinite or not a number, it would make a bundle that does not read back.
         if !values.iter().all(|value| value.is_finite()) {
             return None;
         }
-        (!identity && sx > 0.0 && sy > 0.0).then_some(transform)
+        (sx > 0.0 && sy > 0.0).then_some(transform)
     }
 
-    /// `material` as this transform dresses it: one copy of its picture over its tile times the scale, the picture
-    /// turned and shifted, then as the material transforms it (LH3D's `user_values`); its own identifier, derived
-    /// from the material's and the transform's, the same at every import. `None` for a material without a texture,
-    /// which a transform leaves as it is.
+    /// `material` as this transform dresses it: one copy of its picture over the transform's size, the picture turned
+    /// and shifted, then as the material transforms it (LH3D's `user_values`); its own identifier, derived from the
+    /// material's and the transform's, the same at every import. `None` for a material without a texture, which a
+    /// transform leaves as it is, or when the transform is the material's own tile, unturned and unshifted.
     pub(crate) fn dress(self, material: &Material) -> Option<Material> {
         let texture = material.texture.as_ref()?;
-        let size = texture.size * glam::DVec2::from(self.scale);
+        let size = glam::DVec2::from(self.scale);
+        let unchanged = (size - texture.size).abs().max_element() < 1e-9
+            && [self.offset[0], self.offset[1], self.degrees]
+                .iter()
+                .all(|value| value.abs() < 1e-12);
+        if unchanged {
+            return None;
+        }
         let (sin, cos) = self.degrees.to_radians().sin_cos();
         // The picture turned on the surface, in metres: the front end dividing the surface's metres by the tile
         // first, the turn there is the tile's own scale undone, turned, done again (D⁻¹·R·D), which keeps a copy as
@@ -429,8 +435,8 @@ mod tests {
             "diffuse": { "value": [1, 1, 1], "texture": "solar.png" }
         });
         let material = datablock(id(), &block, Some(("textures/solar.png", [1.0; 3])));
-        // As LH3D gives a solar panel's face: a fifth by a quarter of the tile, turned a quarter, a little shifted.
-        let slot = SlotTransform::parse("0.2,0.25,0.004,-0.002,90").expect("a transform");
+        // As LH3D gives a solar panel's face: its own tile, 0.4 by 0.25 m, turned a quarter, a little shifted.
+        let slot = SlotTransform::parse("0.4,0.25,0.004,-0.002,90").expect("a transform");
         let dressed = slot.dress(&material).expect("a textured material");
         let texture = dressed.texture.as_ref().expect("its texture");
         assert!((texture.size - glam::DVec2::new(0.4, 0.25)).length() < 1e-12);
@@ -474,7 +480,7 @@ mod tests {
         );
         // The same at every import, a negative zero as zero, and none of the material's own.
         assert_eq!(slot.dress(&material).expect("again").id, dressed.id);
-        let negative = SlotTransform::parse("0.2,0.25,0.004,-0.002,90.0").expect("a transform");
+        let negative = SlotTransform::parse("0.4,0.25,0.004,-0.002,90.0").expect("a transform");
         assert_eq!(negative.dress(&material).expect("again").id, dressed.id);
         let zero = |text: &str| {
             SlotTransform::parse(text)
@@ -486,8 +492,17 @@ mod tests {
         assert_eq!(zero("0.5,0.5,-0,0,0"), zero("0.5,0.5,0,0,0"));
         assert_ne!(dressed.id, material.id);
         assert!(dressed.name.starts_with("Technical/Solar panel ("));
-        // The identity, no transform, a number not finite, or one of no texture: nothing to dress.
-        assert_eq!(SlotTransform::parse("1,1,0,0,0"), None);
+        // The material's own tile, unturned: nothing to dress; another size, a variant (LH3D's 1 m tile on a 2 m one).
+        let own = SlotTransform::parse("2,1,0,0,0").expect("a transform");
+        assert_eq!(own.dress(&material), None);
+        let metre = SlotTransform::parse("1,1,0,0,0").expect("a transform");
+        let texture = metre
+            .dress(&material)
+            .expect("dressed")
+            .texture
+            .expect("its texture");
+        assert_eq!(texture.size, glam::DVec2::ONE);
+        // No transform, a number not finite, or one of no texture: nothing to dress.
         assert_eq!(SlotTransform::parse("not,a,transform"), None);
         assert_eq!(SlotTransform::parse("1,1,0,0,NaN"), None);
         assert_eq!(SlotTransform::parse("inf,1,0,0,0"), None);

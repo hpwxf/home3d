@@ -45,4 +45,4 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ### Step 4 — editing
 
-Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Pending: 4l (on the iPad, last).
+Plan: [etape-4-editing.md](docs/plan/etape-4-editing.md). Every lot done; the step awaits the user's review, then its landing (rebased onto `master`, `cargo xtask adr land`, a pull request when the user asks).
