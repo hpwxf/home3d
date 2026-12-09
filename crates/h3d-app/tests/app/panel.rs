@@ -139,7 +139,7 @@ fn the_sliding_option_shows_in_a_narrow_panel() {
 }
 
 /// The edit mode's tools: Select's group and Add's, Object left out (it opens the catalogue's window over the plan).
-const TOOLS: [&str; 11] = [
+const TOOLS: [&str; 12] = [
     "Select",
     "Split",
     "Merge with…",
@@ -151,10 +151,12 @@ const TOOLS: [&str; 11] = [
     "Room",
     "Slab opening",
     "Slab",
+    "Stair",
 ];
 
 /// The tools a tap chooses with nothing selected: Split and Merge with… wait for a selection.
-const CHOSEN: [&str; 8] = [
+const CHOSEN: [&str; 9] = [
+    "Stair",
     "Wall",
     "Door",
     "Window",

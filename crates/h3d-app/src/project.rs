@@ -391,6 +391,9 @@ impl Opened {
                 vec![format!("Area: {:.2} m²", hole.outline.area())],
             ));
         }
+        if let Some(stair) = describe_stair(&self.bundle.project, id) {
+            return Some(stair);
+        }
         if let Some(roof) = describe_roof(level, id) {
             return Some(roof);
         }
@@ -475,6 +478,64 @@ fn describe_underlay(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
     Some(("Underlay".to_owned(), lines))
 }
 
+/// What `element` is, as a refusal names one not yet in the project.
+fn put_kind(element: &Edited) -> &'static str {
+    match element {
+        Edited::Wall(_) => "wall",
+        Edited::Opening(_) => "opening",
+        Edited::Room(_) => "room",
+        Edited::SlabOpening(_) => "slab opening",
+        Edited::Object(_) => "object",
+        Edited::Roof(_) => "roof",
+        Edited::Measurement(_) => "dimension",
+        Edited::Underlay(_) => "underlay",
+        Edited::Stair(_) => "stair",
+        Edited::Text(_) => "text",
+    }
+}
+
+/// What the selection panel says of a stair `id` of `project` (lot 9m): its shape, its risers and how high each
+/// climbs to the floor it reaches, its width and going; `None` for any other element.
+fn describe_stair(project: &h3d_core::model::Project, id: Id) -> Option<(String, Vec<String>)> {
+    use h3d_core::model::{StairShape, Turn};
+    let (index, stair) = project.levels().enumerate().find_map(|(index, level)| {
+        Some((index, level.stairs.iter().find(|stair| stair.id == id)?))
+    })?;
+    let turning = |turn: Turn| match turn {
+        Turn::Left => "left",
+        Turn::Right => "right",
+    };
+    let mut lines = Vec::new();
+    if !stair.name.is_empty() {
+        lines.push(stair.name.clone());
+    }
+    // Named apart from the Stair tool's rows, shown beside them while the tool is chosen.
+    lines.push(match stair.shape {
+        StairShape::Straight => "Shape: straight".to_owned(),
+        StairShape::L { turn } => format!("Shape: L, turning {}", turning(turn)),
+        StairShape::U { turn, gap } => format!(
+            "Shape: U, turning {}, a well of {:.2} m",
+            turning(turn),
+            gap.in_metres()
+        ),
+    });
+    let flights: Vec<String> = stair.flights.iter().map(|f| f.risers.to_string()).collect();
+    lines.push(format!("Risers: {}", flights.join(" + ")));
+    if let Some(rise) = project.stair_rise(index).filter(|_| stair.risers() > 0) {
+        lines.push(format!(
+            "Riser height: {:.1} cm of a {:.2} m rise",
+            rise.in_metres() / f64::from(stair.risers()) * 100.0,
+            rise.in_metres()
+        ));
+    }
+    lines.push(format!(
+        "Width: {:.2} m, going: {:.2} m",
+        stair.width.in_metres(),
+        stair.going.in_metres()
+    ));
+    Some(("Stair".to_owned(), lines))
+}
+
 /// What the selection panel says of a roof, a roof window or a panel `id` of `level`; `None` for any other element.
 fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
     if let Some(roof) = level.roofs.iter().find(|r| r.id == id) {
@@ -531,6 +592,55 @@ impl Opened {
     /// The edit refused, the project left as it was (journal/D-009).
     pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
         self.keeping_the_level(|history, project| history.apply(project, edit))
+            .map_err(|error| self.told(error, edit))
+    }
+
+    /// `error` as the user reads it: each issue of a refusal naming its element by what it is, its name and its
+    /// level ("the stair \"Cellar\" on Ground floor"), its identifier alone saying nothing with the identifiers'
+    /// layer hidden; the problem's words kept.
+    fn told(&self, error: EditError, edit: &Edit) -> EditError {
+        let EditError::Refused(issues) = error else {
+            return error;
+        };
+        EditError::Refused(
+            issues
+                .into_iter()
+                .map(|issue| h3d_core::model::Issue {
+                    problem: format!("{}: {}", self.called(issue.element, edit), issue.problem),
+                    ..issue
+                })
+                .collect(),
+        )
+    }
+
+    /// What the user calls the element or storey `id`: its kind, its name and its level; the element `edit` puts, if
+    /// not in the project, "the {kind} placed".
+    fn called(&self, id: Id, edit: &Edit) -> String {
+        let project = &self.bundle.project;
+        for (index, level) in project.levels().enumerate() {
+            if let Some(element) = elements_of(level).into_iter().find(|e| e.id == id) {
+                let named = if element.name.is_empty() {
+                    String::new()
+                } else {
+                    format!(" \"{}\"", element.name)
+                };
+                let on = match index.checked_sub(1).and_then(|i| project.storeys.get(i)) {
+                    None => "the site".to_owned(),
+                    Some(storey) if storey.name.is_empty() => format!("storey {index}"),
+                    Some(storey) => storey.name.clone(),
+                };
+                return format!("the {}{named} on {on}", element.kind.name().to_lowercase());
+            }
+        }
+        if let Some(storey) = project.storeys.iter().find(|storey| storey.id == id) {
+            return format!("the storey \"{}\"", storey.name);
+        }
+        match edit {
+            Edit::Put { element, .. } if element.id() == id => {
+                format!("the {} placed", put_kind(element))
+            }
+            _ => "an element".to_owned(),
+        }
     }
 
     /// Takes back the last edit; the levels it changed, or `None` when there was none.

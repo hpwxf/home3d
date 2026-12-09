@@ -1,0 +1,291 @@
+//! The Stair tool (lot 9m, journal/D-009): a stair placed by two taps, where it starts and the way it climbs, its
+//! shape, its risers and its sizes in the side panel; the stair then drawn in plan and built in 3D by the core, its
+//! void in the slab above derived (journal/D-003).
+
+use eframe::egui::{self, Color32, Pos2, Stroke};
+use glam::DVec2;
+use h3d_core::edit::{Edit, Element, LevelRef};
+use h3d_core::model::{Flight, Stair, StairMaterials, StairShape, Turn};
+use h3d_core::snap::Snapped;
+use h3d_core::units::{Angle, Length};
+
+use super::App;
+
+/// The riser a stair is given by default: as many risers as keep each at most this high (metres), a comfortable step.
+const DEFAULT_RISER: f64 = 0.18;
+
+/// What the tool says on a level with no floor above to climb to (the site, its ground at the lowest floor's height).
+pub(super) const NO_RISE: &str = "No floor above to climb to";
+
+/// A stair's shape as the tool offers it, its turn and well set apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// One flight.
+    Straight,
+    /// Two flights at a right angle.
+    L,
+    /// Two flights side by side.
+    U,
+}
+
+/// The Stair tool's state: the stair to place, and its start once tapped.
+#[derive(Debug)]
+pub(super) struct Stairs {
+    /// Where the stair starts and on which level, once tapped; `None` until the first tap.
+    start: Option<(LevelRef, DVec2)>,
+    /// Where it would climb towards, snapped, as the pointer hovers.
+    preview: Option<Snapped>,
+    kind: Kind,
+    turn: Turn,
+    /// How many risers, as typed, and on which level: there alone, another level's rise asking its own count; `None`
+    /// until then, as many as the level's rise asks of [`DEFAULT_RISER`].
+    risers: Option<(LevelRef, u32)>,
+    width: Length,
+    going: Length,
+    /// A U's well.
+    gap: Length,
+}
+
+impl Default for Stairs {
+    fn default() -> Self {
+        Self {
+            start: None,
+            preview: None,
+            kind: Kind::Straight,
+            turn: Turn::Left,
+            risers: None,
+            width: Length::metres(0.9),
+            going: Length::metres(0.25),
+            gap: Length::metres(0.1),
+        }
+    }
+}
+
+impl Stairs {
+    /// Forgets the start tapped: the next tap starts afresh.
+    pub(super) fn end(&mut self) {
+        self.start = None;
+        self.preview = None;
+    }
+
+    /// Whether a start is tapped, the way up awaited.
+    pub(super) fn started(&self) -> bool {
+        self.start.is_some()
+    }
+}
+
+impl App {
+    /// The rise of a stair on the level shown, to the floor it reaches; `None` without one (the site, its ground at
+    /// the lowest floor's height or above).
+    pub(super) fn stair_rise(&self) -> Option<Length> {
+        let opened = self.opened.as_ref()?;
+        opened.bundle.project.stair_rise(opened.level)
+    }
+
+    /// The level shown, as an edit names it.
+    fn shown_level(&self) -> Option<LevelRef> {
+        let opened = self.opened.as_ref()?;
+        LevelRef::at(&opened.bundle.project, opened.level)
+    }
+
+    /// The risers the tool gives a stair: as typed on the level shown, else as many as its rise asks of
+    /// [`DEFAULT_RISER`]; two at least, one per flight.
+    fn stair_risers(&self) -> u32 {
+        let typed = self.editing.stairs.risers;
+        let shown = self.shown_level();
+        if let Some((_, risers)) = typed.filter(|(level, _)| Some(*level) == shown) {
+            return risers;
+        }
+        let rise = self.stair_rise().map_or(0.0, Length::in_metres);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a storey's few metres over a riser's centimetres, clamped"
+        )]
+        // Less a hair, so that a rise of exactly so many risers (2.7 m, 15 of 18 cm) is not given one more.
+        let risers = (rise / DEFAULT_RISER - 1e-9).ceil().clamp(2.0, 60.0) as u32;
+        risers
+    }
+
+    /// The stair the tool would place from `start` climbing towards `to`, with the identifier `id`; `None` when `to`
+    /// is `start`, which gives no way up.
+    fn stair_towards(&self, start: DVec2, to: DVec2, id: h3d_core::Id) -> Option<Stair> {
+        let tool = &self.editing.stairs;
+        let way = to - start;
+        if way.length() < 1e-6 {
+            return None;
+        }
+        let risers = self.stair_risers();
+        let (shape, flights) = match tool.kind {
+            Kind::Straight => (StairShape::Straight, vec![risers]),
+            Kind::L => (StairShape::L { turn: tool.turn }, halves(risers)),
+            Kind::U => (
+                StairShape::U {
+                    turn: tool.turn,
+                    gap: tool.gap,
+                },
+                halves(risers),
+            ),
+        };
+        Some(Stair {
+            id,
+            name: String::new(),
+            start,
+            direction: Angle::radians(way.y.atan2(way.x)),
+            shape,
+            flights: flights
+                .into_iter()
+                .map(|risers| Flight { risers })
+                .collect(),
+            width: tool.width,
+            going: tool.going,
+            materials: StairMaterials::default(),
+        })
+    }
+
+    /// The Stair tool's settings in the side panel, every row in its place while the tool is chosen (journal/D-010):
+    /// its shape, the way an L or a U turns, its risers, width, going and a U's well, a row greyed where it does not
+    /// apply; and the height of each riser on the level shown.
+    pub(super) fn stair_panel(&mut self, ui: &mut egui::Ui) {
+        ui.separator();
+        ui.heading("Stair tool");
+        let risers = self.stair_risers();
+        let rise = self.stair_rise();
+        let shown = self.shown_level();
+        let tool = &mut self.editing.stairs;
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut tool.kind, Kind::Straight, "Straight");
+            ui.radio_value(&mut tool.kind, Kind::L, "L");
+            ui.radio_value(&mut tool.kind, Kind::U, "U");
+        });
+        ui.add_enabled_ui(tool.kind != Kind::Straight, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Turns");
+                ui.radio_value(&mut tool.turn, Turn::Left, "Left");
+                ui.radio_value(&mut tool.turn, Turn::Right, "Right");
+            });
+        });
+        egui::Grid::new("stair tool").show(ui, |ui| {
+            let label = ui.label("Risers");
+            let mut count = risers;
+            if ui
+                .add(egui::DragValue::new(&mut count).range(2..=60))
+                .labelled_by(label.id)
+                .changed()
+            {
+                tool.risers = shown.map(|level| (level, count));
+            }
+            ui.end_row();
+            for (name, value, enabled) in [
+                ("Stair width (m)", &mut tool.width, true),
+                ("Going (m)", &mut tool.going, true),
+                ("Well (m)", &mut tool.gap, tool.kind == Kind::U),
+            ] {
+                let label = ui.label(name);
+                let mut metres = value.in_metres();
+                ui.add_enabled(
+                    enabled,
+                    egui::DragValue::new(&mut metres)
+                        .speed(0.005)
+                        .range(if name == "Well (m)" {
+                            0.0..=3.0
+                        } else {
+                            0.05..=3.0
+                        })
+                        .max_decimals(3),
+                )
+                .labelled_by(label.id);
+                *value = Length::metres(metres);
+                ui.end_row();
+            }
+        });
+        // Within the field column: short.
+        ui.label(match rise {
+            Some(rise) => format!(
+                "Riser: {:.1} cm",
+                rise.in_metres() / f64::from(risers) * 100.0
+            ),
+            None => NO_RISE.to_owned(),
+        });
+    }
+
+    /// The Stair tool's tap at `point`: the first sets where the stair starts, the second the way it climbs, placing
+    /// it as one edit, selected; both snapped, the second by steps from the first.
+    pub(super) fn stair_tap(&mut self, point: DVec2, reach: f64, ctx: &egui::Context) {
+        let Some(opened) = &self.opened else {
+            return;
+        };
+        let Some(level) = LevelRef::at(&opened.bundle.project, opened.level) else {
+            return;
+        };
+        // Nothing to climb to: said at the first tap, before any stair is drawn.
+        if self.stair_rise().is_none() {
+            self.editing.stairs.end();
+            self.error = Some(format!("{NO_RISE}: show a storey to place a stair on it"));
+            return;
+        }
+        let id = opened.bundle.project.fresh_id();
+        match self.editing.stairs.start {
+            Some((on, start)) if on == level => {
+                let to = self.snap_from(point, reach, Some(start)).point;
+                let Some(stair) = self.stair_towards(start, to, id) else {
+                    return;
+                };
+                self.editing.stairs.end();
+                let Some(opened) = &mut self.opened else {
+                    return;
+                };
+                match opened.apply(&Edit::Put {
+                    level,
+                    element: Element::Stair(stair),
+                }) {
+                    Ok(levels) => {
+                        self.changed(ctx, &levels);
+                        self.select(Some(id));
+                    }
+                    Err(error) => self.error = Some(error.to_string()),
+                }
+            }
+            _ => {
+                let start = self.snap_from(point, reach, None).point;
+                self.editing.stairs.start = Some((level, start));
+                self.editing.stairs.preview = None;
+            }
+        }
+    }
+
+    /// The Stair tool's hover at `point`: where the stair would climb towards, snapped, once its start is tapped.
+    pub(super) fn stair_hover(&mut self, point: Option<DVec2>, reach: f64) {
+        let start = self.editing.stairs.start.map(|(_, start)| start);
+        self.editing.stairs.preview = start
+            .zip(point)
+            .map(|(start, point)| self.snap_from(point, reach, Some(start)));
+    }
+
+    /// The stair being placed: a dot at its start, and what it would cover towards the pointer.
+    pub(super) fn paint_stair(&self, painter: &egui::Painter, to_pos: &dyn Fn(DVec2) -> Pos2) {
+        let Some((_, start)) = self.editing.stairs.start else {
+            return;
+        };
+        let orange = Color32::from_rgb(230, 120, 20);
+        painter.circle_filled(to_pos(start), 4.0, orange);
+        let Some(stair) = self
+            .editing
+            .stairs
+            .preview
+            .and_then(|to| self.stair_towards(start, to.point, h3d_core::Id::from_u128(0)))
+        else {
+            return;
+        };
+        for shape in h3d_core::plan::stair_footprint(&stair) {
+            let points: Vec<Pos2> = shape.outline.iter().map(|p| to_pos(*p)).collect();
+            painter.add(egui::Shape::closed_line(points, Stroke::new(1.5, orange)));
+        }
+    }
+}
+
+/// `risers` shared between two flights, the first the smaller by one at most.
+fn halves(risers: u32) -> Vec<u32> {
+    let first = risers / 2;
+    vec![first, risers - first]
+}

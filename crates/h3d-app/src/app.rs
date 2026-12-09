@@ -14,6 +14,7 @@ mod regions;
 mod saving;
 mod side;
 mod splits;
+mod stairs;
 mod status;
 mod storeys;
 mod underlays;

@@ -67,6 +67,7 @@ translation always gives the same word. A new term goes here when an entry first
 | tread, going | dessus de marche, giron | the flat of a step, walked on; how far it reaches in plan from one riser to the next |
 | landing | palier | the flat between two flights of a stair, or at its top |
 | well (of a stair) | jour (d'escalier) | the space between the two flights of a U stair |
+| waist (of a stair) | paillasse | the slab under a flight's steps, its thickness taken square to its slope (D-008) |
 | split level | demi-niveau | a storey whose floor lies at several heights: a room's floor offset above or below its storey's, a riser where they meet (D-005) |
 | floor offset | décalage du sol | how far a room's floor lies above its storey's floor, below where negative (D-005) |
 | free text | texte libre | a text written on a level's plan, sized in metres on the plan (`Text`, D-005) |

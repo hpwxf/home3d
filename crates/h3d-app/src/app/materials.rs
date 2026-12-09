@@ -13,7 +13,7 @@ use h3d_core::Id;
 use h3d_core::edit::{Edit, LevelRef};
 use h3d_core::model::{
     Colour, Material, MaterialSlot, MaterialTexture, Project, Roof, RoofSideKind, SheetFace,
-    WallFace,
+    StairFace, WallFace,
 };
 use h3d_core::solid::{SideSurfaces, roof_side_at, roof_sides};
 
@@ -483,6 +483,10 @@ fn slots(project: &Project, level: LevelRef, id: Id) -> Vec<MaterialSlot> {
         ]
     } else if held.rooms.iter().any(|room| room.id == id) {
         vec![MaterialSlot::Floor { room: id }]
+    } else if held.stairs.iter().any(|stair| stair.id == id) {
+        StairFace::ALL
+            .map(|face| MaterialSlot::Stair { stair: id, face })
+            .to_vec()
     } else {
         Vec::new()
     }
@@ -527,6 +531,18 @@ fn slot_name(slot: MaterialSlot) -> &'static str {
             face: SheetFace::Edge,
             ..
         } => "Roof edge",
+        MaterialSlot::Stair {
+            face: StairFace::Treads,
+            ..
+        } => "Treads",
+        MaterialSlot::Stair {
+            face: StairFace::Risers,
+            ..
+        } => "Risers",
+        MaterialSlot::Stair {
+            face: StairFace::Sides,
+            ..
+        } => "Stair sides",
     }
 }
 

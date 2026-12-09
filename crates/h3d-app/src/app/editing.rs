@@ -6,7 +6,8 @@
 //! Here, the mode's state and what its tools share: a tap, a hover or a drag sent to the tool chosen, the painting
 //! over the plan. Each tool's own code is a module of its own (lot 9e): `panel` (the panel and its tools' buttons),
 //! `select` (the Select tool's drags), `wall` (the Wall tool), `snap` (what the tools snap to); the Region, Split,
-//! Merge with…, Opening and Object tools are `app/regions.rs`, `app/splits.rs`, `app/openings.rs`, `app/objects.rs`.
+//! Merge with…, Opening, Object and Stair tools are `app/regions.rs`, `app/splits.rs`, `app/openings.rs`,
+//! `app/objects.rs`, `app/stairs.rs`.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use glam::DVec2;
@@ -20,6 +21,7 @@ use h3d_core::units::Length;
 use super::App;
 use super::regions::{Region, Regions};
 use super::splits::Splits;
+use super::stairs::Stairs;
 use super::underlays::{Method, Placing};
 use crate::camera::PlanView;
 
@@ -79,6 +81,10 @@ pub(super) struct Editing {
     pub(super) underlays: Placing,
     /// The Door, Window and Opening tools' state: the next opening's sizes (lot 9o).
     pub(super) openings: super::openings::Openings,
+    /// The Stair tool's state (lot 9m).
+    pub(super) stairs: Stairs,
+    /// Where the edit mode's panel lies on screen this frame, if shown: the views' divider leaves it its taps.
+    pub(super) panel: Option<Rect>,
 }
 
 impl Editing {
@@ -115,6 +121,8 @@ impl Default for Editing {
             splits: Splits::default(),
             underlays: Placing::default(),
             openings: super::openings::Openings::default(),
+            stairs: Stairs::default(),
+            panel: None,
         }
     }
 }
@@ -139,6 +147,8 @@ pub(super) enum Tool {
     Object,
     /// Taps on an underlay's picture and on the plan place it, by a distance or by matched points (lot 9j).
     Underlay(Method),
+    /// A tap where a stair starts, a second the way it climbs (lot 9m).
+    Stair,
 }
 
 /// What a tap with Select does to the selection (journal/D-009, R18).
@@ -239,6 +249,7 @@ impl Editing {
         self.regions.end();
         self.splits.end();
         self.underlays.end();
+        self.stairs.end();
     }
 
     /// `tool` chosen, the gesture under way forgotten.
@@ -432,6 +443,9 @@ impl App {
         if let Tool::Opening(kind) = self.editing.tool {
             self.opening_panel(ui, kind);
         }
+        if self.editing.tool == Tool::Stair {
+            self.stair_panel(ui);
+        }
         if self.editing.tool != Tool::Wall {
             return;
         }
@@ -470,6 +484,10 @@ impl App {
                 self.underlay_tap(method, point, reach, ctx);
                 return true;
             }
+            Tool::Stair => {
+                self.stair_tap(point, reach, ctx);
+                return true;
+            }
             Tool::Wall => {}
         }
         self.wall_tap(point, reach, ctx)
@@ -483,6 +501,12 @@ impl App {
         match self.editing.tool {
             Tool::Region(_) => {
                 self.region_hover(ui, point, reach);
+                return;
+            }
+            Tool::Stair => {
+                if self.editing.on {
+                    self.stair_hover(point, reach);
+                }
                 return;
             }
             // Folded, the tools take no key.
@@ -517,7 +541,9 @@ impl App {
             // Drawing walls, a drag aims the next one (a finger has no hover); without a chain under way, it pans.
             Tool::Wall => return self.editing.chain.is_none(),
             // Placing openings or merging, nothing is drawn: a drag pans, a tap that slips moving no wall.
-            Tool::Opening(_) | Tool::Merge | Tool::Object | Tool::Underlay(_) => return true,
+            Tool::Opening(_) | Tool::Merge | Tool::Object | Tool::Underlay(_) | Tool::Stair => {
+                return true;
+            }
             // The Slab tool drags the floor's corners; drawing a region, a drag aims its next corner.
             Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
             Tool::Region(_) => return !self.editing.regions.drawing(),
@@ -595,6 +621,7 @@ impl App {
         );
         self.paint_splits(painter, &to_pos);
         self.paint_placing(painter, &to_pos);
+        self.paint_stair(painter, &to_pos);
         let Some(snapped) = self
             .editing
             .snapped

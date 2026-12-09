@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-09 (last revision, [R10](#r10)) |
+| **Date** | 2026-12-09 (last revision, [R-new-stairplan](#r-new-stairplan)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R-new-stairplan](#r-new-stairplan)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -96,8 +96,8 @@ What the drawing must handle:
   An **output point** is 1/72 inch on the medium that shows the drawing: a point on paper at print, a point of the
   UI on screen. It is not a pixel: the core knows no screen (D-002).
 
-  Each primitive carries its **layer** (underlays, rooms, slab openings, walls, openings, objects, roofs with their
-  panels' and windows' solid outlines ([R8](#r8), [R9](#r9)), dimensions,
+  Each primitive carries its **layer** (underlays, rooms, slab openings, stairs ([R-new-stairplan](#r-new-stairplan)), walls,
+  openings, objects, roofs with their panels' and windows' solid outlines ([R8](#r8), [R9](#r9)), dimensions,
   bottom first) and the
   `Id` of its element, for the layers panel and for selection. Colours are chosen by the front end from the layer;
   widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6
@@ -139,6 +139,12 @@ What the drawing must handle:
 
   Each element's short identifier (`Id::short`, the end of its UUID) is drawn on a layer of its own, hidden by
   default in the app, for the user to point at an element.
+* **A stair is drawn by the core** on the stairs' layer ([R-new-stairplan](#r-new-stairplan)): what it covers filled
+  (its flights, its landing, a U's well), each flight's and landing's outline, a line at each riser between, and its
+  way up through the middle of its flights and across its landing, from a dot at its foot to an arrow at its top;
+  whole, as seen from above, with no cut line where a plan's cutting height would cross it (step 6's sections and
+  prints decide that height). What it covers is the void it opens in the floor it reaches (D-008); the plan of the
+  storey above does not draw that void yet.
 * **Room labels at the pole of inaccessibility**, our own short implementation (grid refinement), with the room's
   name and area.
 * **Dimension marks** are built in the core: extension lines, the dimension line at its offset, ticks, the value as
@@ -298,3 +304,11 @@ conventions, as its leaf closed on the face it runs up to and, dashed, where it 
 overhead door's usual mark in a plan, which also shows the depth of garage it takes. The dashed line is the one roofs
 and slab openings already use for what lies above the cut. The outline selects nothing: a tap metres into the
 garage would otherwise select the door, and a rectangle round the door would have to hold where it lies open.
+
+<a id="r-new-stairplan"></a>
+### R-new-stairplan — 2026-12-09
+
+Lot 9m: stairs (D-005, schema 7) drawn in plan on their layer (9h's `Layer::Stairs`), their layout (flights,
+landing, a U's well) derived in `plan` once and shared with the solids and the void they open (D-008). Drawn whole,
+without the convention's cut line and dashed upper steps: a plan view has no cutting height yet; the print plans of
+step 6 may add one. The fill makes a tap anywhere on the stair select it, as a room's does.

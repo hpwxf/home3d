@@ -2,7 +2,7 @@
 //! surfaces and its shape left as they were.
 
 use crate::id::Id;
-use crate::model::{Level, MaterialSlot, Project, SheetFace, Wall, WallFace};
+use crate::model::{Level, MaterialSlot, Project, SheetFace, StairFace, Wall, WallFace};
 
 use super::{EditError, LevelRef, level_of, level_of_mut};
 
@@ -67,6 +67,19 @@ pub fn material_of(
                 SheetFace::Edge => materials.edge,
             })
         }
+        MaterialSlot::Stair { stair, face } => {
+            let materials = level
+                .stairs
+                .iter()
+                .find(|s| s.id == stair)
+                .ok_or(EditError::NoElement(stair))?
+                .materials;
+            Ok(match face {
+                StairFace::Treads => materials.treads,
+                StairFace::Risers => materials.risers,
+                StairFace::Sides => materials.sides,
+            })
+        }
         MaterialSlot::Slab(_) => unreachable!("a slab's surface is its storey's, handled above"),
     }
 }
@@ -90,6 +103,7 @@ pub(super) fn set_material(
         MaterialSlot::Floor { .. } => "a room's floor's",
         MaterialSlot::Slab(_) => "the floor slab's",
         MaterialSlot::RoofSide { .. } => "a roof side's",
+        MaterialSlot::Stair { .. } => "a stair's",
     };
     Ok(format!("set {what} material"))
 }
@@ -150,6 +164,19 @@ fn held(
                 SheetFace::Edge => &mut materials.edge,
             })
         }
+        MaterialSlot::Stair { stair, face } => {
+            let materials = &mut level
+                .stairs
+                .iter_mut()
+                .find(|s| s.id == stair)
+                .ok_or(EditError::NoElement(stair))?
+                .materials;
+            Ok(match face {
+                StairFace::Treads => &mut materials.treads,
+                StairFace::Risers => &mut materials.risers,
+                StairFace::Sides => &mut materials.sides,
+            })
+        }
         MaterialSlot::Slab(_) => unreachable!("a slab's surface is its storey's, handled above"),
     }
 }
@@ -172,6 +199,49 @@ mod tests {
     use crate::model::{MaterialSlot, SheetFace, WallFace};
     use crate::sample;
     use glam::DVec2;
+
+    #[test]
+    fn a_stair_s_treads_take_a_material_undone_alone() {
+        // Lot 9k's picker on 9m's stairs, at landing.
+        use crate::model::{Flight, Stair, StairFace, StairMaterials, StairShape};
+        use crate::units::{Angle, Length};
+        let mut house = sample::house();
+        let level = ground(&house);
+        let stair = Id::from_u128(0x5_7a1);
+        house.storeys[0].level.stairs.push(Stair {
+            id: stair,
+            name: String::new(),
+            start: DVec2::new(1.0, 3.0),
+            direction: Angle::ZERO,
+            shape: StairShape::Straight,
+            flights: vec![Flight { risers: 15 }],
+            width: Length::metres(0.9),
+            going: Length::metres(0.25),
+            materials: StairMaterials::default(),
+        });
+        let before = house.clone();
+        let oak = house.materials[0].id;
+        let treads = MaterialSlot::Stair {
+            stair,
+            face: StairFace::Treads,
+        };
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::SetMaterial {
+                    level,
+                    slot: treads,
+                    material: Some(oak),
+                },
+            )
+            .unwrap();
+        let materials = house.storeys[0].level.stairs[0].materials;
+        assert_eq!((materials.treads, materials.risers), (Some(oak), None));
+        assert_eq!(material_of(&house, level, treads), Ok(Some(oak)));
+        history.undo(&mut house);
+        assert_eq!(house, before);
+    }
 
     #[test]
     fn a_material_set_on_a_wall_face_is_undone_alone() {

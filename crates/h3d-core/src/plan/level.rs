@@ -1,4 +1,4 @@
-//! A level's drawing (journal/D-007): underlays, rooms, slab openings, walls joined and cut by their openings,
+//! A level's drawing (journal/D-007): underlays, rooms, slab openings, stairs, walls joined and cut by their openings,
 //! objects, roofs and dimension lines.
 
 use glam::DVec2;
@@ -57,6 +57,9 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
             Some(hole.id),
             dashed(hole.outline.points().to_vec()),
         );
+    }
+    for stair in &level.stairs {
+        super::stairs::symbol(&mut drawing, stair);
     }
     walls(&mut drawing, level);
     for opening in &level.openings {

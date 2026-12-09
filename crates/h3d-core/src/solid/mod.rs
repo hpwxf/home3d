@@ -9,6 +9,7 @@ mod meshes;
 mod panel;
 mod roof;
 mod slab;
+mod stair;
 mod wall;
 
 use std::collections::BTreeMap;
@@ -156,7 +157,8 @@ impl Solids {
 /// less the level's slab openings), its rooms' floors, its roofs, and its objects', doors' and windows' meshes read
 /// from `files` (the bundle's) or, for our assets, from the bundle's copies then `library`
 /// (journal/D-011); coloured after `materials` (the project's). Those of the elements the user hid are
-/// left out (journal/D-005, R11).
+/// left out (journal/D-005, R11). Alone, a level knows nothing of the storeys around it: its stairs, which climb to
+/// the next storey's floor, and the voids the stairs below open in its floor, are [`level_at`]'s.
 #[must_use]
 pub fn level(
     level: &Level,
@@ -166,15 +168,80 @@ pub fn level(
     materials: &[Material],
     library: &Library,
 ) -> Solids {
+    let at = Placed {
+        level,
+        elevation,
+        floor,
+        rise: None,
+        below: None,
+    };
+    assembled(&at, files, materials, library)
+}
+
+/// The solids of the level at `index` among `project`'s levels (0 the site, then the storeys upwards), as [`level`]
+/// derives them, with what the levels around it give: its stairs, climbing to the floor they reach
+/// ([`Project::stair_rise`]), and the voids the stairs of the level below open in its floor slab and its rooms'
+/// floors (journal/D-003, R3). `None` past the last level.
+#[must_use]
+pub fn level_at(
+    project: &Project,
+    index: usize,
+    files: &BTreeMap<String, Vec<u8>>,
+    library: &Library,
+) -> Option<Solids> {
+    let at = match index.checked_sub(1) {
+        None => Placed {
+            level: &project.site,
+            elevation: Length::ZERO,
+            floor: None,
+            rise: project.stair_rise(0),
+            below: None,
+        },
+        Some(storey) => {
+            let below = project.levels().nth(storey);
+            let storey = project.storeys.get(storey)?;
+            Placed {
+                level: &storey.level,
+                elevation: storey.elevation,
+                floor: storey.floor.as_ref(),
+                rise: project.stair_rise(index),
+                below,
+            }
+        }
+    };
+    Some(assembled(&at, files, &project.materials, library))
+}
+
+/// A level placed among the others: its floor's elevation and slab, how high its stairs climb, the level below.
+struct Placed<'a> {
+    level: &'a Level,
+    elevation: Length,
+    floor: Option<&'a FloorSlab>,
+    rise: Option<Length>,
+    below: Option<&'a Level>,
+}
+
+/// The solids of the level `at` places, as [`level`] and [`level_at`] say.
+fn assembled(
+    at: &Placed<'_>,
+    files: &BTreeMap<String, Vec<u8>>,
+    materials: &[Material],
+    library: &Library,
+) -> Solids {
+    let (level, elevation) = (at.level, at.elevation);
     let colours = Colours(materials);
+    let voids = slab::voids(level, at.below);
     let mut parts = wall::walls(level, elevation, colours);
-    if let Some(floor) = floor {
-        parts.extend(slab::floor(floor, &level.slab_openings, elevation, colours));
+    if let Some(floor) = at.floor {
+        parts.extend(slab::floor(floor, &voids, elevation, colours));
     }
-    parts.extend(slab::floors(level, elevation, colours));
+    parts.extend(slab::floors(level, &voids, elevation, colours));
     parts.extend(roof::roofs(level, elevation, colours));
     parts.extend(meshes::meshes(level, elevation, files, library));
     parts.extend(panel::panels(level, elevation, colours));
+    if let Some(rise) = at.rise {
+        parts.extend(stair::stairs(level, elevation, rise, colours));
+    }
     // What the user hid is drawn in no 3D view (journal/D-005, R11).
     let hidden = level.hidden_ids();
     if !hidden.is_empty() {
@@ -201,34 +268,17 @@ impl Colours<'_> {
     }
 }
 
-/// The solids of every level, in [`Project::levels`]' order: the site, then the storeys upwards, the meshes read from
-/// `files` (the bundle's) and `library`, as [`level`] reads them.
+/// The solids of every level, in [`Project::levels`]' order: the site, then the storeys upwards, each as
+/// [`level_at`] derives it, the meshes read from `files` (the bundle's) and `library`.
 #[must_use]
 pub fn project(
     project: &Project,
     files: &BTreeMap<String, Vec<u8>>,
     library: &Library,
 ) -> Vec<Solids> {
-    let materials = &project.materials;
-    std::iter::once(level(
-        &project.site,
-        Length::ZERO,
-        None,
-        files,
-        materials,
-        library,
-    ))
-    .chain(project.storeys.iter().map(|storey| {
-        level(
-            &storey.level,
-            storey.elevation,
-            storey.floor.as_ref(),
-            files,
-            materials,
-            library,
-        )
-    }))
-    .collect()
+    (0..project.levels().count())
+        .filter_map(|index| level_at(project, index, files, library))
+        .collect()
 }
 
 #[cfg(test)]

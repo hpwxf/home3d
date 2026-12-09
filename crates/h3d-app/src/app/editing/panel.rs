@@ -53,6 +53,7 @@ const ADDING: &[(Tool, &str)] = &[
     (Tool::Region(Region::SlabOpening), "Slab opening"),
     (Tool::Region(Region::Floor), "Slab"),
     (Tool::Object, "Object"),
+    (Tool::Stair, "Stair"),
 ];
 
 /// The gap between the edit mode's header and its tools beside it (points).
@@ -184,6 +185,7 @@ impl App {
     /// on their narrowest lines, the panel goes over what lies beside the plan (the side panel past its field column,
     /// the 3D view), within the window, its header where it stays when the tools fold; taller than the views, its tools scroll.
     pub(in crate::app) fn edit_panel(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        self.editing.panel = None;
         if self.opened.is_none() {
             return;
         }
@@ -212,6 +214,7 @@ impl App {
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
         ui.set_clip_rect(bounds.expand(8.0));
         let scrolled = size.y > bounds.height();
+        self.editing.panel = Some(Rect::from_min_size(corner, size).intersect(bounds.expand(8.0)));
         // The panel takes the taps between its tools: none reaches the plan under it.
         ui.scope_builder(
             egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),

@@ -1216,8 +1216,8 @@ the face on the tap's side of its axis, the side of a roof whose generated slope
 window (Edit > Materials…), the side panel's field column being the tools' and the selection's (D-010): it lists the
 selection's surfaces, the storey's floor slab's, and the project's materials, a tap on one setting it; it sets only a
 surface it lists, so that nothing changes out of sight. After review: a roof lists only the faces its sides draw; a
-picture imported twice is one material; a large picture is kept smaller. A wall's ends, a panel's,
-a stair's surfaces and an imported roof's faces are not offered: an imported roof keeps LH3D's materials until it is
+picture imported twice is one material; a large picture is kept smaller. A wall's ends, a panel's
+and an imported roof's faces are not offered (a stair's treads, risers and sides are, since 9m landed beside it): an imported roof keeps LH3D's materials until it is
 edited (lot 9l), its sides' then showing.
 
 <a id="r-new-fitting"></a>

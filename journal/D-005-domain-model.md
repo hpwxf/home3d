@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-09 (last revision, [R16](#r16)) |
+| **Date** | 2026-12-09 (last revision, [R-new-rise](#r-new-rise)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R-new-rise](#r-new-rise)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -163,8 +163,12 @@ GUIDs.
     each its count of risers, a landing between two, its width and going, where it starts (the middle of its first
     riser's foot) and the way it climbs; standing on its level, reaching the floor of the next storey up (from the
     site, the lowest storey's; from the top storey, which has none above, its own height above its floor; from the
-    site of a project with no storey, nothing: no rise, until a stair is given a rise of its own). Its risers share
-    its rise; its void in the slab above is derived, never stored (D-003) ([R15](#r15));
+    site of a project with no storey, or whose lowest floor lies at the ground or under it, nothing: no rise, until
+    a stair is given a rise of its own, and no stair placed there by the tool ([R-new-rise](#r-new-rise)). Its risers share
+    its rise; its void in the slab above is derived, never stored (D-003) ([R15](#r15)). Each riser
+    must climb between 13 and 22 cm: outside, the stair is an issue of the model, worded for the user, so that an
+    edit making it so (its risers changed, a storey raised or removed under it) is refused rather than leaving it
+    silently steeper ([R-new-rise](#r-new-rise));
   * `Text`: a free text on the plan: what it says, its centre, the height of its letters (metres on the plan) and
     its turn ([R15](#r15));
   * `Measurement`: two end points, an offset of the dimension line, and for each end an optional binding (element and
@@ -422,3 +426,15 @@ Lot G2, which builds the sectional leaf (D-011): the face a sectional leaf opens
 to and lies open under the ceiling on, the room's; its count, its sliding and its hinges are still not read. A garage
 door's outside is then told from its inside by the same flip as a door's, in the plan's symbol and in 3D, with no
 new field. Field 3 said the whole hanging was not read.
+
+<a id="r-new-rise"></a>
+### R-new-rise — 2026-12-09
+
+Lot 9m, from lot 9i's review: removing a storey makes a stair below reach the next one up, its risers silently
+higher. A stair's riser, its rise shared by its risers, must lie between 13 and 22 cm (`LOWEST_RISER`,
+`HIGHEST_RISER`), the range of building rules' comfortable steps widened at both ends for attics and cellars;
+outside it, `validate` names the stair, in the same words whatever the height, so that an edit already leaving one
+so is not refused for it (D-009) while one making it so is; the app names the stair by its kind, name and level
+where it shows the refusal. A stair with no rise is not checked: from the site of a project with no storey, and,
+after review, from a site whose ground lies at the lowest floor's height or above it (the sample, most imports),
+where a rise of nothing would refuse every stair with advice that cannot be followed.

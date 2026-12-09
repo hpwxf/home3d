@@ -1017,7 +1017,7 @@ mod tests {
             level: level_ref,
             element,
         };
-        Some(match what % 19 {
+        Some(match what % 20 {
             0 => Edit::Move {
                 level: level_ref,
                 id: level.walls[pick(level.walls.len())?].id,
@@ -1130,6 +1130,66 @@ mod tests {
         }
     }
 
+    /// A stair put on the level at `index` (lot 9m): its first stair moved `by` and turned unless `flag`, else a new
+    /// one `by` from the middle of the house, straight, an L or a U as `by` says; its risers as many as the level's
+    /// rise asks of 18 cm risers, which the site's, nothing, refuses. `None` where there is no rise.
+    fn stair_of(
+        project: &Project,
+        index: usize,
+        flag: bool,
+        by: DVec2,
+        fresh: Id,
+    ) -> Option<crate::model::Stair> {
+        use crate::model::{Flight, Stair, StairMaterials, StairShape, Turn};
+        use crate::units::Angle;
+        let level = project.levels().nth(index)?;
+        if let (false, Some(stair)) = (flag, level.stairs.first()) {
+            return Some(Stair {
+                start: stair.start + by,
+                direction: stair.direction + Angle::radians(by.x),
+                ..stair.clone()
+            });
+        }
+        let rise = project.stair_rise(index)?.in_metres();
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a few metres over 18 cm"
+        )]
+        let risers = (rise / 0.18).ceil().max(2.0) as u32;
+        let shape = if by.x < -0.7 {
+            StairShape::Straight
+        } else if by.x < 0.7 {
+            StairShape::L { turn: Turn::Left }
+        } else {
+            StairShape::U {
+                turn: Turn::Right,
+                gap: Length::metres(by.y.abs() / 4.0),
+            }
+        };
+        let flights = if shape.flights() == 1 {
+            vec![Flight { risers }]
+        } else {
+            vec![
+                Flight { risers: risers / 2 },
+                Flight {
+                    risers: risers - risers / 2,
+                },
+            ]
+        };
+        Some(Stair {
+            id: fresh,
+            name: String::new(),
+            start: DVec2::new(3.0, 3.0) + by,
+            direction: Angle::radians(by.y),
+            shape,
+            flights,
+            width: Length::metres(0.9),
+            going: Length::metres(0.25),
+            materials: StairMaterials::default(),
+        })
+    }
+
     /// Several at once (lot 9g): every other element of `level` from the one `from` picks, a wall's openings among
     /// them maybe; `None` for a level holding nothing.
     fn removing_several(
@@ -1149,7 +1209,7 @@ mod tests {
     }
 
     /// The floor slab's edit, the edits of the storeys themselves (lot 9i), an underlay given to another level (lot
-    /// 9j) and a surface's material (lot 9k), from `choice`.
+    /// 9j), a surface's material (lot 9k) and a stair put (lot 9m), from `choice`.
     fn later_edit(
         project: &Project,
         (level_ref, level): (LevelRef, &crate::model::Level),
@@ -1157,10 +1217,18 @@ mod tests {
         fresh: Id,
     ) -> Option<Edit> {
         let (what, _, element, dx, dy, flag, _) = choice;
-        match what % 19 {
+        match what % 20 {
             13 => floor_edit(project, level_ref, flag, DVec2::new(dx, dy)),
             17 => underlay_edit(project, level_ref, level, element),
             18 => setting_material(project, level_ref, level, element, flag),
+            19 => {
+                let index = project.levels().position(|l| std::ptr::eq(l, level))?;
+                let stair = stair_of(project, index, flag, DVec2::new(dx, dy), fresh)?;
+                Some(Edit::Put {
+                    level: level_ref,
+                    element: Element::Stair(stair),
+                })
+            }
             _ => storey_edit(project, level_ref, what, fresh, (dx, dy)),
         }
     }
@@ -1194,7 +1262,7 @@ mod tests {
         which: Index,
         flag: bool,
     ) -> Option<Edit> {
-        use crate::model::{MaterialSlot, SheetFace, WallFace};
+        use crate::model::{MaterialSlot, SheetFace, StairFace, WallFace};
         let mut slots: Vec<MaterialSlot> = Vec::new();
         for wall in &level.walls {
             for face in [WallFace::Left, WallFace::Right] {
@@ -1219,6 +1287,12 @@ mod tests {
                     face,
                 }));
             }
+        }
+        for stair in &level.stairs {
+            slots.extend(StairFace::ALL.map(|face| MaterialSlot::Stair {
+                stair: stair.id,
+                face,
+            }));
         }
         if level_ref != LevelRef::Site {
             slots.extend(SheetFace::ALL.map(MaterialSlot::Slab));
@@ -1281,7 +1355,7 @@ mod tests {
             return None;
         };
         let storey = project.storeys.iter().find(|s| s.id == id)?;
-        Some(match what % 19 {
+        Some(match what % 20 {
             14 => {
                 let above = dx > 0.0;
                 let elevation = if above {

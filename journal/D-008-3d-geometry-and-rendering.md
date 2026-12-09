@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-09 (last revision, [R-new-sides](#r-new-sides)) |
+| **Date** | 2026-12-09 (last revision, [R-new-stairs](#r-new-stairs)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R-new-sides](#r-new-sides)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R-new-sides](#r-new-sides)); stairs built, the void they open in the slab above derived, at 9m ([R-new-stairs](#r-new-stairs)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -34,7 +34,10 @@ What the 3D view must handle:
 * selection shared with the plan, and a walk at eye height through the rooms.
 
 Since: a project modelled in home3d alone has roofs no import gave faces to; they must be built from their outline
-and sides (D-005) ([R12](#r12)).
+and sides (D-005) ([R12](#r12)); and stairs, which reach the floor above and open it ([R-new-stairs](#r-new-stairs)).
+
+What a level's solids need of the levels around it ([R-new-stairs](#r-new-stairs)): a stair climbs to the next storey's floor
+(D-005), so its height is the storeys', and the void it opens lies in the slab of the level above.
 
 ## 2. Options considered
 
@@ -156,9 +159,20 @@ and sides (D-005) ([R12](#r12)).
     a face lies over the first side whose plane it lies in, an edge over its side's eaves; its windows do not cut it
     yet;
 
+  a **stair** ([R-new-stairs](#r-new-stairs)) is each flight a closed solid, the sawtooth of its treads and risers seen from
+  its side over a waist 15 cm thick square to its slope, laid across its width, its first riser on the floor (the
+  next flight's on the landing's underside), its last riser none of its own: the edge of the landing or of the slab
+  it climbs onto is that riser, a face of the flight there lying in that edge's plane, facing the same way; a landing
+  a slab 15 cm thick, or a riser if more, its top the first flight's; its risers
+  sharing the rise from its floor to the floor it reaches (D-005), its treads and landings, its risers and the rest
+  each a part (`Surface::Stair`, `Surface::Riser`, `Surface::Stair`) in its material; its **void**, what it covers
+  in plan (D-007), goes through the floor slab and the rooms' floors of the level above, as a slab opening does,
+  derived in a function of its own beside the slab's, never stored (D-003); a level's solids are thus derived
+  knowing the level below and the storeys' heights (`solid::level_at`), a level alone (`solid::level`) building no
+  stair; the front end derives a level again when the one below changes;
   a **panel** (D-005, R7) is a closed slab of its outer face set back by its thickness, the face
   in its own material, the back and edges in the other ([R10](#r10)); a **room's
-  floor** is its polygon less its level's slab openings, 5 mm over its storey's slab, facing up, as a floor covering
+  floor** is its polygon less its level's slab openings and the voids of the stairs below, 5 mm over its storey's slab, facing up, as a floor covering
   would lie, so the depth buffer tells them apart at the distances the orbit fits a house to; a ceiling is the
   underside of the slab above, or of the roof, shown when the storey above is, as the walk shows it ([R3](#r3),
   [R8](#r8)).
@@ -255,6 +269,10 @@ and sides (D-005) ([R12](#r12)).
   room.
 * **The storey chosen and those below rather than all.** From outside, the upper storeys hide the one chosen; hidden,
   the chosen storey's rooms show from above. The user chose it over the upper storeys faded, or all always ([R1](#r1)).
+* **A stair's flights over a waist, its void its whole footprint** ([R-new-stairs](#r-new-stairs)). A block down to the floor
+  is heavy and wrong for a flight over a landing; treads on stringers need open risers and nosings the model does not
+  hold. The void over the whole stair is simple and never too small; the headroom over its lower steps can shorten
+  it later.
 
 ## 5. What would change our mind
 
@@ -424,3 +442,18 @@ element whose material dresses it (`Part::slot`), so that a tap in 3D names a fa
 `Surface` said (a slab's three surfaces are one `Surface`, a roof's sides too). The texture array, built once when a
 project opens (R9), is built again, every level packed again, when the project's table holds a textured material it
 does not: a picture imported as a material (D-009).
+
+<a id="r-new-stairs"></a>
+### R-new-stairs — 2026-12-09
+
+Lot 9m: stairs (D-005's, schema 7) built in 3D, and the void each opens in the slab of the floor it reaches derived
+from it (D-003). A flight is a waist stair, its steps over a slab square to its slope, rather than a solid block
+down to the floor (heavy, and wrong for a second flight over its landing) or treads on stringers (open risers and a
+nosing are not stored, D-005); the void is the stair's whole footprint, headroom over its lower steps not reckoned,
+which a later lot may shorten. The rise needs the storeys, so a level's solids are derived with the level below and
+the project's storeys (`level_at`); `level` alone, kept for the tests and callers that place one level, builds no
+stair. The stair's parts are made in one function, for the fields every part gains (lot 9k's material slot). After
+review: a flight's last riser is the landing's or the slab's edge, not a face of its own in the same plane (they
+fought in the depth buffer), a landing a riser deep at least so that its edge is the whole riser; a slab thinner
+than a riser leaves a slit under the top riser, which no slab of the user's has. The front end derives the level
+above a level again only when that level's stairs changed.

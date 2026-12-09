@@ -158,7 +158,7 @@ fn a_narrow_plan_keeps_the_tools_over_it() {
     // The views stacked, the plan 180 points wide: every tool within the plan, its name
     // on one line, Add's tools on two lines.
     let mut harness = editing_the_sample();
-    harness.set_size(egui::vec2(420.0, 900.0));
+    harness.set_size(egui::vec2(420.0, 1000.0));
     harness.run();
     let [_, plan] = harness.state().view_rects();
     let plan = plan.unwrap();

@@ -136,7 +136,16 @@ impl App {
                 egui::vec2(area.width(), DIVIDER),
             )
         };
-        let response = ui.interact(rect, egui::Id::unique("views divider"), egui::Sense::drag());
+        // Where the edit mode's panel lies over it, its tools take the taps (lot 9m): the divider is the rest.
+        let mut pieces = beside(rect, self.editing.panel, across).into_iter();
+        let Some(first) = pieces.next() else {
+            return;
+        };
+        let id = egui::Id::unique("views divider");
+        let mut response = ui.interact(first, id, egui::Sense::drag());
+        for (index, piece) in pieces.enumerate() {
+            response |= ui.interact(piece, id.with(index), egui::Sense::drag());
+        }
         if response.hovered() || response.dragged() {
             ui.ctx().set_cursor_icon(if across {
                 egui::CursorIcon::ResizeHorizontal
@@ -171,6 +180,29 @@ impl App {
         ui.painter()
             .line_segment(line, Stroke::new(width, visuals.fg_stroke.color));
     }
+}
+
+/// What of the divider `rect` lies beside `panel`, along its length (down it if `across`, the views side by side): the
+/// whole when they do not meet, else the pieces either side of the panel.
+fn beside(rect: Rect, panel: Option<Rect>, across: bool) -> Vec<Rect> {
+    let Some(panel) = panel.filter(|panel| panel.intersects(rect)) else {
+        return vec![rect];
+    };
+    let pieces = if across {
+        [
+            Rect::from_min_max(rect.min, Pos2::new(rect.right(), panel.top())),
+            Rect::from_min_max(Pos2::new(rect.left(), panel.bottom()), rect.max),
+        ]
+    } else {
+        [
+            Rect::from_min_max(rect.min, Pos2::new(panel.left(), rect.bottom())),
+            Rect::from_min_max(Pos2::new(panel.right(), rect.top()), rect.max),
+        ]
+    };
+    pieces
+        .into_iter()
+        .filter(|piece| piece.width() > 0.0 && piece.height() > 0.0)
+        .collect()
 }
 
 /// `share` of a room `length` points long, each view keeping [`LEAST`] of it, and [`LEAST_POINTS`] where the room

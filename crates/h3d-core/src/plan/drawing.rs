@@ -38,7 +38,7 @@ pub enum Layer {
     Rooms,
     /// Holes in the floor.
     SlabOpenings,
-    /// Stairs: their treads, their way up, their cut (lot 9h; drawn from lot 9m).
+    /// Stairs: what they cover, their flights' and landings' outlines, their risers, their way up (lots 9h, 9m).
     Stairs,
     /// Walls, cut by their openings.
     Walls,

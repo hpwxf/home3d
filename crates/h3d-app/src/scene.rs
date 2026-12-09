@@ -322,6 +322,9 @@ pub(crate) struct Scene {
     pub(crate) levels: Vec<LevelMesh>,
     /// The core's solids of every level, which a tap searches (journal/D-008).
     pub(crate) solids: Vec<Solids>,
+    /// Each level's stairs as built: the level above a level whose stairs changed is built again, its floor opened
+    /// where they reach it (lot 9m).
+    stairs: Vec<Vec<h3d_core::model::Stair>>,
     /// The textures, shared by the scenes of one project opened.
     pub(crate) textures: Arc<SceneTextures>,
     /// The corners of the box around every level, metres, or `None` for a project with nothing to show.
@@ -430,9 +433,18 @@ impl Scene {
         let begun = crate::stats::since_start_ms();
         let project = &bundle.project;
         let count = project.levels().count();
+        let stairs: Vec<Vec<h3d_core::model::Stair>> =
+            project.levels().map(|level| level.stairs.clone()).collect();
         let reused = |index: usize| {
             previous
-                .filter(|(scene, changed)| scene.solids.len() == count && !changed.contains(&index))
+                // A level whose stairs changed changes the one above, whose floor they open (lot 9m).
+                .filter(|(scene, changed)| {
+                    scene.solids.len() == count
+                        && !changed.contains(&index)
+                        && !index.checked_sub(1).is_some_and(|below| {
+                            changed.contains(&below) && scene.stairs.get(below) != stairs.get(below)
+                        })
+                })
                 .map(|(scene, _)| scene)
         };
         let all: Vec<Solids> = (0..count)
@@ -504,6 +516,7 @@ impl Scene {
             library: library_version,
             levels,
             solids: all,
+            stairs,
             textures,
             bounds,
             report,
@@ -566,30 +579,10 @@ impl Scene {
     }
 }
 
-/// The solids of the level at `index` among `bundle`'s project's levels (0 the site).
+/// The solids of the level at `index` among `bundle`'s project's levels (0 the site), with what the levels around
+/// it give (its stairs' rise, the voids the stairs below open in its floor).
 fn level_solids(bundle: &Bundle, index: usize, library: &Library) -> Solids {
-    let project = &bundle.project;
-    match index
-        .checked_sub(1)
-        .and_then(|storey| project.storeys.get(storey))
-    {
-        Some(storey) => solid::level(
-            &storey.level,
-            storey.elevation,
-            storey.floor.as_ref(),
-            &bundle.files,
-            &project.materials,
-            library,
-        ),
-        None => solid::level(
-            &project.site,
-            h3d_core::Length::ZERO,
-            None,
-            &bundle.files,
-            &project.materials,
-            library,
-        ),
-    }
+    solid::level_at(&bundle.project, index, &bundle.files, library).unwrap_or_default()
 }
 
 /// The texture array's layers for `bundle`'s textured materials, one per picture, each resized to
@@ -665,6 +658,54 @@ mod tests {
     use h3d_core::model::Colour;
 
     use super::{Scene, shown_levels};
+
+    #[test]
+    fn a_stair_put_downstairs_opens_the_floor_above_in_the_scene() {
+        use h3d_core::model::{Flight, Stair, StairMaterials, StairShape};
+        use h3d_core::solid::Surface;
+        let mut bundle = h3d_core::sample::bundle();
+        let library = (crate::library::embedded(), 0);
+        let scene = Scene::of(&bundle, 1);
+        // Over the ground floor's living room, the first floor's slab and floor, before any stair.
+        let floor_over = |scene: &Scene| {
+            scene.solids[2]
+                .parts
+                .iter()
+                .filter(|part| matches!(part.surface, Surface::Slab | Surface::Floor))
+                .any(|part| {
+                    let from = glam::DVec3::new(2.5, 3.0, 1.0);
+                    part.mesh.hit(from, glam::DVec3::Z, true).is_some()
+                })
+        };
+        assert!(floor_over(&scene));
+        let first_floor = scene.levels[2].clone();
+        // A wall moved downstairs changes only the ground floor: the first floor is kept.
+        bundle.project.storeys[0].level.walls[0].height_end = h3d_core::Length::metres(2.6);
+        let walled = scene.rebuilt(&bundle, library, 2, &[1], vec![0; 3]);
+        assert_eq!(walled.levels[2].vertices.len(), first_floor.vertices.len());
+        assert!(floor_over(&walled));
+        // A stair put on the ground floor (its level alone changed, as the edit names it): built, and the floor above
+        // it opened.
+        let stair = Stair {
+            id: h3d_core::Id::from_u128(0x5_7a1),
+            name: String::new(),
+            start: glam::DVec2::new(1.0, 3.0),
+            direction: h3d_core::Angle::ZERO,
+            shape: StairShape::Straight,
+            flights: vec![Flight { risers: 15 }],
+            width: h3d_core::Length::metres(0.9),
+            going: h3d_core::Length::metres(0.25),
+            materials: StairMaterials::default(),
+        };
+        bundle.project.storeys[0].level.stairs.push(stair.clone());
+        let stairs = walled.rebuilt(&bundle, library, 3, &[1], vec![0; 3]);
+        assert!(stairs.solids[1].of(stair.id).count() > 0);
+        assert!(
+            stairs.levels[1].vertices.len() > walled.levels[1].vertices.len(),
+            "its triangles packed"
+        );
+        assert!(!floor_over(&stairs), "the first floor opened over it");
+    }
 
     #[test]
     fn the_storeys_up_to_the_chosen_one_show() {
