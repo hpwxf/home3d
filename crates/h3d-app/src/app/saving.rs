@@ -1,5 +1,6 @@
-//! Saving and opening projects (journal/D-002, D-003): what the platform delivers, a project kept by the browser after
-//! every edit, saved as a file on the desktop, exported, and the question asked before changes are lost.
+//! Saving and opening projects (journal/D-002, D-003): what the platform delivers, a project kept by the browser when
+//! saved or, with autosave on, after every edit, saved as a file on the desktop, exported, and the question asked
+//! before changes are lost. The projects the browser keeps, listed and managed, are `kept.rs`'s.
 //!
 //! A browser answers later: each request to keep carries a ticket, the project open when it was made
 //! (`App::opened_at`), so that an answer about a project no longer open never touches the one open now.
@@ -8,7 +9,7 @@ use eframe::egui;
 
 use super::App;
 use super::loading::{self, Loading, Source, Stage};
-use crate::platform::{Delivery, Place};
+use crate::platform::{Delivery, KeptEntry, Place};
 use crate::project::Opened;
 use crate::settings::Settings;
 
@@ -24,10 +25,10 @@ pub(super) struct State {
     pub(super) after_save: Option<AfterSave>,
     /// Whether the window closes even with unsaved changes, the user having said so.
     pub(super) closing: bool,
-    /// The projects the browser keeps, by name.
-    pub(super) kept_projects: Vec<String>,
-    /// The project kept whose removal the user is asked to confirm.
-    pub(super) forgetting: Option<String>,
+    /// The projects the browser keeps, by name, with when each was last kept.
+    pub(super) kept_projects: Vec<KeptEntry>,
+    /// The window managing them: the ones chosen, the one renamed, the removal asked about.
+    pub(super) manage: super::kept::Manage,
     /// What the last save or cleanup of the walls did, for the user.
     pub(super) notice: Option<String>,
     /// Whether the news (the notice, a refusal), tapped in the status bar, is shown whole in a window of its own.
@@ -91,7 +92,12 @@ impl App {
                     self.not_kept(ticket);
                     refusals.push(why);
                 }
-                Delivery::Listed(names) => self.saving.kept_projects = names,
+                Delivery::Listed(entries) => self.listed(entries),
+                Delivery::Renamed { ticket, from, to } => self.renamed(ticket, &from, Ok(&to), ctx),
+                Delivery::NotRenamed { ticket, from, why } => {
+                    self.renamed(ticket, &from, Err(&why), ctx);
+                    refusals.push(why);
+                }
             }
         }
         if !refusals.is_empty() {
@@ -107,13 +113,11 @@ impl App {
         }
     }
 
-    /// Whether the project open has changes that would be lost: not saved (natively), or not kept with no keeping
-    /// under way that would keep them (in a browser, after a keeping failed).
+    /// Whether the project open has changes that would be lost: not saved (natively), or, in a browser, not kept
+    /// with no keeping under way that covers them all (not saved yet, autosave off, or after a keeping failed).
     fn losing(&self) -> bool {
         self.opened.as_ref().is_some_and(|opened| {
-            opened.unsaved
-                && (self.platform.store().is_none()
-                    || opened.in_flight == 0 && opened.first_keeping.is_none())
+            opened.unsaved && (self.platform.store().is_none() || !opened.covered())
         })
     }
 
@@ -130,7 +134,7 @@ impl App {
     }
 
     /// Opens `opened`, its 3D view built at a step of its own, shown (lot 4m), under the name its opening began
-    /// with; and keeps it in a browser when it is not kept yet.
+    /// with; and, with autosave on, keeps it in a browser when it is not kept yet.
     fn open_and_keep(&mut self, opened: Opened, ctx: &egui::Context) {
         let name = self
             .loading
@@ -138,21 +142,22 @@ impl App {
             .map_or_else(|| loading::title(&opened), |loading| loading.name.clone());
         self.open(opened);
         self.loading(&name, Stage::Building);
-        if self.opened.as_ref().is_some_and(|opened| opened.unsaved) {
+        if self.settings.autosave && self.opened.as_ref().is_some_and(|opened| opened.unsaved) {
             self.keep(ctx);
         }
     }
 
-    /// Keeps the project in the browser, when the platform has a store: its model after an edit; its whole bundle
-    /// the first time, under a new name, and again whenever its files changed. A first keeping under way makes later
-    /// edits wait for its name.
+    /// Keeps the project in the browser, when the platform has a store: its model, as it is now; its whole bundle
+    /// the first time, under a new name, and again whenever its files changed. A first keeping or a renaming under way
+    /// makes the keeping wait for the name.
     pub(super) fn keep(&mut self, ctx: &egui::Context) {
         let ticket = self.opened_at;
         let (Some(store), Some(opened)) = (self.platform.store(), &mut self.opened) else {
             return;
         };
-        if let Some(waiting) = &mut opened.first_keeping {
+        if let Some(waiting) = opened.first_keeping.as_mut().or(opened.renaming.as_mut()) {
             *waiting = true;
+            opened.requested = opened.revision;
             return;
         }
         let files: Vec<String> = opened.bundle.files.keys().cloned().collect();
@@ -181,6 +186,7 @@ impl App {
         opened.first_keeping = new.then_some(false);
         opened.failed = false;
         opened.in_flight += 1;
+        opened.requested = opened.revision;
         let name = opened
             .kept_as
             .clone()
@@ -189,7 +195,8 @@ impl App {
     }
 
     /// The project of `ticket` kept under `name`: if it is still the one open, the name it goes on being kept under,
-    /// the edits made meanwhile kept too, and kept as a whole once no keeping is under way.
+    /// the keepings asked meanwhile made too, and kept as a whole once no keeping is under way and no change came
+    /// since the last was asked; then what the user chose to follow the save, when asked.
     fn kept(&mut self, ticket: u64, name: &str, ctx: &egui::Context) {
         if ticket != self.opened_at {
             // About a project no longer open: kept, nothing to change here.
@@ -203,22 +210,29 @@ impl App {
         if first.is_some() {
             opened.kept_as = Some(name.to_owned());
         }
+        let mut done = false;
         if first == Some(true) {
             self.keep(ctx);
         } else if opened.in_flight == 0 {
-            opened.unsaved = false;
+            opened.unsaved = opened.requested != opened.revision;
+            done = !opened.unsaved;
         }
         if let Some(store) = self.platform.store() {
             store.list(&self.inbox, ctx);
         }
+        if done {
+            self.go_on_after_save(ctx);
+        }
     }
 
-    /// The project of `ticket` not kept: if it is the one open, its changes stay to be kept (the next edit, or Keep
-    /// again, tries again), and a first keeping failed leaves it without a name.
+    /// The project of `ticket` not kept: if it is the one open, its changes stay to be kept (Save again, or with
+    /// autosave the next edit, tries again), and a first keeping failed leaves it without a name. A question before
+    /// changes are lost stays, to answer again.
     fn not_kept(&mut self, ticket: u64) {
         if ticket != self.opened_at {
             return;
         }
+        self.saving.after_save = None;
         let Some(opened) = &mut self.opened else {
             return;
         };
@@ -239,6 +253,12 @@ impl App {
             opened.unsaved = false;
         }
         self.saving.notice = Some(format!("Saved as {name}"));
+        self.go_on_after_save(ctx);
+    }
+
+    /// What the user chose to follow a save when asked, the save done: the project waiting opens, or the window
+    /// closes.
+    fn go_on_after_save(&mut self, ctx: &egui::Context) {
         match self.saving.after_save.take() {
             Some(AfterSave::Open) => {
                 if let Some(Ask::Open(next)) = self.saving.asking.take() {
@@ -268,21 +288,31 @@ impl App {
         }
     }
 
-    /// The project's saving state, under its name: whether it is kept in the browser or saved; Keep again after a
-    /// keeping failed. Saving and exporting are in the File menu.
+    /// The project's saving state, under its name: whether it is saved, in the browser and when, or has changes not
+    /// saved; Save again after a keeping failed. Saving and exporting are in the File menu.
     pub(super) fn saving_status(&mut self, ui: &mut egui::Ui) {
         let store = self.platform.store().is_some();
         let Some(opened) = &self.opened else { return };
+        let mut when = None;
         let status = if store {
-            if opened.first_keeping.is_some() || opened.in_flight > 0 {
-                "Keeping in this browser…".to_owned()
+            if opened.first_keeping.is_some() || opened.in_flight > 0 || opened.renaming.is_some() {
+                "Saving in this browser…".to_owned()
             } else if opened.failed {
-                "Not kept in this browser".to_owned()
+                "Not saved in this browser".to_owned()
+            } else if opened.unsaved {
+                "Changes not saved".to_owned()
+            } else if let Some(name) = &opened.kept_as {
+                when = self
+                    .saving
+                    .kept_projects
+                    .iter()
+                    .find(|entry| &entry.name == name)
+                    .and_then(|entry| entry.saved);
+                format!("Saved in this browser as {name}")
+            } else if self.settings.autosave {
+                "Saved in this browser once edited".to_owned()
             } else {
-                match &opened.kept_as {
-                    Some(name) if !opened.unsaved => format!("Kept in this browser as {name}"),
-                    _ => "Kept in this browser once edited".to_owned(),
-                }
+                "Not saved in this browser yet".to_owned()
             }
         } else if opened.unsaved {
             "Changes not saved".to_owned()
@@ -293,50 +323,16 @@ impl App {
         if !status.is_empty() {
             ui.label(status);
         }
-        if store && failed && ui.button("Keep again").clicked() {
+        if let Some(when) = when {
+            ui.label(format!("Last saved {}", when.local()));
+        }
+        if store && failed && ui.button("Save again").clicked() {
             self.keep(ui.ctx());
         }
     }
 
-    /// The projects the browser keeps, a submenu of File: a click opens one; Remove asks first.
-    pub(super) fn kept_menu(&mut self, ui: &mut egui::Ui) {
-        if self.platform.store().is_none() {
-            return;
-        }
-        let (mut chosen, mut removed) = (None, None);
-        ui.menu_button("In this browser", |ui| {
-            if self.saving.kept_projects.is_empty() {
-                ui.label("No project kept yet.");
-            }
-            // Many projects scroll rather than run past the screen.
-            egui::ScrollArea::vertical()
-                .max_height(320.0)
-                .show(ui, |ui| {
-                    for name in &self.saving.kept_projects {
-                        ui.horizontal(|ui| {
-                            if ui.button(name).clicked() {
-                                chosen = Some(name.clone());
-                            }
-                            if ui.small_button("Remove…").clicked() {
-                                removed = Some(name.clone());
-                            }
-                        });
-                    }
-                });
-        });
-        if removed.is_some() {
-            self.saving.forgetting = removed;
-        }
-        if let Some(name) = chosen {
-            self.loading(&name, Stage::Fetching);
-            if let Some(store) = self.platform.store() {
-                store.fetch(&name, &self.inbox, ui.ctx());
-            }
-        }
-    }
-
-    /// The questions: before changes are lost, and before a project kept is removed; the window's close held back for
-    /// the first.
+    /// The questions: before changes are lost, and before projects kept are removed; the window's close held back for
+    /// the first. In a browser, saving first keeps the project there; exporting first downloads it.
     pub(super) fn ask(&mut self, ctx: &egui::Context) {
         if ctx.input(|input| input.viewport().close_requested())
             && self.losing()
@@ -345,7 +341,7 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.saving.asking = Some(Ask::Close);
         }
-        self.ask_to_forget(ctx);
+        self.ask_to_delete(ctx);
         let Some(asking) = &self.saving.asking else {
             return;
         };
@@ -353,18 +349,17 @@ impl App {
             Ask::Open(_) => "Open the other project",
             Ask::Close => "Quit",
         };
-        let save = if self.platform.capabilities().file_system {
-            "Save first"
-        } else {
-            "Export first"
-        };
+        let store = self.platform.store().is_some();
         let mut choice = None;
         egui::Modal::new(egui::Id::unique("unsaved changes")).show(ctx, |ui| {
             ui.heading("Save the changes?");
             ui.label("The project open has changes that are not saved.");
             ui.horizontal(|ui| {
-                if ui.button(save).clicked() {
+                if ui.button("Save first").clicked() {
                     choice = Some(Choice::Save);
+                }
+                if store && ui.button("Export first").clicked() {
+                    choice = Some(Choice::Export);
                 }
                 if ui.button(format!("{what} without saving")).clicked() {
                     choice = Some(Choice::Discard);
@@ -391,49 +386,19 @@ impl App {
                     None => {}
                 }
             }
-            Some(Choice::Save) => {
-                // The question stays until the save is done: a dialog cancelled leaves it to answer again.
+            Some(choice @ (Choice::Save | Choice::Export)) => {
+                // The question stays until the save is done: a dialog cancelled, or a keeping failed, leaves it to
+                // answer again.
                 self.saving.after_save = Some(match self.saving.asking {
                     Some(Ask::Close) => AfterSave::Quit,
                     _ => AfterSave::Open,
                 });
-                self.save(true, ctx);
+                if store && choice == Choice::Save {
+                    self.keep(ctx);
+                } else {
+                    self.save(true, ctx);
+                }
             }
-        }
-    }
-
-    /// The question before a project kept is removed from the browser, which cannot be undone.
-    fn ask_to_forget(&mut self, ctx: &egui::Context) {
-        let Some(name) = self.saving.forgetting.clone() else {
-            return;
-        };
-        let mut choice = None;
-        egui::Modal::new(egui::Id::unique("remove a kept project")).show(ctx, |ui| {
-            ui.heading(format!("Remove {name}?"));
-            ui.label("It leaves this browser for good: export it first to keep a copy.");
-            ui.horizontal(|ui| {
-                if ui.button(format!("Remove {name}")).clicked() {
-                    choice = Some(true);
-                }
-                if ui.button("Keep it").clicked() {
-                    choice = Some(false);
-                }
-            });
-        });
-        let Some(remove) = choice else { return };
-        self.saving.forgetting = None;
-        if !remove {
-            return;
-        }
-        if let Some(opened) = &mut self.opened
-            && opened.kept_as.as_deref() == Some(name.as_str())
-        {
-            // Open still: kept again, under a new name, at its next edit.
-            opened.kept_as = None;
-            opened.kept_files = None;
-        }
-        if let Some(store) = self.platform.store() {
-            store.forget(&name, &self.inbox, ctx);
         }
     }
 
@@ -452,9 +417,12 @@ impl App {
 }
 
 /// What the user answers about changes that would be lost.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Choice {
+    /// Saved first: as a file, or kept in the browser.
     Save,
+    /// Exported first, in a browser: downloaded.
+    Export,
     Discard,
     Cancel,
 }

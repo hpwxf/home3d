@@ -3,6 +3,7 @@
 
 mod editing;
 mod elements;
+mod kept;
 mod loading;
 mod menus;
 mod objects;
@@ -616,9 +617,12 @@ impl App {
         self.saving.notice = None;
         if let Some(opened) = &mut self.opened {
             opened.unsaved = true;
+            opened.revision += 1;
         }
-        // A browser keeps every edit (the user's choice, journal/D-002).
-        self.keep(ctx);
+        // A browser keeps every edit with autosave on; else when the user saves (journal/D-002).
+        if self.settings.autosave {
+            self.keep(ctx);
+        }
         if let (Some(opened), Some(id)) = (&self.opened, self.selected)
             && !opened.holds(id)
         {

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-09 (last revision, [R3](#r3)) |
+| **Date** | 2026-12-09 (last revision, [R-new-manage](#r-new-manage)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R-new-manage](#r-new-manage)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -68,15 +68,18 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
 ## 3. Decision
 
 * **A menu bar** over the views (`app/menus.rs`):
-  * **File**: Open…, Open the sample house, In this browser (the projects kept, each opened or removed), Save and
-    Save as… where projects are files, else Export…, Import report… after an LH3D import, Settings…;
+  * **File**: Open…, Open the sample house, In this browser (Autosave, the projects kept with the date each was
+    saved, each opened, and Manage…, a window removing several or renaming one, [R-new-manage](#r-new-manage)),
+    Save and Save as… where projects are files, else Save (kept in the browser) and Export…, Import report… after an
+    LH3D import, Settings…;
   * **Edit**: Delete the selection, Duplicate the selection (a door, a window, an opening, an object), Clean up walls;
   * **View**: Reset views, Orbit or Walk, Every storey in 3D, Layers (a submenu that stays open for several), Elements…,
     Diagnostics…;
   * **Level: <name>**: the site or a storey, the one shown named in the menu's title;
   * **Undo** and **Redo** as buttons on the bar; home3d's version, the platform and the renderer's backend on its
     right.
-* **The side panel** keeps the project's name and state (kept in the browser, saved, Keep again after a failure), the
+* **The side panel** keeps the project's name and state (saved in the browser and when, changes not saved, Save again
+  after a failure), the
   tool's settings and the selection; the news of the last action is the status bar's ([R2](#r2)).
 * **Windows**: the settings in a modal window, closed by Close, Escape or a tap outside; the element list, the
   diagnostics and the import's report in windows of their own, over the views' top right, moved and closed at will.
@@ -186,3 +189,11 @@ do, rather than in the side panel; the bar one line of a fixed height.
 
 Lot 4v, at the user's request: the 3D view alone, the plan alone, or both with a divider to drag, chosen by three icons
 on the menu bar.
+
+<a id="r-new-manage"></a>
+### R-new-manage — 2026-12-09
+
+Outside a step, at the user's request (D-002, [R-new-ondemand](D-002-platform-and-rendering-stack.md#r-new-ondemand)):
+File > In this browser holds the Autosave checkbox, each project kept with its saved date, and Manage…, a window
+listing them to remove several, asked first, or rename one; Remove… leaves the menu for it. In a browser, File has
+Save beside Export….

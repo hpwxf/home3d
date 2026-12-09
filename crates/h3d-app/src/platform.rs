@@ -42,6 +42,64 @@ impl Place {
     }
 }
 
+/// When a project was kept: the browser's clock, and how far east of UTC the viewer's time zone was at that instant
+/// (its summer time included), so that it reads as the user's own time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedAt {
+    /// Milliseconds since 1970-01-01 00:00 UTC.
+    unix_ms: i64,
+    /// Minutes to add to UTC for the viewer's local time: 60 for Paris in winter.
+    offset_minutes: i32,
+}
+
+impl SavedAt {
+    /// The instant `unix_ms` milliseconds after 1970-01-01 00:00 UTC, seen `offset_minutes` east of UTC.
+    #[must_use]
+    pub const fn new(unix_ms: i64, offset_minutes: i32) -> Self {
+        Self {
+            unix_ms,
+            offset_minutes,
+        }
+    }
+
+    /// The local date and time to the minute, `2026-12-09 14:45`: sorted as text, read the same in every language.
+    #[must_use]
+    pub fn local(self) -> String {
+        let minutes = self.unix_ms.div_euclid(60_000) + i64::from(self.offset_minutes);
+        let (days, minute) = (minutes.div_euclid(1440), minutes.rem_euclid(1440));
+        // The proleptic Gregorian calendar from days since 1970-01-01 (Howard Hinnant's `civil_from_days`).
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let day_of_era = z - era * 146_097;
+        let year_of_era =
+            (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let month_index = (5 * day_of_year + 2) / 153;
+        let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+        let month = if month_index < 10 {
+            month_index + 3
+        } else {
+            month_index - 9
+        };
+        let year = year_of_era + era * 400 + i64::from(month <= 2);
+        format!(
+            "{year:04}-{month:02}-{day:02} {:02}:{:02}",
+            minute / 60,
+            minute % 60
+        )
+    }
+}
+
+/// A project the browser keeps, as listed: its name, and when it was last kept, unknown for one kept before dates
+/// were (journal/D-002).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptEntry {
+    /// The name it is kept under.
+    pub name: String,
+    /// When it was last kept.
+    pub saved: Option<SavedAt>,
+}
+
 /// What the platform hands the app, now or at a later frame: the browser does everything asynchronously.
 #[derive(Debug, Clone)]
 pub enum Delivery {
@@ -74,8 +132,26 @@ pub enum Delivery {
     },
     /// A project that could not be written: a message for the user.
     NotSaved(String),
-    /// The projects the browser keeps, by name.
-    Listed(Vec<String>),
+    /// The projects the browser keeps, by name, each with when it was last kept.
+    Listed(Vec<KeptEntry>),
+    /// A project kept renamed by the platform's [`Store`]: the ticket of the request, its old name and its new.
+    Renamed {
+        /// What the request said of itself: the project open when it was made.
+        ticket: u64,
+        /// The name it was kept under.
+        from: String,
+        /// The name it is kept under now.
+        to: String,
+    },
+    /// A project kept the platform's [`Store`] could not rename: the ticket of the request, its name, and why.
+    NotRenamed {
+        /// What the request said of itself: the project open when it was made.
+        ticket: u64,
+        /// The name it is still kept under.
+        from: String,
+        /// Why, for the user.
+        why: String,
+    },
     /// A project the browser kept, read back as kept: made a project at a step of its opening, once shown (lot 4m).
     Fetched {
         /// The name it is kept under.
@@ -122,12 +198,14 @@ impl Inbox {
 
 /// The projects a platform keeps itself, apart from the user's files: the browser's storage (journal/D-002). A
 /// project is kept as its bundle, written when its files change (once, as edits do not change them), and its model,
-/// written after every edit: the model is small, the files large.
+/// written at each keeping: the model is small, the files large. Each keeping records when it was made, by the
+/// platform's clock.
 pub trait Store: Debug {
-    /// Lists the projects kept, into `inbox` ([`Delivery::Listed`]).
+    /// Lists the projects kept, into `inbox` ([`Delivery::Listed`]), sorted by name.
     fn list(&self, inbox: &Inbox, ctx: &egui::Context);
 
-    /// Keeps the project `name`: its model (`model.json`), and its whole bundle when given, both at once or neither.
+    /// Keeps the project `name`: its model (`model.json`), and its whole bundle when given, both at once or neither,
+    /// with the time of the keeping.
     /// `new` asks for a name no project kept has yet, `name` with a number when taken, chosen in the same step, so
     /// that an import never overwrites a project corrected since. The answer carries `ticket`, for the app to know
     /// which project it is about: the name kept under ([`Delivery::Kept`]), or why not ([`Delivery::NotKept`]).
@@ -146,8 +224,13 @@ pub trait Store: Debug {
         ctx: &egui::Context,
     );
 
-    /// Forgets the project `name`, its bundle and its model, then lists what is left into `inbox`.
-    fn forget(&self, name: &str, inbox: &Inbox, ctx: &egui::Context);
+    /// Forgets the projects `names`, their bundles, models and dates, all at once or none, then lists what is left
+    /// into `inbox`; a failure arrives as [`Delivery::Unreadable`].
+    fn forget(&self, names: &[String], inbox: &Inbox, ctx: &egui::Context);
+
+    /// Renames the project kept as `from` to `to`, refused when `to` is taken (another tab may have taken it since the
+    /// list): [`Delivery::Renamed`] or [`Delivery::NotRenamed`], carrying `ticket`, then the list into `inbox`.
+    fn rename(&self, ticket: u64, from: &str, to: &str, inbox: &Inbox, ctx: &egui::Context);
 
     /// Reads the project `name` back into `inbox` ([`Delivery::Fetched`]), or why not ([`Delivery::Unreadable`]).
     fn fetch(&self, name: &str, inbox: &Inbox, ctx: &egui::Context);
@@ -439,23 +522,27 @@ impl Platform for Web {
 }
 
 /// The page's own script for what `web-sys` makes long-winded: `IndexedDB`'s requests turned into promises, and a
-/// download. A project is kept in two object stores under its name: `bundles` (its whole bundle, written when its
-/// files change) and `models` (its `model.json`, written after every edit), both in one transaction, a new name
-/// chosen in it too (two tabs importing at once cannot take the same). Bytes are copied before anything waits,
-/// while the view on the module's memory is still valid; a failure comes back as its message.
+/// download. A project is kept in three object stores under its name: `bundles` (its whole bundle, written when its
+/// files change), `models` (its `model.json`, written at each keeping) and `saved` (the time of the keeping, in
+/// milliseconds since 1970, from the database's version 2: a project kept before has none), all in one transaction,
+/// a new name chosen in it too (two tabs importing at once cannot take the same). Bytes are copied before anything
+/// waits, while the view on the module's memory is still valid; a failure comes back as its message.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(inline_js = r#"
 const DB = 'home3d';
-const STORES = ['bundles', 'models'];
+const STORES = ['bundles', 'models', 'saved'];
 function why(error) {
   return error && error.name ? `${error.name}: ${error.message}` : String(error);
 }
 function open() {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject('the browser storage does not answer'), 20000);
-    const request = indexedDB.open(DB, 1);
+    const request = indexedDB.open(DB, 2);
     request.onupgradeneeded = () => {
-      for (const store of STORES) request.result.createObjectStore(store);
+      const db = request.result;
+      for (const store of STORES) {
+        if (!db.objectStoreNames.contains(store)) db.createObjectStore(store);
+      }
     };
     request.onsuccess = () => { clearTimeout(timer); resolve(request.result); };
     request.onerror = () => { clearTimeout(timer); reject(why(request.error)); };
@@ -472,7 +559,8 @@ async function run(stores, mode, act) {
         request.onerror = () => { failed = why(request.error); };
         return request;
       };
-      act(tx, watch, (value) => { result = value; });
+      const refuse = (message) => { failed = message; tx.abort(); };
+      act(tx, watch, (value) => { result = value; }, refuse);
       tx.oncomplete = () => resolve(result);
       tx.onabort = () => reject(failed || why(tx.error) || 'aborted');
     });
@@ -480,9 +568,23 @@ async function run(stores, mode, act) {
     db.close();
   }
 }
-export function h3d_names() {
-  return run(['models'], 'readonly', (tx, watch, done) => {
-    watch(tx.objectStore('models').getAllKeys()).onsuccess = (e) => done(e.target.result.join('\n'));
+export function h3d_list() {
+  return run(['models', 'saved'], 'readonly', (tx, watch, done) => {
+    watch(tx.objectStore('models').getAllKeys()).onsuccess = (e) => {
+      const names = e.target.result;
+      const saved = tx.objectStore('saved');
+      watch(saved.getAllKeys()).onsuccess = (k) => {
+        watch(saved.getAll()).onsuccess = (v) => {
+          const when = new Map(k.target.result.map((key, i) => [key, v.target.result[i]]));
+          done(names.map((name) => {
+            const ms = when.get(name);
+            return typeof ms === 'number'
+              ? [name, ms, -new Date(ms).getTimezoneOffset()]
+              : [name];
+          }));
+        };
+      };
+    };
   });
 }
 export function h3d_keep(name, fresh, model, bundle) {
@@ -492,6 +594,7 @@ export function h3d_keep(name, fresh, model, bundle) {
     const put = (chosen) => {
       if (b.length > 0) watch(tx.objectStore('bundles').put(b, chosen));
       watch(tx.objectStore('models').put(m, chosen));
+      watch(tx.objectStore('saved').put(Date.now(), chosen));
       done(chosen);
     };
     if (!fresh) { put(name); return; }
@@ -508,9 +611,30 @@ export function h3d_get(store, name) {
     watch(tx.objectStore(store).get(name)).onsuccess = (e) => done(e.target.result);
   });
 }
-export function h3d_forget(name) {
+export function h3d_forget(names) {
   return run(STORES, 'readwrite', (tx, watch) => {
-    for (const store of STORES) watch(tx.objectStore(store).delete(name));
+    for (const name of names) {
+      for (const store of STORES) watch(tx.objectStore(store).delete(name));
+    }
+  });
+}
+export function h3d_rename(from, to) {
+  return run(STORES, 'readwrite', (tx, watch, done, refuse) => {
+    const models = tx.objectStore('models');
+    watch(models.count(to)).onsuccess = (taken) => {
+      if (taken.target.result > 0) { refuse(`${to} is already taken`); return; }
+      watch(models.count(from)).onsuccess = (kept) => {
+        if (kept.target.result === 0) { refuse(`${from} is no longer kept`); return; }
+        for (const name of STORES) {
+          const store = tx.objectStore(name);
+          watch(store.get(from)).onsuccess = (e) => {
+            if (e.target.result !== undefined) watch(store.put(e.target.result, to));
+            watch(store.delete(from));
+          };
+        }
+        done(to);
+      };
+    };
   });
 }
 export function h3d_download(name, bytes) {
@@ -525,10 +649,11 @@ export function h3d_download(name, bytes) {
 }
 "#)]
 extern "C" {
-    fn h3d_names() -> js_sys::Promise;
+    fn h3d_list() -> js_sys::Promise;
     fn h3d_keep(name: &str, fresh: bool, model: &[u8], bundle: &[u8]) -> js_sys::Promise;
     fn h3d_get(store: &str, name: &str) -> js_sys::Promise;
-    fn h3d_forget(name: &str) -> js_sys::Promise;
+    fn h3d_forget(names: &js_sys::Array) -> js_sys::Promise;
+    fn h3d_rename(from: &str, to: &str) -> js_sys::Promise;
     fn h3d_download(name: &str, bytes: &[u8]);
 }
 
@@ -545,15 +670,42 @@ async fn settled(promise: js_sys::Promise) -> Result<wasm_bindgen::JsValue, Stri
         .map_err(|error| error.as_string().unwrap_or_else(|| format!("{error:?}")))
 }
 
-/// The names of the projects kept.
+/// The projects kept, each `[name]`, or `[name, milliseconds, offset]` once dated.
 #[cfg(target_arch = "wasm32")]
-async fn names() -> Result<Vec<String>, String> {
-    let names = settled(h3d_names()).await?.as_string().unwrap_or_default();
-    Ok(names
-        .split('\n')
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
+async fn entries() -> Result<Vec<KeptEntry>, String> {
+    let list = js_sys::Array::from(&settled(h3d_list()).await?);
+    Ok(list
+        .iter()
+        .filter_map(|entry| {
+            let entry = js_sys::Array::from(&entry);
+            let name = entry.get(0).as_string()?;
+            let saved = entry
+                .get(1)
+                .as_f64()
+                .zip(entry.get(2).as_f64())
+                .map(|(ms, offset)| SavedAt::new(whole(ms), whole(offset).try_into().unwrap_or(0)));
+            Some(KeptEntry { name, saved })
+        })
         .collect())
+}
+
+/// A whole number the page's script gave as a float: milliseconds since 1970, or an offset in minutes.
+#[cfg(target_arch = "wasm32")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "whole numbers far inside i64: a date in milliseconds, an offset in minutes"
+)]
+fn whole(value: f64) -> i64 {
+    value.round() as i64
+}
+
+/// The list of the projects kept, or why not, as a delivery.
+#[cfg(target_arch = "wasm32")]
+async fn listed() -> Delivery {
+    match entries().await {
+        Ok(entries) => Delivery::Listed(entries),
+        Err(why) => Delivery::Unreadable(format!("the projects kept cannot be listed: {why}")),
+    }
 }
 
 /// The bytes kept in `store` under `name`.
@@ -571,12 +723,7 @@ impl Store for WebStore {
     fn list(&self, inbox: &Inbox, ctx: &egui::Context) {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         wasm_bindgen_futures::spawn_local(async move {
-            inbox.deliver(match names().await {
-                Ok(names) => Delivery::Listed(names),
-                Err(why) => {
-                    Delivery::Unreadable(format!("the projects kept cannot be listed: {why}"))
-                }
-            });
+            inbox.deliver(listed().await);
             ctx.request_repaint();
         });
     }
@@ -608,19 +755,36 @@ impl Store for WebStore {
         });
     }
 
-    fn forget(&self, name: &str, inbox: &Inbox, ctx: &egui::Context) {
-        let (inbox, ctx, name) = (inbox.clone(), ctx.clone(), name.to_owned());
-        let promise = h3d_forget(&name);
+    fn forget(&self, names: &[String], inbox: &Inbox, ctx: &egui::Context) {
+        let (inbox, ctx) = (inbox.clone(), ctx.clone());
+        let list: js_sys::Array = names
+            .iter()
+            .map(|name| wasm_bindgen::JsValue::from_str(name))
+            .collect();
+        let promise = h3d_forget(&list);
+        let names = names.join(", ");
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(why) = settled(promise).await {
-                inbox.deliver(Delivery::Unreadable(format!("{name}: not removed: {why}")));
+                inbox.deliver(Delivery::Unreadable(format!("{names}: not removed: {why}")));
             }
-            inbox.deliver(match names().await {
-                Ok(names) => Delivery::Listed(names),
-                Err(why) => {
-                    Delivery::Unreadable(format!("the projects kept cannot be listed: {why}"))
-                }
+            inbox.deliver(listed().await);
+            ctx.request_repaint();
+        });
+    }
+
+    fn rename(&self, ticket: u64, from: &str, to: &str, inbox: &Inbox, ctx: &egui::Context) {
+        let (inbox, ctx, from, to) = (inbox.clone(), ctx.clone(), from.to_owned(), to.to_owned());
+        let promise = h3d_rename(&from, &to);
+        wasm_bindgen_futures::spawn_local(async move {
+            inbox.deliver(match settled(promise).await {
+                Ok(_) => Delivery::Renamed { ticket, from, to },
+                Err(why) => Delivery::NotRenamed {
+                    ticket,
+                    why: format!("{from}: not renamed: {why}"),
+                    from,
+                },
             });
+            inbox.deliver(listed().await);
             ctx.request_repaint();
         });
     }
@@ -688,4 +852,31 @@ pub fn current() -> Box<dyn Platform> {
     #[cfg(target_arch = "wasm32")]
     let platform = Web;
     Box::new(platform)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SavedAt;
+
+    #[test]
+    fn a_saved_time_reads_in_the_viewer_s_time_zone() {
+        assert_eq!(SavedAt::new(0, 0).local(), "1970-01-01 00:00");
+        // 2026-12-09 13:45 UTC, in Paris's winter.
+        assert_eq!(
+            SavedAt::new(1_796_823_900_000, 60).local(),
+            "2026-12-09 14:45"
+        );
+        // West of UTC, across midnight and a year: 2026-01-01 00:30 UTC in New York.
+        assert_eq!(
+            SavedAt::new(1_767_227_400_000, -300).local(),
+            "2025-12-31 19:30"
+        );
+        // A leap day, and seconds that do not round the minute up: 2024-02-29 12:00:59 UTC.
+        assert_eq!(
+            SavedAt::new(1_709_208_059_000, 0).local(),
+            "2024-02-29 12:00"
+        );
+        // Before 1970.
+        assert_eq!(SavedAt::new(-86_400_000, 0).local(), "1969-12-31 00:00");
+    }
 }

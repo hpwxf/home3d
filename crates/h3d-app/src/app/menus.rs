@@ -89,15 +89,18 @@ impl App {
             ui.separator();
             let unsaved = opened.unsaved;
             let report = opened.report.is_some();
-            let (save, save_as) = if self.platform.capabilities().file_system {
-                (
-                    ui.add_enabled(unsaved, egui::Button::new("Save")).clicked(),
-                    ui.button("Save as…").clicked(),
-                )
+            // In a browser, Save keeps the project there, the first time too; Export downloads it.
+            let store = self.platform.store().is_some();
+            let savable = unsaved || store && opened.kept_as.is_none();
+            let save = ui.add_enabled(savable, egui::Button::new("Save")).clicked();
+            let save_as = if self.platform.capabilities().file_system {
+                ui.button("Save as…").clicked()
             } else {
-                (false, ui.button("Export…").clicked())
+                ui.button("Export…").clicked()
             };
-            if save || save_as {
+            if save && store {
+                self.keep(ui.ctx());
+            } else if save || save_as {
                 self.save(save, ui.ctx());
             }
             if report && ui.button("Import report…").clicked() {
@@ -202,8 +205,10 @@ impl App {
         }
     }
 
-    /// The windows the menus opened: the settings (modal), the elements, the diagnostics, the import's report.
+    /// The windows the menus opened: the settings (modal), the elements, the diagnostics, the import's report, the
+    /// projects a browser keeps.
     pub(super) fn windows(&mut self, ctx: &egui::Context) {
+        self.manage_window(ctx);
         if self.windows.is_open(Window::Settings) {
             let modal = egui::Modal::new(egui::Id::unique("settings")).show(ctx, |ui| {
                 ui.heading("Settings");

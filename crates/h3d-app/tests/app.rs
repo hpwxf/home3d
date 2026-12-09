@@ -16,7 +16,9 @@ use h3d_app::App;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use h3d_app::platform::{Capabilities, Delivery, Inbox, PickedFile, Place, Platform, Store};
+use h3d_app::platform::{
+    Capabilities, Delivery, Inbox, KeptEntry, PickedFile, Place, Platform, SavedAt, Store,
+};
 use h3d_core::plan::{Layer, Primitive};
 
 /// A platform whose capabilities the test chooses, whose file picker hands over a chosen file (from `/picked`, where
@@ -78,13 +80,25 @@ impl Disk {
     /// The project kept under `name`, read back as the browser would.
     fn kept(&self, name: &str) -> h3d_core::Bundle {
         let kept = self.store().kept.lock().unwrap();
-        let (bundle, model) = &kept[name];
+        let (bundle, model, _) = &kept[name];
         h3d_app::platform::fetched(name, bundle, model).unwrap()
+    }
+
+    /// Puts the sample house in the browser's storage under `name`, kept `saved` (none: before dates were kept).
+    fn put(&self, name: &str, saved: Option<SavedAt>) {
+        let bundle = h3d_core::sample::bundle();
+        self.store().kept.lock().unwrap().insert(
+            name.to_owned(),
+            (bundle.write().unwrap(), bundle.model_json().unwrap(), saved),
+        );
     }
 }
 
-/// A project as a browser keeps it: its bundle, and its model.
-type KeptProject = (Vec<u8>, Vec<u8>);
+/// A project as a browser keeps it: its bundle, its model, and when it was kept (none for one kept before dates were).
+type KeptProject = (Vec<u8>, Vec<u8>, Option<SavedAt>);
+
+/// The time the test store keeps at: 2026-12-09 13:45 UTC, a viewer an hour east of UTC.
+const NOW: SavedAt = SavedAt::new(1_796_823_900_000, 60);
 
 /// Answers held back, each with the inbox it goes to and the context to wake.
 type Held = Vec<(Inbox, egui::Context, Delivery)>;
@@ -139,7 +153,15 @@ impl FakeStore {
 impl Store for FakeStore {
     fn list(&self, inbox: &Inbox, _ctx: &egui::Context) {
         inbox.deliver(Delivery::Listed(
-            self.kept.lock().unwrap().keys().cloned().collect(),
+            self.kept
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(name, (_, _, saved))| KeptEntry {
+                    name: name.clone(),
+                    saved: *saved,
+                })
+                .collect(),
         ));
     }
 
@@ -171,6 +193,7 @@ impl Store for FakeStore {
                 entry.0 = bundle;
             }
             entry.1 = model;
+            entry.2 = Some(NOW);
             chosen
         };
         self.answer(inbox, ctx, Delivery::Kept { ticket, name });
@@ -178,7 +201,7 @@ impl Store for FakeStore {
 
     fn fetch(&self, name: &str, inbox: &Inbox, _ctx: &egui::Context) {
         let kept = self.kept.lock().unwrap();
-        let (bundle, model) = &kept[name];
+        let (bundle, model, _) = &kept[name];
         inbox.deliver(Delivery::Fetched {
             name: name.to_owned(),
             bundle: bundle.clone(),
@@ -186,8 +209,40 @@ impl Store for FakeStore {
         });
     }
 
-    fn forget(&self, name: &str, inbox: &Inbox, ctx: &egui::Context) {
-        self.kept.lock().unwrap().remove(name);
+    fn forget(&self, names: &[String], inbox: &Inbox, ctx: &egui::Context) {
+        let mut kept = self.kept.lock().unwrap();
+        for name in names {
+            kept.remove(name);
+        }
+        drop(kept);
+        self.list(inbox, ctx);
+    }
+
+    fn rename(&self, ticket: u64, from: &str, to: &str, inbox: &Inbox, ctx: &egui::Context) {
+        let delivery = {
+            let mut kept = self.kept.lock().unwrap();
+            if kept.contains_key(to) {
+                Delivery::NotRenamed {
+                    ticket,
+                    from: from.to_owned(),
+                    why: format!("{to} is taken"),
+                }
+            } else if let Some(project) = kept.remove(from) {
+                kept.insert(to.to_owned(), project);
+                Delivery::Renamed {
+                    ticket,
+                    from: from.to_owned(),
+                    to: to.to_owned(),
+                }
+            } else {
+                Delivery::NotRenamed {
+                    ticket,
+                    from: from.to_owned(),
+                    why: format!("{from} is not kept"),
+                }
+            }
+        };
+        self.answer(inbox, ctx, delivery);
         self.list(inbox, ctx);
     }
 }
@@ -1218,9 +1273,9 @@ fn hinges(bundle: &h3d_core::Bundle) -> h3d_core::model::HingeEnd {
 /// The label telling where the project is kept or saved, among the project panel's.
 fn status(harness: &Harness<'_, App>) -> String {
     [
-        "Kept in this browser",
-        "Keeping in this browser",
-        "Not kept in this browser",
+        "Saved in this browser",
+        "Saving in this browser",
+        "Not saved in this browser",
         "Changes not saved",
     ]
     .iter()
@@ -1259,10 +1314,13 @@ fn a_saved_project_opens_as_it_was() {
     again.state_mut().select(Some(sample_door()));
     again.run();
     again.get_by_label("Hinges: end side");
-    // In a browser: kept after each edit, opened again from the list in another session.
+    // In a browser: kept when saved, opened again from the list in another session.
     let disk = Disk::browser();
     let mut harness = harness_on(Capabilities::default(), None, disk.clone());
     correct_the_sample(&mut harness);
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
     assert!(corrected(&disk.kept("Sample house")));
     let mut again = harness_on(Capabilities::default(), None, disk.clone());
     open_menu(&mut again, "File");
@@ -1349,16 +1407,17 @@ fn save_writes_where_the_bundle_was_read_and_never_over_an_lh3d_file() {
 }
 
 #[test]
-fn an_edit_is_saved_by_itself_where_files_are_the_browser_s() {
+fn an_edit_is_saved_by_itself_where_files_are_the_browser_s_with_autosave_on() {
     let disk = Disk::browser();
     let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    autosave(&mut harness);
     sample_door_selected(&mut harness);
     // The sample is not kept until it is edited.
     assert_eq!(disk.names(), Vec::<String>::new());
-    harness.get_by_label("Kept in this browser once edited");
+    harness.get_by_label("Saved in this browser once edited");
     harness.get_by_label("Flip hinges").click();
     harness.run();
-    harness.get_by_label("Kept in this browser as Sample house");
+    harness.get_by_label("Saved in this browser as Sample house");
     assert_eq!(
         hinges(&disk.kept("Sample house")),
         h3d_core::model::HingeEnd::End
@@ -1374,10 +1433,11 @@ fn an_edit_is_saved_by_itself_where_files_are_the_browser_s() {
 
 #[test]
 fn an_imported_project_saves_as_a_bundle() {
-    // In a browser: kept at once, under a name no project kept has.
+    // In a browser with autosave on: kept at once, under a name no project kept has.
     let disk = Disk::browser();
     for _ in 0..2 {
         let mut harness = harness_on(Capabilities::default(), Some(fixture_lhzd()), disk.clone());
+        autosave(&mut harness);
         open_menu(&mut harness, "File");
         harness.get_by_label("Open…").click();
         harness.run();
@@ -1407,8 +1467,9 @@ fn an_imported_project_saves_as_a_bundle() {
 #[test]
 fn a_late_answer_keeps_each_project_under_its_own_name() {
     let disk = Disk::browser();
-    disk.store().hold();
     let mut harness = harness_on(Capabilities::default(), Some(fixture_lhzd()), disk.clone());
+    autosave(&mut harness);
+    disk.store().hold();
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
@@ -1422,7 +1483,7 @@ fn a_late_answer_keeps_each_project_under_its_own_name() {
     harness.run();
     disk.store().release();
     harness.run();
-    assert_eq!(status(&harness), "Kept in this browser as Sample house");
+    assert_eq!(status(&harness), "Saved in this browser as Sample house");
     // A later edit keeps the sample under its own name, never over the house.
     harness.get_by_label("Flip side").click();
     harness.run();
@@ -1446,17 +1507,18 @@ fn a_late_answer_keeps_each_project_under_its_own_name() {
 #[test]
 fn edits_during_the_first_keeping_are_kept_once_it_answers() {
     let disk = Disk::browser();
-    disk.store().hold();
     let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    autosave(&mut harness);
+    disk.store().hold();
     sample_door_selected(&mut harness);
     harness.get_by_label("Flip hinges").click();
     harness.run();
     harness.get_by_label("Flip side").click();
     harness.run();
-    assert_eq!(status(&harness), "Keeping in this browser…");
+    assert_eq!(status(&harness), "Saving in this browser…");
     disk.store().release();
     harness.run();
-    assert_eq!(status(&harness), "Kept in this browser as Sample house");
+    assert_eq!(status(&harness), "Saved in this browser as Sample house");
     let opens = disk.kept("Sample house").project.storeys[0].level.openings[0]
         .filling
         .leaf
@@ -1468,6 +1530,7 @@ fn edits_during_the_first_keeping_are_kept_once_it_answers() {
 fn kept_is_said_only_once_every_edit_is() {
     let disk = Disk::browser();
     let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    autosave(&mut harness);
     sample_door_selected(&mut harness);
     harness.get_by_label("Flip hinges").click();
     harness.run();
@@ -1478,10 +1541,10 @@ fn kept_is_said_only_once_every_edit_is() {
     harness.run();
     disk.store().release_one();
     harness.run();
-    assert_eq!(status(&harness), "Keeping in this browser…");
+    assert_eq!(status(&harness), "Saving in this browser…");
     disk.store().release();
     harness.run();
-    assert_eq!(status(&harness), "Kept in this browser as Sample house");
+    assert_eq!(status(&harness), "Saved in this browser as Sample house");
 }
 
 #[test]
@@ -1489,10 +1552,11 @@ fn a_failed_keeping_is_said_and_tried_again() {
     let disk = Disk::browser();
     disk.store().fail(Some("QuotaExceededError"));
     let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    autosave(&mut harness);
     sample_door_selected(&mut harness);
     harness.get_by_label("Flip hinges").click();
     harness.run();
-    assert_eq!(status(&harness), "Not kept in this browser");
+    assert_eq!(status(&harness), "Not saved in this browser");
     harness.get_by_label_contains("QuotaExceededError");
     // Not kept: opening another project asks first, offering an export.
     open_menu(&mut harness, "File");
@@ -1502,11 +1566,11 @@ fn a_failed_keeping_is_said_and_tried_again() {
     harness.get_by_label("Export first");
     harness.get_by_label("Cancel").click();
     harness.run();
-    // The storage back: Keep again keeps it, under its name.
+    // The storage back: Save again keeps it, under its name.
     disk.store().fail(None);
-    harness.get_by_label("Keep again").click();
+    harness.get_by_label("Save again").click();
     harness.run();
-    assert_eq!(status(&harness), "Kept in this browser as Sample house");
+    assert_eq!(status(&harness), "Saved in this browser as Sample house");
     assert_eq!(
         hinges(&disk.kept("Sample house")),
         h3d_core::model::HingeEnd::End
@@ -1515,46 +1579,239 @@ fn a_failed_keeping_is_said_and_tried_again() {
     disk.store().fail(Some("QuotaExceededError"));
     harness.get_by_label("Flip side").click();
     harness.run();
-    assert_eq!(status(&harness), "Not kept in this browser");
+    assert_eq!(status(&harness), "Not saved in this browser");
     disk.store().fail(None);
     harness.get_by_label("Flip hinges").click();
     harness.run();
-    assert_eq!(status(&harness), "Kept in this browser as Sample house");
+    assert_eq!(status(&harness), "Saved in this browser as Sample house");
     assert_eq!(disk.names(), ["Sample house"]);
 }
 
+/// Turns autosave on, from File's In this browser.
+fn autosave(harness: &mut Harness<'_, App>) {
+    open_menu(harness, "File");
+    harness.get_by_label("In this browser").click();
+    harness.run();
+    harness.get_by_label("Autosave").click();
+    harness.run();
+    close_menus(harness);
+}
+
+/// Opens File's In this browser > Manage….
+fn manage(harness: &mut Harness<'_, App>) {
+    open_menu(harness, "File");
+    harness.get_by_label("In this browser").click();
+    harness.run();
+    harness.get_by_label("Manage…").click();
+    harness.run();
+}
+
 #[test]
-fn a_kept_project_is_removed_once_confirmed() {
+fn a_browser_keeps_a_project_only_when_saved_or_with_autosave_on() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    assert!(!harness.state().settings().autosave, "off by default");
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Not saved in this browser yet");
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    // Not kept by the edit: its changes would be lost.
+    assert_eq!(disk.names(), Vec::<String>::new());
+    assert_eq!(status(&harness), "Changes not saved");
+    // Saved: kept, with the date and time.
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    assert_eq!(status(&harness), "Saved in this browser as Sample house");
+    harness.get_by_label("Last saved 2026-12-09 14:45");
+    assert_eq!(
+        hinges(&disk.kept("Sample house")),
+        h3d_core::model::HingeEnd::End
+    );
+    // The next edit stays unsaved, and is asked about before another project opens.
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    assert_eq!(status(&harness), "Changes not saved");
+    assert_eq!(
+        hinges(&disk.kept("Sample house")),
+        h3d_core::model::HingeEnd::End
+    );
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label("Save the changes?");
+    harness.get_by_label("Export first");
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    // Autosave turned on keeps the changes waiting at once, then every edit.
+    autosave(&mut harness);
+    assert!(harness.state().settings().autosave);
+    assert_eq!(status(&harness), "Saved in this browser as Sample house");
+    assert_eq!(
+        hinges(&disk.kept("Sample house")),
+        h3d_core::model::HingeEnd::Start
+    );
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    assert_eq!(
+        hinges(&disk.kept("Sample house")),
+        h3d_core::model::HingeEnd::End
+    );
+}
+
+#[test]
+fn an_edit_made_while_a_save_is_under_way_stays_unsaved() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    disk.store().hold();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    assert_eq!(status(&harness), "Saving in this browser…");
+    harness.get_by_label("Flip side").click();
+    harness.run();
+    disk.store().release();
+    harness.run();
+    assert_eq!(status(&harness), "Changes not saved");
+}
+
+#[test]
+fn save_first_keeps_in_the_browser_then_opens_the_other_project() {
     let disk = Disk::browser();
     let mut harness = harness_on(Capabilities::default(), None, disk.clone());
     sample_door_selected(&mut harness);
     harness.get_by_label("Flip hinges").click();
     harness.run();
     open_menu(&mut harness, "File");
-    harness.get_by_label("In this browser").click();
+    harness.get_by_label("Open the sample house").click();
     harness.run();
-    harness.get_by_label("Remove…").click();
+    harness.get_by_label("Save first").click();
     harness.run();
-    harness.get_by_label("Keep it").click();
+    assert_eq!(
+        hinges(&disk.kept("Sample house")),
+        h3d_core::model::HingeEnd::End
+    );
+    assert!(harness.query_by_label("Save the changes?").is_none());
+    // The other project open: the sample afresh, not kept yet.
+    harness.state_mut().select(Some(sample_door()));
     harness.run();
-    assert_eq!(disk.names(), ["Sample house"]);
+    harness.get_by_label("Hinges: start side");
+    harness.get_by_label("Not saved in this browser yet");
+}
+
+#[test]
+fn the_projects_kept_show_when_they_were_saved() {
+    let disk = Disk::browser();
+    disk.put("Attic", Some(NOW));
+    disk.put("Before dates", None);
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
     open_menu(&mut harness, "File");
     harness.get_by_label("In this browser").click();
     harness.run();
-    harness.get_by_label("Remove…").click();
+    harness.get_by_label("Attic");
+    harness.get_by_label("2026-12-09 14:45");
+    harness.get_by_label("Before dates");
+    assert_eq!(harness.query_all_by_label("2026-12-09 14:45").count(), 1);
+}
+
+#[test]
+fn several_projects_kept_are_removed_at_once_once_confirmed() {
+    let disk = Disk::browser();
+    for name in ["Attic", "Barn", "Cellar"] {
+        disk.put(name, Some(NOW));
+    }
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    manage(&mut harness);
+    harness.get_by_label("Attic").click();
     harness.run();
-    harness.get_by_label("Remove Sample house").click();
+    harness.get_by_label("Cellar").click();
     harness.run();
-    assert_eq!(disk.names(), Vec::<String>::new());
+    harness.get_by_label("Delete the selected…").click();
+    harness.run();
+    harness.get_by_label("Delete 2 projects?");
+    harness.get_by_label("Keep them").click();
+    harness.run();
+    assert_eq!(disk.names(), ["Attic", "Barn", "Cellar"]);
+    harness.get_by_label("Delete the selected…").click();
+    harness.run();
+    harness.get_by_label("Delete for good").click();
+    harness.run();
+    assert_eq!(disk.names(), ["Barn"]);
+    // Nothing chosen any more: nothing to delete.
+    assert!(
+        harness
+            .get_by_label("Delete the selected…")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn a_project_kept_is_renamed_never_onto_a_name_taken() {
+    let disk = Disk::browser();
+    for name in ["Attic", "Barn"] {
+        disk.put(name, Some(NOW));
+    }
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    manage(&mut harness);
+    harness.get_all_by_label("Rename…").next().unwrap().click();
+    harness.run();
+    // Enter renames, as the Rename button does.
+    type_into(&mut harness, "New name", "Barn");
+    harness.get_by_label_contains("already taken");
+    assert_eq!(disk.names(), ["Attic", "Barn"]);
+    // The Rename button, as Enter does.
+    harness.get_by_label("New name").focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness.get_by_label("New name").type_text("Loft");
+    harness.run();
+    harness.get_by_label("Rename").click();
+    harness.run();
+    assert_eq!(disk.names(), ["Barn", "Loft"]);
+}
+
+#[test]
+fn the_project_open_follows_its_new_name_or_its_removal() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
     open_menu(&mut harness, "File");
-    harness.get_by_label("In this browser").click();
+    harness.get_by_label("Save").click();
     harness.run();
-    harness.get_by_label("No project kept yet.");
-    close_menus(&mut harness);
-    // Still open: its next edit keeps it again.
+    manage(&mut harness);
+    harness.get_by_label("Rename…").click();
+    harness.run();
+    // Enter renames, as the Rename button does.
+    type_into(&mut harness, "New name", "Our house");
+    assert_eq!(status(&harness), "Saved in this browser as Our house");
+    // Saved again: under its new name, the old one gone.
     harness.get_by_label("Flip side").click();
     harness.run();
-    assert_eq!(disk.names(), ["Sample house"]);
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    assert_eq!(disk.names(), ["Our house"]);
+    // Removed while open: its changes are no longer anywhere, and asked about before it closes.
+    manage(&mut harness);
+    harness.get_by_label("Our house").click();
+    harness.run();
+    harness.get_by_label("Delete the selected…").click();
+    harness.run();
+    harness.get_by_label("Delete for good").click();
+    harness.run();
+    assert_eq!(disk.names(), Vec::<String>::new());
+    assert_eq!(status(&harness), "Changes not saved");
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label("Save the changes?");
 }
 
 #[test]
@@ -2662,6 +2919,7 @@ fn of_files_dropped_together_the_last_project_opens_and_the_others_are_refused()
 fn a_kept_project_chosen_while_changes_would_be_lost_asks_then_opens_shown() {
     let disk = Disk::browser();
     let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    autosave(&mut harness);
     sample_door_selected(&mut harness);
     harness.get_by_label("Flip hinges").click();
     harness.run();

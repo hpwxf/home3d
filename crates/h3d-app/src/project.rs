@@ -100,8 +100,15 @@ pub struct Opened {
     pub first_keeping: Option<bool>,
     /// Whether it has changes not saved (natively) or not yet kept (in a browser).
     pub unsaved: bool,
+    /// How many changes it had since it opened: a keeping covers those made before it was asked for.
+    pub revision: u64,
+    /// The revision the last keeping asked for covers.
+    pub requested: u64,
     /// How many keepings of it the browser has not answered yet.
     pub in_flight: u32,
+    /// Its renaming in the browser, while under way, and whether keepings were asked meanwhile: they wait for its new
+    /// name, as for a first keeping's.
+    pub renaming: Option<bool>,
     /// Whether its last keeping failed: its changes are not kept until one succeeds.
     pub failed: bool,
     /// The files of the bundle last kept whole, by path: the bundle is kept again when they change.
@@ -164,10 +171,21 @@ impl Opened {
             kept_as: None,
             first_keeping: None,
             unsaved: false,
+            revision: 0,
+            requested: 0,
             in_flight: 0,
+            renaming: None,
             failed: false,
             kept_files: None,
         }
+    }
+
+    /// Whether a keeping under way, or one waiting for a name, covers every change made: its changes are not lost
+    /// if another project opens meanwhile.
+    #[must_use]
+    pub fn covered(&self) -> bool {
+        (self.in_flight > 0 || self.first_keeping.is_some() || self.renaming == Some(true))
+            && self.requested == self.revision
     }
 
     /// The levels' names, site first, as the storey selector lists them.

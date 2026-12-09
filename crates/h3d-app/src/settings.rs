@@ -1,4 +1,5 @@
-//! The settings that hold across projects: how the plan draws doors and windows, which keys walk.
+//! The settings that hold across projects: how the plan draws doors and windows, which keys walk, whether a browser
+//! saves after every edit.
 
 use eframe::egui;
 use h3d_core::plan::Symbols;
@@ -81,6 +82,9 @@ pub struct Settings {
     pub keyboard: Keyboard,
     /// How the plan draws hidden elements; absent from settings kept before it.
     pub hidden_in_plan: HiddenInPlan,
+    /// Whether a browser keeps the project after every edit, rather than when the user saves it (journal/D-002); off
+    /// by default, and in settings kept before it. Shown in File > In this browser, where it means something.
+    pub autosave: bool,
 }
 
 impl Settings {
