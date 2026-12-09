@@ -3749,4 +3749,33 @@ mod tests {
             })?;
         }
     }
+
+    #[test]
+    fn adding_an_object_is_undone() {
+        // An object of our library placed from the catalogue (lot 5f): one edit, undone as any.
+        let mut house = crate::sample::house();
+        let before = house.clone();
+        let level = LevelRef::Storey(house.storeys[0].id);
+        let tree = crate::model::Object {
+            id: house.fresh_id(),
+            name: "Broadleaf tree".to_owned(),
+            asset: Some(crate::model::AssetRef::Library("broadleaf-tree".to_owned())),
+            position: glam::DVec3::new(3.0, 3.0, 0.0),
+            rotation: crate::units::Angle::ZERO,
+            size: glam::DVec3::new(6.2, 6.2, 7.7),
+        };
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Object(tree.clone()),
+                },
+            )
+            .unwrap();
+        assert_eq!(house.storeys[0].level.objects.last(), Some(&tree));
+        history.undo(&mut house);
+        assert_eq!(house, before);
+    }
 }

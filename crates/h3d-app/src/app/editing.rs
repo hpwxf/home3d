@@ -98,6 +98,8 @@ pub(super) enum Tool {
     Region(Region),
     /// With a wall selected, a tap cuts it; with a room, a line cuts it (lots 4p, 4r).
     Split,
+    /// A tap places the asset chosen in the catalogue, as it says it goes (lot 5f).
+    Object,
 }
 
 /// Walls being drawn one after another, each from the last point.
@@ -122,6 +124,12 @@ impl Editing {
         self.end_chain();
         self.regions.end();
         self.splits.end();
+    }
+
+    /// `tool` chosen, the gesture under way forgotten.
+    pub(super) fn choose(&mut self, tool: Tool) {
+        self.tool = tool;
+        self.forget_gesture();
     }
 
     /// The tool chosen.
@@ -299,8 +307,8 @@ const ALIGN_WALL: &str = "Align with below";
 /// [`SELECTING`] and [`ALIGN_WALL`], as the first group shows them with a wall selected upstairs.
 const SELECTING_ALL: [&str; 4] = ["Select", "Split", "Merge with…", ALIGN_WALL];
 
-/// The tools that add, in their order. The tools to come (furniture) join these, lot by lot.
-const ADDING: [(Tool, &str); 7] = [
+/// The tools that add, in their order: Object places what the catalogue chooses (lot 5f).
+const ADDING: [(Tool, &str); 8] = [
     (Tool::Wall, "Wall"),
     (Tool::Opening(FillingKind::Door), "Door"),
     (Tool::Opening(FillingKind::Window), "Window"),
@@ -308,6 +316,7 @@ const ADDING: [(Tool, &str); 7] = [
     (Tool::Region(Region::Room), "Room"),
     (Tool::Region(Region::SlabOpening), "Slab opening"),
     (Tool::Region(Region::Floor), "Floor"),
+    (Tool::Object, "Object"),
 ];
 
 /// The gap between the edit mode's header and its tools beside it (points).
@@ -585,8 +594,11 @@ impl App {
                 .wrap_mode(egui::TextWrapMode::Extend),
         );
         if response.clicked() {
-            self.editing.tool = tool;
-            self.editing.forget_gesture();
+            self.editing.choose(tool);
+            // The Object tool places what the catalogue chooses.
+            if tool == Tool::Object {
+                self.catalogue.open = true;
+            }
             // A refusal was the last tool's: the news is stale.
             self.error = None;
         }
@@ -737,6 +749,10 @@ impl App {
             }
             Tool::Merge => {
                 self.merge_tap(point, reach, ctx);
+                return true;
+            }
+            Tool::Object => {
+                self.place_object(point, reach, ctx);
                 return true;
             }
             Tool::Wall => {}
@@ -919,7 +935,7 @@ impl App {
             // Drawing walls, a drag aims the next one (a finger has no hover); without a chain under way, it pans.
             Tool::Wall => return self.editing.chain.is_none(),
             // Placing openings or merging, nothing is drawn: a drag pans, a tap that slips moving no wall.
-            Tool::Opening(_) | Tool::Merge => return true,
+            Tool::Opening(_) | Tool::Merge | Tool::Object => return true,
             // The Floor tool drags the floor's corners; drawing a region, a drag aims its next corner.
             Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
             Tool::Region(_) => return !self.editing.regions.drawing(),

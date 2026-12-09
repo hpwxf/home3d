@@ -147,6 +147,15 @@ impl App {
                 format!("{name}: tap a wall to place {one} there")
             }
             Tool::Region(region) => self.region_status(region),
+            Tool::Object => match self
+                .catalogue
+                .chosen
+                .as_ref()
+                .and_then(|name| self.library.get(name))
+            {
+                Some(asset) => format!("Object: tap where the {} goes", asset.metadata.label),
+                None => "Object: choose one in the catalogue".to_owned(),
+            },
         }
     }
 

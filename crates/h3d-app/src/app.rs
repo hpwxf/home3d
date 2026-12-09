@@ -1,6 +1,7 @@
 //! The application's frame: a menu bar (journal/D-010), a side panel, and the 3D and plan views side by side
 //! (stacked when the window is taller than wide, as an iPad held upright).
 
+mod catalogue;
 mod editing;
 mod elements;
 mod kept;
@@ -56,12 +57,22 @@ const SITE_UNDER: f32 = 0.35;
 /// R13): fainter than the site, its walls a grey the storey's own dark walls stand out from.
 const STOREY_BELOW: f32 = 0.3;
 
+/// What the plans were drawn for: the project opened and the versions of the level shown, the site and the storey
+/// below (`None` when not drawn); the level; the symbols' convention; the hidden elements' look; the library's version.
+type PlansKey = (
+    (u64, u64, u64, Option<u64>),
+    usize,
+    Symbols,
+    HiddenInPlan,
+    u64,
+);
+
 /// The drawings of the level shown, of the site and of the storey below it, kept until one of them changes.
 #[derive(Debug)]
 struct Plans {
     /// The project opened, the level's, the site's and the storey below's versions (`None` when not drawn), the
-    /// level, the symbols' convention and the hidden elements' look they were drawn for.
-    key: ((u64, u64, u64, Option<u64>), usize, Symbols, HiddenInPlan),
+    /// level, the symbols' convention, the hidden elements' look and the library's version they were drawn for.
+    key: PlansKey,
     level: Drawing,
     /// The site, when a storey is shown.
     site: Option<Drawing>,
@@ -170,6 +181,18 @@ pub struct App {
     continuous: bool,
     /// What the frame times measure, as the diagnostics name it: another view, level or camera starts them afresh.
     measuring: String,
+    /// Our assets as the views and the catalogue see them: the embedded ones, those imported this session, the
+    /// project's copies (journal/D-new-asset-library).
+    library: h3d_core::library::Library,
+    /// The assets imported from the disk this session.
+    imported: h3d_core::library::Library,
+    /// What the library was last assembled for: whether a project was open, and its ticket; `None` to assemble it
+    /// again.
+    library_for: Option<(bool, u64)>,
+    /// How many times the library was assembled: the plan is drawn again when it changes.
+    library_version: u64,
+    /// The catalogue's window and what it chose.
+    catalogue: catalogue::Catalogue,
 }
 
 /// Whether an element is hidden, and how (journal/D-005, R11).
@@ -261,6 +284,11 @@ impl App {
             last_frame_ms: None,
             continuous: false,
             measuring: String::new(),
+            library: crate::library::embedded().clone(),
+            imported: h3d_core::library::Library::default(),
+            library_for: None,
+            library_version: 0,
+            catalogue: catalogue::Catalogue::default(),
         };
         if let Some(storage) = storage {
             app.restore_settings(storage);
@@ -278,6 +306,12 @@ impl App {
         self.inbox
             .deliver(crate::platform::Delivery::File(file, place));
         self
+    }
+
+    /// The files of the project open (its bundle's), if any.
+    #[must_use]
+    pub fn files(&self) -> Option<&std::collections::BTreeMap<String, Vec<u8>>> {
+        self.opened.as_ref().map(|opened| &opened.bundle.files)
     }
 
     /// The project open, if any.
@@ -449,6 +483,8 @@ impl App {
 
     /// The drawings of the level shown, drawn again when the project or the level changed.
     fn plans(&mut self) -> Option<&Plans> {
+        // The library of the project shown, whose round assets the plan draws as circles.
+        self.keep_library();
         let opened = self.opened.as_ref()?;
         let version = |index: usize| self.versions.get(index).copied().unwrap_or_default();
         let below = (opened.level > 1 && self.editing.below_shown()).then(|| opened.level - 1);
@@ -462,6 +498,7 @@ impl App {
             opened.level,
             self.settings.symbols,
             self.settings.hidden_in_plan,
+            self.library_version,
         );
         if self.plans.as_ref().is_none_or(|plans| plans.key != key) {
             let began = stats::since_start_ms();
@@ -469,8 +506,7 @@ impl App {
             // Hidden elements gone from the plan, as set: not drawn, so not tapped either.
             let gone = self.settings.hidden_in_plan == HiddenInPlan::Gone;
             let drawing = |level: &h3d_core::model::Level| {
-                let mut drawing =
-                    h3d_core::plan::drawing_in(level, symbols, crate::library::embedded());
+                let mut drawing = h3d_core::plan::drawing_in(level, symbols, &self.library);
                 if gone {
                     let hidden = level.hidden_ids();
                     drawing
@@ -1659,6 +1695,7 @@ impl eframe::App for App {
         // Split and Merge with… go with the selection they act on.
         self.keep_tool_fitting();
         self.receive(&ui.ctx().clone());
+        self.keep_library();
         self.advance_loading(&ui.ctx().clone());
         self.history_keys(&ui.ctx().clone());
         drop_veil(ui.ctx());
@@ -1674,6 +1711,7 @@ impl eframe::App for App {
         let area = ui.available_rect_before_wrap();
         self.show_views(ui, area);
         self.windows(&ui.ctx().clone());
+        self.catalogue_window(&ui.ctx().clone());
         self.news_window(&ui.ctx().clone());
         self.ask(&ui.ctx().clone());
         self.guard_unload();

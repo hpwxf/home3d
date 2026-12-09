@@ -108,7 +108,7 @@ impl Bundle {
             .project
             .levels()
             .flat_map(library_names)
-            .map(|name| format!("library/{name}.glb"))
+            .flat_map(|name| [format!("library/{name}.glb"), format!("library/{name}.png")])
             .collect();
         self.zipped(|path| {
             !(path.starts_with("meshes/") || path.starts_with("library/"))

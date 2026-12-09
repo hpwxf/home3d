@@ -2,7 +2,7 @@
 //! never stored (journal/D-003). Walls are their joined footprints (journal/D-007) extruded from the floor to their
 //! top; a storey's floor slab is its outline less its slab openings, extruded down by its thickness.
 
-mod glb;
+pub(crate) mod glb;
 mod kit;
 mod mesh;
 mod meshes;

@@ -66,6 +66,11 @@ impl App {
         let mut refusals = Vec::new();
         for delivery in self.inbox.take() {
             match delivery {
+                // Our assets are imported, not opened.
+                Delivery::Reading(name) if super::catalogue::is_asset(&name) => {}
+                Delivery::File(file, _) if super::catalogue::is_asset(&file.name) => {
+                    self.import_assets(&file);
+                }
                 Delivery::Reading(name) => self.loading(&name, Stage::Reading),
                 Delivery::File(file, place) => match Opened::readable(&file.name) {
                     Ok(()) => {

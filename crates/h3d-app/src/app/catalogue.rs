@@ -1,0 +1,390 @@
+//! The catalogue (lot 5f, journal/D-new-asset-library): our assets, by category, with their pictures and a search;
+//! one chosen, a tap in the plan places it as it says it goes (on the floor, on a wall's face at its height, under the
+//! ceiling, on the site); Replace with… puts another in an object's place. Assets imported from the disk join the
+//! embedded ones for the session; a project carries a copy of those it uses that the app does not embed.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+use eframe::egui;
+use glam::{DVec2, DVec3};
+use h3d_core::Id;
+use h3d_core::edit::{Edit, Element, LevelRef};
+use h3d_core::library::{Asset, AssetKind, Library, Placement};
+use h3d_core::model::{AssetRef, Object};
+use h3d_core::units::Angle;
+
+use super::App;
+use crate::platform::PickedFile;
+
+/// The catalogue's state: open or not, what is searched, the asset chosen to place, the object to replace.
+#[derive(Debug, Default)]
+pub(super) struct Catalogue {
+    /// Whether its window is open.
+    pub(super) open: bool,
+    /// The text searched.
+    search: String,
+    /// The asset a tap places, by name.
+    pub(super) chosen: Option<String>,
+    /// The object Replace with… acts on, while the catalogue is open for it.
+    replacing: Option<Id>,
+    /// The assets' pictures, made textures once.
+    pictures: Pictures,
+}
+
+/// The assets' pictures as textures, by name.
+#[derive(Default)]
+struct Pictures(HashMap<String, Option<egui::TextureHandle>>);
+
+impl std::fmt::Debug for Pictures {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Pictures({} textures)", self.0.len())
+    }
+}
+
+/// The library the views and the catalogue use, in the order of precedence (journal/D-new-asset-library): the
+/// copies the project open carries, what it was made with; then the embedded assets; then those imported this
+/// session.
+pub(super) fn assembled(imported: &Library, bundle: Option<&h3d_core::Bundle>) -> Library {
+    let mut library = bundle.map_or_else(Library::default, |bundle| {
+        let copies = bundle
+            .files
+            .iter()
+            .filter(|(path, _)| path.starts_with(COPIES))
+            .map(|(path, bytes)| (path.clone(), bytes.clone()));
+        Library::read(copies).0
+    });
+    library.merge(crate::library::embedded());
+    library.merge(imported);
+    library
+}
+
+/// Where a bundle keeps its copies of our assets.
+const COPIES: &str = "library/";
+
+/// Whether a file named `name` is one the catalogue imports: an export (`.glb`) or a tree of them (`.zip`).
+pub(super) fn is_asset(name: &str) -> bool {
+    std::path::Path::new(name)
+        .extension()
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("glb") || extension.eq_ignore_ascii_case("zip")
+        })
+}
+
+/// An asset's category as the catalogue shows it: its folders, or Imported for an export picked alone.
+fn category(asset: &Asset) -> String {
+    if asset.category.is_empty() {
+        "Imported".to_owned()
+    } else {
+        asset.category.join(" / ")
+    }
+}
+
+impl App {
+    /// Builds the library again when the project open changed or an import arrived.
+    pub(super) fn keep_library(&mut self) {
+        let at = (self.opened.is_some(), self.opened_at);
+        if self.library_for != Some(at) {
+            self.library = assembled(&self.imported, self.opened.as_ref().map(|o| &o.bundle));
+            self.library_for = Some(at);
+            self.library_version += 1;
+            // A name's picture may differ in the library assembled now.
+            self.catalogue.pictures = Pictures::default();
+        }
+    }
+
+    /// Imports `file`, an export or a zip of a tree of them, for this session; the news says how many and what was
+    /// left out.
+    pub(super) fn import_assets(&mut self, file: &PickedFile) {
+        let zipped = std::path::Path::new(&file.name)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"));
+        let read = if zipped {
+            Library::read_zip(&file.bytes).map_err(|error| error.to_string())
+        } else {
+            Ok(Library::read([(file.name.clone(), file.bytes.clone())]))
+        };
+        let (imported, issues) = match read {
+            Ok(read) => read,
+            Err(why) => {
+                self.error = Some(format!("{}: cannot be read: {why}", file.name));
+                return;
+            }
+        };
+        // What this file's assets lose to: the embedded ones, and those imported before.
+        let mut before = crate::library::embedded().clone();
+        before.merge(&self.imported);
+        let hidden = before.clone().merge(&imported);
+        self.imported.merge(&imported);
+        self.library_for = None;
+        let taken = imported.len() - hidden.len();
+        let mut news = format!("{}: {taken} assets imported", file.name);
+        if !hidden.is_empty() {
+            let _ = write!(
+                news,
+                "; hidden by those already there: {}",
+                hidden.join(", ")
+            );
+        }
+        for issue in &issues {
+            let _ = write!(news, "; {issue}");
+        }
+        self.saving.notice = Some(news);
+    }
+
+    /// The catalogue's window: a search, the assets by category, each with its picture; a tap chooses one to place,
+    /// or, for Replace with…, puts it in the object's place.
+    pub(super) fn catalogue_window(&mut self, ctx: &egui::Context) {
+        // Replace with… acts on the object selected when it was asked: another selection forgets it.
+        if self.catalogue.replacing.is_some() && self.catalogue.replacing != self.selected {
+            self.catalogue.replacing = None;
+            self.catalogue.open = false;
+        }
+        let mut open = self.catalogue.open;
+        let mut picked = None;
+        egui::Window::new("Catalogue")
+            .open(&mut open)
+            .default_width(300.0)
+            .vscroll(true)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let label = ui.label("Search");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.catalogue.search)
+                            .hint_text("a name, a category"),
+                    )
+                    .labelled_by(label.id);
+                });
+                let mut groups: std::collections::BTreeMap<String, Vec<&Asset>> =
+                    std::collections::BTreeMap::new();
+                // Kits are no one's to place: doors and windows are built from them.
+                for asset in self.library.search(&self.catalogue.search) {
+                    if asset.metadata.kind != AssetKind::Kit {
+                        groups.entry(category(asset)).or_default().push(asset);
+                    }
+                }
+                if groups.is_empty() {
+                    ui.label("Nothing found");
+                }
+                for (group, assets) in groups {
+                    egui::CollapsingHeader::new(group)
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            for asset in assets {
+                                ui.horizontal(|ui| {
+                                    if let Some(texture) =
+                                        picture(&mut self.catalogue.pictures, ctx, asset)
+                                    {
+                                        ui.add(
+                                            egui::Image::new(&texture)
+                                                .fit_to_exact_size(egui::vec2(48.0, 48.0)),
+                                        );
+                                    }
+                                    if ui.button(&asset.metadata.label).clicked() {
+                                        picked = Some(asset.name.clone());
+                                    }
+                                });
+                            }
+                        });
+                }
+            });
+        if let Some(name) = picked {
+            open = false;
+            if let Some(id) = self.catalogue.replacing.take() {
+                self.replace_object(id, &name, ctx);
+            } else {
+                self.catalogue.chosen = Some(name);
+                self.editing.choose(super::editing::Tool::Object);
+            }
+        }
+        if !open {
+            self.catalogue.replacing = None;
+        }
+        self.catalogue.open = open;
+    }
+
+    /// Opens the catalogue to choose what replaces the object `id`.
+    pub(super) fn replace_with(&mut self, id: Id) {
+        self.catalogue.replacing = Some(id);
+        self.catalogue.open = true;
+    }
+
+    /// A tap at `point` with the Object tool: the chosen asset placed there as it says it goes, then selected; where
+    /// it cannot go, a message says why.
+    pub(super) fn place_object(&mut self, point: DVec2, reach: f64, ctx: &egui::Context) {
+        let Some(name) = self.catalogue.chosen.clone() else {
+            self.catalogue.open = true;
+            return;
+        };
+        let Some(asset) = self.library.get(&name).cloned() else {
+            self.error = Some(format!("{name}: no longer in the catalogue"));
+            return;
+        };
+        let Some(opened) = &self.opened else { return };
+        let project = &opened.bundle.project;
+        let Some(mut level) = LevelRef::at(project, opened.level) else {
+            return;
+        };
+        let size = asset.size().unwrap_or(DVec3::splat(0.5));
+        let storey = opened
+            .level
+            .checked_sub(1)
+            .and_then(|storey| project.storeys.get(storey));
+        let (position, rotation) = match asset.metadata.placement {
+            Placement::Floor => (point.extend(0.0), Angle::ZERO),
+            // On the site's ground, whatever the storey shown: a tree never floats at a storey's height.
+            Placement::Site => {
+                level = LevelRef::Site;
+                (point.extend(0.0), Angle::ZERO)
+            }
+            Placement::Ceiling => {
+                let Some(storey) = storey else {
+                    self.error = Some(format!(
+                        "the {} goes under a storey's ceiling: show a storey",
+                        asset.metadata.label
+                    ));
+                    return;
+                };
+                (
+                    point.extend(storey.height.in_metres() - size.z),
+                    Angle::ZERO,
+                )
+            }
+            Placement::Wall { height } => {
+                let Some((wall, along)) = super::openings::wall_under(opened.shown(), point, reach)
+                else {
+                    self.error = Some(format!(
+                        "tap on a wall to place the {} there",
+                        asset.metadata.label
+                    ));
+                    return;
+                };
+                // The face on the tapped side; the object's back against it, its front (its own -y) facing out.
+                let across = wall.direction().perp();
+                let facing = if (point - wall.start).dot(across) >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let out = across * facing;
+                let on_axis = wall.start + wall.direction() * along;
+                let centre = on_axis + out * (wall.thickness.in_metres() / 2.0 + size.y / 2.0);
+                (
+                    centre.extend(height.in_metres()),
+                    Angle::radians(out.x.atan2(-out.y)),
+                )
+            }
+        };
+        let object = Object {
+            id: project.fresh_id(),
+            name: asset.metadata.label.clone(),
+            asset: Some(AssetRef::Library(name.clone())),
+            position,
+            rotation,
+            size,
+        };
+        self.carry(&asset);
+        self.put_object(level, object, ctx);
+    }
+
+    /// The object `id` given the asset `name` in its place and turn, its box the asset's.
+    fn replace_object(&mut self, id: Id, name: &str, ctx: &egui::Context) {
+        let Some(asset) = self.library.get(name).cloned() else {
+            return;
+        };
+        let Some(opened) = &self.opened else { return };
+        let project = &opened.bundle.project;
+        let (Some(level), Some(object)) = (
+            LevelRef::holding(project, id),
+            project
+                .levels()
+                .find_map(|level| level.objects.iter().find(|object| object.id == id))
+                .cloned(),
+        ) else {
+            return;
+        };
+        // A name the old asset gave it follows the new one; one the user gave stays.
+        let named_by_its_asset = match &object.asset {
+            Some(AssetRef::Library(old)) => self
+                .library
+                .get(old)
+                .is_some_and(|old| old.metadata.label == object.name),
+            _ => false,
+        };
+        let replaced = Object {
+            name: if named_by_its_asset {
+                asset.metadata.label.clone()
+            } else {
+                object.name.clone()
+            },
+            asset: Some(AssetRef::Library(name.to_owned())),
+            size: asset.size().unwrap_or(object.size),
+            ..object
+        };
+        self.carry(&asset);
+        self.put_object(level, replaced, ctx);
+    }
+
+    /// The project's copy of `asset` when the app does not embed it, so that the project opens anywhere with it; the
+    /// app's doing, outside the edit (journal/D-new-asset-library).
+    fn carry(&mut self, asset: &Asset) {
+        if crate::library::embedded().get(&asset.name).is_some() {
+            return;
+        }
+        if let Some(opened) = &mut self.opened {
+            let files = &mut opened.bundle.files;
+            files
+                .entry(format!("{COPIES}{}.glb", asset.name))
+                .or_insert_with(|| asset.export.clone());
+            // Its picture too, for the catalogue where the project opens.
+            if let Some(picture) = &asset.picture {
+                files
+                    .entry(format!("{COPIES}{}.png", asset.name))
+                    .or_insert_with(|| picture.clone());
+            }
+        }
+    }
+
+    /// Puts `object` in `level` as one edit, then selects it; or says why the edit was refused.
+    fn put_object(&mut self, level: LevelRef, object: Object, ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let id = object.id;
+        match opened.apply(&Edit::Put {
+            level,
+            element: Element::Object(object),
+        }) {
+            Ok(levels) => {
+                self.changed(ctx, &levels);
+                self.select(Some(id));
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+}
+
+/// The picture of `asset` as a texture, made once and kept in `pictures`; `None` without one, or one that does not
+/// decode.
+fn picture(
+    Pictures(pictures): &mut Pictures,
+    ctx: &egui::Context,
+    asset: &Asset,
+) -> Option<egui::TextureHandle> {
+    if let Some(texture) = pictures.get(&asset.name) {
+        return texture.clone();
+    }
+    // A picture that does not decode is tried once.
+    pictures.insert(asset.name.clone(), None);
+    let image = image::load_from_memory(asset.picture.as_deref()?)
+        .ok()?
+        .to_rgba8();
+    let size = [image.width() as usize, image.height() as usize];
+    let texture = ctx.load_texture(
+        format!("catalogue {}", asset.name),
+        egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
+        egui::TextureOptions::LINEAR,
+    );
+    pictures.insert(asset.name.clone(), Some(texture.clone()));
+    Some(texture)
+}

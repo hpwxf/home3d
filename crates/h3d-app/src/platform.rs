@@ -323,6 +323,7 @@ impl Platform for Native {
     fn pick_file(&self, inbox: &Inbox, ctx: &egui::Context) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Projects", &[h3d_core::bundle::EXTENSION, "lhzd"])
+            .add_filter("Assets", &["glb", "zip"])
             .add_filter("All files", &["*"])
             .pick_file()
         else {

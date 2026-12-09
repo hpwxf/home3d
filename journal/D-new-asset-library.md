@@ -7,7 +7,7 @@
 | **Author** | Pascal Havé |
 | **Status** | adopted |
 | **Changes** | lot 5a |
-| **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5f for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/etape-5-asset-library.md` (the step) |
+| **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5k for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/etape-5-asset-library.md` (the step) |
 
 ## 1. Context
 
@@ -136,7 +136,7 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   * **imported**: `.glb` files or a `.zip` of a tree, picked by the user, kept by the app (in a browser in
     `IndexedDB` beside the projects; natively copied into the app's data folder); natively, also a directory named
     in the settings, read in place at each start. What reads a directory or keeps a file is asked of `Platform`;
-    D-002 is revised at 5f for it;
+    D-002 is revised at 5k for it;
   * **carried by the open project** (below).
 * **Precedence, when one name is in several sources**: to draw an element, the project's copy first, then the
   embedded assets, then the imported ones; in the catalogue, the embedded assets hide an imported asset of the same
@@ -168,7 +168,8 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
     once no element names it.
 * **An object stands by its bounds' bottom centre** at its position, as its box does; the export's origin is
   ignored. A library mesh is **scaled onto its object's box**, per axis, from its own bounds; a placed asset's box is
-  its mesh's bounds. An LH3D mesh, baked at its size by the importer, is not scaled.
+  its mesh's bounds. An LH3D mesh, baked at its size by the importer, is not scaled. An object's front faces its own
+  `-y` (D-004): placed on a wall's face, its back stands against the face, its front facing out.
 * **LH3D's sprites become trees**, every one of them (the user's are trees, and LH3D's library's people or potted
   plants have not been met): an object named as the sprite, the embedded broadleaf, its box its plan symbol's
   rectangle (`rect`, centred where it lies) and as high as its slot's `materialTransforms` second number, the

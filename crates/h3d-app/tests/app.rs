@@ -5984,3 +5984,310 @@ fn the_diagnostics_name_the_view_measured() {
     harness.run();
     harness.get_by_label_contains("Plan drawn in");
 }
+
+/// A `.glb` of a box 0.08 m wide, 0.04 m deep and 0.08 m high, from the origin, its scene describing it with
+/// `extras` (journal/D-new-asset-library): an asset as Blender exports one, by hand.
+fn box_glb(extras: &str) -> Vec<u8> {
+    let corners: [[f32; 3]; 8] = [
+        [0.0, 0.0, 0.0],
+        [0.08, 0.0, 0.0],
+        [0.08, 0.08, 0.0],
+        [0.0, 0.08, 0.0],
+        [0.0, 0.0, 0.04],
+        [0.08, 0.0, 0.04],
+        [0.08, 0.08, 0.04],
+        [0.0, 0.08, 0.04],
+    ];
+    let indices: [u32; 36] = [
+        0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5,
+        0, 4, 7, 0, 7, 3,
+    ];
+    let mut binary: Vec<u8> = corners
+        .iter()
+        .flatten()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let positions = binary.len();
+    binary.extend(indices.iter().flat_map(|i| i.to_le_bytes()));
+    let json = format!(
+        r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0],"extras":{extras}}}],"nodes":[{{"mesh":0}}],
+        "materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[0.9,0.9,0.9,1]}}}}],
+        "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1,"material":0}}]}}],
+        "accessors":[{{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[0,0,0],"max":[0.08,0.08,0.04]}},
+        {{"bufferView":1,"componentType":5125,"count":36,"type":"SCALAR"}}],
+        "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":{positions}}},
+        {{"buffer":0,"byteOffset":{positions},"byteLength":144}}],"buffers":[{{"byteLength":{}}}]}}"#,
+        binary.len()
+    );
+    let mut json = json.into_bytes();
+    while json.len() % 4 != 0 {
+        json.push(b' ');
+    }
+    let mut glb = Vec::new();
+    glb.extend(b"glTF");
+    glb.extend(2_u32.to_le_bytes());
+    glb.extend(
+        u32::try_from(12 + 8 + json.len() + 8 + binary.len())
+            .unwrap()
+            .to_le_bytes(),
+    );
+    glb.extend(u32::try_from(json.len()).unwrap().to_le_bytes());
+    glb.extend(b"JSON");
+    glb.extend(&json);
+    glb.extend(u32::try_from(binary.len()).unwrap().to_le_bytes());
+    glb.extend(b"BIN\0");
+    glb.extend(&binary);
+    glb
+}
+
+/// An asset of ours not embedded, named `name`, its scene describing it with `extras`.
+fn asset(name: &str, extras: &str) -> PickedFile {
+    PickedFile {
+        name: format!("{name}.glb"),
+        bytes: box_glb(extras),
+    }
+}
+
+/// A socket: on a wall's face, 0.3 m above the floor.
+fn socket() -> PickedFile {
+    asset(
+        "socket",
+        r#"{"home3d":{"label":"Socket","placement":"wall","height":0.3}}"#,
+    )
+}
+
+/// A zip of a stool (on the floor), a lamp (under the ceiling, round in plan) and the socket.
+fn assets_zip() -> PickedFile {
+    use std::io::Write as _;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (path, extras) in [
+        ("furniture/stool.glb", r#"{"home3d":{"label":"Stool"}}"#),
+        (
+            "lights/lamp.glb",
+            r#"{"home3d":{"label":"Lamp","placement":"ceiling","symbol":"round"}}"#,
+        ),
+        (
+            "electrical/socket.glb",
+            r#"{"home3d":{"label":"Socket","placement":"wall","height":0.3}}"#,
+        ),
+    ] {
+        zip.start_file(path, options).unwrap();
+        zip.write_all(&box_glb(extras)).unwrap();
+    }
+    PickedFile {
+        name: "assets.zip".to_owned(),
+        bytes: zip.finish().unwrap().into_inner(),
+    }
+}
+
+/// The sample open in the edit mode, `asset` imported through File's Import assets….
+fn editing_with_an_import(asset: PickedFile, capabilities: Capabilities) -> Harness<'static, App> {
+    let mut harness = harness_picking(capabilities, Some(asset));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Import assets…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness
+}
+
+/// The Object tool chosen, and in the catalogue the asset labelled `label`.
+fn choose_in_catalogue(harness: &mut Harness<'static, App>, label: &str) {
+    harness.get_by_label("Object").click();
+    harness.run();
+    harness.get_by_label(label).click();
+    harness.run();
+}
+
+#[test]
+fn the_catalogue_lists_its_categories_and_searches() {
+    let mut harness = editing_with_an_import(socket(), Capabilities::default());
+    harness.get_by_label("Object").click();
+    harness.run();
+    // The embedded tree under its category, the socket imported under its own; no kit, which no one places.
+    harness.get_by_label("garden / trees");
+    harness.get_by_label("Broadleaf tree");
+    harness.get_by_label("Imported");
+    harness.get_by_label("Socket");
+    assert!(harness.query_by_label("openings").is_none());
+    type_into(&mut harness, "Search", "tree");
+    harness.get_by_label("Broadleaf tree");
+    assert!(harness.query_by_label("Socket").is_none());
+}
+
+#[test]
+fn a_tap_places_the_chosen_object_on_the_floor() {
+    let mut harness = editing_with_an_import(assets_zip(), Capabilities::default());
+    let before = ground_level(&harness).objects.len();
+    choose_in_catalogue(&mut harness, "Stool");
+    tap_model(&mut harness, [3.0, 3.0]);
+    let level = ground_level(&harness);
+    assert_eq!(level.objects.len(), before + 1);
+    let stool = level.objects.last().unwrap();
+    assert_eq!(
+        stool.asset,
+        Some(h3d_core::model::AssetRef::Library("stool".to_owned()))
+    );
+    assert!(
+        stool
+            .position
+            .truncate()
+            .distance(glam::DVec2::new(3.0, 3.0))
+            < 0.05
+    );
+    assert_eq!(stool.position.z, 0.0);
+    // Its box its mesh's bounds: 0.08 wide, 0.04 deep (glTF's z), 0.08 high (glTF's y).
+    assert!(
+        (stool.size - glam::DVec3::new(0.08, 0.04, 0.08)).length() < 1e-6,
+        "{}",
+        stool.size
+    );
+    assert_eq!(stool.name, "Stool");
+    assert_eq!(harness.state().selected(), Some(stool.id));
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_level(&harness).objects.len(), before);
+}
+
+#[test]
+fn a_tree_goes_on_the_site_whatever_the_storey_shown() {
+    let mut harness = editing_with_an_import(socket(), Capabilities::default());
+    let site = harness.state().project().unwrap().site.objects.len();
+    choose_in_catalogue(&mut harness, "Broadleaf tree");
+    tap_model(&mut harness, [3.0, 3.0]);
+    let project = harness.state().project().unwrap();
+    assert_eq!(project.site.objects.len(), site + 1);
+    let tree = project.site.objects.last().unwrap();
+    assert_eq!(tree.position.z, 0.0);
+    // Embedded: not copied into the project.
+    assert!(
+        !harness
+            .state()
+            .files()
+            .unwrap()
+            .contains_key("library/broadleaf-tree.glb")
+    );
+}
+
+#[test]
+fn a_lamp_hangs_under_its_storey_s_ceiling() {
+    let mut harness = editing_with_an_import(assets_zip(), Capabilities::default());
+    choose_in_catalogue(&mut harness, "Lamp");
+    tap_model(&mut harness, [3.0, 3.0]);
+    let project = harness.state().project().unwrap();
+    let lamp = project.storeys[0].level.objects.last().unwrap();
+    let height = project.storeys[0].height.in_metres();
+    assert!((lamp.position.z - (height - lamp.size.z)).abs() < 1e-9);
+}
+
+#[test]
+fn a_socket_placed_on_a_wall_stands_on_its_face() {
+    let mut harness = editing_with_an_import(socket(), Capabilities::default());
+    choose_in_catalogue(&mut harness, "Socket");
+    // Near the north wall's inner face, which runs west from (9, 7).
+    tap_model(&mut harness, [4.0, 6.85]);
+    let level = ground_level(&harness);
+    let wall = &level.walls[2];
+    let socket = level.objects.last().unwrap();
+    assert_eq!(socket.position.z, 0.3, "at its height above the floor");
+    let off = (socket.position.truncate() - wall.start)
+        .perp_dot(wall.direction())
+        .abs();
+    let expected = wall.thickness.in_metres() / 2.0 + socket.size.y / 2.0;
+    assert!((off - expected).abs() < 1e-9, "{off} != {expected}");
+    // Its back against the face: its front, its own -y, facing the room.
+    let front =
+        glam::DVec2::from_angle(socket.rotation.in_radians()).rotate(glam::DVec2::new(0.0, -1.0));
+    assert!(front.dot(glam::DVec2::new(0.0, -1.0)) > 0.999, "{front}");
+    // Imported, not embedded: carried by the project.
+    assert!(
+        harness
+            .state()
+            .files()
+            .unwrap()
+            .contains_key("library/socket.glb")
+    );
+}
+
+#[test]
+fn replace_with_keeps_the_place_and_the_turn() {
+    let mut harness = furnished();
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    harness.get_by_label("Replace with…").click();
+    harness.run();
+    harness.get_by_label("Broadleaf tree").click();
+    harness.run();
+    let replaced = ground_object(&harness, table().id);
+    assert_eq!(
+        replaced.asset,
+        Some(h3d_core::model::AssetRef::Library(
+            "broadleaf-tree".to_owned()
+        ))
+    );
+    assert_eq!(replaced.position, table().position);
+    assert_eq!(replaced.rotation, table().rotation);
+    let size = h3d_app::library::embedded()
+        .get("broadleaf-tree")
+        .unwrap()
+        .size()
+        .unwrap();
+    assert!((replaced.size - size).length() < 1e-9);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_object(&harness, table().id), table());
+}
+
+#[test]
+fn a_project_using_an_imported_asset_opens_without_it() {
+    // Saved with its copy of the lamp, opened where the lamp was never imported: listed, and round in plan.
+    let mut harness = editing_with_an_import(assets_zip(), desktop());
+    choose_in_catalogue(&mut harness, "Lamp");
+    tap_model(&mut harness, [3.0, 3.0]);
+    let id = ground_level(&harness).objects.last().unwrap().id;
+    let bytes = {
+        let project = harness.state().project().unwrap().clone();
+        let files = harness.state().files().unwrap().clone();
+        h3d_core::Bundle { project, files }.write_pruned().unwrap()
+    };
+    let picked = PickedFile {
+        name: "lit.h3d".to_owned(),
+        bytes,
+    };
+    let mut again = harness_picking(desktop(), Some(picked));
+    open_menu(&mut again, "File");
+    again.get_by_label("Open…").click();
+    again.run();
+    assert!(
+        again
+            .state()
+            .files()
+            .unwrap()
+            .contains_key("library/lamp.glb")
+    );
+    let outline = again
+        .state_mut()
+        .plan()
+        .unwrap()
+        .items
+        .iter()
+        .filter(|item| item.element == Some(id))
+        .find_map(|item| match &item.primitive {
+            h3d_core::plan::Primitive::Line { points, .. } => Some(points.len()),
+            _ => None,
+        });
+    assert_eq!(
+        outline,
+        Some(32),
+        "the lamp round in plan, from the project's copy"
+    );
+    again.get_by_label("Edit mode").click();
+    again.run();
+    again.get_by_label("Object").click();
+    again.run();
+    again.get_by_label("Lamp");
+}

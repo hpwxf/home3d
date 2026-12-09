@@ -70,8 +70,9 @@ its categories, each asset's label and placement, and a picture for the catalogu
   to notice a change; it is not a security measure.
 * **Conventions of an export**: metres; the model's `z` up in Blender, glTF's `y` up in the file (the exporter
   converts, the app converts back at load); an object stands by its bounds' bottom centre, its origin ignored
-  (D-new-asset-library), a kit's origin on the floor at the opening's middle, the kit lying in the `x`-`z` plane
-  ([R-new-library](#r-new-library)); materials named for their role (`frame`, `leaf`, `handle`) so the app can
+  (D-new-asset-library), its front facing `-y` (Blender's front view, the pictures' side), a kit's origin on the
+  floor at the opening's middle, the kit lying in the `x`-`z` plane ([R-new-library](#r-new-library)); materials
+  named for their role (`frame`, `leaf`, `handle`) so the app can
   override them.
 * **Blender is found** through `BLENDER`, then `blender` on the `PATH`, then the macOS application bundle.
 
@@ -109,5 +110,6 @@ Lot 5a: the exports become the library the app reads (D-new-asset-library). Sour
 categories (`assets/src/<category>/…/<name>/`, `assets/<category>/…/<name>.glb`); an export describes itself in its
 glTF scene's `extras` (kind, label, placement, plan symbol, former names; a kit's parts' roles by their names'
 prefixes) and has a picture rendered by Blender beside it, which the manifest's test covers; an object stands by its
-bounds' bottom centre, its origin ignored. A tree rather than a flat directory because the folders are the catalogue's
+bounds' bottom centre, its origin ignored, its front facing `-y` (Blender's front view, the pictures' side), so that
+one placed on a wall's face turns its front to the room. A tree rather than a flat directory because the folders are the catalogue's
 categories, and a directory of exports the user fills is read the same way.

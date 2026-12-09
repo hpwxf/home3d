@@ -139,6 +139,22 @@ pub enum LibraryIssue {
     },
 }
 
+impl Asset {
+    /// The size of its mesh's bounds, metres, `x` and `y` in plan, `z` up: the box an object of it takes when placed
+    /// (journal/D-new-asset-library). `None` for an export with no triangle.
+    #[must_use]
+    pub fn size(&self) -> Option<glam::DVec3> {
+        let pieces = crate::solid::glb::read(&self.export)?;
+        let (low, high) = pieces.iter().flat_map(|piece| &piece.mesh.positions).fold(
+            None,
+            |bounds: Option<(glam::DVec3, glam::DVec3)>, p| {
+                Some(bounds.map_or((*p, *p), |(low, high)| (low.min(*p), high.max(*p))))
+            },
+        )?;
+        Some(high - low)
+    }
+}
+
 impl Library {
     /// The library `files` make, each a path from the library's root (`/` between folders) and its bytes, with the
     /// files left out and why. Only `.glb` exports and their `.png` pictures are read; anything else, and anything
@@ -217,6 +233,88 @@ impl Library {
             );
         }
         (library, issues)
+    }
+
+    /// The assets of `other` this library lacks, added after its own: of one name in both, this library's is kept
+    /// (journal/D-new-asset-library). The names `other` had that this one hides.
+    pub fn merge(&mut self, other: &Library) -> Vec<String> {
+        let mut hidden = Vec::new();
+        for asset in other.assets() {
+            let claims = std::iter::once(&asset.name).chain(&asset.metadata.aliases);
+            if claims.clone().any(|claim| self.get(claim).is_some()) {
+                hidden.push(asset.name.clone());
+                continue;
+            }
+            for alias in &asset.metadata.aliases {
+                self.aliases.insert(alias.clone(), asset.name.clone());
+            }
+            self.assets.insert(asset.name.clone(), asset.clone());
+        }
+        hidden
+    }
+
+    /// The library a zip of a tree of exports makes, with the files left out and why; a tree under one top folder
+    /// (a zip of `assets/`) has that folder as its root.
+    ///
+    /// # Errors
+    /// The bytes are no readable zip.
+    pub fn read_zip(bytes: &[u8]) -> Result<(Self, Vec<LibraryIssue>), zip::result::ZipError> {
+        use std::io::Read as _;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
+        let mut files = Vec::new();
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index)?;
+            let name = entry.name()?.replace('\\', "/");
+            // What macOS adds to a zip (`__MACOSX/`, `._` files), and what is no export nor its picture, unread.
+            let wanted = !name
+                .split('/')
+                .any(|part| part.starts_with('.') || part == "__MACOSX")
+                && std::path::Path::new(&name)
+                    .extension()
+                    .is_some_and(|extension| {
+                        extension.eq_ignore_ascii_case("glb")
+                            || extension.eq_ignore_ascii_case("png")
+                    });
+            if entry.is_dir() || !wanted {
+                continue;
+            }
+            let mut content = Vec::new();
+            entry.read_to_end(&mut content)?;
+            files.push((name, content));
+        }
+        // One top folder holding everything is the library's root.
+        let top = files
+            .first()
+            .and_then(|(path, _)| path.split_once('/'))
+            .map(|(top, _)| format!("{top}/"));
+        if let Some(top) = top
+            && files.iter().all(|(path, _)| path.starts_with(&top))
+        {
+            for (path, _) in &mut files {
+                path.drain(..top.len());
+            }
+        }
+        Ok(Self::read(files))
+    }
+
+    /// The assets whose label, name or category holds `text`, whatever its case; every asset for an empty text; by
+    /// name.
+    pub fn search<'a>(&'a self, text: &'a str) -> impl Iterator<Item = &'a Asset> {
+        let text = text.trim().to_lowercase();
+        self.assets.values().filter(move |asset| {
+            text.is_empty()
+                || asset.metadata.label.to_lowercase().contains(&text)
+                || asset.name.contains(&text)
+                || asset
+                    .metadata
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.contains(&text))
+                || asset
+                    .category
+                    .iter()
+                    .any(|folder| folder.to_lowercase().contains(&text))
+        })
     }
 
     /// The asset `name` names, as its name or as one of its former names.
@@ -406,6 +504,92 @@ mod tests {
         assert_eq!(stool.metadata.placement, Placement::Floor);
         assert_eq!(stool.metadata.symbol, PlanSymbol::Box);
         assert_eq!(stool.category, ["plain"]);
+    }
+
+    #[test]
+    fn a_library_merged_keeps_its_own_first() {
+        // The embedded assets hide an imported asset of their name (journal/D-new-asset-library).
+        let (mut embedded, _) = Library::read(files(&[(
+            "furniture/chair.glb",
+            described_glb(r#"{"home3d":{"label":"Ours"}}"#),
+        )]));
+        let (imported, _) = Library::read(files(&[
+            (
+                "chair.glb",
+                described_glb(r#"{"home3d":{"label":"Theirs"}}"#),
+            ),
+            ("stool.glb", described_glb("")),
+        ]));
+        assert_eq!(embedded.merge(&imported), ["chair"]);
+        assert_eq!(embedded.get("chair").unwrap().metadata.label, "Ours");
+        assert!(embedded.get("stool").is_some());
+    }
+
+    #[test]
+    fn a_zip_of_a_tree_is_a_library() {
+        use std::io::Write as _;
+        // A zip of the repository's `assets/`: its one top folder is the library's root, not a category.
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for (path, bytes) in [
+            ("assets/garden/trees/oak.glb", described_glb("")),
+            ("assets/garden/trees/oak.png", b"\x89PNG".to_vec()),
+            ("assets/MANIFEST", b"oak".to_vec()),
+            ("assets/src/garden/oak/oak.blend", b"BLENDER".to_vec()),
+            // What macOS's Finder adds.
+            (
+                "__MACOSX/assets/garden/trees/._oak.glb",
+                b"\0\x05\x16\x07".to_vec(),
+            ),
+            ("assets/garden/trees/._oak.glb", b"\0\x05\x16\x07".to_vec()),
+        ] {
+            zip.start_file(path, options).unwrap();
+            zip.write_all(&bytes).unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        let (library, issues) = Library::read_zip(&bytes).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let oak = library.get("oak").expect("read");
+        assert_eq!(oak.category, ["garden", "trees"]);
+        assert!(oak.picture.is_some());
+        assert!(Library::read_zip(b"not a zip").is_err());
+    }
+
+    #[test]
+    fn an_asset_s_size_is_its_mesh_s_bounds() {
+        // Three sides apart, in our frame (`z` up), as the glTF's `y` up is turned back.
+        let glb =
+            crate::testing::boxes_glb("", &[("part", [0.0, 0.0, 0.0], [2.0, 3.0, 4.0], [1.0; 4])]);
+        let (library, _) = Library::read(files(&[("box.glb", glb)]));
+        let size = library.get("box").unwrap().size().expect("triangles");
+        assert!(
+            (size - glam::DVec3::new(2.0, 3.0, 4.0)).length() < 1e-6,
+            "{size}"
+        );
+    }
+
+    #[test]
+    fn the_catalogue_searches_labels_and_categories() {
+        let (library, _) = Library::read(files(&[
+            (
+                "garden/trees/oak.glb",
+                described_glb(r#"{"home3d":{"label":"Large oak"}}"#),
+            ),
+            (
+                "kitchen/sink.glb",
+                described_glb(r#"{"home3d":{"label":"Sink unit"}}"#),
+            ),
+        ]));
+        let names = |text: &str| -> Vec<String> {
+            library
+                .search(text)
+                .map(|asset| asset.name.clone())
+                .collect()
+        };
+        assert_eq!(names("OAK"), ["oak"]);
+        assert_eq!(names("garden"), ["oak"]);
+        assert_eq!(names(""), ["oak", "sink"]);
+        assert_eq!(names("bath"), Vec::<String>::new());
     }
 
     #[test]
