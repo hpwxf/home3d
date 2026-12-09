@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R14](#r14)) |
+| **Date** | 2026-12-09 (last revision, [R-new-region-leaks](#r-new-region-leaks)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); where a region leaks, walls standing on a turned wall, at 9d ([R-new-region-leaks](#r-new-region-leaks)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -243,7 +243,9 @@ What editing must handle:
   points with a mouse, 12 under a finger), converted to metres by the plan's scale.
 * **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
   not counting as gaps, the innermost of nested ones, a block of walls standing inside it (a pillar) not taken out;
-  a tap in a region not closed, or in a wall, makes nothing and says so; the room overlapping the region most (by at
+  a tap in a region not closed, or in a wall, makes nothing and says so, the core naming where the region leaks
+  (`regions::gaps`: crossings that would close it, none needless, narrow ones first, none wider than a metre,
+  [R-new-region-leaks](#r-new-region-leaks)); the room overlapping the region most (by at
   least half the smaller) is made again, keeping its identifier, its name and its floor's material. The Floor tool
   fills the storey's floor slab along the outer faces of its walls and of those of the storey below, on which it
   rests (the user's imported floors follow the walls below), keeping its thickness and materials; the site has
@@ -546,3 +548,16 @@ shown, and the 3D view selected them, but a storey's plan, which draws the site 
 now reach the site's objects drawn there, after the storey's own elements (a drag on one no drag moves, a room's
 inside, reaches the object under it); their handles, their turning and Delete follow; dragged, they stand against the
 storey's walls, those the plan shows; the selection goes when the site is no longer drawn under the storey.
+
+<a id="r-new-region-leaks"></a>
+### R-new-region-leaks — 2026-12-09
+
+Lot 9d. Fill from the walls failed on a closed room in the user's reproduction, without saying where. A cause was
+found on synthetic rooms like the report's, awaiting confirmation on the user's walls: a wall standing on another's
+face (a T) is trimmed there and only touches it; turned off the plan's axes, the union rounded the two apart and the
+room leaked through the hairline. The footprints are now grown by two micrometres before the union, and every point
+of the union put back on the footprints' own corners and faces: a crossing of two footprints where their sides
+cross, when within a millimetre and on both, else onto one side; hairline spikes the growth keeps are dropped. A
+room's outline lies on its walls' faces at any angle and stays simple. Where a region does leak, `regions::gaps`
+names crossings that would close it, a minimal set (none needless), narrow ones first, none wider than a metre, for
+the plan to show (9r).

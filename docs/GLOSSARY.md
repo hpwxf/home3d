@@ -92,6 +92,7 @@ translation always gives the same word. A new term goes here when an entry first
 | menu bar, settings window | barre de menus, fenêtre des réglages | the menus over the views (File, Edit, View, Level); the modal window holding what holds across projects (D-010) |
 | hidden (element) | masqué (élément) | marked by the user to be drawn in no 3D view, and greyed or not drawn in the plan as set (D-005) |
 | cut, merge; the Split tool | couper, fusionner ; l'outil Split | the wall selected cut in two where tapped, the room selected cut along a line from edge to edge (the Split tool); a room touching the one selected merged into it, or a wall in line with the one selected, end to end (Merge with…), D-009 |
+| gap, leak (of a region) | brèche, fuite (d'une région) | where the walls around a tap leave the region open: the narrowest crossing that would close it (D-009) |
 | handle | poignée | a part of the selection a drag moves or turns: a wall's end, a polygon's corner, an object's turning handle (D-009) |
 | snapping, reach | magnétisme, portée | a point drawn or dragged put on a nearby target (an end, a face, a step of angle or length); how far it looks (D-009) |
 | keep (a project), export | conserver, exporter | a browser holding a project itself, when the user saves it, or after every edit with autosave on; the bundle written as a file the user takes elsewhere, a download into Files on the iPad (D-002) |
