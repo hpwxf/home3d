@@ -287,6 +287,10 @@ pub trait Platform: Debug {
     fn store(&self) -> Option<&dyn Store> {
         None
     }
+
+    /// Whether the page asks before it is closed or reloaded, `on` while changes would be lost: a browser tells the
+    /// app nothing of a tab closed, so the page asks itself. Nothing elsewhere: the desktop's window asks the app.
+    fn guard_unload(&self, _on: bool) {}
 }
 
 /// A dropped file's name, from the path egui gives (the name alone in a browser).
@@ -490,6 +494,12 @@ impl Platform for Web {
         Some(&WebStore)
     }
 
+    /// The page's `beforeunload`, which makes the browser ask before the tab closes or reloads; Safari on the iPad
+    /// may close a tab without asking all the same.
+    fn guard_unload(&self, on: bool) {
+        h3d_guard(on);
+    }
+
     /// egui's way, the asynchronous clipboard, exists only in a secure context (HTTPS, localhost); on the plain
     /// HTTP that serves the iPad on the local network, the older `execCommand("copy")` on a hidden text area,
     /// which browsers still allow right after a tap.
@@ -536,7 +546,9 @@ function why(error) {
 }
 function open() {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject('the browser storage does not answer'), 20000);
+    // Given up after a while: a connection that opens later is closed at once, never left open.
+    let late = false;
+    const timer = setTimeout(() => { late = true; reject('the browser storage does not answer'); }, 20000);
     const request = indexedDB.open(DB, 2);
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -544,9 +556,17 @@ function open() {
         if (!db.objectStoreNames.contains(store)) db.createObjectStore(store);
       }
     };
-    request.onsuccess = () => { clearTimeout(timer); resolve(request.result); };
+    request.onsuccess = () => {
+      const db = request.result;
+      if (late) { db.close(); return; }
+      clearTimeout(timer);
+      // Another tab upgrading the database: this connection gives way.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => { clearTimeout(timer); reject(why(request.error)); };
-    request.onblocked = () => { clearTimeout(timer); reject('the browser storage is held by another tab'); };
+    // Another tab still holds the older version: wait for it to give way, within the timer.
+    request.onblocked = () => {};
   });
 }
 async function run(stores, mode, act) {
@@ -637,6 +657,15 @@ export function h3d_rename(from, to) {
     };
   });
 }
+function h3d_ask_before_leaving(event) {
+  event.preventDefault();
+  event.returnValue = '';
+  return '';
+}
+export function h3d_guard(on) {
+  if (on) window.addEventListener('beforeunload', h3d_ask_before_leaving);
+  else window.removeEventListener('beforeunload', h3d_ask_before_leaving);
+}
 export function h3d_download(name, bytes) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
   const link = document.createElement('a');
@@ -655,6 +684,7 @@ extern "C" {
     fn h3d_forget(names: &js_sys::Array) -> js_sys::Promise;
     fn h3d_rename(from: &str, to: &str) -> js_sys::Promise;
     fn h3d_download(name: &str, bytes: &[u8]);
+    fn h3d_guard(on: bool);
 }
 
 /// The projects the browser keeps, in `IndexedDB`: the one storage Safari gives a page over plain HTTP (journal/D-002).

@@ -46,6 +46,8 @@ struct Disk {
     saved: Arc<Mutex<Vec<Saved>>>,
     /// A browser's storage, when the platform acts as one.
     kept: Option<FakeStore>,
+    /// Whether the page asks before it is closed or reloaded, as the app last set it.
+    guarded: Arc<Mutex<bool>>,
 }
 
 impl Disk {
@@ -150,9 +152,10 @@ impl FakeStore {
     }
 }
 
-impl Store for FakeStore {
-    fn list(&self, inbox: &Inbox, _ctx: &egui::Context) {
-        inbox.deliver(Delivery::Listed(
+impl FakeStore {
+    /// The projects kept, as a browser lists them.
+    fn listed(&self) -> Delivery {
+        Delivery::Listed(
             self.kept
                 .lock()
                 .unwrap()
@@ -162,7 +165,13 @@ impl Store for FakeStore {
                     saved: *saved,
                 })
                 .collect(),
-        ));
+        )
+    }
+}
+
+impl Store for FakeStore {
+    fn list(&self, inbox: &Inbox, _ctx: &egui::Context) {
+        inbox.deliver(self.listed());
     }
 
     fn keep(
@@ -243,7 +252,9 @@ impl Store for FakeStore {
             }
         };
         self.answer(inbox, ctx, delivery);
-        self.list(inbox, ctx);
+        // The list after the answer, as the page's script sends it.
+        let listed = self.listed();
+        self.answer(inbox, ctx, listed);
     }
 }
 
@@ -311,6 +322,10 @@ impl Platform for FakePlatform {
 
     fn store(&self) -> Option<&dyn Store> {
         self.disk.kept.as_ref().map(|store| store as &dyn Store)
+    }
+
+    fn guard_unload(&self, on: bool) {
+        *self.disk.guarded.lock().unwrap() = on;
     }
 }
 
@@ -1597,6 +1612,14 @@ fn autosave(harness: &mut Harness<'_, App>) {
     close_menus(harness);
 }
 
+/// The checkbox labelled `name`: a project's in the Manage window, its name also the side panel's heading.
+fn checkbox<'h>(harness: &'h Harness<'_, App>, name: &'h str) -> egui_kittest::Node<'h> {
+    harness
+        .get_all_by_label(name)
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::CheckBox)
+        .unwrap()
+}
+
 /// Opens File's In this browser > Manage….
 fn manage(harness: &mut Harness<'_, App>) {
     open_menu(harness, "File");
@@ -1615,14 +1638,16 @@ fn a_browser_keeps_a_project_only_when_saved_or_with_autosave_on() {
     harness.get_by_label("Not saved in this browser yet");
     harness.get_by_label("Flip hinges").click();
     harness.run();
-    // Not kept by the edit: its changes would be lost.
+    // Not kept by the edit: its changes would be lost, the page's close or reload asked about too.
     assert_eq!(disk.names(), Vec::<String>::new());
     assert_eq!(status(&harness), "Changes not saved");
+    assert!(*disk.guarded.lock().unwrap());
     // Saved: kept, with the date and time.
     open_menu(&mut harness, "File");
     harness.get_by_label("Save").click();
     harness.run();
     assert_eq!(status(&harness), "Saved in this browser as Sample house");
+    assert!(!*disk.guarded.lock().unwrap());
     harness.get_by_label("Last saved 2026-12-09 14:45");
     assert_eq!(
         hinges(&disk.kept("Sample house")),
@@ -1715,6 +1740,20 @@ fn the_projects_kept_show_when_they_were_saved() {
     harness.get_by_label("2026-12-09 14:45");
     harness.get_by_label("Before dates");
     assert_eq!(harness.query_all_by_label("2026-12-09 14:45").count(), 1);
+    // Managed: the one kept before dates says so.
+    manage(&mut harness);
+    harness.get_by_label("date unknown");
+    // Opened, a project kept is named as it is kept, whatever its model said.
+    open_menu(&mut harness, "File");
+    harness.get_by_label("In this browser").click();
+    harness.run();
+    harness
+        .get_all_by_label("Attic")
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+        .unwrap()
+        .click();
+    harness.run();
+    assert_eq!(harness.state().project().unwrap().name, "Attic");
 }
 
 #[test]
@@ -1732,12 +1771,12 @@ fn several_projects_kept_are_removed_at_once_once_confirmed() {
     harness.get_by_label("Delete the selected…").click();
     harness.run();
     harness.get_by_label("Delete 2 projects?");
-    harness.get_by_label("Keep them").click();
+    harness.get_by_label("Cancel").click();
     harness.run();
     assert_eq!(disk.names(), ["Attic", "Barn", "Cellar"]);
     harness.get_by_label("Delete the selected…").click();
     harness.run();
-    harness.get_by_label("Delete for good").click();
+    harness.get_by_label("Delete projects").click();
     harness.run();
     assert_eq!(disk.names(), ["Barn"]);
     // Nothing chosen any more: nothing to delete.
@@ -1791,6 +1830,12 @@ fn the_project_open_follows_its_new_name_or_its_removal() {
     // Enter renames, as the Rename button does.
     type_into(&mut harness, "New name", "Our house");
     assert_eq!(status(&harness), "Saved in this browser as Our house");
+    // The project's own name too: its heading, its export.
+    assert_eq!(harness.state().project().unwrap().name, "Our house");
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Export…").click();
+    harness.run();
+    assert_eq!(disk.last_saved().file.name, "Our house.h3d");
     // Saved again: under its new name, the old one gone.
     harness.get_by_label("Flip side").click();
     harness.run();
@@ -1798,13 +1843,25 @@ fn the_project_open_follows_its_new_name_or_its_removal() {
     harness.get_by_label("Save").click();
     harness.run();
     assert_eq!(disk.names(), ["Our house"]);
+    // Opened again in another session, under its new name.
+    let mut again = harness_on(Capabilities::default(), None, disk.clone());
+    open_menu(&mut again, "File");
+    again.get_by_label("In this browser").click();
+    again.run();
+    again
+        .get_all_by_label("Our house")
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+        .unwrap()
+        .click();
+    again.run();
+    assert_eq!(again.state().project().unwrap().name, "Our house");
     // Removed while open: its changes are no longer anywhere, and asked about before it closes.
     manage(&mut harness);
-    harness.get_by_label("Our house").click();
+    checkbox(&harness, "Our house").click();
     harness.run();
     harness.get_by_label("Delete the selected…").click();
     harness.run();
-    harness.get_by_label("Delete for good").click();
+    harness.get_by_label("Delete project").click();
     harness.run();
     assert_eq!(disk.names(), Vec::<String>::new());
     assert_eq!(status(&harness), "Changes not saved");
@@ -1812,6 +1869,100 @@ fn the_project_open_follows_its_new_name_or_its_removal() {
     harness.get_by_label("Open the sample house").click();
     harness.run();
     harness.get_by_label("Save the changes?");
+}
+
+#[test]
+fn the_project_open_cannot_be_deleted_while_it_is_being_saved() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    disk.store().hold();
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    manage(&mut harness);
+    // Being saved: neither chosen nor renamed, nor taken by Select all.
+    assert!(
+        checkbox(&harness, "Sample house")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        harness
+            .get_by_label("Rename…")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness.get_by_label("Select all").click();
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("Delete the selected…")
+            .accesskit_node()
+            .is_disabled()
+    );
+    disk.store().release();
+    harness.run();
+    assert_eq!(status(&harness), "Saved in this browser as Sample house");
+    assert!(
+        !checkbox(&harness, "Sample house")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn saves_asked_during_a_renaming_go_under_the_new_name() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    autosave(&mut harness);
+    disk.store().hold();
+    manage(&mut harness);
+    harness.get_by_label("Rename…").click();
+    harness.run();
+    type_into(&mut harness, "New name", "Our house");
+    // The renaming under way: the row waits for it.
+    assert!(
+        harness
+            .get_by_label("Rename")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    assert_eq!(status(&harness), "Saving in this browser…");
+    disk.store().release();
+    harness.run();
+    assert_eq!(status(&harness), "Saved in this browser as Our house");
+    assert_eq!(disk.names(), ["Our house"]);
+    assert_eq!(
+        hinges(&disk.kept("Our house")),
+        h3d_core::model::HingeEnd::End
+    );
+}
+
+#[test]
+fn a_name_taken_meanwhile_is_refused_by_the_store() {
+    let disk = Disk::browser();
+    disk.put("Attic", Some(NOW));
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    // Another tab keeps a Loft after this one listed the projects.
+    disk.put("Loft", Some(NOW));
+    manage(&mut harness);
+    harness.get_by_label("Rename…").click();
+    harness.run();
+    type_into(&mut harness, "New name", "Loft");
+    assert!(harness.query_all_by_label_contains("Loft is taken").count() > 0);
+    assert_eq!(disk.names(), ["Attic", "Loft"]);
 }
 
 #[test]
@@ -1921,14 +2072,40 @@ impl eframe::Storage for MemoryStorage {
 
 #[test]
 fn the_settings_are_kept_between_sessions() {
-    let mut first = harness(Capabilities::default());
+    let mut first = harness_on(Capabilities::default(), None, Disk::browser());
     open_menu(&mut first, "File");
     first.get_by_label("Settings…").click();
     first.run();
     first.get_by_label("AZERTY (Z Q S D)").click();
     first.run();
+    first.get_by_label("Close").click();
+    first.run();
+    autosave(&mut first);
     let mut storage = MemoryStorage::default();
     eframe::App::save(first.state_mut(), &mut storage);
+    // Settings kept before autosave was: read without it, off.
+    let mut older = storage.clone();
+    let key = older.0.keys().next().unwrap().clone();
+    let kept = older.0[&key].clone();
+    let without = kept.replace(",autosave:true", "");
+    assert_ne!(without, kept, "autosave kept: {kept}");
+    older.0.insert(key, without);
+    let before = Harness::builder().build_eframe(move |cc| {
+        App::with_storage(
+            cc,
+            Box::new(FakePlatform {
+                capabilities: Capabilities::default(),
+                picked: None,
+                disk: Disk::default(),
+            }),
+            Some(&older),
+        )
+    });
+    assert_eq!(
+        before.state().settings().keyboard,
+        h3d_app::settings::Keyboard::Azerty
+    );
+    assert!(!before.state().settings().autosave);
     // The next session starts with them, as eframe hands its storage to the app it builds.
     let next = Harness::builder().build_eframe(move |cc| {
         App::with_storage(
@@ -1945,6 +2122,7 @@ fn the_settings_are_kept_between_sessions() {
         next.state().settings().keyboard,
         h3d_app::settings::Keyboard::Azerty
     );
+    assert!(next.state().settings().autosave);
     let fresh = harness(Capabilities::default());
     assert_eq!(
         fresh.state().settings().keyboard,

@@ -25,6 +25,8 @@ pub(super) struct State {
     pub(super) after_save: Option<AfterSave>,
     /// Whether the window closes even with unsaved changes, the user having said so.
     pub(super) closing: bool,
+    /// Whether the page asks before it is closed or reloaded, as last told to the platform.
+    guarded: bool,
     /// The projects the browser keeps, by name, with when each was last kept.
     pub(super) kept_projects: Vec<KeptEntry>,
     /// The window managing them: the ones chosen, the one renamed, the removal asked about.
@@ -121,6 +123,16 @@ impl App {
         })
     }
 
+    /// Tells the platform whether the page should ask before it is closed or reloaded: while changes would be lost
+    /// (a browser tells the app nothing of a tab closed).
+    pub(super) fn guard_unload(&mut self) {
+        let losing = self.losing();
+        if losing != self.saving.guarded {
+            self.saving.guarded = losing;
+            self.platform.guard_unload(losing);
+        }
+    }
+
     /// Opens `opened`, once the user decides about changes that would be lost. In a browser, a project not kept yet
     /// (read from a file) is kept at once, under a name of its own.
     pub(super) fn request_open(&mut self, opened: Opened, ctx: &egui::Context) {
@@ -208,7 +220,9 @@ impl App {
         opened.in_flight = opened.in_flight.saturating_sub(1);
         let first = opened.first_keeping.take();
         if first.is_some() {
+            // The name kept under is the project's (journal/D-002): `house (2)` when `house` was taken.
             opened.kept_as = Some(name.to_owned());
+            name.clone_into(&mut opened.bundle.project.name);
         }
         let mut done = false;
         if first == Some(true) {
@@ -232,11 +246,14 @@ impl App {
         if ticket != self.opened_at {
             return;
         }
-        self.saving.after_save = None;
         let Some(opened) = &mut self.opened else {
             return;
         };
         opened.in_flight = opened.in_flight.saturating_sub(1);
+        if opened.in_flight == 0 {
+            // No later save under way that could still follow the question's answer.
+            self.saving.after_save = None;
+        }
         opened.failed = true;
         if opened.first_keeping.take().is_some() {
             opened.kept_files = None;

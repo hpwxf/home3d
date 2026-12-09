@@ -94,12 +94,16 @@ project kept with the date it was saved, and several removed or one renamed at o
   * projects kept in `IndexedDB`, each under a name of its own (an import never overwrites a project kept): its
     bundle, written when it is first kept or its files change, and its model, written at each keeping, both in one
     transaction with the date and time of the keeping; each request answered with the ticket of the project it is
-    about; a keeping failed said, tried again by Save again, and asked about before another project opens;
+    about; a keeping failed said, tried again by Save again or, with autosave, the next edit, and asked about
+    before another project opens;
   * a project is kept when the user asks (Save), or after every edit when autosave is on
     ([R-new-ondemand](#r-new-ondemand)): autosave a setting, off by default; changes not kept are changes that
-    would be lost, asked about before another project opens (save first, export first, or go on without);
+    would be lost, asked about before another project opens (save first, export first, or go on without), and the
+    page asks before its tab closes or reloads (`beforeunload`, through the `Platform` trait), which Safari on the
+    iPad may not show;
   * a list in the app to open them again, each with the date it was last saved; a window to manage them, several
-    removed at once, asked first, or one renamed, a name taken refused, the project open following its new name;
+    removed at once, asked first, or one renamed, a name taken refused; the name a project is kept under is its
+    name, its heading and its export's, the project open following its renaming;
     Export downloads the bundle, which Safari puts in Files; Open imports one;
   * on the desktop, projects are files: Save writes the bundle again where it was read or last saved, whole or not
     at all (written beside it, then renamed), Save as asks where, its name ending in `.h3d`, and changes not saved
@@ -139,7 +143,13 @@ project kept with the date it was saved, and several removed or one renamed at o
 * **The date kept by the store, in a store of its own, rather than in the model or the bundle**
   ([R-new-ondemand](#r-new-ondemand)). It is the browser's record, not the project's: an exported bundle does not
   carry it, and projects kept before it read as they were, without a date.
-* **The model after each edit rather than the whole bundle** ([R4](#r4)). The model is a few
+* **The name kept under as the project's name rather than two names** ([R-new-ondemand](#r-new-ondemand)). A
+  project renamed in the list would otherwise show and export its old name. The name is read from the list when the
+  project opens, so a renaming writes nothing else: a model not saved is not saved by it.
+* **The page asking before it closes rather than nothing** ([R-new-ondemand](#r-new-ondemand)). With autosave off,
+  a tab closed or reloaded would lose the changes without a word: the browser tells the app nothing, so the page's
+  own `beforeunload` asks, while changes would be lost.
+* **The model at each keeping rather than the whole bundle** ([R4](#r4)). The model is a few
   dozen kilobytes, written in milliseconds; zipping megabytes of meshes again after each edit would stall the iPad's
   one thread for nothing, the files being the same.
 * **eframe's storage for the settings rather than the projects' database** ([R4](#r4)). It
@@ -225,4 +235,5 @@ Outside a step, at the user's request: a browser keeps a project on demand (File
 autosave is on (a setting, off by default, in File > In this browser); changes not kept are asked about before they
 are lost. Each keeping records its date and time, in a third object store (`saved`), the database's version 2;
 projects kept before read without a date. File > In this browser > Manage… removes several projects at once, asked
-first, and renames one, refusing a name taken.
+first, and renames one, refusing a name taken; the name kept under is the project's name. The page asks before its
+tab closes or reloads while changes would be lost.

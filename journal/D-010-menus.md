@@ -79,8 +79,8 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
   * **Undo** and **Redo** as buttons on the bar; home3d's version, the platform and the renderer's backend on its
     right.
 * **The side panel** keeps the project's name and state (saved in the browser and when, changes not saved, Save again
-  after a failure), the
-  tool's settings and the selection; the news of the last action is the status bar's ([R2](#r2)).
+  after a failure), the tool's settings and the selection; the news of the last action is the status bar's
+  ([R2](#r2)).
 * **Windows**: the settings in a modal window, closed by Close, Escape or a tap outside; the element list, the
   diagnostics and the import's report in windows of their own, over the views' top right, moved and closed at will.
 * **A menu open takes the input**: a press that begins while one is open closes it and does nothing in the views;

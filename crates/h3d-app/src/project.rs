@@ -498,9 +498,11 @@ impl Opened {
         format!("{stem}.{}", h3d_core::bundle::EXTENSION)
     }
 
-    /// The bundle opened from what the browser kept under `name`.
+    /// The bundle opened from what the browser kept under `name`, named so.
     #[must_use]
-    pub fn kept(name: String, bundle: Bundle) -> Self {
+    pub fn kept(name: String, mut bundle: Bundle) -> Self {
+        // The name kept under is the project's (journal/D-002): renamed in the browser, its model may say another.
+        name.clone_into(&mut bundle.project.name);
         let mut opened = Self::showing_ground(bundle);
         opened.kept_as = Some(name);
         opened

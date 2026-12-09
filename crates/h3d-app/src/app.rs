@@ -1493,6 +1493,7 @@ impl eframe::App for App {
         self.windows(&ui.ctx().clone());
         self.news_window(&ui.ctx().clone());
         self.ask(&ui.ctx().clone());
+        self.guard_unload();
         self.loading_overlay(&ui.ctx().clone());
         if self.settings != settings
             && let Some(storage) = frame.storage_mut()

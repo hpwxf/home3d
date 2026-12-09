@@ -21,6 +21,8 @@ pub(super) struct Manage {
     renaming: Option<Renaming>,
     /// Whether the removal of the projects chosen is asked about.
     deleting: bool,
+    /// The projects whose renaming the store has not answered yet, by their old name: their rows wait.
+    pending: BTreeSet<String>,
 }
 
 /// A project kept being renamed in the window.
@@ -129,6 +131,7 @@ impl App {
         ctx: &egui::Context,
     ) {
         let manage = &mut self.saving.manage;
+        manage.pending.remove(from);
         match to {
             Ok(to) => {
                 if manage.renaming.as_ref().is_some_and(|r| r.from == from) {
@@ -155,7 +158,9 @@ impl App {
         }
         let waiting = opened.renaming.take();
         if let Ok(to) = to {
+            // The name kept under is the project's name (journal/D-002): its heading, its export.
             opened.kept_as = Some(to.to_owned());
+            to.clone_into(&mut opened.bundle.project.name);
         }
         if waiting == Some(true) {
             self.keep(ctx);
@@ -190,7 +195,9 @@ impl App {
 
     /// The window's content; the renaming asked for, if any: from, to.
     fn manage_ui(&mut self, ui: &mut egui::Ui) -> Option<(String, String)> {
-        let busy = self
+        // The project open while a keeping or a renaming of it is under way, and those being renamed, wait: neither
+        // chosen nor renamed until the store answers.
+        let saving = self
             .opened
             .as_ref()
             .filter(|opened| {
@@ -199,14 +206,20 @@ impl App {
             .and_then(|opened| opened.kept_as.clone());
         let kept = &self.saving.kept_projects;
         let manage = &mut self.saving.manage;
+        let busy = |manage: &Manage, name: &String| {
+            saving.as_ref() == Some(name) || manage.pending.contains(name)
+        };
         let mut asked = None;
         if kept.is_empty() {
             ui.label("No project kept yet.");
         }
         for entry in kept {
             let name = &entry.name;
+            let waits = busy(manage, name);
             if let Some(renaming) = manage.renaming.as_mut().filter(|r| &r.from == name) {
-                let (submitted, cancelled) = rename_row(ui, renaming);
+                let (submitted, cancelled) = ui
+                    .add_enabled_ui(!waits, |ui| rename_row(ui, renaming))
+                    .inner;
                 if cancelled {
                     manage.renaming = None;
                 } else if submitted {
@@ -220,7 +233,10 @@ impl App {
             }
             ui.horizontal(|ui| {
                 let mut chosen = manage.chosen.contains(name);
-                if ui.checkbox(&mut chosen, name).changed() {
+                if ui
+                    .add_enabled(!waits, egui::Checkbox::new(&mut chosen, name))
+                    .changed()
+                {
                     if chosen {
                         manage.chosen.insert(name.clone());
                     } else {
@@ -231,10 +247,8 @@ impl App {
                     || "date unknown".to_owned(),
                     crate::platform::SavedAt::local,
                 ));
-                // The project open waits for its keeping to end before it changes names.
-                let free = busy.as_ref() != Some(name);
                 if ui
-                    .add_enabled(free, egui::Button::new("Rename…").small())
+                    .add_enabled(!waits, egui::Button::new("Rename…").small())
                     .clicked()
                 {
                     manage.renaming = Some(Renaming {
@@ -248,7 +262,12 @@ impl App {
         ui.separator();
         ui.horizontal(|ui| {
             if ui.button("Select all").clicked() {
-                manage.chosen = kept.iter().map(|entry| entry.name.clone()).collect();
+                let free = kept
+                    .iter()
+                    .map(|entry| entry.name.clone())
+                    .filter(|name| !busy(manage, name))
+                    .collect();
+                manage.chosen = free;
             }
             if ui.button("Select none").clicked() {
                 manage.chosen.clear();
@@ -274,6 +293,7 @@ impl App {
         {
             opened.renaming = Some(false);
         }
+        self.saving.manage.pending.insert(from.to_owned());
         if let Some(store) = self.platform.store() {
             store.rename(self.opened_at, from, to, &self.inbox, ctx);
         }
@@ -296,12 +316,17 @@ impl App {
             if names.len() > 1 {
                 ui.label(names.join(", "));
             }
-            ui.label("They leave this browser for good: export one first to keep a copy.");
+            ui.label("This cannot be undone. Export a project first to keep a copy.");
             ui.horizontal(|ui| {
-                if ui.button("Delete for good").clicked() {
+                let delete = if names.len() > 1 {
+                    "Delete projects"
+                } else {
+                    "Delete project"
+                };
+                if ui.button(delete).clicked() {
                     choice = Some(true);
                 }
-                if ui.button("Keep them").clicked() {
+                if ui.button("Cancel").clicked() {
                     choice = Some(false);
                 }
             });
@@ -318,10 +343,13 @@ impl App {
                 .as_ref()
                 .is_some_and(|name| names.contains(name))
         {
-            // Open still: saved again, under a new name, when the user saves it.
+            // Open still: saved again, under a new name, when the user saves it. A keeping or a renaming chosen before
+            // it was busy, answered late, no longer says it is saved.
             opened.kept_as = None;
             opened.kept_files = None;
             opened.unsaved = true;
+            opened.renaming = None;
+            opened.revision += 1;
         }
         if let Some(store) = self.platform.store() {
             store.forget(&names, &self.inbox, ctx);
