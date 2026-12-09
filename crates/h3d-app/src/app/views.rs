@@ -48,6 +48,15 @@ const LEAST_POINTS: f32 = 200.0;
 const DIVIDER: f32 = 10.0;
 
 impl App {
+    /// The views shown, as the diagnostics name them.
+    pub(super) fn views_named(&self) -> &'static str {
+        match self.views.shown {
+            Shown::ThreeD => "3D",
+            Shown::Plan => "plan",
+            Shown::Both => "3D and plan",
+        }
+    }
+
     /// Whether the plan is shown.
     pub(super) fn plan_shown(&self) -> bool {
         self.views.shown != Shown::ThreeD

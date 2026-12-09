@@ -60,6 +60,8 @@ struct Plans {
     level: Drawing,
     /// The site, when a storey is shown.
     site: Option<Drawing>,
+    /// How long they took to draw, milliseconds: after an edit, the plan's redraw (lot 4l).
+    drawn_ms: f64,
 }
 
 /// What a cleanup of the walls changed, in a sentence: each count with its noun, those of nothing left out.
@@ -287,6 +289,29 @@ impl App {
         Some(rect.center() + egui::vec2(offset.x, offset.y))
     }
 
+    /// What the diagnostics' frame times measure: the views shown, the level shown, the 3D view's camera and, orbiting,
+    /// whether every storey is drawn.
+    fn measured(&self) -> String {
+        let mut parts = vec![self.views_named().to_owned()];
+        if let Some(opened) = &self.opened {
+            parts.push(
+                opened
+                    .level_names()
+                    .get(opened.level)
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+        }
+        if self.views_named() != "plan" {
+            parts.push(match (&self.walk, self.all_storeys) {
+                (Some(_), _) => "walk".to_owned(),
+                (None, true) => "orbit, every storey".to_owned(),
+                (None, false) => "orbit".to_owned(),
+            });
+        }
+        parts.join(", ")
+    }
+
     /// The settings, as the settings panel shows them.
     #[must_use]
     pub fn settings(&self) -> Settings {
@@ -416,6 +441,7 @@ impl App {
             self.settings.hidden_in_plan,
         );
         if self.plans.as_ref().is_none_or(|plans| plans.key != key) {
+            let began = stats::since_start_ms();
             let symbols = self.settings.symbols;
             // Hidden elements gone from the plan, as set: not drawn, so not tapped either.
             let gone = self.settings.hidden_in_plan == HiddenInPlan::Gone;
@@ -429,10 +455,13 @@ impl App {
                 }
                 drawing
             };
+            let level = drawing(opened.shown());
+            let site = (opened.level > 0).then(|| drawing(&opened.bundle.project.site));
             self.plans = Some(Plans {
                 key,
-                level: drawing(opened.shown()),
-                site: (opened.level > 0).then(|| drawing(&opened.bundle.project.site)),
+                level,
+                site,
+                drawn_ms: stats::since_start_ms() - began,
             });
         }
         self.plans.as_ref()
@@ -932,6 +961,11 @@ impl App {
             self.stats.p95(),
             if mean > 0.0 { 1000.0 / mean } else { 0.0 }
         ));
+        // What the frame times measure: the views, the level, the camera (lot 4l).
+        ui.label(format!("Measured: {}", self.measured()));
+        if let Some(plans) = &self.plans {
+            ui.label(format!("Plan drawn in {:.1} ms", plans.drawn_ms));
+        }
         // Frame times mean something only while redrawing continuously: start them afresh on each switch.
         if ui
             .checkbox(&mut self.continuous, "Redraw continuously")

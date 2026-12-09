@@ -5147,3 +5147,28 @@ fn a_merge_of_walls_out_of_line_asks_to_be_forced() {
         "another selection"
     );
 }
+
+#[test]
+fn the_diagnostics_name_the_view_measured() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Diagnostics…").click();
+    harness.run();
+    // What the frame times measure: the views shown, the level, the camera.
+    harness.get_by_label("Measured: 3D and plan, Ground floor, orbit");
+    harness.get_by_label("Plan view").click();
+    harness.run();
+    harness.get_by_label("Measured: plan, Ground floor");
+    harness.get_by_label("3D view").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Walk").click();
+    harness.run();
+    close_menus(&mut harness);
+    harness.get_by_label("Measured: 3D, Ground floor, walk");
+    // An edit's redraw: the plan drawn again, timed.
+    harness.get_by_label_contains("Plan drawn in");
+}
