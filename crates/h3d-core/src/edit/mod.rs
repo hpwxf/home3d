@@ -1,0 +1,962 @@
+//! Editing the model (journal/D-009): an edit is a value saying what changes, in the model's terms; one
+//! function applies it with its consequences, or refuses it and leaves the project as it was. A history undoes and
+//! redoes edits by keeping the levels they changed, before and after, so that an undo is exact by construction.
+//!
+//! Here, the edits, their errors and [`apply`]; each family of edits in a module of its own (lot 9e): `elements`
+//! (put, removed, moved), `walls` (an end moved, a wall cut, walls merged), `regions` (rooms cut and merged),
+//! `history` ([`History`]).
+
+use std::collections::HashMap;
+
+use glam::DVec2;
+
+use crate::id::Id;
+use crate::model::{
+    FloorSlab, Issue, Level, Object, Opening, Project, Room, SlabOpening, Storey, Wall,
+};
+use crate::units::Length;
+
+mod elements;
+mod history;
+mod regions;
+mod walls;
+
+use elements::{moved, put, remove};
+use regions::{merge_rooms, split_room};
+use walls::{merge_walls, move_wall, split_wall};
+
+pub use history::History;
+pub use walls::{FORCED_MERGE_REACH, FORCED_MERGE_TURN, carried};
+
+/// A level of a project, named so that the name stays right when storeys are added, removed or reordered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LevelRef {
+    /// The site.
+    Site,
+    /// The storey with this identifier.
+    Storey(Id),
+}
+
+impl LevelRef {
+    /// The level at `index` in [`Project::levels`]' order (0 the site, then the storeys upwards); `None` past the
+    /// last.
+    #[must_use]
+    pub fn at(project: &Project, index: usize) -> Option<Self> {
+        match index {
+            0 => Some(Self::Site),
+            _ => project
+                .storeys
+                .get(index - 1)
+                .map(|storey| Self::Storey(storey.id)),
+        }
+    }
+
+    /// The level holding the element `id` (a roof window among its roof's level), if any.
+    #[must_use]
+    pub fn holding(project: &Project, id: Id) -> Option<Self> {
+        (0..=project.storeys.len())
+            .filter_map(|index| Self::at(project, index))
+            .find(|&level| level_of(project, level).is_some_and(|l| l.ids().any(|e| e == id)))
+    }
+}
+
+/// An element an edit puts into a level: the kinds the user edits.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Element {
+    /// A wall.
+    Wall(Wall),
+    /// An opening, in one of the level's walls.
+    Opening(Opening),
+    /// A room.
+    Room(Room),
+    /// A hole in the storey's floor slab.
+    SlabOpening(SlabOpening),
+    /// A placed object.
+    Object(Object),
+}
+
+impl Element {
+    /// The element's identifier.
+    #[must_use]
+    pub fn id(&self) -> Id {
+        match self {
+            Self::Wall(e) => e.id,
+            Self::Opening(e) => e.id,
+            Self::Room(e) => e.id,
+            Self::SlabOpening(e) => e.id,
+            Self::Object(e) => e.id,
+        }
+    }
+
+    /// The kind's name, for the history: "a wall".
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Wall(_) => "a wall",
+            Self::Opening(_) => "an opening",
+            Self::Room(_) => "a room",
+            Self::SlabOpening(_) => "a slab opening",
+            Self::Object(_) => "an object",
+        }
+    }
+}
+
+/// An end of a wall's axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AxisEnd {
+    /// The axis's start.
+    Start,
+    /// The axis's end.
+    End,
+}
+
+/// A change of the model, in its own terms (journal/D-009).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Edit {
+    /// Adds `element` to `level`, or replaces the element there with its identifier, which must be of its kind. A
+    /// wall replaced keeps its openings' distances from its start, and carries nothing joined to it.
+    Put {
+        /// The level.
+        level: LevelRef,
+        /// The element added or replacing.
+        element: Element,
+    },
+    /// Removes the element `id` from `level`: a wall with its openings, a roof with its windows; a measurement, an
+    /// underlay or a panel too. A measurement's end bound to an element removed is unbound, its point kept. A roof
+    /// window alone is refused: it belongs to its roof's imported shape (journal/D-005).
+    Remove {
+        /// The level.
+        level: LevelRef,
+        /// The element.
+        id: Id,
+    },
+    /// Moves one end of the wall `wall` to `to`, in plan. The other walls' ends at that end's node move by as much,
+    /// and those standing on the wall (a T) as the point of its axis they stand at does; each wall's openings keep
+    /// their distance from its end that does not move.
+    MoveWallEnd {
+        /// The level.
+        level: LevelRef,
+        /// The wall.
+        wall: Id,
+        /// Which end moves.
+        end: AxisEnd,
+        /// Where it goes, in plan.
+        to: DVec2,
+    },
+    /// Moves the element `id` by `by`, in plan: a wall with its openings and the walls' ends joined to it, as
+    /// [`Edit::MoveWallEnd`] carries them; a room's or a slab opening's outline; an object; an opening slides along
+    /// its wall by the part of `by` along it.
+    Move {
+        /// The level.
+        level: LevelRef,
+        /// The element.
+        id: Id,
+        /// How far, in plan.
+        by: DVec2,
+    },
+    /// Cuts the wall `wall` of `level` in two at `at` along its axis from its start (lot 4p): it keeps its identifier
+    /// from its start to the cut, the new wall `new` runs from the cut to its end, each with its openings; a cut through
+    /// an opening is refused.
+    SplitWall {
+        /// The level.
+        level: LevelRef,
+        /// The wall.
+        wall: Id,
+        /// Where it is cut, along its axis from its start.
+        at: Length,
+        /// The new wall's identifier.
+        new: Id,
+    },
+    /// Cuts the room `room` of `level` in two along `cut`, a line from its outline to its outline through its inside
+    /// (lot 4p): the larger part keeps its identifier and name, the other becomes the room `new`, with the same floor.
+    SplitRoom {
+        /// The level.
+        level: LevelRef,
+        /// The room.
+        room: Id,
+        /// The cut's points, the first and the last on the room's outline.
+        cut: Vec<DVec2>,
+        /// The new room's identifier.
+        new: Id,
+    },
+    /// Merges the room `other` of `level` into `keep` (lot 4p): one room over both, which must touch or overlap,
+    /// `keep`'s identifier, name and floor kept.
+    MergeRooms {
+        /// The level.
+        level: LevelRef,
+        /// The room that stays.
+        keep: Id,
+        /// The room merged into it.
+        other: Id,
+    },
+    /// Merges the wall `other` of `level` into `keep` (lot 4x): two walls in line, end to end, of one thickness,
+    /// made one from the far end of each, `keep`'s identifier kept, `other`'s openings moved onto it, a dimension's
+    /// end bound to it unbound.
+    /// Forced (lot 4y), walls out of line or of two thicknesses are merged too, straight from far end to far end,
+    /// `keep`'s thickness kept, within [`FORCED_MERGE_REACH`] and [`FORCED_MERGE_TURN`], no third wall at the joint.
+    MergeWalls {
+        /// The level.
+        level: LevelRef,
+        /// The wall that stays.
+        keep: Id,
+        /// The wall merged into it.
+        other: Id,
+        /// Whether walls out of line, apart or of two thicknesses are merged anyway, the user having confirmed it.
+        force: bool,
+    },
+    /// Marks the element `id` of `level` hidden, or shown again (journal/D-005, R11): an edit, undone as
+    /// any other.
+    SetHidden {
+        /// The level.
+        level: LevelRef,
+        /// The element.
+        id: Id,
+        /// Whether it is hidden.
+        hidden: bool,
+    },
+    /// Cleans up the walls of `levels` (journal/D-009, [`crate::cleanup`]): walls drawn twice merged, jogs
+    /// shorter than their thickness removed, ends a hair apart joined, runs nearly straight put in line; openings kept
+    /// where they are in plan, or slid back within a wall shortened past them.
+    CleanUpWalls {
+        /// The levels, every one the user asked for at once.
+        levels: Vec<LevelRef>,
+    },
+    /// Lines the walls of the storey `storey` up on those of the storey below it (journal/D-009, [`crate::align`]):
+    /// each wall within reach of one below put on it, the others nearly square squared, the joints they hold seated
+    /// again; refused on the lowest storey.
+    AlignWithBelow {
+        /// The storey whose walls line up, on the one under it.
+        storey: Id,
+    },
+    /// Lines the wall `wall` of the storey `storey` up on the wall below it, the user having chosen it
+    /// ([`crate::align::wall_with_below`]): within a wall's thickness or so, the joints it holds seated again.
+    AlignWallWithBelow {
+        /// The storey holding the wall, lined up on the one under it.
+        storey: Id,
+        /// The wall the user chose; walls in line with it over the same wall below line up with it.
+        wall: Id,
+    },
+    /// Sets the floor slab of the storey `storey`, or removes it (`None`).
+    SetFloor {
+        /// The storey.
+        storey: Id,
+        /// Its new floor slab.
+        floor: Option<FloorSlab>,
+    },
+}
+
+impl EditError {
+    /// Whether a merge of walls refused for this reason is made once forced ([`Edit::MergeWalls`]'s `force`).
+    #[must_use]
+    pub fn forceable(&self) -> bool {
+        matches!(
+            self,
+            Self::WallsNotInLine | Self::ThicknessDiffers | Self::TopsDiffer
+        )
+    }
+}
+
+impl Edit {
+    /// Whether `self` and `other` act on the same thing the same way (one element moved, one wall's end), so that a
+    /// drag goes on from one to the other.
+    fn same_gesture(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Put { element: a, .. }, Self::Put { element: b, .. }) => a.id() == b.id(),
+            (Self::Remove { id: a, .. }, Self::Remove { id: b, .. })
+            | (Self::Move { id: a, .. }, Self::Move { id: b, .. })
+            | (Self::SetFloor { storey: a, .. }, Self::SetFloor { storey: b, .. }) => a == b,
+            (
+                Self::MoveWallEnd {
+                    wall: a, end: x, ..
+                },
+                Self::MoveWallEnd {
+                    wall: b, end: y, ..
+                },
+            ) => a == b && x == y,
+            _ => false,
+        }
+    }
+
+    /// The levels the edit changes.
+    #[must_use]
+    pub fn levels(&self) -> Vec<LevelRef> {
+        match self {
+            Self::Put { level, .. }
+            | Self::Remove { level, .. }
+            | Self::MoveWallEnd { level, .. }
+            | Self::Move { level, .. }
+            | Self::SetHidden { level, .. }
+            | Self::SplitWall { level, .. }
+            | Self::SplitRoom { level, .. }
+            | Self::MergeRooms { level, .. }
+            | Self::MergeWalls { level, .. } => vec![*level],
+            Self::SetFloor { storey, .. }
+            | Self::AlignWithBelow { storey }
+            | Self::AlignWallWithBelow { storey, .. } => {
+                vec![LevelRef::Storey(*storey)]
+            }
+            Self::CleanUpWalls { levels } => levels.clone(),
+        }
+    }
+}
+
+/// Why an edit was not applied; the project is left as it was.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum EditError {
+    /// A level the edit names is not in the project.
+    #[error("no such level in the project")]
+    NoLevel,
+    /// The element the edit names is not in its level, or not of a kind it acts on.
+    #[error("no element {0} the edit can act on in this level")]
+    NoElement(Id),
+    /// A wall's cut would go through one of its openings.
+    #[error("the cut goes through an opening")]
+    CutThroughOpening(Id),
+    /// A wall's cut lies at one of its ends, or past it.
+    #[error("a cut must be inside the wall, away from its ends")]
+    CutAtEnd,
+    /// A room's cut does not run from its outline to its outline through its inside.
+    #[error("a cut must run from the room's edge to its edge, through its inside")]
+    NotACut,
+    /// Two rooms to merge neither share an edge nor face each other across a wall at most.
+    #[error("the rooms must touch, or face each other across a wall at most, to be merged")]
+    NotTouching,
+    /// Merged, two rooms would enclose a hole between them.
+    #[error("merged, the rooms would leave a hole between them")]
+    MergeLeavesHole,
+    /// Two walls to merge not in line, or not end to end.
+    #[error("the walls must be in line and end to end to be merged")]
+    WallsNotInLine,
+    /// Two walls to merge of different thicknesses.
+    #[error("the walls must be the same thickness to be merged")]
+    ThicknessDiffers,
+    /// Two walls to merge whose tops do not run on in one line at their joint.
+    #[error("the walls' tops differ where they meet")]
+    TopsDiffer,
+    /// Two walls to merge running opposite ways, each with a door or a window drawn by a mesh, which would turn round.
+    #[error(
+        "each wall holds a door or a window drawn by a mesh, and they run opposite ways: one would turn round"
+    )]
+    MeshWouldTurn,
+    /// Two walls out of line, a third standing where they join: merged, it would be left apart.
+    #[error("another wall stands where they join: merged, it would be left apart")]
+    JointHeld,
+    /// Two walls to merge, even forced, too far apart or turned too far from each other.
+    #[error("the walls are too far apart or too askew to be merged, even forced")]
+    TooFarToMerge,
+    /// Walls aligned with the storey below on the lowest storey.
+    #[error("there is no storey below this one")]
+    NoStoreyBelow,
+    /// A wall chosen to line up on the storey below with no wall there within reach, parallel to it and under it.
+    #[error("no wall of the storey below lies under this one, near enough to line it up on")]
+    NoWallBelow,
+    /// A wall chosen to line up on the storey below that would leave a joint open or overlap another wall.
+    #[error(
+        "lined up on the wall below, this wall would come apart from its neighbours or overlap one"
+    )]
+    CannotAlign,
+    /// A wall merged with itself.
+    #[error("a wall cannot be merged with itself")]
+    SameWall,
+    /// A room merged with itself.
+    #[error("a room cannot be merged with itself")]
+    SameRoom,
+    /// Applied, the edit would add these issues to [`Project::validate`]'s.
+    #[error("the edit would break the model: {}", describe(.0))]
+    Refused(Vec<Issue>),
+}
+
+fn describe(issues: &[Issue]) -> String {
+    issues
+        .iter()
+        .map(|issue| format!("{}: {}", issue.element.short(), issue.problem))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Applies `edit` to `project` with its consequences, and names what it did ("move a wall's end"), for the history.
+///
+/// # Errors
+///
+/// A level or the element it names is missing, or it would add an issue to [`Project::validate`]'s (an opening
+/// outside its wall, a wall too short to join, an identifier twice…): the project is then left as it was. Issues
+/// the project already had (an import's) do not refuse it: they are counted before and after, by element and
+/// problem.
+pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
+    let before = snapshots(project, &edit.levels())?;
+    let mut known = count(project.validate());
+    let refused = match change(project, edit) {
+        Ok(name) => {
+            // A mark names an element: gone with it (a wall removed takes its openings', a merge the walls').
+            for level in edit.levels() {
+                if let Some(level) = level_of_mut(project, level) {
+                    let held: std::collections::BTreeSet<Id> = level.ids().collect();
+                    level.hidden.retain(|id| held.contains(id));
+                }
+            }
+            let new: Vec<Issue> = project
+                .validate()
+                .into_iter()
+                .filter(|issue| {
+                    let seen = known
+                        .get_mut(&(issue.element, issue.problem.clone()))
+                        .filter(|seen| **seen > 0);
+                    seen.map(|seen| *seen -= 1).is_none()
+                })
+                .collect();
+            if new.is_empty() {
+                return Ok(name);
+            }
+            EditError::Refused(new)
+        }
+        Err(error) => error,
+    };
+    for snapshot in before {
+        snapshot.put_back(project);
+    }
+    Err(refused)
+}
+
+/// The issues counted by element and problem.
+fn count(issues: Vec<Issue>) -> HashMap<(Id, String), usize> {
+    let mut counts = HashMap::new();
+    for issue in issues {
+        *counts.entry((issue.element, issue.problem)).or_insert(0) += 1;
+    }
+    counts
+}
+
+/// Changes the project as `edit` says, without checking what it leaves.
+fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
+    if let Edit::SetFloor { storey, floor } = edit {
+        let storey = project
+            .storeys
+            .iter_mut()
+            .find(|s| s.id == *storey)
+            .ok_or(EditError::NoLevel)?;
+        storey.floor.clone_from(floor);
+        let name = if floor.is_some() {
+            "set the floor slab"
+        } else {
+            "remove the floor slab"
+        };
+        return Ok(name.to_owned());
+    }
+    if let Edit::CleanUpWalls { levels } = edit {
+        for &level in levels {
+            let level = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
+            crate::cleanup::clean_up(level);
+        }
+        return Ok("clean up the walls".to_owned());
+    }
+    if let Edit::AlignWithBelow { storey } | Edit::AlignWallWithBelow { storey, .. } = edit {
+        let index = project
+            .storeys
+            .iter()
+            .position(|s| s.id == *storey)
+            .ok_or(EditError::NoLevel)?;
+        let [.., below, upper] = &mut project.storeys[..=index] else {
+            return Err(EditError::NoStoreyBelow);
+        };
+        let Edit::AlignWallWithBelow { wall, .. } = edit else {
+            crate::align::with_below(&mut upper.level, &below.level);
+            return Ok("align the walls with the storey below".to_owned());
+        };
+        if upper.level.wall(*wall).is_none() {
+            return Err(EditError::NoElement(*wall));
+        }
+        return match crate::align::wall_with_below(&mut upper.level, &below.level, *wall) {
+            crate::align::WallAligned::Moved(_) => {
+                Ok("align a wall with the storey below".to_owned())
+            }
+            crate::align::WallAligned::NothingBelow => Err(EditError::NoWallBelow),
+            crate::align::WallAligned::Refused => Err(EditError::CannotAlign),
+        };
+    }
+    let [level] = edit.levels()[..] else {
+        unreachable!("every edit but the floor's and the cleanup's names one level")
+    };
+    let level = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
+    match edit {
+        Edit::Put { element, .. } => Ok(put(level, element.clone())),
+        Edit::Remove { id, .. } => remove(level, *id),
+        Edit::MoveWallEnd { wall, end, to, .. } => {
+            let index = level
+                .walls
+                .iter()
+                .position(|w| w.id == *wall)
+                .ok_or(EditError::NoElement(*wall))?;
+            let at = match end {
+                AxisEnd::Start => level.walls[index].start,
+                AxisEnd::End => level.walls[index].end,
+            };
+            let by = *to - at;
+            let (start, end_by) = match end {
+                AxisEnd::Start => (by, DVec2::ZERO),
+                AxisEnd::End => (DVec2::ZERO, by),
+            };
+            move_wall(level, index, start, end_by);
+            Ok("move a wall's end".to_owned())
+        }
+        Edit::Move { id, by, .. } => moved(level, *id, *by),
+        Edit::SplitWall { wall, at, new, .. } => split_wall(level, *wall, *at, *new),
+        Edit::SplitRoom { room, cut, new, .. } => split_room(level, *room, cut, *new),
+        Edit::MergeRooms { keep, other, .. } => merge_rooms(level, *keep, *other),
+        Edit::MergeWalls {
+            keep, other, force, ..
+        } => merge_walls(level, *keep, *other, *force),
+        Edit::SetHidden { id, hidden, .. } => {
+            if !level.ids().any(|held| held == *id) {
+                return Err(EditError::NoElement(*id));
+            }
+            if *hidden {
+                level.hidden.insert(*id);
+                Ok("hide an element".to_owned())
+            } else {
+                level.hidden.remove(id);
+                Ok("show an element".to_owned())
+            }
+        }
+        Edit::SetFloor { .. }
+        | Edit::CleanUpWalls { .. }
+        | Edit::AlignWithBelow { .. }
+        | Edit::AlignWallWithBelow { .. } => {
+            unreachable!("handled above")
+        }
+    }
+}
+
+fn level_of(project: &Project, level: LevelRef) -> Option<&Level> {
+    match level {
+        LevelRef::Site => Some(&project.site),
+        LevelRef::Storey(id) => project
+            .storeys
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| &s.level),
+    }
+}
+
+fn level_of_mut(project: &mut Project, level: LevelRef) -> Option<&mut Level> {
+    match level {
+        LevelRef::Site => Some(&mut project.site),
+        LevelRef::Storey(id) => project
+            .storeys
+            .iter_mut()
+            .find(|s| s.id == id)
+            .map(|s| &mut s.level),
+    }
+}
+
+/// What a level holds at one moment: the site's elements, or a whole storey, its floor slab with its elements.
+#[derive(Debug, Clone, PartialEq)]
+enum Snapshot {
+    Site(Level),
+    Storey(Storey),
+}
+
+impl Snapshot {
+    fn take(project: &Project, level: LevelRef) -> Option<Self> {
+        match level {
+            LevelRef::Site => Some(Self::Site(project.site.clone())),
+            LevelRef::Storey(id) => project
+                .storeys
+                .iter()
+                .find(|s| s.id == id)
+                .cloned()
+                .map(Self::Storey),
+        }
+    }
+
+    fn level(&self) -> LevelRef {
+        match self {
+            Self::Site(_) => LevelRef::Site,
+            Self::Storey(storey) => LevelRef::Storey(storey.id),
+        }
+    }
+
+    /// Puts the snapshot back in `project`, in place of what its level holds now; nothing if the storey is gone.
+    fn put_back(self, project: &mut Project) {
+        match self {
+            Self::Site(level) => project.site = level,
+            Self::Storey(storey) => {
+                if let Some(slot) = project.storeys.iter_mut().find(|s| s.id == storey.id) {
+                    *slot = storey;
+                }
+            }
+        }
+    }
+}
+
+/// The snapshots of `levels`.
+fn snapshots(project: &Project, levels: &[LevelRef]) -> Result<Vec<Snapshot>, EditError> {
+    levels
+        .iter()
+        .map(|&level| Snapshot::take(project, level).ok_or(EditError::NoLevel))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::DVec2;
+    use proptest::prelude::*;
+    use proptest::sample::Index;
+
+    use super::{AxisEnd, Edit, EditError, Element, History, LevelRef};
+    use crate::id::Id;
+    use crate::model::Project;
+    use crate::sample;
+    use crate::units::Length;
+
+    pub(super) fn ground(project: &Project) -> LevelRef {
+        LevelRef::Storey(project.storeys[0].id)
+    }
+
+    #[test]
+    fn hiding_is_an_edit_undone_and_gone_with_its_element() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        let (wall, door) = (
+            house.storeys[0].level.walls[0].id,
+            house.storeys[0].level.openings[0].id,
+        );
+        let hide = |id, hidden| Edit::SetHidden { level, id, hidden };
+        let mut history = History::default();
+        history.apply(&mut house, &hide(wall, true)).unwrap();
+        assert!(house.storeys[0].level.hidden.contains(&wall));
+        // With what goes with it: the door in the south wall.
+        assert!(house.storeys[0].level.hidden_ids().contains(&door));
+        history.undo(&mut house);
+        assert!(house.storeys[0].level.hidden.is_empty(), "undone");
+        // Shown again by an edit too.
+        history.apply(&mut house, &hide(wall, true)).unwrap();
+        history.apply(&mut house, &hide(wall, false)).unwrap();
+        assert!(house.storeys[0].level.hidden.is_empty());
+        // An element the level does not hold: refused.
+        let nothing = Id::from_u128(999_999);
+        assert_eq!(
+            history.apply(&mut house, &hide(nothing, true)),
+            Err(EditError::NoElement(nothing))
+        );
+        // Removed, its mark goes with it.
+        history.apply(&mut house, &hide(wall, true)).unwrap();
+        history
+            .apply(&mut house, &Edit::Remove { level, id: wall })
+            .unwrap();
+        assert!(house.storeys[0].level.hidden.is_empty());
+        assert_eq!(house.validate(), Vec::new());
+    }
+
+    #[test]
+    fn an_edit_that_adds_an_issue_is_refused_and_changes_nothing() {
+        let mut house = sample::house();
+        let original = house.clone();
+        let mut history = History::default();
+        let level = ground(&house);
+        // The door's wall shortened from its start to less than where the door stands.
+        let door = house.storeys[0].level.openings[0].clone();
+        let wall = house.storeys[0].level.wall(door.wall).unwrap().clone();
+        let to = wall.end - wall.direction() * 0.5;
+        let edit = Edit::MoveWallEnd {
+            level,
+            wall: wall.id,
+            end: AxisEnd::Start,
+            to,
+        };
+        assert!(matches!(
+            history.apply(&mut house, &edit),
+            Err(EditError::Refused(_))
+        ));
+        assert_eq!(house, original);
+        assert_eq!(history.undo_name(), None);
+        // An element of no level, or a level gone.
+        let gone = Edit::Remove {
+            level,
+            id: crate::id::Id::from_u128(0xdead),
+        };
+        assert!(matches!(
+            history.apply(&mut house, &gone),
+            Err(EditError::NoElement(_))
+        ));
+        let nowhere = LevelRef::Storey(crate::id::Id::from_u128(0xdead));
+        let edit = Edit::Remove {
+            level: nowhere,
+            id: wall.id,
+        };
+        assert_eq!(history.apply(&mut house, &edit), Err(EditError::NoLevel));
+        assert_eq!(house, original);
+    }
+
+    #[test]
+    fn issues_the_project_had_do_not_refuse_an_edit() {
+        let mut house = sample::house();
+        // An import's flaw: a room's outline crossing itself.
+        let room = &mut house.storeys[0].level.rooms[0];
+        let mut points = room.outline.points().to_vec();
+        points.swap(0, 1);
+        room.outline = crate::geometry::Polygon::new(points);
+        assert_eq!(house.validate().len(), 1);
+        let level = ground(&house);
+        let wall = house.storeys[0].level.walls[0].id;
+        let edit = Edit::Move {
+            level,
+            id: wall,
+            by: DVec2::new(0.0, 0.1),
+        };
+        assert!(History::default().apply(&mut house, &edit).is_ok());
+    }
+
+    #[test]
+    fn a_level_is_named_by_its_storey_not_its_place() {
+        let mut house = sample::house();
+        let level = LevelRef::at(&house, 1).unwrap();
+        assert_eq!(level, ground(&house));
+        assert_eq!(LevelRef::at(&house, 0), Some(LevelRef::Site));
+        assert_eq!(LevelRef::at(&house, house.storeys.len() + 1), None);
+        let door = house.storeys[0].level.openings[0].id;
+        assert_eq!(LevelRef::holding(&house, door), Some(level));
+        // A storey put first: the edit still finds the ground floor.
+        let extra = crate::model::Storey {
+            id: crate::id::Id::from_u128(0x5707),
+            ..house.storeys[1].clone()
+        };
+        let mut extra = extra;
+        extra.level = crate::model::Level::default();
+        extra.floor = None;
+        house.storeys.insert(0, extra);
+        History::default()
+            .apply(&mut house, &Edit::Remove { level, id: door })
+            .unwrap();
+        assert!(house.storeys[1].level.openings.iter().all(|o| o.id != door));
+    }
+
+    /// A generated choice: what to do, on which level and element, how far, one way or the other, and how (applied,
+    /// dragged, or an undo instead).
+    type Choice = (u8, Index, Index, f64, f64, bool, u8);
+
+    /// An edit of the project as it stands, from a generated choice; `fresh` names an element it adds.
+    fn edit_of(project: &Project, choice: Choice, fresh: Id) -> Option<Edit> {
+        let (what, level, element, dx, dy, flag, _) = choice;
+        let index = level.index(project.storeys.len() + 1);
+        let level_ref = LevelRef::at(project, index)?;
+        let level = super::level_of(project, level_ref)?;
+        let by = DVec2::new(dx, dy);
+        let pick = |count: usize| (count > 0).then(|| element.index(count));
+        let put = |element| Edit::Put {
+            level: level_ref,
+            element,
+        };
+        Some(match what % 12 {
+            0 => Edit::Move {
+                level: level_ref,
+                id: level.walls[pick(level.walls.len())?].id,
+                by,
+            },
+            1 => {
+                let wall = &level.walls[pick(level.walls.len())?];
+                let (end, at) = if flag {
+                    (AxisEnd::Start, wall.start)
+                } else {
+                    (AxisEnd::End, wall.end)
+                };
+                Edit::MoveWallEnd {
+                    level: level_ref,
+                    wall: wall.id,
+                    end,
+                    to: at + by,
+                }
+            }
+            2 => {
+                let ids: Vec<_> = level.ids().collect();
+                Edit::Remove {
+                    level: level_ref,
+                    id: ids[pick(ids.len())?],
+                }
+            }
+            3 => {
+                let mut opening = level.openings[pick(level.openings.len())?].clone();
+                if flag {
+                    opening.filling.leaf.flip_side();
+                } else {
+                    // A copy along its wall, or the same moved: refused where it leaves its wall.
+                    opening.id = fresh;
+                    opening.position = opening.position + Length::metres(dx);
+                }
+                put(Element::Opening(opening))
+            }
+            4 => {
+                let ids: Vec<_> = level
+                    .openings
+                    .iter()
+                    .map(|e| e.id)
+                    .chain(level.rooms.iter().map(|e| e.id))
+                    .chain(level.slab_openings.iter().map(|e| e.id))
+                    .chain(level.objects.iter().map(|e| e.id))
+                    .collect();
+                Edit::Move {
+                    level: level_ref,
+                    id: ids[pick(ids.len())?],
+                    by,
+                }
+            }
+            5 => {
+                let mut wall = level.walls[pick(level.walls.len())?].clone();
+                wall.thickness = wall.thickness * (1.0 + dx.abs() / 4.0);
+                wall.height_end = wall.height_end + Length::metres(dy / 4.0);
+                if flag {
+                    // A new wall beside it, by its own axis.
+                    wall.id = fresh;
+                    wall.start += by;
+                    wall.end += by;
+                }
+                put(Element::Wall(wall))
+            }
+            6 => {
+                let mut room = level.rooms[pick(level.rooms.len())?].clone();
+                room.name.push('+');
+                if flag {
+                    room.id = fresh;
+                    room.outline = room.outline.translated(by);
+                }
+                put(Element::Room(room))
+            }
+            7 => {
+                let mut object = level.objects[pick(level.objects.len())?].clone();
+                object.rotation = object.rotation + crate::units::Angle::radians(dx);
+                if flag {
+                    object.id = fresh;
+                    object.position += by.extend(dy);
+                }
+                put(Element::Object(object))
+            }
+            9 => Edit::CleanUpWalls {
+                levels: vec![level_ref],
+            },
+            10 => aligning(level_ref, None)?,
+            11 => aligning(level_ref, Some(level.walls[pick(level.walls.len())?].id))?,
+            _ => floor_edit(project, level_ref, flag, by)?,
+        })
+    }
+
+    /// The storey `level`'s walls aligned with the storey below, or its wall `wall` alone; `None` for the site.
+    fn aligning(level: LevelRef, wall: Option<Id>) -> Option<Edit> {
+        let LevelRef::Storey(storey) = level else {
+            return None;
+        };
+        Some(match wall {
+            None => Edit::AlignWithBelow { storey },
+            Some(wall) => Edit::AlignWallWithBelow { storey, wall },
+        })
+    }
+
+    /// The floor slab of the storey `level`, moved by `by` when `flag`, else removed; `None` for the site.
+    fn floor_edit(project: &Project, level: LevelRef, flag: bool, by: DVec2) -> Option<Edit> {
+        let LevelRef::Storey(storey) = level else {
+            return None;
+        };
+        let floor = project
+            .storeys
+            .iter()
+            .find(|s| s.id == storey)?
+            .floor
+            .clone();
+        let floor = floor.filter(|_| flag).map(|mut floor| {
+            floor.outline = floor.outline.translated(by);
+            floor
+        });
+        Some(Edit::SetFloor { storey, floor })
+    }
+
+    fn choices() -> impl Strategy<Value = Vec<Choice>> {
+        prop::collection::vec(
+            (
+                any::<u8>(),
+                any::<Index>(),
+                any::<Index>(),
+                -2.0..2.0,
+                -2.0..2.0,
+                any::<bool>(),
+                any::<u8>(),
+            ),
+            1..24,
+        )
+    }
+
+    /// Plays `choices` on `house` through `history`: each an edit applied, a drag step, or an undo; after each, `check`
+    /// is given the project before and after, and whether the step was refused.
+    fn play(
+        house: &mut Project,
+        history: &mut History,
+        choices: Vec<Choice>,
+        mut check: impl FnMut(&Project, &Project, bool) -> Result<(), TestCaseError>,
+    ) -> Result<(), TestCaseError> {
+        for (n, choice) in choices.into_iter().enumerate() {
+            let fresh = Id::from_u128(0xf000_0000 + n as u128);
+            let before = house.clone();
+            let refused = match choice.6 % 5 {
+                0 => history.undo(house).is_none(),
+                1 | 2 => match edit_of(house, choice, fresh) {
+                    Some(edit) => history.drag(house, &edit).is_err(),
+                    None => continue,
+                },
+                _ => match edit_of(house, choice, fresh) {
+                    Some(edit) => history.apply(house, &edit).is_err(),
+                    None => continue,
+                },
+            };
+            check(&before, house, refused)?;
+        }
+        history.end_drag(house);
+        Ok(())
+    }
+
+    proptest! {
+        #[test]
+        fn a_wall_moved_whole_keeps_its_openings_where_they_are_along_it(
+            level in any::<Index>(), wall in any::<Index>(), dx in -2.0..2.0, dy in -2.0..2.0,
+        ) {
+            let mut house = sample::house();
+            let index = level.index(house.storeys.len() + 1);
+            let level = LevelRef::at(&house, index).unwrap();
+            let walls = &super::level_of(&house, level).unwrap().walls;
+            prop_assume!(!walls.is_empty());
+            let id = walls[wall.index(walls.len())].id;
+            let before = super::level_of(&house, level).unwrap().openings.clone();
+            let edit = Edit::Move { level, id, by: DVec2::new(dx, dy) };
+            if History::default().apply(&mut house, &edit).is_ok() {
+                let after = &super::level_of(&house, level).unwrap().openings;
+                for (before, after) in before.iter().zip(after).filter(|(o, _)| o.wall == id) {
+                    prop_assert_eq!(before.position, after.position);
+                }
+            }
+        }
+
+        #[test]
+        fn every_edit_undone_gives_the_project_back(choices in choices()) {
+            let original = sample::house();
+            let mut house = original.clone();
+            let mut history = History::default();
+            play(&mut house, &mut history, choices, |_, _, _| Ok(()))?;
+            let edited = house.clone();
+            let mut undone = 0;
+            while history.undo(&mut house).is_some() {
+                undone += 1;
+            }
+            prop_assert_eq!(&house, &original);
+            // As many redone as undone here: edits undone during the play may lie beyond.
+            for _ in 0..undone {
+                prop_assert!(history.redo(&mut house).is_some());
+            }
+            prop_assert_eq!(&house, &edited);
+        }
+
+        #[test]
+        fn every_edit_keeps_the_project_valid(choices in choices()) {
+            let mut house = sample::house();
+            let mut history = History::default();
+            play(&mut house, &mut history, choices, |_, after, _| {
+                prop_assert_eq!(after.validate(), Vec::new());
+                Ok(())
+            })?;
+        }
+    }
+}

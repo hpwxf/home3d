@@ -1,6 +1,6 @@
 //! Doors, windows and empty openings edited (lot 4h): placed on a wall by a tap, their width, height and sill typed,
-//! duplicated beside themselves; dragged along their wall onto their neighbours, in `editing.rs`. Each is kept within
-//! its wall's free stretches (`h3d_core::snap::free_spans`): an opening there cuts into no other wall.
+//! duplicated beside themselves; dragged along their wall onto their neighbours, in `editing/select.rs`. Each is kept
+//! within its wall's free stretches (`h3d_core::snap::free_spans`): an opening there cuts into no other wall.
 
 use eframe::egui;
 use glam::DVec2;

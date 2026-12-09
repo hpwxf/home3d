@@ -355,11 +355,12 @@ impl App {
             String::new()
         };
         let failed = opened.failed;
+        // Each on one line, cut short where long: the side panel's header keeps its height (lot 9f).
         if !status.is_empty() {
-            ui.label(status);
+            super::side::cut_short(ui, status);
         }
         if let Some(when) = when {
-            ui.label(format!("Last saved {}", when.local()));
+            super::side::cut_short(ui, format!("Last saved {}", when.local()));
         }
         if store && failed && ui.button("Save again").clicked() {
             self.keep(ui.ctx());

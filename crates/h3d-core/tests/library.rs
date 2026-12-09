@@ -83,6 +83,10 @@ fn the_repository_s_assets_form_a_library() {
         ("log-pile", Placement::Site, PlanSymbol::Box),
         ("swing-gate", Placement::Site, PlanSymbol::Box),
         ("sliding-gate", Placement::Site, PlanSymbol::Box),
+        // The garden's structures and table of step 9 (lot G1).
+        ("glazed-carport", Placement::Site, PlanSymbol::Box),
+        ("pergola", Placement::Site, PlanSymbol::Box),
+        ("garden-table", Placement::Floor, PlanSymbol::Box),
         ("compact-car", Placement::Site, PlanSymbol::Box),
     ] {
         let asset = library.get(name).unwrap_or_else(|| panic!("{name}"));
@@ -163,7 +167,131 @@ fn every_catalogue_asset_draws() {
         );
         drawn += 1;
     }
-    assert!(drawn >= 24, "{drawn} assets drawn");
+    assert!(drawn >= 40, "{drawn} assets drawn");
+}
+
+/// An asset placed alone at its own size, at the origin, as the 3D view draws it.
+fn drawn_alone(library: &Library, name: &str) -> (glam::DVec3, h3d_core::solid::Solids) {
+    let size = library
+        .get(name)
+        .unwrap_or_else(|| panic!("{name}"))
+        .size()
+        .unwrap_or_else(|| panic!("{name}: no triangle"));
+    let level = h3d_core::model::Level {
+        objects: vec![h3d_core::model::Object {
+            id: h3d_core::Id::from_u128(1),
+            name: String::new(),
+            asset: Some(h3d_core::model::AssetRef::Library(name.to_owned())),
+            position: glam::DVec3::ZERO,
+            rotation: h3d_core::Angle::ZERO,
+            size,
+        }],
+        ..h3d_core::model::Level::default()
+    };
+    let solids = h3d_core::solid::level(
+        &level,
+        h3d_core::Length::ZERO,
+        None,
+        &std::collections::BTreeMap::new(),
+        &[],
+        library,
+    );
+    (size, solids)
+}
+
+#[test]
+fn the_garden_s_structures_are_roofed_as_named() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut found = Vec::new();
+    files(&root, &root, &mut found);
+    let (library, _) = Library::read(found);
+    // The glazed carport's roof is glass, seen through, curved across its width: its upper face, seen from the
+    // front, an arc whose top is over the middle, every point of it above the chord of its neighbours.
+    let (size, solids) = drawn_alone(&library, "glazed-carport");
+    let glass: Vec<_> = solids
+        .parts
+        .iter()
+        .filter(|part| part.colour.is_some_and(|colour| colour.a < 0.9))
+        .collect();
+    assert!(!glass.is_empty(), "its glass");
+    let mut arc: Vec<(f64, f64)> = glass
+        .iter()
+        .flat_map(|part| part.mesh.positions.iter().zip(&part.mesh.normals))
+        .filter(|(_, normal)| normal.z > 0.5)
+        .map(|(point, _)| (point.x, point.z))
+        .collect();
+    arc.sort_by(|a, b| a.0.total_cmp(&b.0));
+    arc.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-3);
+    assert!(arc.len() >= 8, "an arc of {} points", arc.len());
+    let top = arc
+        .iter()
+        .copied()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .expect("points");
+    assert!(
+        top.0.abs() < 0.1 * size.x,
+        "its top over the middle: {top:?}"
+    );
+    assert!(
+        (top.1 - size.z).abs() < 0.02,
+        "the glass on top: {top:?} in {size}"
+    );
+    for (x, z) in [arc[0], arc[arc.len() - 1]] {
+        assert!(top.1 - z > 0.3, "an edge below the top: {x}, {z}");
+    }
+    assert!(
+        arc[arc.len() - 1].0 - arc[0].0 > 0.9 * size.x,
+        "the glass across its width"
+    );
+    for points in arc.windows(3) {
+        let [(x0, z0), (x1, z1), (x2, z2)] = [points[0], points[1], points[2]];
+        let chord = z0 + (z2 - z0) * (x1 - x0) / (x2 - x0);
+        assert!(z1 > chord + 1e-4, "curved at {x1}: {z1} <= {chord}");
+    }
+    // The pergola's roof is tiled on two slopes: terracotta courses on top, as many facing left as right, each
+    // facing up at about its pitch (30 degrees, a course a little flatter); a ridge tile, on neither.
+    let (size, solids) = drawn_alone(&library, "pergola");
+    let tiles: Vec<_> = solids
+        .parts
+        .iter()
+        .filter(|part| {
+            part.colour
+                .is_some_and(|colour| colour.r > 1.5 * colour.g && colour.r > 2.0 * colour.b)
+        })
+        .collect();
+    assert!(!tiles.is_empty(), "its tiles");
+    let top = tiles
+        .iter()
+        .filter_map(|part| part.mesh.bounds())
+        .map(|(_, high)| high.z)
+        .fold(f64::MIN, f64::max);
+    assert!(
+        (top - size.z).abs() < 0.02,
+        "the tiles on top: {top} in {size}"
+    );
+    // Which way a course faces: the slope of its upper faces, the same for all of them, or none.
+    let facing = |part: &h3d_core::solid::Part| {
+        let slopes: Vec<f64> = part
+            .mesh
+            .normals
+            .iter()
+            .filter(|normal| normal.z > 0.5)
+            .map(|normal| normal.x / normal.z)
+            .collect();
+        let first = *slopes.first()?;
+        slopes
+            .iter()
+            .all(|slope| (slope - first).abs() < 1e-6)
+            .then_some(first)
+    };
+    let slopes: Vec<f64> = tiles.iter().filter_map(|part| facing(part)).collect();
+    let left = slopes.iter().filter(|slope| **slope < 0.0).count();
+    let right = slopes.iter().filter(|slope| **slope > 0.0).count();
+    assert!(left >= 3 && left == right, "two slopes: {left} and {right}");
+    for slope in slopes {
+        let pitch = slope.abs().atan().to_degrees();
+        assert!(pitch > 20.0 && pitch < 32.0, "a course at {pitch} degrees");
+    }
 }
 
 #[test]

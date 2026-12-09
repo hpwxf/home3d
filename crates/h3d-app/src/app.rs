@@ -11,6 +11,7 @@ mod objects;
 mod openings;
 mod regions;
 mod saving;
+mod side;
 mod splits;
 mod status;
 mod views;
@@ -132,6 +133,8 @@ pub struct App {
     plan_rect: Option<Rect>,
     /// Which views are shown, and how they share the room (lot 4v).
     views: views::Views,
+    /// The side panel unfolded, or folded to its triangle, its room left to the views (lot 9f).
+    side: side::Side,
     /// Why the last file could not be opened.
     error: Option<String>,
     /// Counts the projects opened and their changes, so that cached drawings know theirs.
@@ -264,6 +267,7 @@ impl App {
             taken: MenuInput::default(),
             plan_rect: None,
             views: views::Views::default(),
+            side: side::Side::default(),
             error: None,
             generation: 0,
             opened_at: 0,
@@ -567,19 +571,6 @@ impl App {
         self.plans.as_ref()
     }
 
-    /// The project's state at the top of the side panel: its name, whether it is kept or saved; without one, how to
-    /// open one. The news (a report, a refusal) is the status bar's.
-    fn project_panel(&mut self, ui: &mut egui::Ui) {
-        if let Some(opened) = &self.opened {
-            ui.heading(opened.bundle.project.name.clone());
-        } else {
-            ui.label(
-                "No project yet: open a .h3d or a Live Home 3D .lhzd from File, or drop one here.",
-            );
-        }
-        self.saving_status(ui);
-    }
-
     /// Shows the level `index`: the selection and any gesture forgotten, the plan fitted to it; walking, onto its
     /// floor, where the walk stood in plan.
     fn show_level(&mut self, index: usize) {
@@ -597,139 +588,6 @@ impl App {
         let floor = self.walk_floor();
         if let Some(walk) = &mut self.walk {
             walk.eye.z = floor + Walk::EYE_HEIGHT;
-        }
-    }
-
-    /// The side panel: the project's state, the tool's settings, the selection (journal/D-010).
-    fn side_panel(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            self.project_panel(ui);
-            // An id of its own, explicit: a message added in the project panel above must not move its fields from
-            // under the finger (a field's id otherwise follows the widgets before it, `push_id`'s too).
-            ui.scope_builder(
-                egui::UiBuilder::new().scope_id(egui::Id::unique("selection panel")),
-                |ui| {
-                    self.tool_panel(ui);
-                    self.selection_panel(ui);
-                },
-            );
-        });
-    }
-
-    fn selection_panel(&mut self, ui: &mut egui::Ui) {
-        let (Some(opened), Some(id)) = (&mut self.opened, self.selected) else {
-            return;
-        };
-        let Some((title, lines)) = opened.describe(id) else {
-            return;
-        };
-        ui.separator();
-        ui.heading(title);
-        ui.horizontal(|ui| {
-            ui.add(egui::Label::new(format!("Id: {}", id.short())).selectable(true));
-            // A browser lets a page write the clipboard only over HTTPS or on localhost.
-            if ui.button("Copy id").clicked() {
-                self.platform.copy_text(&id.short(), ui.ctx());
-            }
-        });
-        for line in lines {
-            ui.label(line);
-        }
-        self.wall_values(ui, id);
-        self.opening_values(ui, id);
-        self.object_values(ui, id);
-        ui.horizontal(|ui| {
-            if ui.button("Delete").clicked() {
-                self.delete(ui.ctx());
-            }
-            match self.hidden_state(id) {
-                Hidden::Shown => {
-                    if ui.button("Hide").clicked() {
-                        self.set_hidden(id, true, ui.ctx());
-                    }
-                }
-                Hidden::Marked => {
-                    if ui.button("Show").clicked() {
-                        self.set_hidden(id, false, ui.ctx());
-                    }
-                }
-                Hidden::WithHost => {
-                    ui.add_enabled(false, egui::Button::new("Hidden with its host"));
-                }
-            }
-        });
-        self.leaf_values(ui, id);
-    }
-
-    /// A door's or window's leaves, set by hand: their hinges, the face they open to, their count and sliding, and
-    /// which hanging its imported mesh shows; each an edit (journal/D-009).
-    fn leaf_values(&mut self, ui: &mut egui::Ui, id: Id) {
-        let Some(opened) = &mut self.opened else {
-            return;
-        };
-        // A door's or window's leaves, read from LH3D's symbol where it shows them (journal/D-005, R2): corrected by
-        // hand, as an edit (journal/D-009).
-        if let Some(opening) = opened.door_or_window(id) {
-            let mut opening = opening.clone();
-            let filling = &mut opening.filling;
-            let before = (
-                filling.leaf,
-                filling.leaves,
-                filling.sliding,
-                filling.mesh_hanging,
-            );
-            ui.horizontal(|ui| {
-                // Two leaves hang from both jambs, and sliding ones have no hinges: nothing to flip.
-                if filling.leaves != 2 && !filling.sliding && ui.button("Flip hinges").clicked() {
-                    filling.leaf.flip_hinges();
-                }
-                if !filling.sliding && ui.button("Flip side").clicked() {
-                    filling.leaf.flip_side();
-                }
-            });
-            ui.horizontal(|ui| {
-                for count in 1..=h3d_core::model::MAX_LEAVES {
-                    let label = if count == 1 {
-                        "1 leaf".to_owned()
-                    } else {
-                        format!("{count} leaves")
-                    };
-                    ui.radio_value(&mut filling.leaves, count, label);
-                }
-                ui.checkbox(&mut filling.sliding, "Sliding");
-            });
-            // An imported mesh whose hanging the import could not read is drawn as it is; once told that it shows
-            // the hanging set, flips mirror it (journal/D-005, R13).
-            if filling.mesh_hanging.is_none()
-                && !filling.sliding
-                && matches!(filling.asset, Some(h3d_core::model::AssetRef::Bundle(_)))
-                && ui
-                    .button("The 3D shows this hanging")
-                    .on_hover_text(
-                        "Say that the mesh in 3D hangs as set here, so that flips turn it too",
-                    )
-                    .clicked()
-            {
-                filling.mesh_hanging = Some(filling.leaf);
-            }
-            // A count of leaves or a sliding its mesh does not show: ours to build (journal/D-011).
-            if (filling.leaves, filling.sliding) != (before.1, before.2)
-                && matches!(filling.asset, Some(h3d_core::model::AssetRef::Bundle(_)))
-            {
-                filling.make_ours();
-            }
-            let after = (
-                filling.leaf,
-                filling.leaves,
-                filling.sliding,
-                filling.mesh_hanging,
-            );
-            if after != before {
-                match opened.put_opening(opening) {
-                    Ok(levels) => self.changed(ui.ctx(), &levels),
-                    Err(error) => self.error = Some(error.to_string()),
-                }
-            }
         }
     }
 
@@ -902,7 +760,7 @@ impl App {
     /// Lines the storey shown's walls, or its wall `wall` alone, up on the storey below, as one edit: how many walls
     /// moved said first, from a copy; nothing recorded when they are lined up already; or why not.
     fn align(&mut self, wall: Option<Id>, ctx: &egui::Context) {
-        use h3d_core::align::{WallAligned, wall_with_below, with_below};
+        use h3d_core::align::{WallAligned, squared_with_below, wall_with_below};
         use h3d_core::edit::Edit;
         let Some(below) = self.storey_under().map(|storey| storey.level.clone()) else {
             return;
@@ -914,12 +772,17 @@ impl App {
             return;
         };
         let (id, mut copy) = (storey.id, storey.level.clone());
-        let (moved, edit, already) = match wall {
-            None => (
-                Some(with_below(&mut copy, &below)),
-                Edit::AlignWithBelow { storey: id },
-                "The walls are aligned with the storey below already",
-            ),
+        // Whether some walls could not be squared: lined up only, or left as they were (D-009).
+        let (moved, edit, already, unsquared) = match wall {
+            None => {
+                let aligned = squared_with_below(&mut copy, &below);
+                (
+                    Some(aligned.moved),
+                    Edit::AlignWithBelow { storey: id },
+                    "The walls are aligned with the storey below already",
+                    !aligned.squared,
+                )
+            }
             Some(wall) => (
                 match wall_with_below(&mut copy, &below, wall) {
                     WallAligned::Moved(moved) => Some(moved),
@@ -927,10 +790,15 @@ impl App {
                 },
                 Edit::AlignWallWithBelow { storey: id, wall },
                 "The wall is aligned with the storey below already",
+                false,
             ),
         };
         if moved == Some(0) {
-            self.saving.notice = Some(already.to_owned());
+            self.saving.notice = Some(if unsquared {
+                "Some walls could not be squared: nothing moved".to_owned()
+            } else {
+                already.to_owned()
+            });
             return;
         }
         // Refused, the edit says why.
@@ -939,8 +807,13 @@ impl App {
                 self.changed(ctx, &levels);
                 if let Some(moved) = moved {
                     let walls = if moved == 1 { "wall" } else { "walls" };
+                    let unsquared = if unsquared {
+                        "; some walls could not be squared"
+                    } else {
+                        ""
+                    };
                     self.saving.notice = Some(format!(
-                        "Aligned with the storey below: {moved} {walls} moved"
+                        "Aligned with the storey below: {moved} {walls} moved{unsquared}"
                     ));
                 }
             }
@@ -1779,7 +1652,7 @@ impl eframe::App for App {
             .exact_size(STATUS_HEIGHT)
             .show(ui, |ui| self.status_bar(ui));
         egui::Panel::left("side")
-            .exact_size(240.0)
+            .exact_size(self.side_width())
             .resizable(false)
             .show(ui, |ui| self.side_panel(ui));
         let area = ui.available_rect_before_wrap();

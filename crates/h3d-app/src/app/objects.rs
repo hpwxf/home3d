@@ -1,5 +1,5 @@
 //! Furniture (lot 4j, journal/D-009): an object's angle and height typed, its copy beside it; the edit mode
-//! drags it, standing it against a wall's face, and turns it by its handle (`app/editing.rs`).
+//! drags it, standing it against a wall's face, and turns it by its handle (`app/editing/select.rs`).
 
 use eframe::egui;
 use glam::DVec2;
@@ -135,7 +135,8 @@ impl App {
             };
             self.field_edit(ui.ctx(), &edit, touched);
         }
-        let names = ["Height above the floor (m)"];
+        // Short, its field within the side panel's field column (lot 9f).
+        let names = ["Above floor (m)"];
         if let Some(touched) =
             length_fields(ui, ("object height", id), &names, &[object.position.z], 0.0)
         {
