@@ -205,6 +205,13 @@ pub enum Edit {
         /// The levels, every one the user asked for at once.
         levels: Vec<LevelRef>,
     },
+    /// Lines the walls of the storey `storey` up on those of the storey below it (journal/D-009, [`crate::align`]):
+    /// each wall within reach of one below put on it, the joints it holds seated again; refused on the lowest
+    /// storey.
+    AlignWithBelow {
+        /// The storey.
+        storey: Id,
+    },
     /// Sets the floor slab of the storey `storey`, or removes it (`None`).
     SetFloor {
         /// The storey.
@@ -259,7 +266,9 @@ impl Edit {
             | Self::SplitRoom { level, .. }
             | Self::MergeRooms { level, .. }
             | Self::MergeWalls { level, .. } => vec![*level],
-            Self::SetFloor { storey, .. } => vec![LevelRef::Storey(*storey)],
+            Self::SetFloor { storey, .. } | Self::AlignWithBelow { storey } => {
+                vec![LevelRef::Storey(*storey)]
+            }
             Self::CleanUpWalls { levels } => levels.clone(),
         }
     }
@@ -309,6 +318,9 @@ pub enum EditError {
     /// Two walls to merge, even forced, too far apart or turned too far from each other.
     #[error("the walls are too far apart or too askew to be merged, even forced")]
     TooFarToMerge,
+    /// Walls aligned with the storey below on the lowest storey.
+    #[error("there is no storey below this one")]
+    NoStoreyBelow,
     /// A wall merged with itself.
     #[error("a wall cannot be merged with itself")]
     SameWall,
@@ -403,6 +415,18 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         }
         return Ok("clean up the walls".to_owned());
     }
+    if let Edit::AlignWithBelow { storey } = edit {
+        let index = project
+            .storeys
+            .iter()
+            .position(|s| s.id == *storey)
+            .ok_or(EditError::NoLevel)?;
+        let [.., below, upper] = &mut project.storeys[..=index] else {
+            return Err(EditError::NoStoreyBelow);
+        };
+        crate::align::with_below(&mut upper.level, &below.level);
+        return Ok("align the walls with the storey below".to_owned());
+    }
     let [level] = edit.levels()[..] else {
         unreachable!("every edit but the floor's and the cleanup's names one level")
     };
@@ -447,7 +471,9 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
                 Ok("show an element".to_owned())
             }
         }
-        Edit::SetFloor { .. } | Edit::CleanUpWalls { .. } => unreachable!("handled above"),
+        Edit::SetFloor { .. } | Edit::CleanUpWalls { .. } | Edit::AlignWithBelow { .. } => {
+            unreachable!("handled above")
+        }
     }
 }
 
@@ -1403,6 +1429,43 @@ mod tests {
             .max_by(|a, b| a.length().in_metres().total_cmp(&b.length().in_metres()))
             .expect("the sample has a wall without opening")
             .clone()
+    }
+
+    #[test]
+    fn the_first_floor_s_walls_line_up_on_the_ground_floor_s_in_one_undoable_edit() {
+        let mut house = sample::house();
+        // The first floor's east wall 2 cm off the ground floor's, as LH3D leaves walls.
+        let east = house.storeys[1].level.walls[1].id;
+        let upper = LevelRef::Storey(house.storeys[1].id);
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::Move {
+                    level: upper,
+                    id: east,
+                    by: DVec2::new(0.02, 0.0),
+                },
+            )
+            .unwrap();
+        let moved = house.clone();
+        let align = Edit::AlignWithBelow {
+            storey: house.storeys[1].id,
+        };
+        assert_eq!(align.levels(), vec![upper]);
+        history.apply(&mut house, &align).unwrap();
+        let wall = house.storeys[1].level.wall(east).unwrap();
+        assert!((wall.start.x - 9.0).abs() < 1e-9 && (wall.end.x - 9.0).abs() < 1e-9);
+        history.undo(&mut house);
+        assert_eq!(house, moved);
+        // The ground floor has none below it.
+        let ground = Edit::AlignWithBelow {
+            storey: house.storeys[0].id,
+        };
+        assert_eq!(
+            history.apply(&mut house, &ground),
+            Err(EditError::NoStoreyBelow)
+        );
     }
 
     #[test]
@@ -3299,7 +3362,7 @@ mod tests {
             level: level_ref,
             element,
         };
-        Some(match what % 10 {
+        Some(match what % 11 {
             0 => Edit::Move {
                 level: level_ref,
                 id: level.walls[pick(level.walls.len())?].id,
@@ -3384,6 +3447,10 @@ mod tests {
             }
             9 => Edit::CleanUpWalls {
                 levels: vec![level_ref],
+            },
+            10 => match level_ref {
+                LevelRef::Storey(storey) => Edit::AlignWithBelow { storey },
+                LevelRef::Site => return None,
             },
             _ => floor_edit(project, level_ref, flag, by)?,
         })

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R12](#r12)) |
+| **Date** | 2026-12-09 (last revision, [R-new-plumb](#r-new-plumb)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R-new-plumb](#r-new-plumb)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -137,6 +137,18 @@ What editing must handle:
 * a grid to snap to, as LH3D offers;
 * **no grid**: the house's own geometry.
 
+**Walls out of plumb between storeys** (the user's choice, 2026-12-09, [R-new-plumb](#r-new-plumb)):
+
+* the storey below's walls drawn faintly in the edit mode, and snapped to, each wall corrected by hand;
+* a command aligning the walls nearly over those below at once;
+* **both**: the command for what lies within a few centimetres, the snapping for the rest.
+
+**What a wall lines up on, over a wall of another thickness** (the user's choice):
+
+* the axes: the difference of thickness shared between both faces;
+* the nearer face: the least move, but a façade may step in or out;
+* **the outer face, the axis for walls inside**: façades plumb, the difference going inside.
+
 **The cleanup of imported walls** (the user's choice):
 
 * at each import, in the importer;
@@ -146,9 +158,10 @@ What editing must handle:
 
 * **An edit is a value** (`h3d_core::edit::Edit`) in the model's terms: put an element (added, or replacing the one
   with its identifier), remove an element, move a wall's end, move an element, set a storey's floor slab, clean up
-  the walls. An edit names the levels it changes, each by `Site` or its storey's identifier: one level for all but
-  the cleanup, which runs on every level. One function applies it with its consequences; the app builds edits from
-  the user's gestures and never changes the model otherwise.
+  the walls, align a storey's walls with the storey below's ([R-new-plumb](#r-new-plumb)). An edit names the levels
+  it changes, each by `Site` or its storey's identifier: one level for all but the cleanup, which runs on every
+  level. One function applies it with its consequences; the app builds edits from the user's gestures and never
+  changes the model otherwise.
 * **What the edits act on:** walls, openings, rooms, slab openings, objects, storeys' floor slabs, and any
   element's hidden mark ([R7](#r7)). A wall is cut in two, a room cut along a line or merged with a room it touches
   ([R8](#r8)). A removal also takes measurements, underlays, panels and whole roofs, and the
@@ -219,8 +232,12 @@ What editing must handle:
   object's box to walls' faces.
   The element dragged is no target for itself, nor are the walls it carries ([R2](#r2)): their old places are no
   longer theirs. The snap returns what it snapped to, which the app draws as a
-  guide. The reach is the tap's tolerance (8 points with a mouse, 12 under a finger), converted to metres by the
-  plan's scale.
+  guide. On a storey with one below, in the edit mode, the walls of the storey below are drawn faintly under the
+  level's own, unless View > Layers leaves them out, and are targets too ([R-new-plumb](#r-new-plumb)): their ends
+  and footprint corners after the level's own points, their axes and faces after its own lines, so that a wall
+  drawn upstairs joins its own storey's walls, a centimetre or two off those below, before it lines up on them. Its
+  hidden elements are greyed, or gone and no targets, as the level's own are. The reach is the tap's tolerance (8
+  points with a mouse, 12 under a finger), converted to metres by the plan's scale.
 * **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
   not counting as gaps, the innermost of nested ones, a block of walls standing inside it (a pillar) not taken out;
   a tap in a region not closed, or in a wall, makes nothing and says so; the room overlapping the region most (by at
@@ -268,6 +285,30 @@ What editing must handle:
   object itself, which a drag moves however far out the plan is zoomed) turning it about its middle by 15° steps, its
   angle from -180° to 180°, one edit. The selection panel types its angle (degrees) and its height above the floor
   (metres); Duplicate puts its copy beside it along its width, 10 cm apart, with its mesh, size, angle and height.
+* **A storey's walls aligned with the storey below's** ([R-new-plumb](#r-new-plumb)), an edit on demand
+  (`Edit::AlignWithBelow`, `h3d_core::align`), on the storey shown when a storey lies below it, one entry of the
+  history, with the count of walls it moved:
+  * a wall lines up on a wall of the storey below parallel to it within 2°, overlapping it along their lengths by
+    half the shorter at least, whose reference line lies within 5 cm of its own at both its ends; of several, the
+    nearest;
+  * the reference line is the outer face when both walls have one, facing the same way (façades plumb, a difference
+    of thickness going inside), else the axis. A face is outer when, of the points 5 cm beyond it at a quarter, half
+    and three quarters of its length, most lie outside the outline of its storey's walls joined; a face toward a
+    courtyard the walls enclose counts as inner;
+  * each end of a wall lined up goes straight onto its line; then each joint holding one is seated where two of the
+    lines there cross (the most square pair), else where the line crosses the axis of a wall there that has none
+    (ending there or running through): a corner stays a corner, a T's stem slides along itself, a wall joined to one
+    lined up stretches or shrinks along its own axis;
+  * a joint that cannot be seated (its point farther than twice the reach from an end, or turning a wall round) gives
+    up the lines of every wall there, and the joints are seated again: its walls stay as they were rather than come
+    apart. So does a wall that would come to overlap another's footprint, of the two the one moved farther (a lining
+    against a façade's inner face, its axis over the axis below);
+  * of two walls in line meeting at a joint, over two walls below, the first keeps its line; the other keeps its far
+    end, its end at the joint seated on the first's line: both cannot be lined up;
+  * a wall whose ends would move less than a tenth of a millimetre stays as it was, so that aligning twice moves
+    nothing;
+  * openings keep their place in plan along their wall, as the cleanup keeps them; those of the walls moved slid back
+    within a wall shortened past them, the others left as they are.
 * **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
   level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
   anything:
@@ -327,6 +368,21 @@ What editing must handle:
 * **15° and the centimetre** rather than finer steps: the angles a house uses (right angles, 45°) and the precision
   of a correction by hand; a typed value gives any other.
 * **No grid rather than a grid.** Corrections snap to the house's own geometry; a grid can come later.
+* **Ends put on their lines, then joints seated, rather than each wall moved carrying its neighbours.** Imported
+  joints are loose, their ends apart by a few centimetres: moving wall by wall, each carrying its joint's ends by its
+  own move, two walls in line over two walls below pushed their joint along, pass after pass. Lines fixed first and
+  joints seated once, as the cleanup seats them, settle in one go.
+* **The storey below's targets after the level's own rather than pooled with them.** Upstairs, a wall's own
+  neighbours lie a centimetre or two off those below: pooled, a tap nearer a wall below would land there, beyond the
+  joins' tolerance, and the wall drawn would not join its own storey's.
+* **Both tools for walls out of plumb** (the user's choice). Imported walls lie a centimetre or two off those below,
+  out of reach of an eye on the plan, which the command aligns at once; walls off by more, or meant apart, are
+  corrected by hand against the storey below drawn and snapped to.
+* **The outer face rather than the axis or the nearer face** (the user's choice). Upper walls are often thinner than
+  those that carry them; their façades plumb, the step goes inside. A thinner wall flush with the inner face of a
+  thicker one below is out of reach, left as drawn.
+* **5 cm and 2°** rather than more: more than the offsets an import leaves, far less than a room's width, so that a
+  wall lines up on the wall it stands on and never on its neighbour.
 * **The cleanup on demand rather than at each import.** The user's choice: the import stays what LH3D holds, and the
   cleanup is seen, reported and undone at will, in one undo for the whole project.
 
@@ -340,6 +396,8 @@ What editing must handle:
 * Refused edits found awkward in use: openings slid within their wall.
 * A wall to be pulled away from its join: a way to move one end alone.
 * Editing needed in 3D (heights, roofs): tools in the 3D view.
+* Walls aligned that were meant apart, or walls off by more than 5 cm the user wants aligned: the tolerance as a
+  setting, or the walls to align listed and confirmed one by one.
 
 ## Revisions
 
@@ -446,3 +504,10 @@ copy beside it.
 
 Lots 4x and 4y, at the user's requests: Merge with… on a wall, the inverse of Split's cut (`Edit::MergeWalls`); walls
 out of line, apart or unlike merged once confirmed by Force merge, within 1 m and 45°.
+
+<a id="r-new-plumb"></a>
+### R-new-plumb — 2026-12-09
+
+Outside a step, at the user's request: walls of a storey not plumb over those of the storey below. The storey below's
+walls drawn faintly in the edit mode and snapped to; `Edit::AlignWithBelow` lining the storey's walls up on those
+below within 5 cm and 2°, on the outer face when both walls have one facing the same way, else on the axis.

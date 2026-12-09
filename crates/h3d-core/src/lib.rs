@@ -2,6 +2,7 @@
 //! the file formats, free of any UI or renderer, so that the desktop and the browser builds share one tested
 //! implementation.
 
+pub mod align;
 pub mod bundle;
 pub mod cleanup;
 pub mod edit;

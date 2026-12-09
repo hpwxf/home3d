@@ -87,7 +87,7 @@ fn filled(shape: &Shape, point: DVec2) -> bool {
 /// The union of the walls' joined footprints, each level's walls joined among themselves: the walls as the plan fills
 /// them, openings no gaps. Its points are the footprints' corners again where they lie within a hundredth of a
 /// millimetre of one: the union rounds them to its own grid.
-fn walls(levels: &[&Level]) -> Vec<Shape> {
+pub(crate) fn walls(levels: &[&Level]) -> Vec<Shape> {
     const SAME: f64 = 1e-5;
     let outlines: Vec<Vec<DVec2>> = levels
         .iter()

@@ -22,6 +22,9 @@ use crate::camera::PlanView;
 pub(super) struct Editing {
     /// Whether the plan is in the edit mode.
     pub(super) on: bool,
+    /// Whether the storey below's walls are left out of the edit mode: neither drawn under the storey's nor snapped
+    /// to (journal/D-009, R-new-plumb); shown by default.
+    pub(super) without_storey_below: bool,
     /// The tool a tap or a drag in the plan uses.
     tool: Tool,
     /// What the drag under way moves, if any.
@@ -50,10 +53,18 @@ pub(super) struct Editing {
     pub(super) splits: Splits,
 }
 
+impl Editing {
+    /// Whether the plan draws the storey below's walls, and snaps to them: in the edit mode, unless left out.
+    pub(super) fn below_shown(&self) -> bool {
+        self.on && !self.without_storey_below
+    }
+}
+
 impl Default for Editing {
     fn default() -> Self {
         Self {
             on: false,
+            without_storey_below: false,
             tool: Tool::Select,
             grab: None,
             snapped: None,
@@ -748,7 +759,8 @@ impl App {
             };
         };
         let polygons = floor_polygons(opened);
-        Targets::of(opened.shown(), &polygons, &self.hidden_out()).snap(point, reach, from)
+        self.targets(opened, &polygons, &self.hidden_out())
+            .snap(point, reach, from)
     }
 
     /// Draws a wall from the chain's last point to `to`, with the tool's thickness and height, as an edit; the chain
@@ -965,7 +977,7 @@ impl App {
         // What the grab moves, and what the plan does not draw, are no targets.
         let hidden = self.hidden_out();
         let targets =
-            |moving: Vec<Id>| Targets::of(level, &polygons, &[moving, hidden.clone()].concat());
+            |moving: Vec<Id>| self.targets(opened, &polygons, &[moving, hidden.clone()].concat());
         if let Some(id) = self.shown_selection() {
             let nearest = handles(level, id)
                 .into_iter()
@@ -1057,6 +1069,27 @@ impl App {
         Grab::Pan
     }
 
+    /// The targets of the level shown ([`Targets::of`]), and the walls of the storey below while the plan draws them
+    /// (journal/D-009, R-new-plumb): what a wall drawn or dragged lines up on.
+    fn targets(
+        &self,
+        opened: &crate::project::Opened,
+        polygons: &[(Id, &[DVec2])],
+        except: &[Id],
+    ) -> Targets {
+        let targets = Targets::of(opened.shown(), polygons, except);
+        match self.storey_under() {
+            // The storey below's hidden elements gone from the plan, as set, are no targets either.
+            Some(below) if self.editing.below_shown() => {
+                let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
+                let hidden = below.level.hidden_ids().into_iter().filter(|_| gone);
+                let except: Vec<Id> = except.iter().copied().chain(hidden).collect();
+                targets.and_walls_of(&below.level, &except)
+            }
+            _ => targets,
+        }
+    }
+
     /// The elements the plan does not draw, being hidden and set to be gone from it: nothing to snap to.
     pub(super) fn hidden_out(&self) -> Vec<Id> {
         let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
@@ -1094,7 +1127,7 @@ impl App {
             .min_by(|a, b| a.0.total_cmp(&b.0));
         nearest.map_or(Grab::Pan, |(_, index)| Grab::Corner {
             level,
-            targets: Targets::of(opened.shown(), &[], &self.hidden_out()),
+            targets: self.targets(opened, &[], &self.hidden_out()),
             polygon: Movable::Floor(storey, floor),
             index,
         })

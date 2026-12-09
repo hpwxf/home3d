@@ -2638,6 +2638,107 @@ fn cleaning_up_the_walls_reports_and_undoes_at_once() {
     );
 }
 
+#[test]
+fn aligning_with_the_storey_below_reports_and_undoes_at_once() {
+    // The sample's first floor's east wall 2 cm east of the ground floor's, as LH3D leaves walls.
+    let mut bundle = h3d_core::sample::bundle();
+    for end in [0, 1] {
+        let wall = &mut bundle.project.storeys[1].level.walls[1];
+        if end == 0 {
+            wall.start.x += 0.02;
+        } else {
+            wall.end.x += 0.02;
+        }
+    }
+    let off = bundle.project.clone();
+    let file = PickedFile {
+        name: "off.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(file), Disk::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    // The ground floor has nothing below it.
+    open_menu(&mut harness, "Edit");
+    assert!(
+        harness
+            .get_by_label("Align with the storey below")
+            .accesskit_node()
+            .is_disabled()
+    );
+    show_level(&mut harness, "First floor");
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Align with the storey below").click();
+    harness.run();
+    harness.get_by_label("Aligned with the storey below: 1 wall moved");
+    let east = &harness.state().project().unwrap().storeys[1].level.walls[1];
+    assert!((east.start.x - 9.0).abs() < 1e-9 && (east.end.x - 9.0).abs() < 1e-9);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(harness.state().project().unwrap(), &off);
+    // Aligned, it says so and records nothing.
+    harness.get_by_label("Redo").click();
+    harness.run();
+    open_menu(&mut harness, "Edit");
+    harness.get_by_label("Align with the storey below").click();
+    harness.run();
+    harness.get_by_label("The walls are aligned with the storey below already");
+}
+
+#[test]
+fn a_wall_drawn_upstairs_snaps_to_the_storey_below() {
+    let mut harness = drawing_walls();
+    // The ground floor has none below it.
+    assert!(!harness.state_mut().storey_below_drawn());
+    show_level(&mut harness, "First floor");
+    assert!(harness.state_mut().storey_below_drawn());
+    let upper = |harness: &Harness<'static, App>| {
+        harness.state().project().unwrap().storeys[1]
+            .level
+            .walls
+            .clone()
+    };
+    let before = upper(&harness).len();
+    // From near the foot of the ground floor's partition, at x = 5.7, which the first floor lacks: onto its end
+    // rather than along the first floor's south wall.
+    for at in [[5.72, 0.02], [5.0, 3.0], [5.0, 3.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = upper(&harness);
+    assert_eq!(walls.len(), before + 1);
+    assert!(
+        (walls[before].start - glam::DVec2::new(5.7, 0.0)).length() < 1e-9,
+        "{:?}",
+        walls[before].start
+    );
+    // Left out from View > Layers: neither drawn nor snapped to. Near the partition's head, at (5.7, 7), the first
+    // floor's own north wall taken instead.
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness
+        .get_by_label("Storey below in the edit mode")
+        .click();
+    harness.run();
+    close_menus(&mut harness);
+    assert!(!harness.state_mut().storey_below_drawn());
+    for at in [[5.72, 6.98], [5.0, 4.0], [5.0, 4.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = upper(&harness);
+    assert_eq!(walls.len(), before + 2);
+    assert!(
+        (walls[before + 1].start - glam::DVec2::new(5.72, 7.0)).length() < 1e-3,
+        "{:?}",
+        walls[before + 1].start
+    );
+    // Outside the edit mode, not drawn either.
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    assert!(!harness.state_mut().storey_below_drawn());
+}
+
 /// A tap in the plan at the model's point `at`.
 fn tap_model(harness: &mut Harness<'static, App>, at: [f64; 2]) {
     let pos = harness.state().plan_to_screen(at).unwrap();

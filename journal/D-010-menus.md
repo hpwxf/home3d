@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-09 (last revision, [R4](#r4)) |
+| **Date** | 2026-12-09 (last revision, [R-new-storey-below](#r-new-storey-below)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R-new-storey-below](#r-new-storey-below)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -72,8 +72,10 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
     saved, each opened, and Manage…, a window removing several or renaming one, [R4](#r4)),
     Save and Save as… where projects are files, else Save (kept in the browser) and Export…, Import report… after an
     LH3D import, Settings…;
-  * **Edit**: Delete the selection, Duplicate the selection (a door, a window, an opening, an object), Clean up walls;
-  * **View**: Reset views, Orbit or Walk, Every storey in 3D, Layers (a submenu that stays open for several), Elements…,
+  * **Edit**: Delete the selection, Duplicate the selection (a door, a window, an opening, an object), Clean up walls,
+    Align with the storey below (greyed on the site and the lowest storey, [R-new-storey-below](#r-new-storey-below));
+  * **View**: Reset views, Orbit or Walk, Every storey in 3D, Layers (a submenu that stays open for several: the plan's
+    layers, the site under the storeys, the storey below in the edit mode), Elements…,
     Diagnostics…;
   * **Level: <name>**: the site or a storey, the one shown named in the menu's title;
   * **Undo** and **Redo** as buttons on the bar; home3d's version, the platform and the renderer's backend on its
@@ -120,6 +122,11 @@ view alone, the plan alone, or both with a divider to drag, by three icons on th
   most frequent action.
 * **The level in a menu rather than a list in the side panel.** The list grew with the storeys; the menu's title
   says the level shown, and the side panel stays short.
+* **The storey below's switch in Layers rather than in the settings** ([R-new-storey-below](#r-new-storey-below)).
+  It is turned on and off as the work goes, as the site under the storeys is, beside which it sits, and holds for
+  the session; the settings hold what is set once for every project.
+* **Align with the storey below in Edit, beside Clean up walls, rather than in the Level menu.** It is an edit, undone
+  as one; the Level menu only chooses what is shown.
 * **Windows rather than side-panel sections for the elements, diagnostics and report.** They are looked at now and
   then, at length; a window holds them without pushing the selection out of view.
 * **Icons on the bar rather than the View menu** ([R3](#r3)). The user's choice: one tap, as Undo and Redo, for what
@@ -197,3 +204,9 @@ Outside a step, at the user's request (D-002, [R5](D-002-platform-and-rendering-
 File > In this browser holds the Autosave checkbox, each project kept with its saved date, and Manage…, a window
 listing them to remove several, asked first, or rename one; Remove… leaves the menu for it. In a browser, File has
 Save beside Export….
+
+<a id="r-new-storey-below"></a>
+### R-new-storey-below — 2026-12-09
+
+Outside a step, at the user's request: Edit's Align with the storey below (journal/D-009, R-new-plumb), and Layers'
+switch for the storey below drawn faintly in the edit mode.

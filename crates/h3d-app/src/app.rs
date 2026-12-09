@@ -52,15 +52,21 @@ fn tap_tolerance(touch: bool) -> f32 {
 /// How strongly the site shows under a storey.
 const SITE_UNDER: f32 = 0.35;
 
-/// The drawings of the level shown and of the site under it, kept until either changes.
+/// How strongly the storey below's walls show under the storey shown, in the edit mode (journal/D-009,
+/// R-new-plumb): fainter than the site, its walls a grey the storey's own dark walls stand out from.
+const STOREY_BELOW: f32 = 0.3;
+
+/// The drawings of the level shown, of the site and of the storey below it, kept until one of them changes.
 #[derive(Debug)]
 struct Plans {
-    /// The project opened, the level's and the site's versions, the level, the symbols' convention and the hidden
-    /// elements' look they were drawn for.
-    key: ((u64, u64, u64), usize, Symbols, HiddenInPlan),
+    /// The project opened, the level's, the site's and the storey below's versions (`None` when not drawn), the
+    /// level, the symbols' convention and the hidden elements' look they were drawn for.
+    key: ((u64, u64, u64, Option<u64>), usize, Symbols, HiddenInPlan),
     level: Drawing,
     /// The site, when a storey is shown.
     site: Option<Drawing>,
+    /// The storey below, when a storey with one below it is shown and the edit mode draws it.
+    below: Option<Drawing>,
     /// How long they took to draw, milliseconds: after an edit, the plan's redraw (lot 4l).
     drawn_ms: f64,
 }
@@ -445,8 +451,14 @@ impl App {
     fn plans(&mut self) -> Option<&Plans> {
         let opened = self.opened.as_ref()?;
         let version = |index: usize| self.versions.get(index).copied().unwrap_or_default();
+        let below = (opened.level > 1 && self.editing.below_shown()).then(|| opened.level - 1);
         let key = (
-            (self.opened_at, version(opened.level), version(0)),
+            (
+                self.opened_at,
+                version(opened.level),
+                version(0),
+                below.map(version),
+            ),
             opened.level,
             self.settings.symbols,
             self.settings.hidden_in_plan,
@@ -468,11 +480,17 @@ impl App {
             };
             let level = drawing(opened.shown());
             let site = (opened.level > 0).then(|| drawing(&opened.bundle.project.site));
+            // The level's redraw measured alone: the storey below's is drawn once per edit mode.
+            let drawn_ms = stats::since_start_ms() - began;
+            let below = below
+                .and_then(|index| opened.bundle.project.storeys.get(index - 1))
+                .map(|storey| drawing(&storey.level));
             self.plans = Some(Plans {
                 key,
                 level,
                 site,
-                drawn_ms: stats::since_start_ms() - began,
+                below,
+                drawn_ms,
             });
         }
         self.plans.as_ref()
@@ -743,6 +761,53 @@ impl App {
         }
     }
 
+    /// The storey below the level shown, if it is a storey with one below it.
+    fn storey_under(&self) -> Option<&h3d_core::model::Storey> {
+        let opened = self.opened.as_ref()?;
+        opened
+            .bundle
+            .project
+            .storeys
+            .get(opened.level.checked_sub(2)?)
+    }
+
+    /// The storey below's hidden elements, greyed in the plan as the level's own are (or gone with its drawing's).
+    fn hidden_under(&self) -> BTreeSet<Id> {
+        self.storey_under()
+            .map_or_else(BTreeSet::new, |storey| storey.level.hidden_ids())
+    }
+
+    /// Lines the walls of the storey shown up on those of the storey below, as one edit (journal/D-009,
+    /// R-new-plumb): how many walls moved said first, from a copy; nothing recorded when they are aligned already.
+    fn align_with_below(&mut self, ctx: &egui::Context) {
+        let Some(below) = self.storey_under().map(|storey| storey.level.clone()) else {
+            return;
+        };
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let Some(storey) = opened.bundle.project.storeys.get(opened.level - 1) else {
+            return;
+        };
+        let (id, mut copy) = (storey.id, storey.level.clone());
+        let moved = h3d_core::align::with_below(&mut copy, &below);
+        if moved == 0 {
+            self.saving.notice =
+                Some("The walls are aligned with the storey below already".to_owned());
+            return;
+        }
+        match opened.apply(&h3d_core::edit::Edit::AlignWithBelow { storey: id }) {
+            Ok(levels) => {
+                self.changed(ctx, &levels);
+                let walls = if moved == 1 { "wall" } else { "walls" };
+                self.saving.notice = Some(format!(
+                    "Aligned with the storey below: {moved} {walls} moved"
+                ));
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
     /// Whether the element `id` is hidden, and how.
     fn hidden_state(&self, id: Id) -> Hidden {
         let Some(opened) = &self.opened else {
@@ -901,6 +966,12 @@ impl App {
         }
     }
 
+    /// Whether the plan draws the storey below's walls under the storey shown: in the edit mode, on a storey with one
+    /// below it, unless View > Layers leaves them out (journal/D-009, R-new-plumb).
+    pub fn storey_below_drawn(&mut self) -> bool {
+        self.plans().is_some_and(|plans| plans.below.is_some())
+    }
+
     /// The element selected, of any level, if any.
     #[must_use]
     pub fn selected(&self) -> Option<Id> {
@@ -939,6 +1010,13 @@ impl App {
             }
         }
         ui.checkbox(&mut self.site_under, "Site under storeys");
+        let mut storey_below = !self.editing.without_storey_below;
+        if ui
+            .checkbox(&mut storey_below, "Storey below in the edit mode")
+            .changed()
+        {
+            self.editing.without_storey_below = !storey_below;
+        }
     }
 
     /// Forgets a selection made in the plan when the level shown drew it and draws nothing of it any more: its layer
@@ -1228,11 +1306,8 @@ impl App {
                 opacity: SITE_UNDER,
                 hidden: &site_hidden,
             };
-            if self.site_under
-                && let Some(site) = &plans.site
-            {
-                painting.paint(site, files, &mut self.textures);
-            }
+            let under = (self.site_under, self.hidden_under());
+            paint_under(&painting, plans, &under, files, &mut self.textures);
             let level_hidden = opened.shown().hidden_ids();
             painting.opacity = 1.0;
             painting.hidden = &level_hidden;
@@ -1251,6 +1326,44 @@ impl App {
         self.plan_rect = Some(rect);
         self.edit_panel(ui, rect);
     }
+}
+
+/// What lies under the level shown: the site, faded, when `site_under`; the storey below's walls, its hidden
+/// elements `hidden` greyed, when the plans hold them.
+fn paint_under(
+    painting: &Painting<'_>,
+    plans: &Plans,
+    (site_under, hidden): &(bool, BTreeSet<Id>),
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    textures: &mut Textures,
+) {
+    if *site_under && let Some(site) = &plans.site {
+        painting.paint(site, files, textures);
+    }
+    paint_storey_below(painting, plans.below.as_ref(), hidden, files, textures);
+}
+
+/// The storey below's walls, faint under the storey's own, to line them up on (journal/D-009, R-new-plumb): its
+/// walls layer alone, none selected, its hidden elements `hidden` greyed. Nothing without one.
+fn paint_storey_below(
+    painting: &Painting<'_>,
+    below: Option<&Drawing>,
+    hidden: &BTreeSet<Id>,
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    textures: &mut Textures,
+) {
+    let Some(below) = below else {
+        return;
+    };
+    let walls = BTreeSet::from([Layer::Walls]);
+    Painting {
+        layers: &walls,
+        selected: None,
+        opacity: STOREY_BELOW,
+        hidden,
+        ..*painting
+    }
+    .paint(below, files, textures);
 }
 
 /// Turns, pans and zooms the orbit with a drag (a right or middle one pans), two fingers, a wheel.
