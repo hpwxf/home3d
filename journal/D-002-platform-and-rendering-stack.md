@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-002 |
-| **Date** | 2026-12-09 (last revision, [R-new-ondemand](#r-new-ondemand)) |
+| **Date** | 2026-12-09 (last revision, [R5](#r5)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R4](#r4)); saving on demand, saved dates and managing the projects kept, outside a step ([R-new-ondemand](#r-new-ondemand)) |
+| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R4](#r4)); saving on demand, saved dates and managing the projects kept, outside a step ([R5](#r5)) |
 | **Relations** | D-003 (the model the stack renders and the bundle it stores); `make_sound` journal/D-007 (egui chosen there too); `pdf-shrinker` journal/D-018 (the same core in the browser, on GitHub Pages) |
 
 ## 1. Context
@@ -23,7 +23,7 @@ over plain HTTP on the local network: the page is not a secure context, and the 
 `navigator.storage` (its quota, its persistence) need one. A project's bundle is a few megabytes (the user's: 3.6 MB
 of meshes and pictures); its model a few dozen kilobytes (87 KB). The user asked the iPad to save by itself after
 every edit, with an export to Files by hand; then, using it, to save only on demand, autosave a choice, each
-project kept with the date it was saved, and several removed or one renamed at once ([R-new-ondemand](#r-new-ondemand)).
+project kept with the date it was saved, and several removed or one renamed at once ([R5](#r5)).
 
 ## 2. Options considered
 
@@ -50,7 +50,7 @@ project kept with the date it was saved, and several removed or one renamed at o
 * **`IndexedDB`**: a database of values, bytes included, in any context;
 * `localStorage`: strings, a few megabytes in all.
 
-**When a browser keeps a project** ([R-new-ondemand](#r-new-ondemand)):
+**When a browser keeps a project** ([R5](#r5)):
 
 * after every edit, as files would never be;
 * **on demand** (Save), and after every edit only when the user turns autosave on, a setting kept across sessions.
@@ -97,7 +97,7 @@ project kept with the date it was saved, and several removed or one renamed at o
     about; a keeping failed said, tried again by Save again or, with autosave, the next edit, and asked about
     before another project opens;
   * a project is kept when the user asks (Save), or after every edit when autosave is on
-    ([R-new-ondemand](#r-new-ondemand)): autosave a setting, off by default; changes not kept are changes that
+    ([R5](#r5)): autosave a setting, off by default; changes not kept are changes that
     would be lost, asked about before another project opens (save first, export first, or go on without), and the
     page asks before its tab closes or reloads (`beforeunload`, through the `Platform` trait), which Safari on the
     iPad may not show;
@@ -137,16 +137,16 @@ project kept with the date it was saved, and several removed or one renamed at o
   that serves the iPad until the repository is public, a page has no secure context, and Safari gives it no private
   file system; `IndexedDB` holds bytes in any context. Rather than `localStorage`: a few megabytes of strings would
   not hold a bundle.
-* **Keeping on demand, autosave a choice, rather than after every edit** ([R-new-ondemand](#r-new-ondemand)). The
+* **Keeping on demand, autosave a choice, rather than after every edit** ([R5](#r5)). The
   user, editing the house, wants to try things and keep only what they decide, as with a file; a keeping after
   every edit wrote over the version they would have gone back to. Autosave stays for those who prefer it.
 * **The date kept by the store, in a store of its own, rather than in the model or the bundle**
-  ([R-new-ondemand](#r-new-ondemand)). It is the browser's record, not the project's: an exported bundle does not
+  ([R5](#r5)). It is the browser's record, not the project's: an exported bundle does not
   carry it, and projects kept before it read as they were, without a date.
-* **The name kept under as the project's name rather than two names** ([R-new-ondemand](#r-new-ondemand)). A
+* **The name kept under as the project's name rather than two names** ([R5](#r5)). A
   project renamed in the list would otherwise show and export its old name. The name is read from the list when the
   project opens, so a renaming writes nothing else: a model not saved is not saved by it.
-* **The page asking before it closes rather than nothing** ([R-new-ondemand](#r-new-ondemand)). With autosave off,
+* **The page asking before it closes rather than nothing** ([R5](#r5)). With autosave off,
   a tab closed or reloaded would lose the changes without a word: the browser tells the app nothing, so the page's
   own `beforeunload` asks, while changes would be lost.
 * **The model at each keeping rather than the whole bundle** ([R4](#r4)). The model is a few
@@ -228,8 +228,8 @@ takes 1 MB and refuses 6 MB (`QuotaExceededError`); `IndexedDB` writes and reads
 Safari was closed and opened again (the user's check of lot 4c). How long Safari keeps it without a visit is not
 measured.
 
-<a id="r-new-ondemand"></a>
-### R-new-ondemand — 2026-12-09
+<a id="r5"></a>
+### R5 — 2026-12-09
 
 Outside a step, at the user's request: a browser keeps a project on demand (File > Save), after every edit only when
 autosave is on (a setting, off by default, in File > In this browser); changes not kept are asked about before they
