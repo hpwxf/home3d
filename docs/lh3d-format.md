@@ -167,7 +167,7 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
   differs), a shift in copies, a turn in degrees counter-clockwise; `1,1,0,0,0` is a 1 m tile, the identity only on a
   1 m material. On the user's project: walls (tiles of 0.5 to 2.56 m, no turn), roofs, slabs, rooms' floors, doors,
   windows, furniture (down to 0.01), and the solar panels' faces turned 90°. Read for the slots the conversion reads of
-  surfaces the core derives; a mesh's parts ignore it (what 0.01 means on a mesh is not known). Turned and shifted about
+  surfaces the core derives; a mesh's parts ignore it. On a mesh's parts (lot 5i, on the user's project): of 135 transforms of furniture's, doors' and windows' slots, 118 are of materials of LH3D's library (`fx/…`) or without a texture, where a transform changes nothing (every scale of 0.01 or 0.04 is among them); of the 17 of a textured material, 6 give its own tile size and 11 another (1.28 or 2.56 m for tiles of 1.52, 2 or 2.2 m): what that size does to a mesh's own texture coordinates is not established, to compare with LH3D's 3D view by eye. Turned and shifted about
   the project's origin, not the element's: LH3D's pivot is not known, so a panel's cells may not line up with its edges
   as LH3D draws them.
 

@@ -57,4 +57,4 @@ before steps 6 to 8. Pending: every lot; 9a to 9d may start at once from `master
 
 Plan: [etape-5-asset-library.md](docs/plan/etape-5-asset-library.md), on the branch `step-5`. Done: 5a (the asset
 library's ADR, D-new-asset-library), 5b (the library drawn), 5c (LH3D's meshes mirrored for their hanging), 5d (our
-doors and windows), 5e (trees), 5f (the catalogue), 5k (imported assets kept), 5g (the catalogue, inside), 5h (furniture, the car), 5l (the garden's structures). Pending: 5i, 5j.
+doors and windows), 5e (trees), 5f (the catalogue), 5k (imported assets kept), 5g (the catalogue, inside), 5h (furniture, the car), 5l (the garden's structures), 5i (LH3D's texture transforms on meshes, read in part). Pending: 5m, 5j.
