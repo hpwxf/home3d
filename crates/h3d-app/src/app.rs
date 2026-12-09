@@ -1149,7 +1149,12 @@ impl App {
                 }
             }
         }
-        ui.checkbox(&mut self.site_under, "Site under storeys");
+        if ui
+            .checkbox(&mut self.site_under, "Site under storeys")
+            .changed()
+        {
+            self.forget_hidden_selection();
+        }
         let mut storey_below = !self.editing.without_storey_below;
         if ui
             .checkbox(&mut storey_below, "Storey below in the edit mode")
@@ -1159,19 +1164,55 @@ impl App {
         }
     }
 
-    /// Forgets a selection made in the plan when the level shown drew it and draws nothing of it any more: its layer
-    /// was hidden. A selection made in 3D stays, the 3D view showing it still; so does one the level shown does not
-    /// draw (the site under a storey does not count: only the 3D view selects there).
-    fn forget_hidden_selection(&mut self) {
+    /// A tap in the plan at `point`, within `tolerance`, outside an edit tool: the element of the level shown under
+    /// it, else a site's object drawn under the storey shown, else nothing, selected.
+    fn select_in_plan(&mut self, point: glam::DVec2, tolerance: f64) {
+        let layers = &self.layers;
+        self.selected = self
+            .plans
+            .as_ref()
+            .and_then(|plans| {
+                plans
+                    .level
+                    .hit(point, tolerance, |layer| layers.contains(&layer))
+            })
+            .or_else(|| {
+                self.site_object_at(point, tolerance)
+                    .map(|object| object.id)
+            });
+    }
+
+    /// Forgets a selection made in the plan when the plan drew it and draws nothing of it any more: its layer was
+    /// hidden, or the site no longer drawn under the storey for one of the site's objects. A selection made in 3D
+    /// stays, the 3D view showing it still; so does one the plan never drew.
+    pub(super) fn forget_hidden_selection(&mut self) {
         let (Some(id), Some(plans)) = (self.selected, &self.plans) else {
             return;
         };
         if self.selected_in == View::ThreeD {
             return;
         }
+        let site_object = plans.site.is_some()
+            && self.opened.as_ref().is_some_and(|opened| {
+                opened.level > 0
+                    && opened
+                        .bundle
+                        .project
+                        .site
+                        .objects
+                        .iter()
+                        .any(|o| o.id == id)
+            });
+        if site_object && !self.site_under {
+            self.selected = None;
+            return;
+        }
+        let drawing = match &plans.site {
+            Some(site) if site_object => site,
+            _ => &plans.level,
+        };
         // An identifier is no way to see or tap its element.
-        let mut drawn = plans
-            .level
+        let mut drawn = drawing
             .items
             .iter()
             .filter(|item| item.element == Some(id) && item.layer != Layer::Identifiers)
@@ -1415,12 +1456,7 @@ impl App {
             });
             let tolerance = f64::from(tap_tolerance(touch) / plan.scale);
             if !self.edit_tap(point, tolerance, ui.ctx()) {
-                let layers = &self.layers;
-                self.selected = self.plans.as_ref().and_then(|plans| {
-                    plans
-                        .level
-                        .hit(point, tolerance, |layer| layers.contains(&layer))
-                });
+                self.select_in_plan(point, tolerance);
             }
         }
         let hovered = response

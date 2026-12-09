@@ -27,6 +27,13 @@ Plan: [etape-5-asset-library.md](../etape-5-asset-library.md), while the step is
   overridable per element; the ADR chose the tree as the index, a box or a circle in plan (drawn symbols at step 6)
   and materials named by role, their override left for later. Rows 5b to 5f made to follow the ADR (precedence of the
   project's copy, the kit implied, the `library/` folder, where imported assets are kept, the test names).
+* Lot 5f's placing, found by the user after 5n: trees, the car and the garden's structures go on the site whatever
+  the storey shown, which the 3D view selected but a storey's plan, drawing the site under it, did not (a tap reached
+  the storey's drawing alone; it worked for a sofa, not for a tree). The plan's taps and drags now reach the site's
+  objects drawn under the storey, after its own elements (D-009, R-new-siteobjects); app
+  `a_site_object_is_selected_moved_and_deleted_from_a_storey_s_plan`, seen failing first. A tap on a site's object
+  under any element of the storey (a room, a roof, a measurement) still selects that element; a drag there reaches
+  the object.
 * The plan's 5n row, from 5n: the detailed exports' pictures, which the user asked about, joined it. Its check by eye
   natively moved to 5j's row, with 5m's.
 * Lot 5m's renderer, from 5n: a library read again (the detailed directory named) moved the library's version but not

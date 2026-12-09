@@ -8,7 +8,7 @@ use glam::DVec2;
 use h3d_core::Id;
 use h3d_core::edit::{AxisEnd, Edit, Element, LevelRef, carried};
 use h3d_core::geometry::Polygon;
-use h3d_core::model::{FillingKind, Level};
+use h3d_core::model::{FillingKind, Level, Object};
 use h3d_core::snap::{Snapped, Target, Targets};
 use h3d_core::units::Length;
 
@@ -994,15 +994,70 @@ impl App {
         false
     }
 
-    /// The selection, if the plan shows it on a visible layer: only then has it handles.
+    /// The selection, if the plan shows it on a visible layer: only then has it handles. A site's object drawn under
+    /// the storey shown counts, its handles being the storey's plan's to drag.
     pub(super) fn shown_selection(&self) -> Option<Id> {
         let (id, plans) = (self.selected?, self.plans.as_ref()?);
-        plans
-            .level
-            .items
-            .iter()
-            .any(|item| item.element == Some(id) && self.layers.contains(&item.layer))
-            .then_some(id)
+        let drawn = |drawing: &h3d_core::plan::Drawing| {
+            drawing
+                .items
+                .iter()
+                .any(|item| item.element == Some(id) && self.layers.contains(&item.layer))
+        };
+        let under = self.site_under_storey().is_some_and(|site| {
+            site.objects.iter().any(|object| object.id == id)
+                && plans.site.as_ref().is_some_and(drawn)
+        });
+        (drawn(&plans.level) || under).then_some(id)
+    }
+
+    /// The site, when the plan shows a storey with the site drawn under it: its objects are the storey's plan's to
+    /// select, move and delete too, a tree or the car going on the site whatever the storey shown.
+    fn site_under_storey(&self) -> Option<&Level> {
+        let opened = self.opened.as_ref()?;
+        (self.site_under && opened.level > 0).then_some(&opened.bundle.project.site)
+    }
+
+    /// The site's object under `point`, within `reach`, where the plan draws the site under the storey shown, its
+    /// objects' layer visible.
+    pub(super) fn site_object_at(&self, point: DVec2, reach: f64) -> Option<&Object> {
+        let site = self.site_under_storey()?;
+        let layers = &self.layers;
+        let id = self
+            .plans
+            .as_ref()?
+            .site
+            .as_ref()?
+            .hit(point, reach, |layer| {
+                layer == h3d_core::plan::Layer::Objects && layers.contains(&layer)
+            })?;
+        site.objects.iter().find(|object| object.id == id)
+    }
+
+    /// What a drag starting at `point` grabs among the site's objects drawn under the storey shown: the one under it,
+    /// else nothing, and the drag pans.
+    fn site_grab(&self, point: DVec2, reach: f64) -> Grab {
+        self.site_object_at(point, reach)
+            .map_or(Grab::Pan, |object| Grab::Element {
+                level: LevelRef::Site,
+                object: object.clone(),
+                start: point,
+            })
+    }
+
+    /// The level among those the plan draws that holds `id`, and its reference: the site under the storey shown for
+    /// one of the site's objects, else the level shown; `None` when neither holds it.
+    pub(super) fn holding_level(&self, id: Id) -> Option<(&Level, LevelRef)> {
+        let opened = self.opened.as_ref()?;
+        if let Some(site) = self.site_under_storey()
+            && site.objects.iter().any(|object| object.id == id)
+        {
+            return Some((site, LevelRef::Site));
+        }
+        let shown = opened.shown();
+        LevelRef::holding(&opened.bundle.project, id)
+            .filter(|_| shown.ids().any(|held| held == id))
+            .map(|level| (shown, level))
     }
 
     /// What a drag starting at `point` grabs: a handle of the selection, else a wall, an opening or an object under
@@ -1021,7 +1076,9 @@ impl App {
         let hidden = self.hidden_out();
         let targets =
             |moving: Vec<Id>| self.targets(opened, &polygons, &[moving, hidden.clone()].concat());
-        if let Some(id) = self.shown_selection() {
+        if let Some(id) = self.shown_selection()
+            && let Some((level, level_ref)) = self.holding_level(id)
+        {
             let nearest = handles(level, id)
                 .into_iter()
                 .enumerate()
@@ -1048,19 +1105,7 @@ impl App {
                     return grab;
                 }
                 let targets = targets(vec![id]);
-                let polygon = level
-                    .rooms
-                    .iter()
-                    .find(|room| room.id == id)
-                    .map(|room| Movable::Room(room.clone()))
-                    .or_else(|| {
-                        level
-                            .slab_openings
-                            .iter()
-                            .find(|hole| hole.id == id)
-                            .map(|hole| Movable::SlabOpening(hole.clone()))
-                    });
-                if let Some(polygon) = polygon {
+                if let Some(polygon) = outlined(level, id) {
                     return Grab::Corner {
                         level: level_ref,
                         polygon,
@@ -1075,7 +1120,7 @@ impl App {
             .level
             .hit(point, reach, |layer| layers.contains(&layer))
         else {
-            return Grab::Pan;
+            return self.site_grab(point, reach);
         };
         if let Some(wall) = level.wall(id) {
             let at = if wall.start.distance(point) <= wall.end.distance(point) {
@@ -1109,7 +1154,8 @@ impl App {
                 start: point,
             };
         }
-        Grab::Pan
+        // A storey's element no drag moves (a room's inside, a roof): a site's object under it, else a pan.
+        self.site_grab(point, reach)
     }
 
     /// The targets of the level shown ([`Targets::of`]), and the walls of the storey below while the plan draws them
@@ -1315,8 +1361,10 @@ impl App {
                 Stroke::new(2.0, orange),
             ));
         }
-        if let (Some(opened), Some(id)) = (&self.opened, self.shown_selection()) {
-            if let Some(object) = opened.shown().objects.iter().find(|o| o.id == id) {
+        if let Some(id) = self.shown_selection()
+            && let Some((level, _)) = self.holding_level(id)
+        {
+            if let Some(object) = level.objects.iter().find(|o| o.id == id) {
                 painter.line_segment(
                     [
                         to_pos(object.position.truncate()),
@@ -1325,7 +1373,7 @@ impl App {
                     Stroke::new(1.5, orange),
                 );
             }
-            for handle in handles(opened.shown(), id) {
+            for handle in handles(level, id) {
                 let square = Rect::from_center_size(to_pos(handle), egui::vec2(9.0, 9.0));
                 painter.rect_filled(square, 1.0, Color32::WHITE);
                 painter.rect_stroke(
@@ -1411,6 +1459,22 @@ fn turn_grab(level: &Level, level_ref: LevelRef, id: Id, point: DVec2) -> Option
         level: level_ref,
         object: object.clone(),
     })
+}
+
+/// The room or slab opening `id` of `level`, whose corners a drag moves.
+fn outlined(level: &Level, id: Id) -> Option<Movable> {
+    level
+        .rooms
+        .iter()
+        .find(|room| room.id == id)
+        .map(|room| Movable::Room(room.clone()))
+        .or_else(|| {
+            level
+                .slab_openings
+                .iter()
+                .find(|hole| hole.id == id)
+                .map(|hole| Movable::SlabOpening(hole.clone()))
+        })
 }
 
 /// The element a grab holds, to select it.

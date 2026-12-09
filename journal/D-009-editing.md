@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R13](#r13)) |
+| **Date** | 2026-12-09 (last revision, [R-new-siteobjects](#r-new-siteobjects)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R-new-siteobjects](#r-new-siteobjects)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -207,7 +207,10 @@ What editing must handle:
   * Select: a tap selects; a drag moves what it starts on: a handle of the selection (a wall's end, a polygon's corner, an
     object's turning handle), else a wall, an opening or an object under the finger, which it selects; a room's,
     a slab opening's or the floor's inside is no handle, and a drag there pans. Split and Merge with…, under it, act
-    on the selection (below, [R9](#r9));
+    on the selection (below, [R9](#r9)). A storey's plan draws the site under it: the site's objects there (trees,
+    a car, the garden's structures, which go on the site whatever the storey shown) are tapped, dragged, turned and
+    deleted as the storey's own, after them, a drag standing them against the storey's walls, those the plan shows
+    ([R-new-siteobjects](#r-new-siteobjects));
   * Add: Wall, Door, Window, Opening, Room, Slab opening, Floor, each drawing its element; while one is being drawn, a
     one-finger drag aims the next point (a finger has no hover), and pans otherwise ([R4](#r4)). The Wall tool: a
     tap starts a chain, each next tap ends a wall and starts the next, a tap on the last point ends the chain, on the
@@ -534,3 +537,12 @@ Outside a step, at the user's request: walls of a storey not plumb over those of
 walls drawn faintly in the edit mode and snapped to; `Edit::AlignWithBelow` lining the storey's walls up on those
 below within 5 cm and 2°, on the outer face when both walls have one facing the same way, else on the axis;
 `Edit::AlignWallWithBelow`, from the edit mode's panel, lining the wall selected up within 30 cm.
+
+<a id="r-new-siteobjects"></a>
+### R-new-siteobjects — 2026-12-09
+
+Step 5, at the user's report: the catalogue's trees, car and garden structures go on the site whatever the storey
+shown, and the 3D view selected them, but a storey's plan, which draws the site under it, did not. Its taps and drags
+now reach the site's objects drawn there, after the storey's own elements (a drag on one no drag moves, a room's
+inside, reaches the object under it); their handles, their turning and Delete follow; dragged, they stand against the
+storey's walls, those the plan shows; the selection goes when the site is no longer drawn under the storey.

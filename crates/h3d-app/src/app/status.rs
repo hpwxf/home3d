@@ -159,13 +159,14 @@ impl App {
         }
     }
 
-    /// Whether the selection is an object of the level shown.
+    /// Whether the selection is an object of the level shown, or of the site drawn under it.
     fn object_selected(&self) -> bool {
         // Shown on a layer the plan shows: only then has it a handle.
-        let (Some(opened), Some(id)) = (&self.opened, self.shown_selection()) else {
+        let Some(id) = self.shown_selection() else {
             return false;
         };
-        opened.shown().objects.iter().any(|object| object.id == id)
+        self.holding_level(id)
+            .is_some_and(|(level, _)| level.objects.iter().any(|object| object.id == id))
     }
 
     /// What a region tool does: fill from the walls, or draw corner by corner.

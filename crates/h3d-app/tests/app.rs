@@ -6215,6 +6215,76 @@ fn a_tree_goes_on_the_site_whatever_the_storey_shown() {
 }
 
 #[test]
+fn a_site_object_is_selected_moved_and_deleted_from_a_storey_s_plan() {
+    // The site's objects (trees, the car) are drawn under the storey shown: a tap there selects one, a drag moves it
+    // and Delete removes it; dragged, it stands against the storey's walls, those the plan shows (journal/D-009,
+    // R-new-siteobjects). A bush of the site, just west of the sample's house.
+    let mut bundle = h3d_core::sample::bundle();
+    let bush = h3d_core::model::Object {
+        id: h3d_core::Id::from_u128(0xb0),
+        name: "Bush".to_owned(),
+        asset: None,
+        position: glam::DVec3::new(-0.8, 3.5, 0.0),
+        rotation: h3d_core::units::Angle::ZERO,
+        size: glam::DVec3::new(1.0, 1.0, 1.0),
+    };
+    bundle.project.site.objects.push(bush.clone());
+    let picked = PickedFile {
+        name: "garden.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_on(desktop(), Some(picked), Disk::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    // The plan alone, the house and its west side in sight.
+    harness.get_by_label("Plan view").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    let site =
+        |harness: &Harness<'static, App>| harness.state().project().unwrap().site.objects.clone();
+    tap_model(&mut harness, [-0.8, 3.5]);
+    assert_eq!(harness.state().selected(), Some(bush.id));
+    harness.get_by_label_contains("drag the object's handle to turn it");
+    drag_in_plan(&mut harness, [-0.8, 3.5], [-1.8, 3.0]);
+    let moved = site(&harness)
+        .into_iter()
+        .find(|object| object.id == bush.id)
+        .unwrap();
+    assert!(
+        moved
+            .position
+            .truncate()
+            .distance(glam::DVec2::new(-1.8, 3.0))
+            < 0.05,
+        "{moved:?}"
+    );
+    assert_eq!(harness.state().selected(), Some(bush.id));
+    // The site no longer drawn under the storey: nothing of it to select, and the selection goes.
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Site under storeys").click();
+    harness.run();
+    assert_eq!(harness.state().selected(), None);
+    close_menus(&mut harness);
+    tap_model(&mut harness, [-1.8, 3.0]);
+    assert_eq!(harness.state().selected(), None);
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label("Site under storeys").click();
+    harness.run();
+    close_menus(&mut harness);
+    tap_model(&mut harness, [-1.8, 3.0]);
+    assert_eq!(harness.state().selected(), Some(bush.id));
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    assert!(site(&harness).iter().all(|object| object.id != bush.id));
+}
+
+#[test]
 fn a_lamp_hangs_under_its_storey_s_ceiling() {
     let mut harness = editing_with_an_import(assets_zip(), Capabilities::default());
     choose_in_catalogue(&mut harness, "Test lamp");
