@@ -114,6 +114,8 @@ impl App {
             );
             self.library_for = Some(at);
             self.library_version += 1;
+            // The scene built with it is new to the renderer, which uploads by generation.
+            self.generation += 1;
             // A name's picture may differ in the library assembled now.
             self.catalogue.pictures = Pictures::default();
         }
@@ -291,9 +293,12 @@ impl App {
                         .show(ui, |ui| {
                             for asset in assets {
                                 ui.horizontal(|ui| {
-                                    if let Some(texture) =
-                                        picture(&mut self.catalogue.pictures, ctx, asset)
-                                    {
+                                    if let Some(texture) = picture(
+                                        &mut self.catalogue.pictures,
+                                        ctx,
+                                        &self.library,
+                                        asset,
+                                    ) {
                                         ui.add(
                                             egui::Image::new(&texture)
                                                 .fit_to_exact_size(egui::vec2(48.0, 48.0)),
@@ -490,11 +495,18 @@ impl App {
     }
 }
 
-/// The picture of `asset` as a texture, made once and kept in `pictures`; `None` without one, or one that does not
-/// decode.
+/// The encoded picture the catalogue shows for `asset`: its detailed export's natively, where `library` has one
+/// (lot 5n), else its own.
+fn picture_bytes<'a>(library: &'a Library, asset: &'a Asset) -> Option<&'a [u8]> {
+    library.picture(&asset.name).or(asset.picture.as_deref())
+}
+
+/// The picture of `asset` as a texture, its detailed export's natively where `library` has one (lot 5n), made once and
+/// kept in `pictures`; `None` without one, or one that does not decode.
 fn picture(
     Pictures(pictures): &mut Pictures,
     ctx: &egui::Context,
+    library: &Library,
     asset: &Asset,
 ) -> Option<egui::TextureHandle> {
     if let Some(texture) = pictures.get(&asset.name) {
@@ -502,7 +514,7 @@ fn picture(
     }
     // A picture that does not decode is tried once.
     pictures.insert(asset.name.clone(), None);
-    let image = image::load_from_memory(asset.picture.as_deref()?)
+    let image = image::load_from_memory(picture_bytes(library, asset)?)
         .ok()?
         .to_rgba8();
     let size = [image.width() as usize, image.height() as usize];
@@ -513,4 +525,31 @@ fn picture(
     );
     pictures.insert(asset.name.clone(), Some(texture.clone()));
     Some(texture)
+}
+
+#[cfg(test)]
+mod tests {
+    use h3d_core::library::Library;
+
+    #[test]
+    fn the_catalogue_shows_a_detailed_asset_s_picture() {
+        // Natively, the detailed export's picture in the low one's stead (lot 5n); the low one's where it has none.
+        let export = crate::library::embedded()
+            .get("broadleaf-tree")
+            .expect("an embedded tree")
+            .export
+            .clone();
+        let library = |picture: &[u8]| {
+            Library::read([
+                ("garden/tree.glb".to_owned(), export.clone()),
+                ("garden/tree.png".to_owned(), picture.to_vec()),
+            ])
+            .0
+        };
+        let mut low = library(b"low");
+        let asset = low.get("tree").expect("the tree").clone();
+        assert_eq!(super::picture_bytes(&low, &asset), Some(&b"low"[..]));
+        low.set_detailed(library(b"detailed"));
+        assert_eq!(super::picture_bytes(&low, &asset), Some(&b"detailed"[..]));
+    }
 }

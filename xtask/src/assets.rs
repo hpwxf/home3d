@@ -25,8 +25,8 @@ const MANIFEST_HEADER: &str = "# Written by `cargo xtask assets` (journal/D-004)
 /// Where the detailed exports go, for the native app: local, ignored by git (journal/D-new-asset-library, R1).
 const DETAILED: &str = "assets-hd";
 
-/// Exports the named assets, or all of them, at the high level of detail into [`DETAILED`]: no picture, no manifest,
-/// nothing committed.
+/// Exports the named assets, or all of them, at the high level of detail into [`DETAILED`], each with its picture: no
+/// manifest, nothing committed.
 pub(crate) fn build_detailed(root: &Path, names: &[String]) -> Result<()> {
     let all = sources(root)?;
     let selected = selected(&all, names)?;
@@ -44,12 +44,15 @@ pub(crate) fn build_detailed(root: &Path, names: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Blender, about to export `asset` at the high level of detail into [`DETAILED`]: no picture.
+/// Blender, about to export `asset` at the high level of detail into [`DETAILED`], its picture beside it: the
+/// catalogue shows it natively (lot 5n).
 fn detailed_command(blender: &Path, root: &Path, asset: &Source) -> Command {
     let mut command = blender_on(blender, root, asset);
     command
         .arg("--output")
         .arg(asset.detailed(root))
+        .arg("--picture")
+        .arg(asset.detailed(root).with_extension("png"))
         .args(["--detail", "high"]);
     command
 }
@@ -461,7 +464,7 @@ mod tests {
             .map(|source| source.detailed(&root))
             .collect();
         assert_eq!(paths.len(), sources.len());
-        // At the high level, into the detailed tree, no picture.
+        // At the high level, into the detailed tree, its picture beside it (lot 5n).
         let command = super::detailed_command(std::path::Path::new("blender"), &root, door);
         let args: Vec<String> = command
             .get_args()
@@ -471,7 +474,11 @@ mod tests {
             args.windows(2).any(|pair| pair == ["--detail", "high"]),
             "{args:?}"
         );
-        assert!(!args.iter().any(|arg| arg == "--picture"), "{args:?}");
+        assert!(
+            args.windows(2).any(|pair| pair[0] == "--picture"
+                && pair[1].ends_with("assets-hd/openings/door-kit.png")),
+            "{args:?}"
+        );
         assert!(
             args.iter()
                 .any(|arg| arg.ends_with("assets-hd/openings/door-kit.glb"))

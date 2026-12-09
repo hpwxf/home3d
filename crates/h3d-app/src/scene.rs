@@ -6,9 +6,10 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use h3d_core::library::Library;
 use h3d_core::model::{Colour, WallFace};
-use h3d_core::solid::{self, Solids, Surface};
-use std::collections::BTreeMap;
+use h3d_core::solid::{self, LibraryPicture, Solids, Surface};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use h3d_core::{Bundle, Id};
 use image::RgbaImage;
@@ -117,8 +118,14 @@ pub(crate) struct LevelMesh {
 
 impl LevelMesh {
     /// The level's parts packed, those of a textured material (`layers`, with `tints`) sampling its layer: a mesh's
-    /// own coordinates, a derived face's in metres divided by the tile size.
-    fn of(solids: &Solids, layers: &Layers, tints: &BTreeMap<Id, Colour>) -> Self {
+    /// own coordinates, a derived face's in metres divided by the tile size; those dressed in a library picture
+    /// (`library`) sampling its layer with the mesh's coordinates, tinted with their colour.
+    fn of(
+        solids: &Solids,
+        layers: &Layers,
+        tints: &BTreeMap<Id, Colour>,
+        library: &BTreeMap<LibraryPicture, Option<u32>>,
+    ) -> Self {
         let mut mesh = Self::default();
         for part in &solids.parts {
             let first = u32::try_from(mesh.vertices.len())
@@ -128,8 +135,19 @@ impl LevelMesh {
                 .material
                 .filter(|_| !part.mesh.uvs.is_empty())
                 .and_then(|id| Some((layers.get(&id)?, tints.get(&id)?)));
-            let (colour, layer, tile, transform) = match texture {
-                Some((&(layer, size, transform, cut_out), &tint)) => {
+            let picture = part
+                .picture
+                .as_ref()
+                .filter(|_| !part.mesh.uvs.is_empty())
+                .and_then(|picture| *library.get(picture)?);
+            let (colour, layer, tile, transform) = match (texture, picture) {
+                (_, Some(layer)) => (
+                    part.colour.map_or([255; 4], srgb),
+                    layer,
+                    glam::DVec2::ONE,
+                    Transform::IDENTITY,
+                ),
+                (Some((&(layer, size, transform, cut_out), &tint)), None) => {
                     let tile = if part.surface == Surface::Mesh {
                         glam::DVec2::ONE
                     } else {
@@ -138,7 +156,15 @@ impl LevelMesh {
                     let layer = if cut_out { layer | CUT_OUT } else { layer };
                     (srgb(tint), layer, tile, transform)
                 }
-                None => (
+                // A picture that got no layer (past the most, not decoded): its baked material's colour is white,
+                // the palette's says more.
+                (None, None) if part.picture.is_some() => (
+                    colour(part.surface),
+                    NO_TEXTURE,
+                    glam::DVec2::ONE,
+                    Transform::IDENTITY,
+                ),
+                (None, None) => (
                     part.colour.map_or_else(|| colour(part.surface), srgb),
                     NO_TEXTURE,
                     glam::DVec2::ONE,
@@ -182,17 +208,32 @@ impl LevelMesh {
     }
 }
 
-/// The texture array's layers and what each material samples, built when a project opens: no edit changes the
-/// materials (journal/D-009), so the scenes built after an edit share them.
-#[derive(Debug)]
+/// The texture array's layers and what each material and library picture samples. The materials' are built when a
+/// project opens: no edit changes them (journal/D-009), so the scenes built after an edit share them. The library
+/// pictures' follow, added as the objects dressed in them appear (journal/D-new-asset-library, R1).
+#[derive(Debug, Clone)]
 pub(crate) struct SceneTextures {
-    /// The project opened they were built for: the renderer uploads them again when it changes.
+    /// The project opened they were built for.
     pub(crate) opened: u64,
-    /// The texture array's layers, each a picture and its mipmaps (journal/D-008, R9).
+    /// Which layers these are: the renderer uploads them again when it changes, a project opened or a picture added.
+    pub(crate) id: u64,
+    /// The texture array's layers, each a picture and its mipmaps (journal/D-008, R9): the materials' first.
     pub(crate) pictures: Vec<Vec<RgbaImage>>,
+    /// How many of `pictures` are the materials'.
+    materials: usize,
     layers: Layers,
     /// Each textured material's tint.
     tints: BTreeMap<Id, Colour>,
+    /// The version of the app's library the library pictures were read from.
+    library_version: u64,
+    /// Each library picture's layer: `None` for one that does not decode, or past the most.
+    library: BTreeMap<LibraryPicture, Option<u32>>,
+}
+
+/// A new [`SceneTextures::id`].
+fn next_textures() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl SceneTextures {
@@ -207,10 +248,54 @@ impl SceneTextures {
             .collect();
         Self {
             opened,
+            id: next_textures(),
+            materials: pictures.len(),
             pictures,
             layers,
             tints,
+            library_version: 0,
+            library: BTreeMap::new(),
         }
+    }
+
+    /// These textures with the library pictures `all`'s parts are dressed in, read from the export each is drawn from
+    /// (`bundle`'s copy, `library`'s at `version`): kept as they are when they hold every one, read again whole when
+    /// the library moved.
+    fn dressing(
+        self: Arc<Self>,
+        all: &[Solids],
+        bundle: &Bundle,
+        (library, version): (&Library, u64),
+    ) -> Arc<Self> {
+        let stale = self.library_version != version;
+        let missing: BTreeSet<&LibraryPicture> = all
+            .iter()
+            .flat_map(|solids| &solids.parts)
+            .filter_map(|part| part.picture.as_ref())
+            .filter(|picture| stale || !self.library.contains_key(*picture))
+            .collect();
+        if missing.is_empty() && !stale {
+            return self;
+        }
+        let mut grown = Arc::unwrap_or_clone(self);
+        if stale {
+            grown.pictures.truncate(grown.materials);
+            grown.library.clear();
+            grown.library_version = version;
+        }
+        for picture in missing {
+            let layer = (grown.pictures.len() < MAX_PICTURES)
+                .then(|| solid::library_picture(picture, &bundle.files, library))
+                .flatten()
+                .and_then(layer_of)
+                .and_then(|chain| {
+                    grown.pictures.push(chain);
+                    u32::try_from(grown.pictures.len() - 1).ok()
+                });
+            grown.library.insert(picture.clone(), layer);
+        }
+        grown.id = next_textures();
+        Arc::new(grown)
     }
 }
 
@@ -347,7 +432,9 @@ impl Scene {
             .collect();
         let solids_done = crate::stats::since_start_ms();
         let textures_kept = kept.is_some();
-        let textures = kept.unwrap_or_else(|| Arc::new(SceneTextures::of(bundle, opened)));
+        let textures = kept
+            .unwrap_or_else(|| Arc::new(SceneTextures::of(bundle, opened)))
+            .dressing(&all, bundle, (library, library_version));
         let textures_done = crate::stats::since_start_ms();
         let (layers, tints) = (&textures.layers, &textures.tints);
         let bounds = all
@@ -360,7 +447,7 @@ impl Scene {
             .enumerate()
             .map(|(index, solids)| match reused(index) {
                 Some(scene) => scene.levels[index].clone(),
-                None => LevelMesh::of(solids, layers, tints),
+                None => LevelMesh::of(solids, layers, tints, &textures.library),
             })
             .collect();
         let packed = crate::stats::since_start_ms();
@@ -501,15 +588,7 @@ fn textures(bundle: &Bundle) -> (Vec<Vec<RgbaImage>>, Layers) {
             if pictures.len() >= MAX_PICTURES {
                 return None;
             }
-            let picture = image::load_from_memory(bundle.files.get(&texture.image)?).ok()?;
-            let square = picture
-                .resize_exact(
-                    LAYER_SIDE,
-                    LAYER_SIDE,
-                    image::imageops::FilterType::Triangle,
-                )
-                .to_rgba8();
-            pictures.push(crate::mipmaps::chain_linear(square));
+            pictures.push(layer_of(bundle.files.get(&texture.image)?)?);
             u32::try_from(pictures.len() - 1).ok()
         });
         if let Some(layer) = layer {
@@ -521,6 +600,20 @@ fn textures(bundle: &Bundle) -> (Vec<Vec<RgbaImage>>, Layers) {
         }
     }
     (pictures, layers)
+}
+
+/// A layer of the texture array from a picture's encoded `bytes`: resized to [`LAYER_SIDE`] square, with its mipmaps;
+/// `None` when it does not decode.
+fn layer_of(bytes: &[u8]) -> Option<Vec<RgbaImage>> {
+    let square = image::load_from_memory(bytes)
+        .ok()?
+        .resize_exact(
+            LAYER_SIDE,
+            LAYER_SIDE,
+            image::imageops::FilterType::Triangle,
+        )
+        .to_rgba8();
+    Some(crate::mipmaps::chain_linear(square))
 }
 
 /// The texture array's size on the GPU for `layers`: as many layers as `render::array_layers` makes, each a chain
@@ -546,6 +639,8 @@ pub(crate) fn shown_levels(chosen: usize, levels: usize, all: bool) -> Vec<usize
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+
+    use std::sync::Arc;
 
     use h3d_core::model::Colour;
 
@@ -593,7 +688,12 @@ mod tests {
                 .any(|v| v.colour == super::colour(car.surface))
         );
         car.colour = Some(Colour::linear([0.0, 1.0, 0.8, 1.0]));
-        let packed = super::LevelMesh::of(&solids[0], &super::Layers::new(), &BTreeMap::new());
+        let packed = super::LevelMesh::of(
+            &solids[0],
+            &super::Layers::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        );
         assert!(
             packed
                 .vertices
@@ -611,7 +711,12 @@ mod tests {
             &bundle.files,
             &h3d_core::library::Library::default(),
         );
-        let opaque = super::LevelMesh::of(&solids[1], &super::Layers::new(), &BTreeMap::new());
+        let opaque = super::LevelMesh::of(
+            &solids[1],
+            &super::Layers::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        );
         assert!(
             opaque.see_through.is_empty(),
             "nothing of the sample is glass"
@@ -620,7 +725,12 @@ mod tests {
         let part = &mut solids[1].parts[0];
         let triangles = part.mesh.triangles();
         part.colour = Some(Colour::linear([0.5, 0.8, 0.9, 0.3]));
-        let packed = super::LevelMesh::of(&solids[1], &super::Layers::new(), &BTreeMap::new());
+        let packed = super::LevelMesh::of(
+            &solids[1],
+            &super::Layers::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        );
         assert_eq!(packed.see_through.len() / 3, triangles);
         assert_eq!(
             packed.indices.len() / 3 + triangles,
@@ -632,7 +742,12 @@ mod tests {
         // With our kits, the sample's windows are glazed: their glass seen through.
         let glazed =
             h3d_core::solid::project(&bundle.project, &bundle.files, crate::library::embedded());
-        let packed = super::LevelMesh::of(&glazed[1], &super::Layers::new(), &BTreeMap::new());
+        let packed = super::LevelMesh::of(
+            &glazed[1],
+            &super::Layers::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        );
         assert!(!packed.see_through.is_empty(), "the windows' glass");
     }
 
@@ -662,6 +777,145 @@ mod tests {
                 .selection(h3d_core::Id::from_u128(999_999), &[0, 1, 2])
                 .triangles(),
             0
+        );
+    }
+
+    /// A `.glb` of a unit cube with texture coordinates, its material dressed in `picture`, which it embeds: a
+    /// detailed export, as Blender writes one with its baked picture (journal/D-new-asset-library, R1).
+    fn textured_glb(picture: &[u8]) -> Vec<u8> {
+        let corners: [[f32; 3]; 8] = [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [0.0, 1.0, 1.0],
+        ];
+        let indices: [u32; 36] = [
+            0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6,
+            5, 0, 4, 7, 0, 7, 3,
+        ];
+        let mut binary: Vec<u8> = corners
+            .iter()
+            .flatten()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        binary.extend(
+            corners
+                .iter()
+                .flat_map(|c| [c[0], c[2]])
+                .flat_map(f32::to_le_bytes),
+        );
+        binary.extend(indices.iter().flat_map(|i| i.to_le_bytes()));
+        binary.extend(picture);
+        while !binary.len().is_multiple_of(4) {
+            binary.push(0);
+        }
+        let mut json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"TEXCOORD_0":1}},"indices":2,"material":0}}]}}],
+            "materials":[{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}],
+            "textures":[{{"source":0}}],"images":[{{"bufferView":3,"mimeType":"image/png"}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[0,0,0],"max":[1,1,1]}},
+            {{"bufferView":1,"componentType":5126,"count":8,"type":"VEC2"}},
+            {{"bufferView":2,"componentType":5125,"count":36,"type":"SCALAR"}}],
+            "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":96}},{{"buffer":0,"byteOffset":96,"byteLength":64}},
+            {{"buffer":0,"byteOffset":160,"byteLength":144}},{{"buffer":0,"byteOffset":304,"byteLength":{}}}],
+            "buffers":[{{"byteLength":{}}}]}}"#,
+            picture.len(),
+            binary.len()
+        )
+        .into_bytes();
+        while !json.len().is_multiple_of(4) {
+            json.push(b' ');
+        }
+        let length = |n: usize| u32::try_from(n).unwrap().to_le_bytes();
+        let mut glb = b"glTF".to_vec();
+        glb.extend(2_u32.to_le_bytes());
+        glb.extend(length(12 + 8 + json.len() + 8 + binary.len()));
+        glb.extend(length(json.len()));
+        glb.extend(b"JSON");
+        glb.extend(&json);
+        glb.extend(length(binary.len()));
+        glb.extend(b"BIN\0");
+        glb.extend(&binary);
+        glb
+    }
+
+    /// A picture of four pixels, as PNG.
+    fn four_pixels(colour: [u8; 4]) -> Vec<u8> {
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(2, 2, image::Rgba(colour)))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        png
+    }
+
+    #[test]
+    fn the_texture_array_holds_a_detailed_asset_s_picture() {
+        // A detailed export's baked picture (lot 5n) is a layer of the texture array, which the object's vertices
+        // sample with the mesh's own coordinates.
+        let mut bundle = h3d_core::sample::bundle();
+        let library = |colour: [u8; 4]| {
+            let mut library = h3d_core::library::Library::default();
+            library.set_detailed(
+                h3d_core::library::Library::read([(
+                    "shapes/cube.glb".to_owned(),
+                    textured_glb(&four_pixels(colour)),
+                )])
+                .0,
+            );
+            library
+        };
+        bundle.project.site.objects[0].asset =
+            Some(h3d_core::model::AssetRef::Library("cube".to_owned()));
+        let red = library([255, 0, 0, 255]);
+        let scene = Scene::with(&bundle, (&red, 1), 1, None, 1);
+        let layers = scene.textures.pictures.len();
+        assert_eq!(layers, 1, "the sample has no textured material");
+        assert_eq!(
+            scene.textures.pictures[0][0].get_pixel(0, 0).0,
+            [255, 0, 0, 255]
+        );
+        assert!(scene.levels[0].vertices.iter().any(|v| v.layer == 0));
+        // Built again after an edit, the picture is kept; another library's export is read again.
+        let again = scene.rebuilt(&bundle, (&red, 1), 2, &[0], vec![0; 4]);
+        assert!(Arc::ptr_eq(&again.textures, &scene.textures));
+        let blue = library([0, 0, 255, 255]);
+        let other = Scene::with(&bundle, (&blue, 2), 3, Some(Arc::clone(&scene.textures)), 1);
+        assert_eq!(other.textures.pictures.len(), 1);
+        assert_eq!(
+            other.textures.pictures[0][0].get_pixel(0, 0).0,
+            [0, 0, 255, 255]
+        );
+        assert_ne!(
+            other.textures.id, scene.textures.id,
+            "the renderer uploads it again"
+        );
+        // A picture that does not decode gets no layer: the object takes the palette's colour, not its baked
+        // material's white.
+        let broken = {
+            let mut library = h3d_core::library::Library::default();
+            library.set_detailed(
+                h3d_core::library::Library::read([(
+                    "shapes/cube.glb".to_owned(),
+                    textured_glb(b"no picture"),
+                )])
+                .0,
+            );
+            library
+        };
+        let plain = Scene::with(&bundle, (&broken, 3), 4, None, 4);
+        assert_eq!(plain.textures.pictures.len(), 0);
+        let mesh = super::colour(h3d_core::solid::Surface::Mesh);
+        assert!(plain.levels[0].vertices.iter().any(|v| v.colour == mesh));
+        assert!(
+            !plain.levels[0]
+                .vertices
+                .iter()
+                .any(|v| v.colour == [255; 4])
         );
     }
 
@@ -779,11 +1033,11 @@ mod tests {
         part.surface = h3d_core::solid::Surface::Mesh;
         part.material = Some(render);
         part.mesh.uvs = vec![glam::DVec2::new(0.25, 0.75); part.mesh.positions.len()];
-        let packed = super::LevelMesh::of(&solids[0], &layers, &tints);
+        let packed = super::LevelMesh::of(&solids[0], &layers, &tints, &BTreeMap::new());
         assert_eq!(packed.vertices[0].uv, [0.25, 0.75]);
         assert_eq!(packed.vertices[0].layer, 0);
         solids[0].parts[0].mesh.uvs.clear();
-        let packed = super::LevelMesh::of(&solids[0], &layers, &tints);
+        let packed = super::LevelMesh::of(&solids[0], &layers, &tints, &BTreeMap::new());
         assert_eq!(packed.vertices[0].layer, super::NO_TEXTURE);
     }
 

@@ -24,37 +24,7 @@ pub(super) fn meshes(
     library: &Library,
 ) -> Vec<Part> {
     let floor = elevation.in_metres();
-    let mut parts = Vec::new();
-    for object in &level.objects {
-        let turn = DVec2::from_angle(object.rotation.in_radians());
-        let origin = object.position + DVec3::Z * floor;
-        let place = |p: DVec3| (turn.rotate(p.truncate())).extend(p.z) + origin;
-        let normal = |n: DVec3| turn.rotate(n.truncate()).extend(n.z);
-        if let Some(mut pieces) = pieces(object.asset.as_ref(), files, library) {
-            if matches!(object.asset, Some(AssetRef::Library(_))) {
-                onto_box(&mut pieces, object.size);
-            }
-            parts.extend(pieces.into_iter().map(|piece| Part {
-                element: Some(object.id),
-                surface: Surface::Mesh,
-                colour: piece.colour,
-                material: piece.material,
-                mesh: moved(piece.mesh, place, normal),
-            }));
-            continue;
-        }
-        // A box of no size (an object LH3D gave no mesh nor box) draws nothing.
-        let mesh = moved(cuboid(object.size), place, normal);
-        if mesh.volume() > 0.0 {
-            parts.push(Part {
-                element: Some(object.id),
-                surface: Surface::Mesh,
-                colour: None,
-                material: None,
-                mesh,
-            });
-        }
-    }
+    let mut parts = objects(level, floor, files, library);
     for opening in &level.openings {
         let Some(wall) = level.wall(opening.wall) else {
             continue;
@@ -69,6 +39,7 @@ pub(super) fn meshes(
                 surface: Surface::Mesh,
                 colour: piece.colour,
                 material: piece.material,
+                picture: None,
                 mesh: moved(
                     piece.mesh,
                     |p| origin + (along * p.x + across * p.y).extend(p.z),
@@ -112,6 +83,7 @@ pub(super) fn meshes(
                 surface: Surface::Mesh,
                 colour: piece.colour,
                 material: piece.material,
+                picture: None,
                 mesh,
             }
         }));
@@ -127,8 +99,65 @@ pub(super) fn meshes(
             surface: Surface::Mesh,
             colour: piece.colour,
             material: piece.material,
+            picture: None,
             mesh: moved(piece.mesh, |p| p + lift, |n| n),
         }));
+    }
+    parts
+}
+
+/// The parts of every object of `level` whose floor stands at `floor` metres: its mesh, an asset's scaled onto its
+/// box and dressed in its export's pictures, or its box where it has none.
+fn objects(
+    level: &Level,
+    floor: f64,
+    files: &BTreeMap<String, Vec<u8>>,
+    library: &Library,
+) -> Vec<Part> {
+    let mut parts = Vec::new();
+    for object in &level.objects {
+        let turn = DVec2::from_angle(object.rotation.in_radians());
+        let origin = object.position + DVec3::Z * floor;
+        let place = |p: DVec3| (turn.rotate(p.truncate())).extend(p.z) + origin;
+        let normal = |n: DVec3| turn.rotate(n.truncate()).extend(n.z);
+        if let Some(mut pieces) = pieces(object.asset.as_ref(), files, library) {
+            if matches!(object.asset, Some(AssetRef::Library(_))) {
+                onto_box(&mut pieces, object.size);
+            }
+            // A library export's own pictures dress its pieces; an imported mesh's are its materials' (journal/D-008).
+            let asset = match &object.asset {
+                Some(AssetRef::Library(name)) => Some(name),
+                _ => None,
+            };
+            parts.extend(pieces.into_iter().map(|piece| {
+                Part {
+                    element: Some(object.id),
+                    surface: Surface::Mesh,
+                    colour: piece.colour,
+                    material: piece.material,
+                    picture: asset
+                        .zip(piece.image)
+                        .map(|(name, image)| super::LibraryPicture {
+                            asset: name.clone(),
+                            image,
+                        }),
+                    mesh: moved(piece.mesh, place, normal),
+                }
+            }));
+            continue;
+        }
+        // A box of no size (an object LH3D gave no mesh nor box) draws nothing.
+        let mesh = moved(cuboid(object.size), place, normal);
+        if mesh.volume() > 0.0 {
+            parts.push(Part {
+                element: Some(object.id),
+                surface: Surface::Mesh,
+                colour: None,
+                material: None,
+                picture: None,
+                mesh,
+            });
+        }
     }
     parts
 }
@@ -182,17 +211,27 @@ fn pieces(
 ) -> Option<Vec<super::glb::Piece>> {
     let bytes = match asset? {
         AssetRef::Bundle(path) => files.get(path)?,
-        AssetRef::Library(name) => library
-            .detailed_export(name)
-            .or_else(|| {
-                files
-                    .get(&format!("{LIBRARY_FOLDER}{name}.glb"))
-                    .map(Vec::as_slice)
-            })
-            .or_else(|| library.get(name).map(|asset| asset.export.as_slice()))?,
+        AssetRef::Library(name) => export(name, files, library)?,
     };
     let pieces = super::glb::read(bytes)?;
     (!pieces.is_empty()).then_some(pieces)
+}
+
+/// The export one of our assets is drawn from: the detailed one first, then the bundle's copy (`library/<name>.glb`),
+/// what the project was made with, then `library`'s (journal/D-new-asset-library).
+pub(super) fn export<'a>(
+    name: &str,
+    files: &'a BTreeMap<String, Vec<u8>>,
+    library: &'a Library,
+) -> Option<&'a [u8]> {
+    library
+        .detailed_export(name)
+        .or_else(|| {
+            files
+                .get(&format!("{LIBRARY_FOLDER}{name}.glb"))
+                .map(Vec::as_slice)
+        })
+        .or_else(|| library.get(name).map(|asset| asset.export.as_slice()))
 }
 
 /// The asset if it is a bundle's mesh: a door, window or roof window naming one of ours draws its hole only, never
@@ -513,6 +552,55 @@ mod tests {
         .0;
         renamed.set_detailed(Library::read([("shapes/cube.glb".to_owned(), cube_glb(blue))]).0);
         assert!(renamed.detailed_export("old-cube").is_some());
+    }
+
+    #[test]
+    fn a_library_mesh_s_picture_is_read() {
+        // A detailed export's baked picture (journal/D-new-asset-library, R1): the part dressed in it names it, and
+        // its bytes are found in the export the mesh was read from.
+        let picture = b"a picture, not decoded here".to_vec();
+        let mut library = cube_library([1.0; 4]);
+        library.set_detailed(
+            Library::read([(
+                "shapes/cube.glb".to_owned(),
+                crate::testing::textured_glb(&picture),
+            )])
+            .0,
+        );
+        let none = BTreeMap::new();
+        let parts = drawn_from(
+            vec![library_object("cube", DVec3::ZERO, 0.0, DVec3::ONE)],
+            &none,
+            &library,
+        );
+        let named = parts[0]
+            .picture
+            .as_ref()
+            .expect("the part names its picture");
+        assert_eq!(
+            named,
+            &solid::LibraryPicture {
+                asset: "cube".to_owned(),
+                image: 0
+            }
+        );
+        assert_eq!(
+            solid::library_picture(named, &none, &library),
+            Some(picture.as_slice())
+        );
+        assert_eq!(parts[0].mesh.uvs.len(), parts[0].mesh.positions.len());
+        // The low export embeds none: its part names none.
+        let parts = drawn_from(
+            vec![library_object("cube", DVec3::ZERO, 0.0, DVec3::ONE)],
+            &none,
+            &cube_library([1.0; 4]),
+        );
+        assert_eq!(parts[0].picture, None);
+        // An imported mesh's pictures are its project's materials' business (journal/D-008, R9), never a library's.
+        assert_eq!(
+            drawn(crate::testing::textured_glb(&picture))[0].picture,
+            None
+        );
     }
 
     #[test]

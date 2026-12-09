@@ -230,7 +230,7 @@ struct Gpu {
     levels: Vec<Option<LevelBuffers>>,
     /// The scene's generation uploaded, if any.
     uploaded: Option<u64>,
-    /// The project opened whose textures are uploaded, if any: an edit keeps them (journal/D-009).
+    /// The textures uploaded ([`crate::scene::SceneTextures::id`]), if any: an edit keeps them (journal/D-009).
     uploaded_textures: Option<u64>,
     /// The selection's tinted parts, and the scene's generation, the element and the levels they were made for.
     selection: Option<(SelectionKey, Option<LevelBuffers>)>,
@@ -772,7 +772,7 @@ impl Gpu {
         if self.uploaded == Some(scene.generation) {
             return;
         }
-        if self.uploaded_textures != Some(scene.textures.opened) {
+        if self.uploaded_textures != Some(scene.textures.id) {
             self.bind_group = scene_bind_group(
                 device,
                 &self.scene_layout,
@@ -780,7 +780,7 @@ impl Gpu {
                 &texture_array(device, queue, &scene.textures.pictures),
                 &self.texture_sampler,
             );
-            self.uploaded_textures = Some(scene.textures.opened);
+            self.uploaded_textures = Some(scene.textures.id);
         }
         self.levels = scene
             .levels

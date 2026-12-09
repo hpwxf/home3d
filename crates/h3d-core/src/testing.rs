@@ -125,8 +125,67 @@ fn glb_json(extras: &str, roots: &str, nodes: &str, meshes: &str, materials: &st
         {{"buffer":0,"byteOffset":{positions},"byteLength":144}}],"buffers":[{{"byteLength":{}}}]}}"#,
         binary.len()
     );
-    let mut json = json.into_bytes();
-    while json.len() % 4 != 0 {
+    container(json.into_bytes(), &binary)
+}
+
+/// A `.glb` of a unit cube in glTF's frame with texture coordinates, its material dressed in `picture`, the bytes of
+/// an image the file embeds: a detailed export, its baked picture inside (journal/D-new-asset-library, R1).
+pub(crate) fn textured_glb(picture: &[u8]) -> Vec<u8> {
+    let corners: [[f32; 3]; 8] = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [0.0, 1.0, 1.0],
+    ];
+    let indices: [u32; 36] = [
+        0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5,
+        0, 4, 7, 0, 7, 3,
+    ];
+    let mut binary: Vec<u8> = corners
+        .iter()
+        .flatten()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let uvs_at = binary.len();
+    binary.extend(
+        corners
+            .iter()
+            .flat_map(|c| [c[0], c[2]])
+            .flat_map(f32::to_le_bytes),
+    );
+    let indices_at = binary.len();
+    binary.extend(indices.iter().flat_map(|i| i.to_le_bytes()));
+    let picture_at = binary.len();
+    binary.extend(picture);
+    while !binary.len().is_multiple_of(4) {
+        binary.push(0);
+    }
+    let json = format!(
+        r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],
+        "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"TEXCOORD_0":1}},"indices":2,"material":0}}]}}],
+        "materials":[{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}],
+        "textures":[{{"source":0}}],"images":[{{"bufferView":3,"mimeType":"image/png"}}],
+        "accessors":[{{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[0,0,0],"max":[1,1,1]}},
+        {{"bufferView":1,"componentType":5126,"count":8,"type":"VEC2"}},
+        {{"bufferView":2,"componentType":5125,"count":36,"type":"SCALAR"}}],
+        "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":{uvs_at}}},
+        {{"buffer":0,"byteOffset":{uvs_at},"byteLength":{}}},
+        {{"buffer":0,"byteOffset":{indices_at},"byteLength":144}},
+        {{"buffer":0,"byteOffset":{picture_at},"byteLength":{}}}],"buffers":[{{"byteLength":{}}}]}}"#,
+        indices_at - uvs_at,
+        picture.len(),
+        binary.len()
+    );
+    container(json.into_bytes(), &binary)
+}
+
+/// A `.glb` of `json` and `binary`, the JSON padded to four bytes.
+fn container(mut json: Vec<u8>, binary: &[u8]) -> Vec<u8> {
+    while !json.len().is_multiple_of(4) {
         json.push(b' ');
     }
     let total = 12 + 8 + json.len() + 8 + binary.len();
@@ -147,6 +206,6 @@ fn glb_json(extras: &str, roots: &str, nodes: &str, meshes: &str, materials: &st
             .to_le_bytes(),
     );
     glb.extend(b"BIN\0");
-    glb.extend(&binary);
+    glb.extend(binary);
     glb
 }

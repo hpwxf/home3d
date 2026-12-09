@@ -6472,6 +6472,7 @@ fn a_detailed_library_is_read_from_the_settings() {
     harness.get_by_label("Open…").click();
     harness.run();
     let low = harness.state_mut().triangles_in_3d().unwrap();
+    let generation = harness.state_mut().scene_generation();
     open_menu(&mut harness, "File");
     harness.get_by_label("Settings…").click();
     harness.run();
@@ -6485,6 +6486,8 @@ fn a_detailed_library_is_read_from_the_settings() {
     // The scene built again with the detailed tree, a box of 12 triangles rather than the broadleaf's hundreds.
     let detailed = harness.state_mut().triangles_in_3d().unwrap();
     assert!(detailed < low, "{detailed} triangles, {low} before");
+    // A new generation, by which the renderer uploads the scene: the same one would leave the low tree on the GPU.
+    assert_ne!(harness.state_mut().scene_generation(), generation);
     let library = harness.state_mut().library().clone();
     assert!(library.detailed_export("broadleaf-tree").is_some());
     // Drawn with it: the detailed export's colour, not the low one's.

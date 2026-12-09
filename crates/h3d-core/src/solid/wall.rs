@@ -278,6 +278,7 @@ fn parts(wall: &Wall, faces: Faces, colours: Colours<'_>) -> Vec<Part> {
         surface,
         colour: colours.of(material),
         material,
+        picture: None,
         mesh,
     })
     .collect()

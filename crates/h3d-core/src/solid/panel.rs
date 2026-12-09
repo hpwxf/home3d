@@ -28,6 +28,7 @@ pub(super) fn panels(level: &Level, elevation: Length, colours: Colours<'_>) -> 
                 surface: Surface::Panel,
                 colour: colours.of(material),
                 material,
+                picture: None,
                 mesh,
             });
         }

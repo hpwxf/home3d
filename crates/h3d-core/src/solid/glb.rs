@@ -13,6 +13,9 @@ pub(crate) struct Piece {
     pub(crate) material: Option<crate::id::Id>,
     /// The name of the node it hangs from: a kit's part's role (journal/D-new-asset-library).
     pub(crate) node: Option<String>,
+    /// The image its material's base colour texture shows, when the file embeds it (journal/D-new-asset-library, R1):
+    /// its index among the file's images.
+    pub(crate) image: Option<usize>,
 }
 
 /// The pieces of a `.glb`, every node of its default scene (or its first) carried by its transform; `None` when the
@@ -100,18 +103,7 @@ pub(crate) fn read(bytes: &[u8]) -> Option<Vec<Piece>> {
             if !uvs.is_empty() && uvs.len() != positions.len() {
                 continue;
             }
-            // glTF's default material, for a primitive without one, is no colour of the file's.
             let material = primitive.material();
-            // glTF draws a material opaque, its alpha ignored, unless it says it blends.
-            let colour = material.index().map(|_| {
-                let mut colour = crate::model::Colour::linear(
-                    material.pbr_metallic_roughness().base_color_factor(),
-                );
-                if material.alpha_mode() != gltf::material::AlphaMode::Blend {
-                    colour.a = 1.0;
-                }
-                colour
-            });
             pieces.push(Piece {
                 mesh: Mesh {
                     positions,
@@ -119,13 +111,56 @@ pub(crate) fn read(bytes: &[u8]) -> Option<Vec<Piece>> {
                     indices,
                     uvs,
                 },
-                colour,
+                colour: colour(&material),
                 material: material.name().and_then(|name| name.parse().ok()),
                 node: named.clone(),
+                image: embedded(&material),
             });
         }
     }
     Some(pieces)
+}
+
+/// The base colour of `material`, linear RGBA: none for glTF's default material, a primitive's without one, which is
+/// no colour of the file's; opaque, its alpha ignored, unless it says it blends, as glTF draws it.
+fn colour(material: &gltf::Material<'_>) -> Option<crate::model::Colour> {
+    material.index().map(|_| {
+        let mut colour =
+            crate::model::Colour::linear(material.pbr_metallic_roughness().base_color_factor());
+        if material.alpha_mode() != gltf::material::AlphaMode::Blend {
+            colour.a = 1.0;
+        }
+        colour
+    })
+}
+
+/// The image `material`'s base colour texture shows, if the file embeds it (in a buffer view, not at a URI) and
+/// lays it with the first texture coordinates, the only ones read.
+fn embedded(material: &gltf::Material<'_>) -> Option<usize> {
+    let info = material.pbr_metallic_roughness().base_color_texture()?;
+    if info.tex_coord() != 0 {
+        return None;
+    }
+    let image = info.texture().source();
+    matches!(image.source(), gltf::image::Source::View { .. }).then(|| image.index())
+}
+
+/// The encoded bytes of the file's image `index`, when it is embedded in its binary chunk; `None` when the bytes are
+/// no glTF binary, or the image is missing or at a URI.
+pub(crate) fn image(bytes: &[u8], index: usize) -> Option<&[u8]> {
+    let gltf = gltf::Gltf::from_slice(bytes).ok()?;
+    let gltf::image::Source::View { view, .. } = gltf.document.images().nth(index)?.source() else {
+        return None;
+    };
+    if !matches!(view.buffer().source(), gltf::buffer::Source::Bin) {
+        return None;
+    }
+    // The parsed file holds its binary chunk as a copy: the image is sliced from `bytes` instead, past the header
+    // (12 bytes), the JSON chunk (8 bytes and its length) and the binary chunk's own 8 bytes.
+    let json = u32::from_le_bytes(bytes.get(12..16)?.try_into().ok()?);
+    let binary = 12 + 8 + usize::try_from(json).ok()? + 8;
+    let start = binary.checked_add(view.offset())?;
+    bytes.get(start..start.checked_add(view.length())?)
 }
 
 /// A normal per vertex from the triangles that use it, for meshes written without normals.

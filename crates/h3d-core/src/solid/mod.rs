@@ -45,6 +45,31 @@ pub enum Surface {
     Panel,
 }
 
+/// A picture an asset's export embeds (journal/D-new-asset-library, R1): which asset, and which of its export's
+/// images, in glTF's order. Its bytes are [`library_picture`]'s to find, in the export the mesh was read from.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LibraryPicture {
+    /// The asset's name, as an object's [`crate::model::AssetRef::Library`] gives it.
+    pub asset: String,
+    /// The image's index among its export's.
+    pub image: usize,
+}
+
+/// The encoded bytes (PNG, JPEG) of `picture`, from the export its asset's mesh is drawn from: the detailed one, the
+/// bundle's copy, then the library's (journal/D-new-asset-library). `None` when that export holds no such image
+/// embedded.
+#[must_use]
+pub fn library_picture<'a>(
+    picture: &LibraryPicture,
+    files: &'a BTreeMap<String, Vec<u8>>,
+    library: &'a Library,
+) -> Option<&'a [u8]> {
+    glb::image(
+        meshes::export(&picture.asset, files, library)?,
+        picture.image,
+    )
+}
+
 /// A piece of a level's solids: one surface of one element.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
@@ -57,6 +82,9 @@ pub struct Part {
     pub colour: Option<Colour>,
     /// The model's material it is dressed in, if any: its texture's, where it has one (journal/D-008, R9).
     pub material: Option<Id>,
+    /// The picture its library export embeds and dresses it in, if any: a detailed asset's baked texture
+    /// (journal/D-new-asset-library, R1), read with its mesh's own coordinates, its colour the tint.
+    pub picture: Option<LibraryPicture>,
     /// Its triangles.
     pub mesh: Mesh,
 }
@@ -698,6 +726,7 @@ mod tests {
                 surface: super::Surface::Slab,
                 colour: None,
                 material: None,
+                picture: None,
                 mesh: whole(&solids, west),
             },
         );

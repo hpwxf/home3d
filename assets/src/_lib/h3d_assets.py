@@ -34,7 +34,7 @@ def arguments(description, add_options=None):
     """Parses the arguments after Blender's `--`; `add_options` adds the script's own to the parser."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--output", required=True, help="the .glb file to write")
-    parser.add_argument("--picture", help="the .png picture to render; none for a detailed export")
+    parser.add_argument("--picture", help="the .png picture to render, textured at the high level")
     parser.add_argument("--detail", choices=("low", "high"), default="low", help="the level of detail")
     if add_options is not None:
         add_options(parser)
@@ -136,9 +136,9 @@ def render_picture(path):
     if not corners:
         raise ValueError("the scene holds no mesh to picture")
     low = Vector((min(c.x for c in corners), min(c.y for c in corners), min(c.z for c in corners)))
-    high = Vector((max(c.x for c in corners), max(c.y for c in corners), max(c.z for c in corners)))
-    centre = (low + high) / 2
-    radius = max((high - low).length / 2, 0.01)
+    top = Vector((max(c.x for c in corners), max(c.y for c in corners), max(c.z for c in corners)))
+    centre = (low + top) / 2
+    radius = max((top - low).length / 2, 0.01)
 
     lens = bpy.data.cameras.new("picture")
     lens.type = "ORTHO"
@@ -153,7 +153,8 @@ def render_picture(path):
 
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
-    scene.display.shading.color_type = "MATERIAL"
+    # The detailed level's baked pictures shown; the low level's plain colours.
+    scene.display.shading.color_type = "TEXTURE" if high() else "MATERIAL"
     scene.display.shading.show_shadows = False
     scene.view_settings.view_transform = "Standard"  # colours as given, not AgX's tone curve
     scene.render.film_transparent = True
@@ -171,8 +172,13 @@ def render_picture(path):
 
 def finish(args):
     """Exports the scene where `args.output` says, then renders its picture where `args.picture` says, if anywhere; at
-    the high level, its faces shaded smooth where they meet at less than 35 degrees."""
+    the high level, its patterned materials baked into pictures (`h3d_bake`, a kit left as it is) and its faces
+    shaded smooth where they meet at less than 35 degrees."""
     if high():
+        if bpy.context.scene.get("home3d", {}).get("kind") != "kit":
+            import h3d_bake
+
+            h3d_bake.bake_textures()
         bpy.ops.object.select_all(action="SELECT")
         meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
         if meshes:

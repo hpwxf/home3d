@@ -6,7 +6,7 @@
 | **Date** | 2026-12-09 (last revision, [R1](#r1)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, at 5m ([R1](#r1)) |
+| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)) |
 | **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5k for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/etape-5-asset-library.md` (the step) |
 
 ## 1. Context
@@ -187,12 +187,17 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   a size not given takes a common tree's, the report saying which.
 * **Two levels of detail** ([R1](#r1)). Each asset's script builds it at a level: `low`, as committed, embedded and
   imported, the web's; or `high`, natively only: refined shapes (rounded edges, smooth shading, more segments, trees'
-  leaves in clusters) and, from 5n, textures baked by Blender from procedural materials named by their role (wood,
-  fabric, bark, stone, water, foliage). Both of one size, the high level fitted onto the low one's bounds: an object's box is the same whichever draws it. `cargo xtask assets
-  --detail` writes the detailed exports into `assets-hd/`, in the tree of categories, ignored by git and never
+  leaves in clusters) and textures baked by Cycles from procedural materials named by their role (wood, fabric, bark,
+  stone, water, foliage), each the picture of its material's objects joined and unfolded, embedded in the export; a
+  kit is not baked, its parts' names being its roles. Both of one size, the high level fitted onto the low one's
+  bounds: an object's box is the same whichever draws it. `cargo xtask assets --detail` writes the detailed exports
+  into `assets-hd/`, in the tree of categories, each with its picture rendered textured, ignored by git and never
   committed. The native app reads a detailed directory named in the settings; a detailed export stands in, natively,
-  for the asset of its name wherever it is drawn: before the project's copy, the embedded asset and the imported one,
-  the catalogue and the plan keeping the low one's metadata and picture.
+  for the asset of its name wherever it is drawn: before the project's copy, the embedded asset and the imported one;
+  the catalogue shows its picture, the low one's where it has none; the catalogue and the plan keep the low one's
+  metadata. The core reads a library export's embedded pictures (an object's part names the picture it is dressed
+  in, its bytes found in the export its mesh came from) and the 3D view lays them into its texture array with the
+  mesh's own coordinates, as it does LH3D's textures (D-008, R9), at the array's one size.
 * **Pictures are rendered by Blender** at export, `<name>.png` beside the `.glb`, covered by the manifest (D-004).
 * **In plan**, an object stays its box from above and its name, or a circle for a `round` symbol; drawn symbols of
   fixtures belong to the drawings (step 6).
@@ -268,7 +273,9 @@ pictures rendered by Blender.
 <a id="r1"></a>
 ### R1 — 2026-12-09
 
-Lot 5m, at the user's request: detailed assets for the native app, built locally by the same scripts at a `high`
-level of detail (refined shapes, fitted onto the low level's bounds; textures to bake at 5n) into `assets-hd/`, never committed; read
-natively from a directory the settings name, a detailed export standing in for the asset of its name before the
-project's copy and the embedded asset, the low one's metadata and picture kept for the catalogue and the plan.
+Lots 5m and 5n, at the user's request: detailed assets for the native app, built locally by the same scripts at a
+`high` level of detail (refined shapes, fitted onto the low level's bounds; textures baked by Cycles and embedded,
+which the core reads and the 3D view draws) into `assets-hd/` with their pictures, never committed; read natively from
+a directory the settings name, a detailed export standing in for the asset of its name before the project's copy and
+the embedded asset, its picture shown in the catalogue, the low one's metadata kept for the catalogue and the
+plan.

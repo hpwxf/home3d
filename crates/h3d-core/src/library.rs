@@ -18,6 +18,8 @@ pub struct Library {
     aliases: BTreeMap<String, String>,
     /// The detailed exports, by name, that stand in for the low ones natively (journal/D-new-asset-library, R1).
     detailed: BTreeMap<String, Vec<u8>>,
+    /// The detailed exports' pictures, by name, that the catalogue shows natively in the low ones' stead.
+    detailed_pictures: BTreeMap<String, Vec<u8>>,
 }
 
 /// One asset of a library.
@@ -323,11 +325,24 @@ impl Library {
     /// Takes `detailed`'s exports as the detailed ones of the assets of their names (journal/D-new-asset-library,
     /// R1): drawn in their stead, before a project's copy; the catalogue and the plan keep the low ones' metadata.
     pub fn set_detailed(&mut self, detailed: Library) {
-        self.detailed = detailed
-            .assets
-            .into_values()
-            .map(|asset| (asset.name, asset.export))
-            .collect();
+        self.detailed.clear();
+        self.detailed_pictures.clear();
+        for asset in detailed.assets.into_values() {
+            if let Some(picture) = asset.picture {
+                self.detailed_pictures.insert(asset.name.clone(), picture);
+            }
+            self.detailed.insert(asset.name, asset.export);
+        }
+    }
+
+    /// The picture of the asset `name` names: its detailed export's where it has one (lot 5n), else its own.
+    #[must_use]
+    pub fn picture(&self, name: &str) -> Option<&[u8]> {
+        let name = self.aliases.get(name).map_or(name, String::as_str);
+        self.detailed_pictures
+            .get(name)
+            .or_else(|| self.assets.get(name)?.picture.as_ref())
+            .map(Vec::as_slice)
     }
 
     /// The detailed export of the asset `name` names, if one was set.
@@ -472,6 +487,35 @@ mod tests {
         list.iter()
             .map(|(path, bytes)| ((*path).to_owned(), bytes.clone()))
             .collect()
+    }
+
+    #[test]
+    fn a_detailed_asset_s_picture_stands_in_for_its_low_one() {
+        // Natively, the catalogue shows the detailed export's picture where there is one (lot 5n), by a former name
+        // too; the low one's otherwise.
+        let mut library = Library::read(files(&[
+            (
+                "shapes/cube.glb",
+                described_glb(r#"{"home3d":{"aliases":"old-cube"}}"#),
+            ),
+            ("shapes/cube.png", b"low".to_vec()),
+            ("shapes/ball.glb", described_glb("")),
+            ("shapes/ball.png", b"low ball".to_vec()),
+        ]))
+        .0;
+        assert_eq!(library.picture("cube"), Some(&b"low"[..]));
+        library.set_detailed(
+            Library::read(files(&[
+                ("shapes/cube.glb", described_glb("")),
+                ("shapes/cube.png", b"detailed".to_vec()),
+                ("shapes/ball.glb", described_glb("")),
+            ]))
+            .0,
+        );
+        assert_eq!(library.picture("cube"), Some(&b"detailed"[..]));
+        assert_eq!(library.picture("old-cube"), Some(&b"detailed"[..]));
+        assert_eq!(library.picture("ball"), Some(&b"low ball"[..]));
+        assert_eq!(library.picture("nothing"), None);
     }
 
     #[test]
