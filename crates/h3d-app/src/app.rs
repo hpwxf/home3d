@@ -1007,9 +1007,20 @@ impl App {
 
     /// Takes back the last edit, if any: a drag under way is recorded first, and so taken back.
     fn undo(&mut self, ctx: &egui::Context) {
+        // The last wall of a chain taken back, the chain goes on from its start (lot 9n).
+        // A drag under way is what the undo takes back, its steps no change of revision: the chain then ends.
+        let chain = self.editing.chain_undone(
+            self.opened
+                .as_ref()
+                .filter(|opened| !opened.history.dragging())
+                .map(|opened| opened.revision),
+        );
         self.editing.forget_gesture();
         if let Some(levels) = self.opened.as_mut().and_then(Opened::undo) {
             self.changed(ctx, &levels);
+            if let (Some(chain), Some(opened)) = (chain, &self.opened) {
+                self.editing.go_on(chain, opened.revision);
+            }
         }
     }
 

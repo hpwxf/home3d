@@ -787,6 +787,37 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_put_again_with_the_next_one_takes_its_rooms() {
+        // The Wall tool's corner by a face (lot 9n) puts the wall before again, its end moved, with the next wall, in
+        // one `Edit::PutSeveral`: a room on the wall put again follows it as it would a wall's end moved.
+        let mut project = boxed(DVec2::new(9.0, 7.0), 0.25);
+        let level = ground(&project);
+        let before = project.clone();
+        let mut east = project.storeys[0].level.walls[1].clone();
+        east.end = DVec2::new(9.5, 7.0);
+        let next = wall(30, [9.5, 7.0], [11.0, 7.0], 0.25);
+        let mut history = History::default();
+        history
+            .apply(
+                &mut project,
+                &Edit::PutSeveral {
+                    level,
+                    elements: vec![
+                        crate::edit::Element::Wall(east),
+                        crate::edit::Element::Wall(next),
+                    ],
+                },
+            )
+            .unwrap();
+        let storey = &project.storeys[0].level;
+        let room = &storey.rooms[0].outline;
+        assert_ne!(*room, before.storeys[0].level.rooms[0].outline);
+        assert!(on_faces(room, &storey.walls[0..4], 1.0), "{room:?}");
+        history.undo(&mut project);
+        assert_eq!(project, before);
+    }
+
+    #[test]
     fn a_room_touching_a_free_wall_end_only_at_its_corner_stays() {
         // A stub from (5, 1) to (5, 4), free at both ends, in a 9 by 7 box: the room above it meets its face's
         // corner only, where the face stops square.

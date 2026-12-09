@@ -445,7 +445,7 @@ fn showing_the_wall_being_drawn_draws_nothing() {
 }
 
 #[test]
-fn the_chain_ends_with_escape_another_level_tool_or_an_undo() {
+fn the_chain_ends_with_escape_another_level_or_tool() {
     let mut harness = drawing_walls();
     let before = ground_walls(&harness).len();
     let starts_afresh = |harness: &mut Harness<'static, App>| {
@@ -470,12 +470,16 @@ fn the_chain_ends_with_escape_another_level_tool_or_an_undo() {
     harness.get_by_label("Wall").click();
     harness.run();
     starts_afresh(&mut harness);
-    // An undo: the wall drawn goes, and its chain with it.
+    // An undo of an edit not the chain's: a chain only started has drawn nothing to take back.
     tap_model(&mut harness, [1.0, 2.0]);
     tap_model(&mut harness, [3.0, 2.0]);
     assert_eq!(ground_walls(&harness).len(), before + 1);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    tap_model(&mut harness, [1.0, 5.0]);
     harness.get_by_label("Undo").click();
     harness.run();
+    assert_eq!(ground_walls(&harness).len(), before);
     starts_afresh(&mut harness);
     // Another level: a chain of the ground floor draws nothing on it once the first floor shows.
     tap_model(&mut harness, [1.0, 2.0]);
@@ -664,4 +668,453 @@ fn walls_too_far_off_to_square_are_said_so() {
             assert_eq!(harness.state().project().unwrap(), &drawn);
         }
     }
+}
+
+/// Hovers the plan at the model's point `at`, types `text` there as a keyboard gives it, then Enter.
+fn type_in_plan(harness: &mut Harness<'static, App>, at: [f64; 2], text: &str) {
+    let pos = harness.state().plan_to_screen(at).unwrap();
+    harness.hover_at(pos);
+    harness.run();
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::Text(text.to_owned()));
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+}
+
+/// A tap in the plan at the model's point `at`, shift held, as a keyboard gives it.
+fn shift_tap_model(harness: &mut Harness<'static, App>, at: [f64; 2]) {
+    let pos = harness.state().plan_to_screen(at).unwrap();
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    for pressed in [true, false] {
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(pos));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::SHIFT,
+        });
+        harness.run();
+    }
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run();
+}
+
+/// What the side panel's field `label` shows.
+fn shown(harness: &Harness<'static, App>, label: &str) -> String {
+    harness
+        .get_by_label(label)
+        .accesskit_node()
+        .value()
+        .unwrap_or_default()
+}
+
+/// Whether `a` and `b` lie within ten micrometres of each other: a tap goes through the screen's f32 points.
+fn near(a: glam::DVec2, b: [f64; 2]) -> bool {
+    a.distance(b.into()) < 1e-5
+}
+
+#[test]
+fn a_wall_drawn_by_its_face_lies_beside_the_taps() {
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    harness.get_by_label("Left face").click();
+    harness.run();
+    // An L in the living room, by the walls' left faces, the tool's 0.2 m thick.
+    for at in [[1.0, 2.0], [3.0, 2.0]] {
+        tap_model(&mut harness, at);
+    }
+    // Under way, the chain keeps the face it started with: the choice greyed.
+    assert!(harness.get_by_label("Axis").accesskit_node().is_disabled());
+    for at in [[3.0, 4.0], [3.0, 4.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 2);
+    let (first, second) = (&walls[before], &walls[before + 1]);
+    // Their axes half a thickness right of the taps, joined where those lines cross.
+    assert!(near(first.start, [1.0, 1.9]), "{first:?}");
+    assert!(near(first.end, [3.1, 1.9]), "{first:?}");
+    assert_eq!(first.end, second.start, "joined");
+    assert!(near(second.end, [3.1, 4.0]), "{second:?}");
+    // Their left faces through the taps, meeting at the corner tapped.
+    let footprints = h3d_core::plan::footprints(&walls);
+    let (a, b) = (&footprints[before], &footprints[before + 1]);
+    assert!(near(a.start.left, [1.0, 2.0]), "{a:?}");
+    assert!(
+        near(a.end.left, [3.0, 2.0]) && near(b.start.left, [3.0, 2.0]),
+        "{a:?} {b:?}"
+    );
+    assert!(near(b.end.left, [3.0, 4.0]), "{b:?}");
+    // The right face, a closed square drawn clockwise: every wall outside the taps, the last joined to the first.
+    harness.get_by_label("Right face").click();
+    harness.run();
+    for at in [[1.0, 5.0], [1.0, 6.0], [2.0, 6.0], [2.0, 5.0], [1.0, 5.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 6);
+    let square = &walls[before + 2..];
+    assert!(near(square[0].start, [0.9, 4.9]), "{square:?}");
+    assert_eq!(square[3].end, square[0].start, "closed");
+    for pair in square.windows(2) {
+        assert_eq!(pair[0].end, pair[1].start, "joined");
+    }
+}
+
+#[test]
+fn shift_squares_the_next_wall() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    // A first wall 4° off the plan's x axis, shift held: on the axis.
+    let from = glam::DVec2::new(1.0, 1.5);
+    let tilted = |angle: f64, length: f64, from: glam::DVec2| {
+        let at = from + glam::DVec2::from_angle(angle.to_radians()) * length;
+        [at.x, at.y]
+    };
+    tap_model(&mut harness, from.into());
+    shift_tap_model(&mut harness, tilted(4.0, 2.5, from));
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    let first = walls[before].clone();
+    assert!(
+        first.direction().dot(glam::DVec2::X) > 1.0 - 1e-12,
+        "{first:?}"
+    );
+    // The next tapped 98° from it, shift held: square to it, its length the tap's along that way.
+    shift_tap_model(&mut harness, tilted(98.0, 2.5, first.end));
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 2);
+    let second = &walls[before + 1];
+    assert!(
+        second.direction().dot(first.direction()).abs() < 1e-12,
+        "{second:?}"
+    );
+    // Without shift, the same tap is not squared: the right angle was shift's.
+    tap_model(&mut harness, tilted(188.0, 2.5, second.end));
+    let walls = ground_walls(&harness);
+    let third = &walls[before + 2];
+    assert!(
+        third.direction().dot(second.direction()).abs() > 1e-3,
+        "{third:?}"
+    );
+    // Right angle, for a finger, does as shift does.
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    harness.get_by_label("Right angle").click();
+    harness.run();
+    let from = glam::DVec2::new(1.0, 4.5);
+    tap_model(&mut harness, from.into());
+    tap_model(&mut harness, tilted(-5.0, 2.5, from));
+    let walls = ground_walls(&harness);
+    let fourth = walls.last().unwrap();
+    assert!(
+        fourth.direction().dot(glam::DVec2::X) > 1.0 - 1e-12,
+        "{fourth:?}"
+    );
+}
+
+#[test]
+fn an_undo_keeps_the_chain_going() {
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    for at in [[1.0, 2.0], [3.0, 2.0], [3.0, 4.0]] {
+        tap_model(&mut harness, at);
+    }
+    assert_eq!(ground_walls(&harness).len(), before + 2);
+    // The last wall taken back: the chain goes on from its start.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+    tap_model(&mut harness, [3.0, 0.9]);
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 2);
+    assert_eq!(walls[before].end, walls[before + 1].start, "joined");
+    assert!(
+        near(walls[before + 1].end, [3.0, 0.9]),
+        "{:?}",
+        walls[before + 1]
+    );
+    // Back to its first point, every wall taken back: a tap there still draws from it.
+    for _ in 0..2 {
+        harness.get_by_label("Undo").click();
+        harness.run();
+    }
+    assert_eq!(ground_walls(&harness).len(), before);
+    tap_model(&mut harness, [1.0, 4.0]);
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    assert!(near(walls[before].start, [1.0, 2.0]), "{:?}", walls[before]);
+    // Redo ends it, as any edit not the chain's: the next tap starts another.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    harness.get_by_label("Redo").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 5.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+}
+
+#[test]
+fn typed_lengths_draw_three_walls_in_a_row() {
+    // The user's report: a length typed then Enter once drew nothing, saying nothing. An undo had ended the chain,
+    // and the keys then went nowhere.
+    let mut harness = drawing_walls();
+    let before = ground_walls(&harness).len();
+    tap_model(&mut harness, [1.0, 1.0]);
+    type_in_plan(&mut harness, [1.5, 1.0], "2");
+    type_in_plan(&mut harness, [3.0, 1.5], "1.5");
+    assert_eq!(ground_walls(&harness).len(), before + 2);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    type_in_plan(&mut harness, [3.0, 1.5], "2");
+    type_in_plan(&mut harness, [2.5, 3.0], "2");
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 3);
+    let drawn = &walls[before..];
+    for (wall, end) in drawn.iter().zip([[3.0, 1.0], [3.0, 3.0], [1.0, 3.0]]) {
+        assert!(near(wall.end, end), "{drawn:?}");
+    }
+    for pair in drawn.windows(2) {
+        assert_eq!(pair[0].end, pair[1].start, "joined");
+    }
+    // No chain under way, a length typed draws nothing, and says why.
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    type_in_plan(&mut harness, [2.0, 5.0], "2");
+    assert_eq!(ground_walls(&harness).len(), before + 3);
+    harness.get_by_label_contains("a length goes on from the last point drawn");
+}
+
+#[test]
+fn typed_coordinates_start_and_end_walls() {
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    let type_point = |harness: &mut Harness<'static, App>, x: &str, y: &str| {
+        for (field, text) in [("x (m)", x), ("y (m)", y)] {
+            harness.get_by_label(field).focus();
+            harness.run();
+            harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+            harness.run();
+            harness.get_by_label(field).type_text(text);
+            harness.run();
+        }
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+    };
+    // The first point typed starts the chain, the next ends a wall there, exactly.
+    type_point(&mut harness, "1.234", "2");
+    type_point(&mut harness, "3.5", "2,25");
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    assert_eq!(walls[before].start, glam::DVec2::new(1.234, 2.0));
+    assert_eq!(walls[before].end, glam::DVec2::new(3.5, 2.25));
+    // Not a number, or not a finite one: said, nothing drawn.
+    for (x, y) in [("3.5", "north"), ("NaN", "3"), ("3.5", "inf")] {
+        type_point(&mut harness, x, y);
+        assert_eq!(ground_walls(&harness).len(), before + 1, "{x} {y}");
+        harness.get_by_label_contains("not a coordinate");
+    }
+    for (field, text, said) in [
+        ("Next length (m)", "inf", "not a length"),
+        ("Next angle (°)", "NaN", "not an angle"),
+    ] {
+        crate::type_into(&mut harness, field, text);
+        assert_eq!(ground_walls(&harness).len(), before + 1, "{field}");
+        harness.get_by_label_contains(said);
+    }
+}
+
+#[test]
+fn the_target_and_the_point_are_said_before_the_tap() {
+    // The user's report: the snap took a storey below's outer corner or its axis without showing which.
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    show_level(&mut harness, "First floor");
+    // The first floor's partition is missing: near the ground floor's, at x = 5.7, 0.1 m thick, its east face at 5.75.
+    let pos = harness.state().plan_to_screen([5.76, 3.0]).unwrap();
+    harness.hover_at(pos);
+    harness.run();
+    harness.get_by_label_contains("on a wall's face, on the storey below");
+    let x = shown(&harness, "x (m)");
+    assert!(x.starts_with("5.75"), "{x}");
+    // Within the side panel's field column, every row of the tool.
+    for label in [
+        "Left face",
+        "Axis",
+        "Right face",
+        "Right angle",
+        "x (m)",
+        "y (m)",
+    ] {
+        let rect = harness.get_by_label(label).rect();
+        assert!(rect.right() <= 172.0 + 0.5, "{label}: {rect:?}");
+    }
+}
+
+#[test]
+fn a_thickness_changed_mid_chain_keeps_the_walls_before_straight() {
+    // Each wall's line beside its points by its own thickness: the wall before, 0.2 m thick, keeps its face on its
+    // points when the next is drawn 0.4 m thick.
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    harness.get_by_label("Left face").click();
+    harness.run();
+    for at in [[1.0, 2.0], [3.0, 2.0]] {
+        tap_model(&mut harness, at);
+    }
+    crate::type_into(&mut harness, "Wall thickness (m)", "0.4");
+    for at in [[3.0, 4.0], [1.0, 4.0], [1.0, 2.0]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 4);
+    let first = &walls[before];
+    // Its end where the second's axis, 0.2 m right of x = 3, meets it; its start where the closing wall's does.
+    assert!(near(first.end, [3.2, 1.9]), "{first:?}");
+    assert!(near(first.start, [0.8, 1.9]), "{first:?}");
+    assert_eq!(walls[before + 3].end, first.start, "closed");
+}
+
+#[test]
+fn digits_typed_before_a_chain_are_dropped_when_it_starts() {
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    // A digit typed over the plan with no chain, then a tap starting one: the digit gone, not the first of a length.
+    let pos = harness.state().plan_to_screen([1.0, 1.0]).unwrap();
+    harness.hover_at(pos);
+    harness.run();
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::Text("2".to_owned()));
+    harness.run();
+    tap_model(&mut harness, [1.0, 1.0]);
+    type_in_plan(&mut harness, [1.5, 1.0], "1");
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    assert!(near(walls[before].end, [2.0, 1.0]), "{:?}", walls[before]);
+    // The chain ended, an `x` half typed, then a tap starting another: the field shows where the next point would
+    // land again.
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("x (m)").focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness.get_by_label("x (m)").type_text("7");
+    harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    tap_model(&mut harness, [1.0, 5.0]);
+    let pos = harness.state().plan_to_screen([2.5, 5.0]).unwrap();
+    harness.hover_at(pos);
+    harness.run();
+    let x = shown(&harness, "x (m)");
+    assert!(x.starts_with("2.5"), "{x}");
+}
+
+#[test]
+fn a_corner_too_sharp_for_a_face_is_refused() {
+    // By a face, a corner turning nearly back would put the walls' corner far past the point tapped.
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    harness.get_by_label("Left face").click();
+    harness.run();
+    for at in [[1.0, 2.0], [4.0, 2.0], [1.5, 2.25]] {
+        tap_model(&mut harness, at);
+    }
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    assert!(near(walls[before].end, [4.0, 1.9]), "{:?}", walls[before]);
+    harness.get_by_label_contains("too sharp");
+    // Straight back over it too.
+    tap_model(&mut harness, [2.5, 2.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 1);
+    harness.get_by_label_contains("too sharp");
+}
+
+#[test]
+fn undoing_a_face_drawn_corner_puts_the_wall_before_back() {
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    harness.get_by_label("Left face").click();
+    harness.run();
+    for at in [[1.0, 5.0], [3.0, 5.0], [3.0, 6.5]] {
+        tap_model(&mut harness, at);
+    }
+    assert!(near(ground_walls(&harness)[before].end, [3.1, 4.9]));
+    harness.get_by_label("Undo").click();
+    harness.run();
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 1);
+    // Back beside its last point, square to it, as before the corner.
+    assert!(near(walls[before].end, [3.0, 4.9]), "{:?}", walls[before]);
+    // The chain goes on from there, by the same face.
+    tap_model(&mut harness, [3.0, 6.0]);
+    let walls = ground_walls(&harness);
+    assert_eq!(walls.len(), before + 2);
+    assert!(near(walls[before].end, [3.1, 4.9]), "{:?}", walls[before]);
+    assert_eq!(walls[before].end, walls[before + 1].start, "joined");
+}
+
+#[test]
+fn an_undo_while_a_field_is_dragged_ends_the_chain() {
+    // The undo takes the drag back, not the chain's last wall: the chain cannot go on from that wall's start.
+    let mut harness = drawing_walls();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let before = ground_walls(&harness).len();
+    for at in [[1.0, 2.0], [3.0, 2.0]] {
+        tap_model(&mut harness, at);
+    }
+    harness.state_mut().select(Some(crate::ground_wall(0)));
+    harness.run();
+    let start = harness.get_by_label("Thickness (m)").rect().center();
+    harness.hover_at(start);
+    harness.run();
+    harness.drag_at(start);
+    harness.run();
+    for step in [10.0, 20.0, 30.0] {
+        harness.hover_at(start + egui::vec2(step, 0.0));
+        harness.run();
+    }
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    harness.drop_at(start + egui::vec2(30.0, 0.0));
+    harness.run();
+    assert_eq!(
+        ground_walls(&harness).len(),
+        before + 1,
+        "the wall drawn kept"
+    );
+    assert!((ground_walls(&harness)[0].thickness.in_metres() - 0.25).abs() < 1e-9);
+    // Ended: the next tap starts a chain rather than drawing from (1, 2).
+    tap_model(&mut harness, [1.0, 5.0]);
+    assert_eq!(ground_walls(&harness).len(), before + 1);
 }

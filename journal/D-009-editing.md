@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-placing](#r-new-placing)) |
+| **Date** | 2026-12-09 (last revision, [R-new-faces](#r-new-faces)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R-new-follow](#r-new-follow)); the gaps marked in the plan, the Floor tool saying it follows the storey below, at 9r ([R-new-marked](#r-new-marked)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R-new-whole](#r-new-whole)); underlays imported and placed by two points, given to another level, at 9j ([R-new-placing](#r-new-placing)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R-new-follow](#r-new-follow)); the gaps marked in the plan, the Floor tool saying it follows the storey below, at 9r ([R-new-marked](#r-new-marked)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R-new-whole](#r-new-whole)); underlays imported and placed by two points, given to another level, at 9j ([R-new-placing](#r-new-placing)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R-new-faces](#r-new-faces)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -55,6 +55,9 @@ What editing must handle:
   imported as an underlay (D-005: a picture, its centre, size, turn and opacity), at a scale nobody knows, turned as
   the scanner left it; the plans of several levels brought to one scale and one place, a storey's over the one below,
   on the iPad, by touch. The model held underlays, the app could neither import nor place one.
+* drawing walls in that reproduction ([R-new-faces](#r-new-faces)): a wall drawn by its axis only, where a plan or an
+  underlay gives its face; no right angle to ask for; the snap's target not shown before the tap; an undo ending the
+  chain of walls; once, a length typed then Enter drawing nothing, without a message.
 
 ## 2. Options considered
 
@@ -205,6 +208,28 @@ What editing must handle:
 * **shrunk to the stretch tapped**, free of walls and of the wall's other openings, unless narrower than a width the
   front end asks at least; then moved to the nearest stretch that wide.
 
+**Which line of a wall its points give** ([R-new-faces](#r-new-faces)):
+
+* its axis alone, as before: a wall meant flush with a face of a plan or the storey below drawn half its thickness off;
+* **its left face, its axis or its right face**, the user's choice in the Wall tool, kept while a chain goes on.
+
+**A wall drawn by a face, joined to the one before:**
+
+* each wall beside its own points alone: at a corner, the axes' ends lie apart by more than the joins' tolerance and
+  the walls do not join;
+* **the wall before ending where the two axes meet**, put again in the same edit as the new wall
+  (`Edit::PutSeveral`), the faces then meeting at the point tapped.
+
+**An undo while walls are being drawn:**
+
+* ending the chain, as any edit not the tool's own;
+* **taking back the chain's last wall, the chain going on from that wall's start**, when that wall is the last change.
+
+**A right angle without a keyboard:**
+
+* shift alone, which the iPad has not;
+* **shift, or Right angle in the tool's rows** for a finger, as Several is for the selection.
+
 **Walls out of plumb between storeys** (the user's choice, 2026-12-09, [R13](#r13)):
 
 * the storey below's walls drawn faintly in the edit mode, and snapped to, each wall corrected by hand;
@@ -257,7 +282,7 @@ What editing must handle:
 ## 3. Decision
 
 * **An edit is a value** (`h3d_core::edit::Edit`) in the model's terms: put an element (added, or replacing the one
-  with its identifier), remove an element, move a wall's end, move an element, set a storey's floor slab, clean up
+  with its identifier), or several of one level at once ([R-new-faces](#r-new-faces)), remove an element, move a wall's end, move an element, set a storey's floor slab, clean up
   the walls, align a storey's walls with the storey below's ([R13](#r13)), add, remove or set a storey (its name,
   elevation and height, [R-new-whole](#r-new-whole)), give an underlay to another level
   ([R-new-placing](#r-new-placing)). An edit names the levels
@@ -344,8 +369,23 @@ What editing must handle:
     one-finger drag aims the next point (a finger has no hover), and pans otherwise ([R4](#r4)). The Wall tool: a
     tap starts a chain, each next tap ends a wall and starts the next, a tap on the last point ends the chain, on the
     first closes it from two walls on; a length typed on the keyboard with the pointer over the plan, or in the side
-    panel with an angle, draws the next wall along the aim; any other edit, another level, tool or project, an undo
-    or Escape ends the chain. The Door, Window and Opening tools: a tap on a wall shown places one at the size such
+    panel with an angle, draws the next wall along the aim; any other edit, another level, tool or project, a redo
+    or Escape ends the chain, and an undo of its last wall takes it back, the chain going on from that wall's start
+    ([R-new-faces](#r-new-faces)). Its points give the walls' left face, their axis or their right face, the user's
+    choice, greyed while a chain goes on: each wall's axis lies half its thickness beside its points' line, and ends
+    where it meets the next one's, each beside its points by its own thickness (changed mid-chain, the wall before
+    keeps its own), the wall before put again in the same edit (`Edit::PutSeveral`), the first too when the chain
+    closes; a corner past a wall's other end is refused, saying why, and so is a corner farther from its point than
+    D-007's mitre limit (`MITRE_LIMIT` times the thicker wall), or turning straight back, by a face. Corners are met
+    within the chain only: a chain drawn by a face that starts or ends on an existing wall's end has its axis's end
+    half a thickness beside it, beyond the joins' tolerance, and does not join it there (the roadmap's reserve). Shift, or Right angle for a
+    finger, forces each point square to the wall before, the first to the plan's axes (`snap::Constraint::Square`).
+    Where the next point would land is shown before every tap, the first too: what it snapped to marked in the plan
+    (a point's own place, its kind named, "below" for the storey below's) and said in the status bar with its
+    coordinates, which the tool's `x` and `y` fields show and take, typed, for a point exactly. A length typed, or a
+    field's text, that draws nothing says why: no chain under way, not a number. The tool's rows (thickness, height,
+    the line, Right angle, the next length and angle, `x` and `y`) stay the same while it is chosen, within the side
+    panel's field column (D-010). The Door, Window and Opening tools: a tap on a wall shown places one at the size such
     an opening usually has, its middle as near where tapped as the wall's free stretches allow; it has no mesh until
     step 5's catalogue ([R5](#r5));
   * two fingers pan and zoom, in every tool.
@@ -711,6 +751,25 @@ What editing must handle:
 * **The storey below's targets after the level's own rather than pooled with them.** Upstairs, a wall's own
   neighbours lie a centimetre or two off those below: pooled, a tap nearer a wall below would land there, beyond the
   joins' tolerance, and the wall drawn would not join its own storey's.
+* **A wall's line chosen rather than its axis always** ([R-new-faces](#r-new-faces)). A plan, an underlay or the
+  storey below gives a wall's face, the outer one most often; drawn by its axis, every such wall lay half its thickness
+  off. Kept while a chain goes on: its walls switching side at a corner would no longer meet there.
+* **The wall before put again rather than each wall beside its own points.** Their axes' ends would lie apart by more
+  than half a wall at a right angle, and joins are derived from where ends lie (D-007); one edit, so that one undo
+  takes back what one tap did.
+* **A corner past the mitre limit refused rather than the wall before stretched.** Past D-007's limit the joins cut
+  the corner square, so the faces would not meet at the point tapped anyway, and turning nearly back the wall before
+  ran metres past it (11.5 m at 179°, the review of 9n).
+* **An undo going on with the chain rather than ending it.** Taking back a wall tapped in the wrong place is the
+  commonest correction while drawing; ended, the chain had to be started again from its last good point, and keys
+  typed for the next wall went nowhere (the length that drew nothing, below). Only the chain's own last wall: an
+  undo of anything else, or a redo, still ends it, its last point no longer sure.
+* **Shift and a toggle rather than shift alone**, as Several beside Select: the iPad has no shift.
+* **The target shown before the first tap too.** The first point is the one the reproduction found askew, on a corner
+  or an axis below; the status bar says it in words, the plan marks it, the `x` and `y` fields give its place.
+* **Every length or point that draws nothing says why.** The length typed then Enter that drew nothing came, as far
+  as it was reproduced, from no chain being under way (an undo had ended it): the keys went nowhere and Enter said
+  nothing.
 * **Both tools for walls out of plumb** (the user's choice). Imported walls lie a centimetre or two off those below,
   out of reach of an eye on the plan, which the command aligns at once; walls off by more, or meant apart, are
   corrected by hand against the storey below drawn and snapped to.
@@ -816,6 +875,9 @@ What editing must handle:
   affine or projective placing.
 * An underlay to be moved or turned by hand, two points being too many for a small correction: its handles in the
   edit mode, or a tap selecting it in the plan.
+* Walls drawn by a face found awkward where their line changes within a chain (an outer wall going on as a
+  partition): the line chosen at each wall, the corner then put by the faces that meet.
+* A redo wanted to go on with the chain too, or an undo past the chain's first wall.
 * Storeys of hundreds of walls aligned on the iPad, slow to answer (the decision compares walls pairwise: 480 walls
   in about 0.3 s natively): the clusters and the overlaps tested through a spatial index.
 
@@ -1047,3 +1109,18 @@ the status bar saying each step, two points that are one refused; the storey bel
 the site's under the lowest storey; the picture turned as its EXIF says and reduced to 4096 px once at import, a
 file saved or exported leaving out the pictures no underlay names (fields 1 to 5, after its review). Images only, PNG
 and JPEG: a PDF is left to a later lot.
+
+<a id="r-new-faces"></a>
+### R-new-faces — 2026-12-09
+
+Lot 9n, from step 9's reproduction: the Wall tool's points give the walls' left face, their axis or their right
+face, the user's choice kept while a chain goes on; a wall's axis lies half its thickness beside its points, ending
+where the next one's meets it, the wall before put again in the same edit (`Edit::PutSeveral`, puts of one level as
+one edit). Shift, or Right angle for a finger, squares each point to the wall before, the first to the plan's axes,
+through 9b's forced direction. Where the next point would land is shown before every tap, its target named in the plan
+and said in the status bar, with its coordinates, which `x` and `y` fields show and take. An undo of the chain's last
+wall goes on from that wall's start. The length typed that once drew nothing, without a message, was found, as far as
+reproduced: an undo had ended the chain, and keys typed with no chain went nowhere; they now say so, as a field's text
+that is not a number does. After its review: each wall's line beside its points by its own thickness, a corner past
+the mitre limit refused, digits typed before a chain dropped when it starts, an undo during a drag ending the chain,
+numbers not finite refused; corners met within the chain only, the joins with existing walls a reserve.

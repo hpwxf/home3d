@@ -1,8 +1,10 @@
-//! What the edit mode's tools snap to: the level's points and lines, the storey below's walls (journal/D-009).
+//! What the edit mode's tools snap to: the level's points and lines, the storey below's walls (journal/D-009); a
+//! direction forced; what was snapped to, said and named in the plan (lot 9n).
 
+use eframe::egui::{self, Color32, Pos2};
 use glam::DVec2;
 use h3d_core::Id;
-use h3d_core::snap::{Snapped, Target, Targets};
+use h3d_core::snap::{Constraint, LineKind, PointKind, Snapped, Target, Targets};
 
 use super::App;
 
@@ -24,6 +26,86 @@ impl App {
         let polygons = floor_polygons(opened);
         self.targets(opened, &polygons, &self.hidden_out())
             .snap(point, reach, from)
+    }
+
+    /// The pointer's point drawn from `from` put on the line `constraint` allows through it, then snapped along that
+    /// line to the targets [`App::snap_from`] takes ([`Targets::snap_forced`]).
+    pub(in crate::app) fn snap_forced(
+        &self,
+        point: DVec2,
+        reach: f64,
+        from: DVec2,
+        constraint: Constraint,
+    ) -> Snapped {
+        let Some(opened) = &self.opened else {
+            return Snapped {
+                point,
+                target: Target::Free,
+            };
+        };
+        let polygons = floor_polygons(opened);
+        self.targets(opened, &polygons, &self.hidden_out())
+            .snap_forced(point, reach, from, constraint)
+    }
+
+    /// What `target` is, in words for the status bar ("a wall's face") and in one for the plan ("face"), and whether it
+    /// is the storey below's; `None` for nothing within reach (journal/D-009, R-new-faces).
+    pub(in crate::app) fn target_words(
+        &self,
+        target: &Target,
+    ) -> Option<(&'static str, &'static str, bool)> {
+        let (said, named, element) = match *target {
+            Target::Point { element, kind, .. } => {
+                let (said, named) = match kind {
+                    PointKind::End => ("a wall's end", "end"),
+                    PointKind::Corner => ("a corner", "corner"),
+                    PointKind::Side => ("an opening's side", "side"),
+                };
+                (said, named, Some(element))
+            }
+            Target::Line { element, kind, .. } => {
+                let (said, named) = match kind {
+                    LineKind::Axis => ("a wall's axis", "axis"),
+                    LineKind::Face => ("a wall's face", "face"),
+                };
+                (said, named, Some(element))
+            }
+            // Squared, the step is along the right angle, by the centimetre.
+            Target::Step { .. }
+                if self.editing.tool() == super::Tool::Wall
+                    && self.editing.wall_choices.squared =>
+            {
+                ("a right angle, by the centimetre", "square", None)
+            }
+            Target::Step { .. } => ("a step of 15° and 1 cm", "step", None),
+            Target::Free => return None,
+        };
+        let below = element.is_some_and(|id| {
+            self.editing.below_shown()
+                && self
+                    .storey_under()
+                    .is_some_and(|storey| storey.level.ids().any(|held| held == id))
+        });
+        Some((said, named, below))
+    }
+
+    /// The name of what a point snapped to, beside it at `pos` on screen, "below" after it for the storey below's.
+    pub(super) fn paint_target_name(&self, painter: &egui::Painter, pos: Pos2, target: &Target) {
+        let Some((_, named, below)) = self.target_words(target) else {
+            return;
+        };
+        let text = if below {
+            format!("{named} below")
+        } else {
+            named.to_owned()
+        };
+        painter.text(
+            pos + egui::vec2(8.0, 6.0),
+            egui::Align2::LEFT_TOP,
+            text,
+            egui::FontId::proportional(11.0),
+            Color32::from_rgb(40, 150, 220),
+        );
     }
 
     /// The targets of the level shown ([`Targets::of`]), and the walls of the storey below while the plan draws them

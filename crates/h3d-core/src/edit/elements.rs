@@ -36,6 +36,15 @@ pub(super) fn put(level: &mut Level, element: Element) -> String {
     format!("{} {kind}", if replaced { "change" } else { "add" })
 }
 
+/// Puts each of `elements` in `level`, in order, as [`put`] does; names what the last did.
+pub(super) fn put_several(level: &mut Level, elements: &[Element]) -> String {
+    elements
+        .iter()
+        .map(|element| put(level, element.clone()))
+        .last()
+        .unwrap_or_else(|| "put nothing".to_owned())
+}
+
 /// Removes the element `id` from `level`, with what goes with it; names what it did.
 pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
     /// Removes the item with identifier `id` from `items`; whether it was there.

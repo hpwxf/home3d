@@ -328,7 +328,7 @@ fn sliding_or_sectional(ui: &mut egui::Ui, filling: &mut h3d_core::model::Fillin
 
 /// Lays `add` out left to right within the side panel's field column ([`FIELD_COLUMN`]), going on to the next line
 /// where it is full.
-fn in_column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn in_column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let width = (ui.ctx().content_rect().left() + FIELD_COLUMN - ui.cursor().left()).max(0.0);
     ui.allocate_ui_with_layout(
         egui::vec2(width, 0.0),

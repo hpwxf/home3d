@@ -18,7 +18,7 @@ use crate::model::Wall;
 pub const NODE_TOLERANCE: f64 = 0.001;
 
 /// A corner farther from its node than this many times the thicker wall's thickness is not a mitre.
-const MITRE_LIMIT: f64 = 2.0;
+pub const MITRE_LIMIT: f64 = 2.0;
 
 /// The sine of the angle under which two directions count as parallel (about 2.9°).
 const PARALLEL: f64 = 0.05;

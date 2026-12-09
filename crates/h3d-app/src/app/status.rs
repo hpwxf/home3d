@@ -144,10 +144,7 @@ impl App {
             Tool::Merge => "Merge with…: tap a room touching the selected one to merge it in; Select or Escape to \
                 stop"
                 .to_owned(),
-            Tool::Wall if self.editing.chaining() => "Wall: tap where it ends, or type its length then Enter; tap \
-                the last point to stop, the first to close"
-                .to_owned(),
-            Tool::Wall => "Wall: tap where the wall starts".to_owned(),
+            Tool::Wall => self.wall_status(),
             Tool::Opening(kind) => {
                 let (name, one) = match kind {
                     FillingKind::Door => ("Door", "a door"),

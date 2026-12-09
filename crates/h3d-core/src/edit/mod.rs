@@ -25,7 +25,7 @@ mod regions;
 mod storeys;
 mod walls;
 
-use elements::{moved, put, remove, remove_several, underlay_to_level};
+use elements::{moved, put, put_several, remove, remove_several, underlay_to_level};
 use regions::{merge_rooms, split_room};
 use walls::{merge_walls, move_wall, split_wall};
 
@@ -315,6 +315,14 @@ pub enum Edit {
         /// The level it goes to.
         to: LevelRef,
     },
+    /// Puts several elements in `level`, each as [`Edit::Put`] puts it, in order, as one edit undone at once (lot
+    /// 9n): a wall drawn by its face with the wall before it, whose end goes to the corner their axes make.
+    PutSeveral {
+        /// The level.
+        level: LevelRef,
+        /// The elements added or replacing, in order; the edit is named after the last.
+        elements: Vec<Element>,
+    },
 }
 
 impl EditError {
@@ -374,7 +382,8 @@ impl Edit {
             | Self::SplitWall { level, .. }
             | Self::SplitRoom { level, .. }
             | Self::MergeRooms { level, .. }
-            | Self::MergeWalls { level, .. } => vec![*level],
+            | Self::MergeWalls { level, .. }
+            | Self::PutSeveral { level, .. } => vec![*level],
             Self::SetFloor { storey, .. }
             | Self::AlignWithBelow { storey }
             | Self::AlignWallWithBelow { storey, .. }
@@ -602,6 +611,7 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     let level = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
     match edit {
         Edit::Put { element, .. } => Ok(put(level, element.clone())),
+        Edit::PutSeveral { elements, .. } => Ok(put_several(level, elements)),
         Edit::Remove { id, .. } => remove(level, *id),
         Edit::MoveWallEnd { wall, end, to, .. } => {
             let index = level
@@ -797,6 +807,41 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_put_with_the_one_before_it_is_undone_at_once() {
+        // A wall drawn by its face moves the end of the wall drawn before it to their corner: one edit.
+        let mut house = sample::house();
+        let level = ground(&house);
+        let mut first = house.storeys[0].level.walls[0].clone();
+        (first.id, first.start, first.end) = (
+            Id::from_u128(999_998),
+            DVec2::new(1.0, 1.9),
+            DVec2::new(3.0, 1.9),
+        );
+        let mut history = History::default();
+        let put = Edit::Put {
+            level,
+            element: Element::Wall(first.clone()),
+        };
+        history.apply(&mut house, &put).unwrap();
+        let drawn = house.clone();
+        let mut cornered = first.clone();
+        cornered.end = DVec2::new(3.1, 1.9);
+        let mut next = first.clone();
+        (next.id, next.start, next.end) =
+            (Id::from_u128(999_999), cornered.end, DVec2::new(3.1, 4.0));
+        let several = Edit::PutSeveral {
+            level,
+            elements: vec![Element::Wall(cornered.clone()), Element::Wall(next.clone())],
+        };
+        history.apply(&mut house, &several).unwrap();
+        let walls = &house.storeys[0].level.walls;
+        assert_eq!(&walls[walls.len() - 2..], [cornered, next]);
+        assert_eq!(history.undo_name(), Some("add a wall"));
+        history.undo(&mut house);
+        assert_eq!(house, drawn);
+    }
+
+    #[test]
     fn hiding_is_an_edit_undone_and_gone_with_its_element() {
         let mut house = sample::house();
         let level = ground(&house);
@@ -930,7 +975,7 @@ mod tests {
             level: level_ref,
             element,
         };
-        Some(match what % 17 {
+        Some(match what % 18 {
             0 => Edit::Move {
                 level: level_ref,
                 id: level.walls[pick(level.walls.len())?].id,
@@ -1019,9 +1064,28 @@ mod tests {
             },
             10 => aligning(level_ref, None)?,
             11 => aligning(level_ref, Some(level.walls[pick(level.walls.len())?].id))?,
-            12 => floor_edit(project, level_ref, flag, by)?,
+            12 => putting_several(level_ref, level, pick(level.walls.len())?, by, fresh),
             _ => later_edit(project, (level_ref, level), choice, fresh)?,
         })
+    }
+
+    /// A wall's end moved by `by` and a new wall `fresh` going on from it, as one edit: as the Wall tool puts a corner
+    /// drawn by a face.
+    fn putting_several(
+        level_ref: LevelRef,
+        level: &crate::model::Level,
+        index: usize,
+        by: DVec2,
+        fresh: Id,
+    ) -> Edit {
+        let mut wall = level.walls[index].clone();
+        wall.end += by;
+        let mut next = wall.clone();
+        (next.id, next.start, next.end) = (fresh, wall.end, wall.end + by.perp());
+        Edit::PutSeveral {
+            level: level_ref,
+            elements: vec![Element::Wall(wall), Element::Wall(next)],
+        }
     }
 
     /// Several at once (lot 9g): every other element of `level` from the one `from` picks, a wall's openings among
@@ -1042,16 +1106,18 @@ mod tests {
         })
     }
 
-    /// The edits of the storeys themselves (lot 9i) and an underlay given to another level (lot 9j), from `choice`.
+    /// The floor slab's edit, the edits of the storeys themselves (lot 9i) and an underlay given to another level (lot
+    /// 9j), from `choice`.
     fn later_edit(
         project: &Project,
         (level_ref, level): (LevelRef, &crate::model::Level),
         choice: Choice,
         fresh: Id,
     ) -> Option<Edit> {
-        let (what, _, element, dx, dy, _, _) = choice;
-        match what % 17 {
-            16 => underlay_edit(project, level_ref, level, element),
+        let (what, _, element, dx, dy, flag, _) = choice;
+        match what % 18 {
+            13 => floor_edit(project, level_ref, flag, DVec2::new(dx, dy)),
+            17 => underlay_edit(project, level_ref, level, element),
             _ => storey_edit(project, level_ref, what, fresh, (dx, dy)),
         }
     }
@@ -1117,8 +1183,8 @@ mod tests {
             return None;
         };
         let storey = project.storeys.iter().find(|s| s.id == id)?;
-        Some(match what % 17 {
-            13 => {
+        Some(match what % 18 {
+            14 => {
                 let above = dx > 0.0;
                 let elevation = if above {
                     storey.elevation + storey.height
@@ -1136,7 +1202,7 @@ mod tests {
                     }),
                 }
             }
-            14 => Edit::RemoveStorey { storey: id },
+            15 => Edit::RemoveStorey { storey: id },
             _ => Edit::SetStorey {
                 storey: id,
                 name: storey.name.clone(),

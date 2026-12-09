@@ -331,8 +331,12 @@ fn the_edit_mode_s_panel_covers_no_field_in_the_narrowest_split_view() {
             "Wall height (m)",
             "Next length (m)",
             "Next angle (°)",
+            "Left face",
+            "Axis",
+            "Right face",
+            "Right angle",
         ],
-        &[],
+        &["x (m)", "y (m)"],
     );
 }
 
