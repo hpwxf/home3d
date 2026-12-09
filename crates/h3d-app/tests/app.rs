@@ -6253,6 +6253,9 @@ fn replace_with_keeps_the_place_and_the_turn() {
     harness.run();
     harness.get_by_label("Replace with…").click();
     harness.run();
+    // Its size the new asset's, not kept.
+    harness.get_by_label("Keep its size").click();
+    harness.run();
     harness.get_by_label("Broadleaf tree").click();
     harness.run();
     let replaced = ground_object(&harness, table().id);
@@ -6400,4 +6403,30 @@ fn a_directory_of_assets_is_read_at_start() {
     next.run();
     next.get_by_label("lights");
     next.get_by_label("Test lamp");
+}
+
+#[test]
+fn replace_with_can_keep_the_size() {
+    // One of ours in the exact place of one of LH3D's (a carport, a pond): its box kept, the mesh scaled onto it.
+    let mut harness = furnished();
+    harness.state_mut().select(Some(table().id));
+    harness.run();
+    harness.get_by_label("Replace with…").click();
+    harness.run();
+    type_into(&mut harness, "Search", "tree");
+    harness.get_by_label("Broadleaf tree").click();
+    harness.run();
+    let replaced = ground_object(&harness, table().id);
+    assert_eq!(
+        replaced.asset,
+        Some(h3d_core::model::AssetRef::Library(
+            "broadleaf-tree".to_owned()
+        ))
+    );
+    assert_eq!(
+        replaced.size,
+        table().size,
+        "its box kept, as asked by default"
+    );
+    assert_eq!(replaced.position, table().position);
 }

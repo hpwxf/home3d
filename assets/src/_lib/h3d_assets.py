@@ -217,3 +217,24 @@ def profile(name, points, width, mat, centre_y=0.0):
     mesh.materials.append(mat)
     bpy.context.view_layer.objects.active = obj
     return obj
+
+
+def slab(name, points, bottom, height, mat):
+    """A solid of the simple polygon `points` ((x, y) pairs in plan, its winding free) from `bottom` up `height`
+    metres: a pond's water, a paved area, any flat shape of an irregular outline."""
+    import bmesh
+
+    mesh = bpy.data.meshes.new(name)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    shape = bmesh.new()
+    face = shape.faces.new([shape.verts.new((x, y, bottom)) for x, y in points])
+    extruded = bmesh.ops.extrude_face_region(shape, geom=[face])
+    moved = [v for v in extruded["geom"] if isinstance(v, bmesh.types.BMVert)]
+    bmesh.ops.translate(shape, verts=moved, vec=(0.0, 0.0, height))
+    bmesh.ops.recalc_face_normals(shape, faces=shape.faces)
+    shape.to_mesh(mesh)
+    shape.free()
+    mesh.materials.append(mat)
+    bpy.context.view_layer.objects.active = obj
+    return obj

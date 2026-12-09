@@ -28,6 +28,9 @@ pub(super) struct Catalogue {
     pub(super) chosen: Option<String>,
     /// The object Replace with… acts on, while the catalogue is open for it.
     replacing: Option<Id>,
+    /// Whether Replace with… takes the asset's box rather than keeping the object's: off, so that one of ours takes
+    /// the exact place of one of LH3D's, unless the user unticks Keep its size for this replacement.
+    resize: bool,
     /// The assets' pictures, made textures once.
     pictures: Pictures,
 }
@@ -215,6 +218,11 @@ impl App {
             .default_height(tall)
             .vscroll(true)
             .show(ctx, |ui| {
+                if self.catalogue.replacing.is_some() {
+                    let mut keep = !self.catalogue.resize;
+                    ui.checkbox(&mut keep, "Keep its size");
+                    self.catalogue.resize = !keep;
+                }
                 ui.horizontal(|ui| {
                     let label = ui.label("Search");
                     ui.add(
@@ -274,6 +282,8 @@ impl App {
     /// Opens the catalogue to choose what replaces the object `id`.
     pub(super) fn replace_with(&mut self, id: Id) {
         self.catalogue.replacing = Some(id);
+        // Each replacement keeps the size unless told otherwise.
+        self.catalogue.resize = false;
         self.catalogue.open = true;
     }
 
@@ -355,7 +365,8 @@ impl App {
         self.put_object(level, object, ctx);
     }
 
-    /// The object `id` given the asset `name` in its place and turn, its box the asset's.
+    /// The object `id` given the asset `name` in its place and turn, its box kept, or the asset's when Keep its size is
+    /// unticked.
     fn replace_object(&mut self, id: Id, name: &str, ctx: &egui::Context) {
         let Some(asset) = self.library.get(name).cloned() else {
             return;
@@ -386,7 +397,11 @@ impl App {
                 object.name.clone()
             },
             asset: Some(AssetRef::Library(name.to_owned())),
-            size: asset.size().unwrap_or(object.size),
+            size: if self.catalogue.resize {
+                asset.size().unwrap_or(object.size)
+            } else {
+                object.size
+            },
             ..object
         };
         self.carry(&asset);

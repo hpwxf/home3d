@@ -77,6 +77,12 @@ fn the_repository_s_assets_form_a_library() {
         ("sofa", Placement::Floor, PlanSymbol::Box),
         ("desk", Placement::Floor, PlanSymbol::Box),
         ("wardrobe", Placement::Floor, PlanSymbol::Box),
+        ("carport", Placement::Site, PlanSymbol::Box),
+        ("pond", Placement::Site, PlanSymbol::Box),
+        ("garden-bench", Placement::Floor, PlanSymbol::Box),
+        ("log-pile", Placement::Site, PlanSymbol::Box),
+        ("swing-gate", Placement::Site, PlanSymbol::Box),
+        ("sliding-gate", Placement::Site, PlanSymbol::Box),
         ("compact-car", Placement::Site, PlanSymbol::Box),
     ] {
         let asset = library.get(name).unwrap_or_else(|| panic!("{name}"));

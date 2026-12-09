@@ -181,10 +181,8 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
 * **Materials are named by their role** (`frame`, `leaf`, `glass`, `handle`, `foliage`, `bark`…), as D-004 says;
   overriding them per element is left for later.
 * **Adding an object and replacing one are edits** (D-009), of the model only: adding puts an element; Replace with…
-  keeps the object's identifier, place and turn, and takes the new asset's box.
-
-## 4. Why
-
+  keeps the object's identifier, place and turn, and its box unless the user asks for the new asset's (one of ours in
+  the exact place of one of LH3D's, a carport, a pond: the user's request, lot 5l). ## 4. Why
 * **A few embedded, the rest imported, rather than all embedded or fetched.** All embedded would grow what the iPad
   downloads with every asset added; fetched would need a server and fail offline (D-002). The user chose this split.
 * **A budget rather than judging each asset.** Growth by small additions goes unseen; 1 MiB holds the kits and a few
@@ -213,6 +211,9 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
 * **The bounds' bottom centre rather than the origin.** The box, the plan, picking and snapping against a wall's face
   (D-009) already use it; an origin would be one more convention for each asset's author to follow.
 * **Sprites as trees rather than skipped or kept as pictures.** The user's request; LH3D gives the size.
+* **The object's box kept rather than the asset's on Replace with….** An imported object's box is LH3D's own
+  footprint and height; one of ours put in its place keeps them, as the user asked for the carport and the pond. The
+  asset's own box stays a tick away.
 * **A box or a circle rather than the mesh's outline in plan.** Enough to place and select; a drawn symbol is step 6's.
 * **Pictures from Blender rather than the app's renderer.** Blender renders them once, with its lights; the
   catalogue then shows files, at no cost in the app.
