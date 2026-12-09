@@ -57,6 +57,11 @@ impl App {
         }
     }
 
+    /// Whether the 3D view is shown.
+    pub(super) fn three_d_shown(&self) -> bool {
+        self.views.shown != Shown::Plan
+    }
+
     /// Whether the plan is shown.
     pub(super) fn plan_shown(&self) -> bool {
         self.views.shown != Shown::ThreeD

@@ -202,6 +202,10 @@ struct Expectations {
     roof_windows: usize,
     /// How many flat panels (solar panels) it holds.
     panels: usize,
+    /// How many materials its elements' own texture transforms make (lot 4k): their tile sizes differing from their
+    /// materials', or turned; absent, not checked.
+    #[serde(default)]
+    texture_variants: Option<usize>,
 }
 
 #[test]
@@ -245,6 +249,19 @@ fn the_user_project_matches_what_lh3d_displays() {
         imported.bundle.write().is_ok(),
         "the import saves as a bundle"
     );
+    // An element's own texture scale read as its tile size: a factor once made the main roof's tiles 2.56 times too
+    // large, with four variants more.
+    if let Some(variants) = expected.texture_variants {
+        assert_eq!(
+            imported
+                .report
+                .converted
+                .get("Material (an element's own texture scale or turn)")
+                .copied()
+                .unwrap_or_default(),
+            variants
+        );
+    }
     let objects: Vec<_> = project.levels().flat_map(|level| &level.objects).collect();
     assert_eq!(objects.len(), expected.objects);
     assert!(

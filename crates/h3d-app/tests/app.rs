@@ -5169,6 +5169,24 @@ fn the_diagnostics_name_the_view_measured() {
     harness.run();
     close_menus(&mut harness);
     harness.get_by_label("Measured: 3D, Ground floor, walk");
-    // An edit's redraw: the plan drawn again, timed.
+    // Orbiting every storey, then the site.
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Orbit").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Every storey in 3D").click();
+    harness.run();
+    close_menus(&mut harness);
+    harness.get_by_label("Measured: 3D, Ground floor, orbit, every storey");
+    show_level(&mut harness, "Site");
+    harness.get_by_label("Measured: 3D, Site, orbit, every storey");
+    // After an edit, the plan drawn again, timed.
+    harness.get_by_label("3D and plan").click();
+    harness.run();
+    show_level(&mut harness, "Ground floor");
+    harness.state_mut().select(Some(ground_wall(0)));
+    harness.run();
+    harness.key_press(egui::Key::Delete);
+    harness.run();
     harness.get_by_label_contains("Plan drawn in");
 }

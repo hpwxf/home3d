@@ -132,11 +132,11 @@ GUIDs.
   surface the core derives (a wall's face, a slab's, a room's floor, a roof's, a panel's) with its own scale, shift or
   turn of the material's texture (LH3D's `materialTransforms`), the importer makes a variant of the material: the
   element's own tile size (metres) in place of the material's, the picture turned on the surface (in metres, a copy
-  keeping its tile's shape) and shifted, in copies, before the material's own transform; none where the slot gives
-  the material's own tile, unturned and unshifted, as LH3D writes it unless the element differs; its identifier derived from the material's and the transform's
-  numbers, the same at every import; made only for the slots the conversion reads, so that every variant is named.
-  The model is unchanged. A mesh's parts (furniture, doors, windows) keep the material as it is. The turn and the
-  shift are about the project's origin, a surface's texture coordinates being metres from it.
+  keeping its tile's shape) and shifted, in copies, before the material's own transform; none where the slot gives the
+  material's own tile, unturned and unshifted, as LH3D writes it unless the element differs; its identifier derived from
+  the material's and the transform's numbers, the same at every import; made only for the slots the conversion reads, so
+  that every variant is named. The model is unchanged. A mesh's parts (furniture, doors, windows) keep the material as
+  it is. The turn and the shift are about the project's origin, a surface's texture coordinates being metres from it.
 
 ## 4. Why
 
@@ -284,5 +284,5 @@ Lot 4k, a reserve of 3l's review: LH3D's per-element `materialTransforms` read, 
 than a transform kept by each slot: the core and the front end already lay a material's texture by its tile and
 transform, and a slot of the model stays one identifier. Its scale is the element's own tile size, metres, in place of
 the material's: first read as a share of the tile, which made the user's main roof's tiles 2.56 times too large (the
-user saw it); 201 of the user's 236 textured slots give the material's own tile size. The turn in degrees,
-counter-clockwise, the shift in copies of the picture; meshes left out.
+user saw it); 201 of the 219 textured slots the importer reads on the user's project give the material's own tile
+size. The turn in degrees, counter-clockwise, the shift in copies of the picture; meshes left out.

@@ -259,7 +259,11 @@ impl SlotTransform {
     pub(crate) fn dress(self, material: &Material) -> Option<Material> {
         let texture = material.texture.as_ref()?;
         let size = glam::DVec2::from(self.scale);
-        let unchanged = (size - texture.size).abs().max_element() < 1e-9
+        // Within a millionth: LH3D's two files may not write a size with the same digits.
+        let unchanged = ((size - texture.size).abs()
+            / texture.size.abs().max(glam::DVec2::splat(1e-9)))
+        .max_element()
+            < 1e-6
             && [self.offset[0], self.offset[1], self.degrees]
                 .iter()
                 .all(|value| value.abs() < 1e-12);

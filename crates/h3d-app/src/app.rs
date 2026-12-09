@@ -161,6 +161,8 @@ pub struct App {
     last_frame_ms: Option<f64>,
     /// Redraw every frame, to measure frame times; otherwise egui redraws on input only.
     continuous: bool,
+    /// What the frame times measure, as the diagnostics name it: another view, level or camera starts them afresh.
+    measuring: String,
 }
 
 /// Whether an element is hidden, and how (journal/D-005, R-new-hidden).
@@ -251,6 +253,7 @@ impl App {
             first_frame_ms: None,
             last_frame_ms: None,
             continuous: false,
+            measuring: String::new(),
         };
         if let Some(storage) = storage {
             app.restore_settings(storage);
@@ -302,7 +305,7 @@ impl App {
                     .unwrap_or_default(),
             );
         }
-        if self.views_named() != "plan" {
+        if self.three_d_shown() {
             parts.push(match (&self.walk, self.all_storeys) {
                 (Some(_), _) => "walk".to_owned(),
                 (None, true) => "orbit, every storey".to_owned(),
@@ -319,6 +322,13 @@ impl App {
     }
 
     fn time_frame(&mut self) {
+        // Frame times are a view's: another view, level or camera starts them afresh.
+        let measured = self.measured();
+        if measured != self.measuring {
+            self.stats = FrameStats::default();
+            self.last_frame_ms = None;
+            self.measuring = measured;
+        }
         self.textures.new_frame();
         let now = stats::since_start_ms();
         if self.first_frame_ms.is_none() {
