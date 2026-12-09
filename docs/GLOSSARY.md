@@ -62,7 +62,12 @@ translation always gives the same word. A new term goes here when an entry first
 | slab opening | trémie | a hole in a floor (a stair void) |
 | pitch | pente | a roof side's angle with the horizontal |
 | gable | pignon | a roof side that stays vertical |
-| imported shape | forme importée | geometry kept from LH3D until our own code generates it; read-only (D-005) |
+| hip, hip roof | arêtier, toit en croupe | the edge rising from a corner where two sloped sides meet; a roof sloped on every side (D-008) |
+| shed roof | toit à un pan, appentis | a roof of one sloped side, the others gables (D-008) |
+| ridge | faîtage | the top edge where two sloped sides meet, level (D-008) |
+| valley | noue | the edge falling to an inner corner where two sloped sides meet (D-008) |
+| eaves | égout (de toit) | the lower edge of a sloped side, past the walls by its overhang (D-008) |
+| imported shape | forme importée | geometry kept from LH3D, drawn instead of what our own code generates until its element is edited; read-only (D-005) |
 | footprint | emprise (d'un mur) | a wall's polygon in plan, after its joins (D-007) |
 | join, node | raccord, nœud | where walls meet: L, T, X or Y; corners derived from geometry (D-007) |
 | glazing | vitrage | the glass of a window, drawn in plan as a double line (French drawing) |

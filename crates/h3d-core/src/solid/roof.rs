@@ -1,13 +1,26 @@
-//! Roofs in 3D (journal/D-008): drawn from the faces LH3D computed (an imported shape, journal/D-005) until our roof
-//! generator exists, each planar polygon triangulated in its own plane, on both sides, LH3D's faces not all turning
-//! the same way.
+//! Roofs in 3D (journal/D-008): drawn from the faces LH3D computed while the roof keeps them (an imported shape,
+//! journal/D-005), each planar polygon triangulated in its own plane, on both sides, LH3D's faces not all turning the
+//! same way; generated from its outline and its sides otherwise (journal/D-008, R-new-roof-generator).
+//!
+//! The generator gives each sloped side a plane rising inwards from its edge at its pitch; a gable side has none, the
+//! planes of its neighbours running on over it. Over a convex outline the roof is the lowest of the planes, as a
+//! straight skeleton gives it. Over an outline whose corners are all right angles (an L, a T, a U…), it is the highest
+//! of the roofs of its largest rectangles, each the lowest of the planes of the sides it lies on: a hip roof's ridges,
+//! hips and valleys, a gable roof's crossing ridges; its sloped sides share one pitch, one overhang and one thickness,
+//! its gables reaching out as they will. The outline is pushed out by each side's overhang first, the planes running
+//! on down to the eaves. The underside is the same roof under its planes lowered by each side's thickness, square to
+//! its slope; an edge closes them round the eaves, cut plumb. Any other outline or mix of sides, or a roof that would
+//! not close (a gable along a side the outline turns in from), is not generated, and [`Refused`] says why. Over a
+//! convex outline, sides in line of different pitches share their line: the gentler plane is the lower, and the
+//! steeper side shows only past it, in no part of the roof.
 
 use glam::{DVec2, DVec3};
 
-use crate::model::Level;
+use crate::geometry::Polygon;
+use crate::model::{Level, Roof, RoofSide, RoofSideKind};
 use crate::plan::Shape;
-use crate::plan::shapes::difference;
-use crate::units::Length;
+use crate::plan::shapes::{difference, signed_area};
+use crate::units::{Angle, Length};
 
 use super::mesh::{Mesh, reversed, snapped, triangles};
 use super::{Colours, Part, Surface};
@@ -15,11 +28,28 @@ use super::{Colours, Part, Surface};
 /// A face whose area is under this, square metres, draws nothing.
 const NO_AREA: f64 = 1e-12;
 
-/// The parts of every roof of `level`, whose floor stands at `elevation`: one per material its faces name.
+/// The parts of every roof of `level`, whose floor stands at `elevation`: an imported roof's one per material its
+/// faces name, a generated roof's one.
 pub(super) fn roofs(level: &Level, elevation: Length, colours: Colours<'_>) -> Vec<Part> {
     let lift = DVec3::Z * elevation.in_metres();
     let mut parts = Vec::new();
     for roof in &level.roofs {
+        // LH3D's faces while the roof keeps them, until it is edited (journal/D-005); ours otherwise, coloured by the
+        // front end's palette until a side names its material.
+        if roof.imported_faces.is_empty() {
+            // Refused, it draws nothing: a tool editing it says why (9l).
+            if let Ok(generated) = generated(roof) {
+                parts.push(Part {
+                    element: Some(roof.id),
+                    surface: Surface::Roof,
+                    colour: None,
+                    material: None,
+                    picture: None,
+                    mesh: generated.mesh(elevation.in_metres()),
+                });
+            }
+            continue;
+        }
         let mut by_material: Vec<(Option<crate::id::Id>, Mesh)> = Vec::new();
         let windows: Vec<Vec<DVec3>> = roof
             .windows
@@ -151,4 +181,1292 @@ fn draw_both(
         .collect();
     mesh.add_placed(&placed, &triangles.indices, normal);
     mesh.add_placed(&placed, &reversed(&triangles.indices), -normal);
+}
+
+/// The steepest pitch a sloped side may have for its roof to be generated. The eaves are cut plumb while the
+/// thickness is taken square to the slope: at 75° the edge is already 3.9 times the thickness (57 times at 89°); a
+/// steeper side is a wall, or a gable.
+const STEEPEST: Angle = Angle::radians(75.0 * std::f64::consts::PI / 180.0);
+
+/// How much two sloped sides' rises (per metre) may differ and still be one: a pitch typed in degrees and read back
+/// differs by far less.
+const SAME_RISE: f64 = 1e-6;
+
+/// How far, metres, a coordinate of an outline taken for one with right angles may lie off its line: LH3D leaves a
+/// few micrometres of noise; a millimetre would be a wall askew.
+const SQUARE: f64 = 1e-5;
+
+/// Closer than this, metres (or metres of height), two lines of the rectangles' grid or two planes are one.
+const SAME: f64 = 1e-9;
+
+/// The most lines a rectilinear outline may give its grid along each axis: the largest rectangles are searched among
+/// every rectangle of it, a number growing with its fourth power; a house's roof has a dozen.
+const MOST_LINES: usize = 48;
+
+/// How near, metres, a point must lie to a face's edge or to an eaves edge to be on it, and how near the faces must
+/// meet for the roof to close.
+const ON: f64 = 1e-6;
+
+/// A plane over the plan: a height above the level's floor, metres, at each point of the plan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Plane {
+    /// Its height over the plan's origin.
+    origin: f64,
+    /// How much it rises per metre along `x` and along `y`.
+    slope: DVec2,
+}
+
+impl Plane {
+    fn at(self, point: DVec2) -> f64 {
+        self.origin + self.slope.dot(point)
+    }
+
+    /// Whether it is `other`, to within [`SAME`] over `near` (a point of the roof, the plan's origin being possibly
+    /// far from it).
+    fn is(self, other: Self, near: DVec2) -> bool {
+        (self.slope - other.slope).length() < SAME && (self.at(near) - other.at(near)).abs() < SAME
+    }
+
+    /// The unit normal of its upper side.
+    fn normal(self) -> DVec3 {
+        DVec3::new(-self.slope.x, -self.slope.y, 1.0).normalize()
+    }
+}
+
+/// A face of a generated roof: a region of the plan, holes included, lying in one plane.
+#[derive(Debug, Clone, PartialEq)]
+struct Face {
+    /// Its region, in plan.
+    shape: Shape,
+    /// Its plane.
+    plane: Plane,
+}
+
+impl Face {
+    /// Its outline in space: plan `x`, `y`, and height above the level's floor.
+    #[cfg(test)]
+    fn points(&self) -> Vec<DVec3> {
+        self.shape
+            .outline
+            .iter()
+            .map(|&p| p.extend(self.plane.at(p)))
+            .collect()
+    }
+
+    /// Its plane's height at `point`, when `point` lies on one of its contours.
+    fn height_on(&self, point: DVec2) -> Option<f64> {
+        self.shape
+            .contours()
+            .any(|contour| {
+                (0..contour.len()).any(|i| {
+                    segment_distance(point, contour[i], contour[(i + 1) % contour.len()]) < ON
+                })
+            })
+            .then(|| self.plane.at(point))
+    }
+}
+
+/// A roof generated from its outline and its sides: its upper faces and its underside's, over its eaves.
+#[derive(Debug, Clone, PartialEq)]
+struct Generated {
+    /// The faces on top, one per plane (or per piece of it), in plan coordinates.
+    top: Vec<Face>,
+    /// The underside's faces, as the top's.
+    underside: Vec<Face>,
+    /// The outline pushed out by the sides' overhangs, counter-clockwise.
+    eaves: Vec<DVec2>,
+}
+
+impl Generated {
+    /// Its solid, lifted by `lift`, metres: the top facing up, the underside down, an edge round the eaves facing
+    /// out, as one closed mesh.
+    fn mesh(&self, lift: f64) -> Mesh {
+        let mut mesh = Mesh::default();
+        for (faces, up) in [(&self.top, true), (&self.underside, false)] {
+            for face in faces {
+                let triangles = triangles(&face.shape);
+                let placed: Vec<DVec3> = triangles
+                    .points
+                    .iter()
+                    .map(|&p| p.extend(face.plane.at(p) + lift))
+                    .collect();
+                if up {
+                    mesh.add_placed(&placed, &triangles.indices, face.plane.normal());
+                } else {
+                    mesh.add_placed(&placed, &reversed(&triangles.indices), -face.plane.normal());
+                }
+            }
+        }
+        let n = self.eaves.len();
+        for k in 0..n {
+            let (start, end) = (self.eaves[k], self.eaves[(k + 1) % n]);
+            let along = end - start;
+            // Every point of a face on this edge: where the top or the underside changes plane along it.
+            let mut at: Vec<f64> = self
+                .top
+                .iter()
+                .chain(&self.underside)
+                .flat_map(|face| face.shape.contours().flatten())
+                .filter(|&&p| segment_distance(p, start, end) < ON)
+                .map(|&p| (p - start).dot(along) / along.length_squared())
+                .filter(|t| *t > 0.0 && *t < 1.0)
+                .chain([0.0, 1.0])
+                .collect();
+            at.sort_by(f64::total_cmp);
+            at.dedup_by(|x, y| (*x - *y).abs() * along.length() < SAME);
+            let out = DVec3::new(along.y, -along.x, 0.0).normalize();
+            for step in at.windows(2) {
+                let (p, q) = (start + along * step[0], start + along * step[1]);
+                let height = |faces: &[Face], point: DVec2| {
+                    faces.iter().find_map(|face| face.height_on(point))
+                };
+                let (Some(p_top), Some(q_top), Some(p_under), Some(q_under)) = (
+                    height(&self.top, p),
+                    height(&self.top, q),
+                    height(&self.underside, p),
+                    height(&self.underside, q),
+                ) else {
+                    continue;
+                };
+                // Counter-clockwise seen from outside: along the eaves at the bottom, back along them at the top.
+                mesh.add_placed(
+                    &[
+                        p.extend(p_under + lift),
+                        q.extend(q_under + lift),
+                        q.extend(q_top + lift),
+                        p.extend(p_top + lift),
+                    ],
+                    &[0, 1, 2, 0, 2, 3],
+                    out,
+                );
+            }
+        }
+        mesh
+    }
+}
+
+/// Why a roof's outline and sides give no roof: the roof then draws nothing in 3D unless it keeps LH3D's faces, and a
+/// tool editing it says why (9l).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Refused {
+    /// Its outline is not a simple polygon, its base not a number, or it has not one side per edge.
+    Outline,
+    /// A side of LH3D's other kinds, a pitch below 0 or past [`STEEPEST`], an overhang below 0, a thickness not above 0,
+    /// or a value not a number.
+    Side,
+    /// No side is sloped: nothing makes the roof rise.
+    NoSlope,
+    /// The outline is neither convex nor made of right angles.
+    Shape,
+    /// Over right angles, the sloped sides differ in pitch, overhang or thickness.
+    UnevenSlopes,
+    /// The overhangs turn an edge round (a short edge, or a notch narrower than twice them), or two edges in line
+    /// reach out differently.
+    Overhangs,
+    /// Over right angles, the outline gives more than [`MOST_LINES`] lines along an axis.
+    TooManyLines,
+    /// Over right angles, a part of the outline lies on gables alone: its roof would rise for ever.
+    Unbounded,
+    /// The faces do not close a solid: a gable along a side the outline turns in from steps the roof.
+    Open,
+}
+
+/// How a side of the outline shapes the roof, in metres.
+#[derive(Debug, Clone, Copy)]
+struct Side {
+    /// How much its plane rises per metre inwards; `None` for a gable.
+    rise: Option<f64>,
+    /// How far the roof reaches past its edge.
+    overhang: f64,
+    /// How far its underside lies below its top, vertically: its thickness, square to its slope, over the slope's
+    /// cosine.
+    depth: f64,
+}
+
+impl Side {
+    /// `None` for a kind the generator does not know (LH3D's other kinds), a pitch past [`STEEPEST`] or below zero,
+    /// a negative overhang, a thickness of zero or less (top and underside would be one sheet), or a value that is
+    /// not a number.
+    fn of(side: &RoofSide) -> Option<Self> {
+        let (overhang, thickness) = (side.overhang.in_metres(), side.thickness.in_metres());
+        if !(overhang.is_finite() && overhang >= 0.0 && thickness.is_finite() && thickness > 0.0) {
+            return None;
+        }
+        match side.kind {
+            RoofSideKind::Slope { pitch } => {
+                let pitch = pitch.in_radians();
+                (0.0..=STEEPEST.in_radians())
+                    .contains(&pitch)
+                    .then(|| Self {
+                        rise: Some(pitch.tan()),
+                        overhang,
+                        depth: thickness / pitch.cos(),
+                    })
+            }
+            RoofSideKind::Gable => Some(Self {
+                rise: None,
+                overhang,
+                depth: 0.0,
+            }),
+            RoofSideKind::Other { .. } => None,
+        }
+    }
+
+    /// Whether it shapes the roof as `other` does: rises within [`SAME_RISE`], lengths within [`SQUARE`], as the
+    /// outline's points.
+    fn is(self, other: Self) -> bool {
+        let rises = match (self.rise, other.rise) {
+            (Some(one), Some(other)) => (one - other).abs() < SAME_RISE,
+            (None, None) => true,
+            _ => false,
+        };
+        rises
+            && (self.overhang - other.overhang).abs() < SQUARE
+            && (self.depth - other.depth).abs() < SQUARE
+    }
+}
+
+/// A convex region of the eaves the roof is computed over, and the outline's edges its sides lie on (the sloped
+/// ones): the whole eaves of a convex outline, one of the largest rectangles of a rectilinear one.
+#[derive(Debug, Clone)]
+struct Cell {
+    /// Its outline, counter-clockwise.
+    outline: Vec<DVec2>,
+    /// The indices of the sloped edges its sides lie on.
+    edges: Vec<usize>,
+}
+
+/// A rotation of the plan: the frame whose `x` runs along `along`, a unit vector.
+#[derive(Debug, Clone, Copy)]
+struct Turn(DVec2);
+
+impl Turn {
+    /// A point of the plan in the turned frame.
+    fn local(self, point: DVec2) -> DVec2 {
+        DVec2::new(point.dot(self.0), point.dot(self.0.perp()))
+    }
+
+    /// A point of the turned frame back in the plan.
+    fn plan(self, point: DVec2) -> DVec2 {
+        self.0 * point.x + self.0.perp() * point.y
+    }
+
+    fn face(self, face: Face) -> Face {
+        let turn = |contour: Vec<DVec2>| contour.into_iter().map(|p| self.plan(p)).collect();
+        Face {
+            shape: Shape {
+                outline: turn(face.shape.outline),
+                holes: face.shape.holes.into_iter().map(turn).collect(),
+            },
+            // Its height at a point of the plan is its height at the point turned back: the slope turns along.
+            plane: Plane {
+                origin: face.plane.origin,
+                slope: self.plan(face.plane.slope),
+            },
+        }
+    }
+}
+
+/// The roof `roof`'s outline and sides give: its outline convex, or with right angles only (in any direction), at
+/// least one side sloped, every side's values within [`Side::of`]'s, the solid closed; else why not.
+fn generated(roof: &Roof) -> Result<Generated, Refused> {
+    let outline = roof.outline.points();
+    let n = outline.len();
+    let base = roof.base.in_metres();
+    if n < 3 || roof.sides.len() != n || !base.is_finite() || !roof.outline.is_simple() {
+        return Err(Refused::Outline);
+    }
+    // Counter-clockwise, each side still on its edge: reversed, edge `j` runs back along edge `n - 2 - j`.
+    let (points, sides): (Vec<DVec2>, Vec<&RoofSide>) = if roof.outline.signed_area() > 0.0 {
+        (outline.to_vec(), roof.sides.iter().collect())
+    } else {
+        (
+            outline.iter().rev().copied().collect(),
+            (0..n).map(|j| &roof.sides[(2 * n - 2 - j) % n]).collect(),
+        )
+    };
+    let mut sides: Vec<Side> = sides
+        .into_iter()
+        .map(Side::of)
+        .collect::<Option<_>>()
+        .ok_or(Refused::Side)?;
+    if sides.iter().all(|side| side.rise.is_none()) {
+        return Err(Refused::NoSlope);
+    }
+    let convex = is_convex(&points);
+    let (turn, points) = if convex {
+        (Turn(DVec2::X), points)
+    } else {
+        // Over right angles, a rectangle's roof drops to its eaves along a side the outline turns in from, where a
+        // neighbour's roof must meet it: only eaves standing level everywhere (and an underside as deep) make sure.
+        let (turn, points) = squared(&points).ok_or(Refused::Shape)?;
+        let first = *sides
+            .iter()
+            .find(|side| side.rise.is_some())
+            .ok_or(Refused::NoSlope)?;
+        if !sides
+            .iter()
+            .filter(|side| side.rise.is_some())
+            .all(|side| side.is(first))
+        {
+            return Err(Refused::UnevenSlopes);
+        }
+        // One plane per direction: sides alike to rounding made the same.
+        for side in sides.iter_mut().filter(|side| side.rise.is_some()) {
+            *side = first;
+        }
+        (turn, points)
+    };
+    let eaves = eaves(&points, &sides).ok_or(Refused::Overhangs)?;
+    let cells = if convex {
+        vec![Cell {
+            outline: eaves.clone(),
+            edges: (0..n).filter(|&k| sides[k].rise.is_some()).collect(),
+        }]
+    } else {
+        rectangles(&eaves, &sides)?
+    };
+    // Each sloped edge's plane, rising inwards from it; the underside's, lowered by the side's depth.
+    let near = points[0];
+    let planes = |lowered: bool| -> Vec<Option<Plane>> {
+        (0..n)
+            .map(|k| {
+                let rise = sides[k].rise?;
+                let inwards = (points[(k + 1) % n] - points[k]).normalize().perp();
+                let slope = inwards * rise;
+                let depth = if lowered { sides[k].depth } else { 0.0 };
+                Some(Plane {
+                    origin: base - slope.dot(points[k]) - depth,
+                    slope,
+                })
+            })
+            .collect()
+    };
+    let generated = Generated {
+        top: envelope(&cells, &eaves, &planes(false), near)
+            .into_iter()
+            .map(|face| turn.face(face))
+            .collect(),
+        underside: envelope(&cells, &eaves, &planes(true), near)
+            .into_iter()
+            .map(|face| turn.face(face))
+            .collect(),
+        eaves: eaves.iter().map(|&p| turn.plan(p)).collect(),
+    };
+    if generated.mesh(0.0).is_closed(ON) {
+        Ok(generated)
+    } else {
+        Err(Refused::Open)
+    }
+}
+
+/// Whether the counter-clockwise `points` turn left or run straight at every corner.
+fn is_convex(points: &[DVec2]) -> bool {
+    let n = points.len();
+    (0..n).all(|k| {
+        let (before, after) = (
+            points[k] - points[(k + n - 1) % n],
+            points[(k + 1) % n] - points[k],
+        );
+        before.perp_dot(after) >= -SAME * before.length() * after.length()
+    })
+}
+
+/// The counter-clockwise `points` of an outline whose edges all run along one direction or square to it, within
+/// [`SQUARE`], in the frame of its longest edge, each edge put exactly on its line there: with the turn back to the
+/// plan. `None` when an edge runs askew.
+fn squared(points: &[DVec2]) -> Option<(Turn, Vec<DVec2>)> {
+    let n = points.len();
+    let edge = |k: usize| points[(k + 1) % n] - points[k];
+    let longest = (0..n).max_by(|&a, &b| edge(a).length().total_cmp(&edge(b).length()))?;
+    let turn = Turn(edge(longest).normalize());
+    let local: Vec<DVec2> = points.iter().map(|&p| turn.local(p)).collect();
+    // Whether each edge runs along `x` (else along `y`).
+    let level: Vec<bool> = (0..n)
+        .map(|k| {
+            let step = local[(k + 1) % n] - local[k];
+            if step.y.abs() <= SQUARE {
+                Some(true)
+            } else if step.x.abs() <= SQUARE {
+                Some(false)
+            } else {
+                None
+            }
+        })
+        .collect::<Option<_>>()?;
+    // Edges in line one after the other share their line: the mean of their points across it.
+    let start = (0..n).find(|&k| level[k] != level[(k + n - 1) % n])?;
+    let across = |k: usize, p: DVec2| if level[k] { p.y } else { p.x };
+    let mut line = vec![0.0; n];
+    let mut k = 0;
+    while k < n {
+        let first = (start + k) % n;
+        let mut run = vec![first];
+        while k + run.len() < n && level[(start + k + run.len()) % n] == level[first] {
+            run.push((start + k + run.len()) % n);
+        }
+        let ends: Vec<f64> = run
+            .iter()
+            .flat_map(|&e| [across(first, local[e]), across(first, local[(e + 1) % n])])
+            .collect();
+        #[expect(clippy::cast_precision_loss, reason = "an outline's handful of points")]
+        let mean = ends.iter().sum::<f64>() / ends.len() as f64;
+        if ends.iter().any(|v| (v - mean).abs() > SQUARE) {
+            return None;
+        }
+        for &e in &run {
+            line[e] = mean;
+        }
+        k += run.len();
+    }
+    let squared = (0..n)
+        .map(|k| {
+            let (before, after) = ((k + n - 1) % n, k);
+            match (level[before], level[after]) {
+                (true, false) => DVec2::new(line[after], line[before]),
+                (false, true) => DVec2::new(line[before], line[after]),
+                (true, true) => DVec2::new(local[k].x, line[after]),
+                (false, false) => DVec2::new(line[after], local[k].y),
+            }
+        })
+        .collect();
+    Some((turn, squared))
+}
+
+/// The counter-clockwise outline `points` with each edge pushed out by its side's overhang, its corners where the
+/// pushed edges meet. `None` when two edges in line reach out differently, or when the overhangs turn an edge round
+/// or make the outline cross itself.
+fn eaves(points: &[DVec2], sides: &[Side]) -> Option<Vec<DVec2>> {
+    let n = points.len();
+    let direction = |k: usize| (points[(k + 1) % n] - points[k]).normalize();
+    let eaves: Vec<DVec2> = (0..n)
+        .map(|k| {
+            let (before, after) = ((k + n - 1) % n, k);
+            let (inwards_before, inwards_after) =
+                (direction(before).perp(), direction(after).perp());
+            let (out_before, out_after) = (sides[before].overhang, sides[after].overhang);
+            let det = inwards_before.perp_dot(inwards_after);
+            if det.abs() < SAME {
+                // In line: one line pushed out, if both reach as far.
+                return ((out_before - out_after).abs() < SAME
+                    && direction(before).dot(direction(after)) > 0.0)
+                    .then(|| points[k] - inwards_after * out_after);
+            }
+            // The offset `s` from the corner with `inwards · s = -overhang` for both edges.
+            let s = DVec2::new(
+                -out_before * inwards_after.y + out_after * inwards_before.y,
+                -inwards_before.x * out_after + inwards_after.x * out_before,
+            ) / det;
+            Some(points[k] + s)
+        })
+        .collect::<Option<_>>()?;
+    let kept =
+        (0..n).all(|k| (eaves[(k + 1) % n] - eaves[k]).dot(points[(k + 1) % n] - points[k]) > 0.0);
+    let polygon = Polygon::new(eaves.clone());
+    (kept && polygon.points().len() == n && polygon.is_simple()).then_some(eaves)
+}
+
+/// The largest rectangles within the rectilinear `eaves` (in their own frame: edges along `x` or `y`), each with the
+/// sloped edges its sides lie on; refused when the outline gives too many lines, or a rectangle lies on no sloped edge
+/// (its roof would rise for ever).
+fn rectangles(eaves: &[DVec2], sides: &[Side]) -> Result<Vec<Cell>, Refused> {
+    let n = eaves.len();
+    let lines = |coordinate: fn(DVec2) -> f64| {
+        let mut values: Vec<f64> = eaves.iter().map(|&p| coordinate(p)).collect();
+        values.sort_by(f64::total_cmp);
+        values.dedup_by(|a, b| (*a - *b).abs() < SAME);
+        values
+    };
+    let (xs, ys) = (lines(|p| p.x), lines(|p| p.y));
+    if xs.len() > MOST_LINES || ys.len() > MOST_LINES {
+        return Err(Refused::TooManyLines);
+    }
+    let (columns, rows) = (xs.len() - 1, ys.len() - 1);
+    let polygon = Polygon::new(eaves.to_vec());
+    // How many of the grid's cells below and left of each line's crossing lie inside.
+    let mut inside = vec![vec![0_usize; rows + 1]; columns + 1];
+    for i in 0..columns {
+        for j in 0..rows {
+            let middle = DVec2::new(
+                f64::midpoint(xs[i], xs[i + 1]),
+                f64::midpoint(ys[j], ys[j + 1]),
+            );
+            inside[i + 1][j + 1] =
+                usize::from(polygon.contains(middle)) + inside[i][j + 1] + inside[i + 1][j]
+                    - inside[i][j];
+        }
+    }
+    // Whether the cells from column `i0` to `i1` and row `j0` to `j1`, all included, lie inside.
+    let full = |i0: usize, i1: usize, j0: usize, j1: usize| {
+        inside[i1 + 1][j1 + 1] + inside[i0][j0] - inside[i0][j1 + 1] - inside[i1 + 1][j0]
+            == (i1 + 1 - i0) * (j1 + 1 - j0)
+    };
+    let mut cells = Vec::new();
+    for i0 in 0..columns {
+        for i1 in i0..columns {
+            for j0 in 0..rows {
+                for j1 in j0..rows {
+                    if !full(i0, i1, j0, j1) {
+                        break;
+                    }
+                    let grows = (i0 > 0 && full(i0 - 1, i0 - 1, j0, j1))
+                        || (i1 + 1 < columns && full(i1 + 1, i1 + 1, j0, j1))
+                        || (j0 > 0 && full(i0, i1, j0 - 1, j0 - 1))
+                        || (j1 + 1 < rows && full(i0, i1, j1 + 1, j1 + 1));
+                    if grows {
+                        continue;
+                    }
+                    let (low, high) = (
+                        DVec2::new(xs[i0], ys[j0]),
+                        DVec2::new(xs[i1 + 1], ys[j1 + 1]),
+                    );
+                    let edges: Vec<usize> = (0..n)
+                        .filter(|&k| sides[k].rise.is_some())
+                        .filter(|&k| bounds(eaves[k], eaves[(k + 1) % n], low, high))
+                        .collect();
+                    if edges.is_empty() {
+                        return Err(Refused::Unbounded);
+                    }
+                    cells.push(Cell {
+                        outline: vec![
+                            low,
+                            DVec2::new(high.x, low.y),
+                            high,
+                            DVec2::new(low.x, high.y),
+                        ],
+                        edges,
+                    });
+                }
+            }
+        }
+    }
+    Ok(cells)
+}
+
+/// Whether the edge from `a` to `b` of a counter-clockwise outline (along `x` or `y`) lies along a side of the
+/// rectangle from `low` to `high` inside it, over some length: the rectangle on its inner side.
+fn bounds(a: DVec2, b: DVec2, low: DVec2, high: DVec2) -> bool {
+    let overlaps =
+        |(p, q): (f64, f64), (from, to): (f64, f64)| p.min(q).max(from) + SAME < p.max(q).min(to);
+    let step = b - a;
+    if step.y.abs() < SAME {
+        // Along `x`: running towards +x, the inside lies above it, so it bounds the rectangle's bottom.
+        let y = if step.x > 0.0 { low.y } else { high.y };
+        (a.y - y).abs() < SAME && overlaps((a.x, b.x), (low.x, high.x))
+    } else {
+        let x = if step.y > 0.0 { high.x } else { low.x };
+        (a.x - x).abs() < SAME && overlaps((a.y, b.y), (low.y, high.y))
+    }
+}
+
+/// The faces of the roof over `cells` (tiling `eaves`) under `planes` (one per edge, `None` for a gable): over each
+/// cell the lowest of its edges' planes, over the whole the highest of the cells'; the planes that are one merged
+/// (`near`, a point of the roof, to compare them).
+fn envelope(cells: &[Cell], eaves: &[DVec2], planes: &[Option<Plane>], near: DVec2) -> Vec<Face> {
+    // The distinct planes, and each edge's.
+    let mut distinct: Vec<Plane> = Vec::new();
+    let of: Vec<Option<usize>> = planes
+        .iter()
+        .map(|plane| {
+            let plane = (*plane)?;
+            Some(
+                distinct
+                    .iter()
+                    .position(|d| d.is(plane, near))
+                    .unwrap_or_else(|| {
+                        distinct.push(plane);
+                        distinct.len() - 1
+                    }),
+            )
+        })
+        .collect();
+    // Each cell's pieces: where each of its planes is its lowest.
+    let pieces: Vec<(usize, Vec<DVec2>)> = cells
+        .iter()
+        .flat_map(|cell| {
+            let mut own: Vec<usize> = cell.edges.iter().filter_map(|&k| of[k]).collect();
+            own.sort_unstable();
+            own.dedup();
+            own.iter()
+                .map(|&k| {
+                    let piece = own
+                        .iter()
+                        .filter(|&&m| m != k)
+                        .fold(cell.outline.clone(), |piece, &m| {
+                            clip(&piece, |p| distinct[k].at(p) - distinct[m].at(p))
+                        });
+                    (k, piece)
+                })
+                .filter(|(_, piece)| signed_area(piece) > NO_AREA)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut faces = Vec::new();
+    for (k, &plane) in distinct.iter().enumerate() {
+        let regions: Vec<Vec<DVec2>> = pieces
+            .iter()
+            .filter(|(j, _)| *j == k)
+            .map(|(_, piece)| piece.clone())
+            .collect();
+        let shapes = if cells.len() == 1 {
+            // One cell: its pieces tile it, as they are.
+            regions
+                .into_iter()
+                .map(|outline| Shape {
+                    outline,
+                    holes: Vec::new(),
+                })
+                .collect()
+        } else {
+            // Less where another cell's roof stands higher.
+            let cuts: Vec<Vec<DVec2>> = pieces
+                .iter()
+                .filter(|(j, _)| *j != k)
+                .map(|(j, piece)| clip(piece, |p| plane.at(p) - distinct[*j].at(p)))
+                .filter(|cut| signed_area(cut) > NO_AREA)
+                .collect();
+            // The booleans' points put back on the pieces' and the cells', where they are theirs: the eaves' corners
+            // in (as the rectangles cross there), the ends of ridges, hips and valleys.
+            let exact: Vec<DVec2> = pieces
+                .iter()
+                .map(|(_, piece)| piece)
+                .chain(&cuts)
+                .chain(cells.iter().map(|cell| &cell.outline))
+                .flatten()
+                .chain(eaves)
+                .copied()
+                .collect();
+            snapped(difference(&regions, &cuts), &exact)
+        };
+        faces.extend(
+            shapes
+                .into_iter()
+                .filter(|shape| shape.area() > NO_AREA)
+                .map(|shape| Face { shape, plane }),
+        );
+    }
+    faces
+}
+
+/// The part of the convex `polygon` where `f`, an affine function of the plan, is not positive (Sutherland and
+/// Hodgman).
+fn clip(polygon: &[DVec2], f: impl Fn(DVec2) -> f64) -> Vec<DVec2> {
+    let n = polygon.len();
+    let mut kept = Vec::with_capacity(n + 1);
+    for i in 0..n {
+        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+        let (fa, fb) = (f(a), f(b));
+        if fa <= 0.0 {
+            kept.push(a);
+        }
+        if (fa < 0.0 && fb > 0.0) || (fa > 0.0 && fb < 0.0) {
+            kept.push(a + (b - a) * (fa / (fa - fb)));
+        }
+    }
+    // A line through a corner, to rounding, gives it twice.
+    kept.dedup_by(|a, b| a.distance(*b) < SAME);
+    while kept.len() > 1 && kept[0].distance(kept[kept.len() - 1]) < SAME {
+        kept.pop();
+    }
+    kept
+}
+
+/// How far `point` lies from the segment from `a` to `b`.
+fn segment_distance(point: DVec2, a: DVec2, b: DVec2) -> f64 {
+    let along = b - a;
+    let t = if along.length_squared() > 0.0 {
+        ((point - a).dot(along) / along.length_squared()).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    point.distance(a + along * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::{DVec2, DVec3};
+    use proptest::prelude::*;
+
+    use super::{Generated, Refused, generated, roofs};
+    use crate::geometry::Polygon;
+    use crate::id::Id;
+    use crate::model::{Roof, RoofSide, RoofSideKind};
+    use crate::plan::shapes::{difference, union};
+    use crate::sample;
+    use crate::solid::Colours;
+    use crate::units::{Angle, Length};
+
+    /// The base of the roofs below, metres above their level's floor.
+    const BASE: f64 = 2.5;
+
+    fn sloped(degrees: f64, overhang: f64, thickness: f64) -> RoofSide {
+        RoofSide {
+            kind: RoofSideKind::Slope {
+                pitch: Angle::degrees(degrees),
+            },
+            overhang: Length::metres(overhang),
+            thickness: Length::metres(thickness),
+        }
+    }
+
+    fn gable(overhang: f64) -> RoofSide {
+        RoofSide {
+            kind: RoofSideKind::Gable,
+            overhang: Length::metres(overhang),
+            thickness: Length::metres(0.2),
+        }
+    }
+
+    fn roof(outline: Polygon, sides: Vec<RoofSide>) -> Roof {
+        Roof {
+            id: Id::from_u128(7),
+            name: String::new(),
+            outline,
+            base: Length::metres(BASE),
+            sides,
+            imported_faces: Vec::new(),
+            windows: Vec::new(),
+        }
+    }
+
+    /// An L from the origin: 10 m along `x`, 10 m along `y`, its wings 4 m wide, counter-clockwise.
+    fn ell() -> Polygon {
+        Polygon::new(
+            [
+                [0.0, 0.0],
+                [10.0, 0.0],
+                [10.0, 4.0],
+                [4.0, 4.0],
+                [4.0, 10.0],
+                [0.0, 10.0],
+            ]
+            .map(DVec2::from)
+            .to_vec(),
+        )
+    }
+
+    /// Whether `points` hold `point`, within a micrometre.
+    fn holds(points: &[DVec3], point: DVec3) -> bool {
+        points.iter().any(|p| p.distance(point) < 1e-6)
+    }
+
+    fn highest(points: &[DVec3]) -> f64 {
+        points.iter().map(|p| p.z).fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// The top's height over `point`, from the one face holding it; `None` outside, or within a micrometre of a
+    /// face's edge, where either face may hold it.
+    fn top_at(generated: &Generated, point: DVec2) -> Option<f64> {
+        let near_edge = generated.top.iter().any(|face| {
+            face.shape.contours().any(|contour| {
+                (0..contour.len()).any(|i| {
+                    super::segment_distance(point, contour[i], contour[(i + 1) % contour.len()])
+                        < 1e-6
+                })
+            })
+        });
+        let holding: Vec<f64> = generated
+            .top
+            .iter()
+            .filter(|face| {
+                Polygon::new(face.shape.outline.clone()).contains(point)
+                    && !face
+                        .shape
+                        .holes
+                        .iter()
+                        .any(|hole| Polygon::new(hole.clone()).contains(point))
+            })
+            .map(|face| face.plane.at(point))
+            .collect();
+        match holding.as_slice() {
+            [height] if !near_edge => Some(*height),
+            _ => None,
+        }
+    }
+
+    /// Points of a 12 × 12 grid over the box of `outline`, those inside it.
+    fn samples(outline: &[DVec2]) -> Vec<DVec2> {
+        let polygon = Polygon::new(outline.to_vec());
+        let (low, high) = polygon.bounds().expect("an outline");
+        (0..144)
+            .map(|k| {
+                let (i, j) = (f64::from(k % 12), f64::from(k / 12));
+                low + (high - low) * DVec2::new((i + 0.5) / 12.0, (j + 0.5) / 12.0)
+            })
+            .filter(|&p| polygon.contains(p))
+            .collect()
+    }
+
+    #[test]
+    fn a_roof_of_two_sloped_sides_and_two_gables_meets_at_one_ridge() {
+        // Sloped along `x`, gables at both ends, reaching 40 cm past the eaves and 30 cm past the gables.
+        let slope = sloped(35.0, 0.4, 0.25);
+        let roof = roof(
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(9.0, 7.0)),
+            vec![slope.clone(), gable(0.3), slope, gable(0.3)],
+        );
+        let generated = generated(&roof).expect("a gable roof");
+        assert_eq!(generated.top.len(), 2, "two slopes");
+        let rise = 35_f64.to_radians().tan();
+        let ridge = BASE + 3.5 * rise;
+        for face in &generated.top {
+            let points = face.points();
+            // Each slope rises from its eaves, 40 cm out and as far below the base, to the ridge, from gable to gable.
+            assert!((highest(&points) - ridge).abs() < 1e-9, "{points:?}");
+            assert!(holds(&points, DVec3::new(-0.3, 3.5, ridge)), "{points:?}");
+            assert!(holds(&points, DVec3::new(9.3, 3.5, ridge)), "{points:?}");
+            let lowest = points.iter().map(|p| p.z).fold(f64::INFINITY, f64::min);
+            assert!((lowest - (BASE - 0.4 * rise)).abs() < 1e-9, "{points:?}");
+        }
+        let mesh = generated.mesh(0.0);
+        assert!(mesh.is_closed(1e-6), "a closed slab");
+        assert!(mesh.volume() > 0.0);
+    }
+
+    #[test]
+    fn a_hip_roof_s_faces_meet_at_its_top() {
+        // On a square, the four slopes are triangles meeting at one point over its middle.
+        let slope = sloped(30.0, 0.5, 0.2);
+        let square = roof(
+            Polygon::rectangle(DVec2::ZERO, DVec2::splat(8.0)),
+            vec![slope.clone(); 4],
+        );
+        let hipped = generated(&square).expect("a hip roof");
+        let rise = 30_f64.to_radians().tan();
+        let top = DVec3::new(4.0, 4.0, BASE + 4.0 * rise);
+        assert_eq!(hipped.top.len(), 4);
+        for face in &hipped.top {
+            let points = face.points();
+            assert_eq!(points.len(), 3, "{points:?}");
+            assert!(holds(&points, top), "{points:?}");
+        }
+        assert!(hipped.mesh(0.0).is_closed(1e-6));
+        // On an L, each of the six slopes reaches the ridges, 2 m in from the eaves, and its hips and valley meet them.
+        let ell = generated(&roof(ell(), vec![slope; 6])).expect("a hip roof on an L");
+        assert_eq!(ell.top.len(), 6);
+        for face in &ell.top {
+            let points = face.points();
+            assert!(
+                (highest(&points) - (BASE + 2.0 * rise)).abs() < 1e-9,
+                "{points:?}"
+            );
+        }
+        assert!(ell.mesh(0.0).is_closed(1e-6));
+    }
+
+    #[test]
+    fn an_l_with_gable_ends_has_crossing_ridges() {
+        // Each wing ends in a gable, reaching 20 cm past it; the eaves 50 cm past the walls. Four slopes: the outer
+        // two meet at a hip over the corner, the inner two in a valley, every one reaching the ridges 2 m in.
+        let (slope, gable) = (sloped(40.0, 0.5, 0.3), gable(0.2));
+        let sides = vec![
+            slope.clone(),
+            gable.clone(),
+            slope.clone(),
+            slope.clone(),
+            gable,
+            slope,
+        ];
+        let generated = generated(&roof(ell(), sides)).expect("a roof of crossing gables");
+        assert_eq!(generated.top.len(), 4);
+        let ridge = BASE + 2.0 * 40_f64.to_radians().tan();
+        for face in &generated.top {
+            let points = face.points();
+            assert!((highest(&points) - ridge).abs() < 1e-9, "{points:?}");
+        }
+        // The ridges run on to the gables' overhangs.
+        let points: Vec<DVec3> = generated.top.iter().flat_map(super::Face::points).collect();
+        assert!(holds(&points, DVec3::new(10.2, 2.0, ridge)));
+        assert!(holds(&points, DVec3::new(2.0, 10.2, ridge)));
+        assert!(generated.mesh(0.0).is_closed(1e-6));
+    }
+
+    #[test]
+    fn a_clockwise_outline_gives_the_same_roof() {
+        // An L gabled at both ends and a rectangle of four different sides, given clockwise: each side still on its
+        // edge, the same faces, the same heights.
+        let rectangle = Polygon::rectangle(DVec2::ZERO, DVec2::new(9.0, 7.0));
+        let (slope, gabled) = (sloped(40.0, 0.5, 0.3), gable(0.2));
+        let cases = [
+            (
+                ell(),
+                vec![
+                    slope.clone(),
+                    gabled.clone(),
+                    slope.clone(),
+                    slope.clone(),
+                    gabled,
+                    slope,
+                ],
+            ),
+            (
+                rectangle,
+                vec![
+                    sloped(30.0, 0.4, 0.2),
+                    gable(0.3),
+                    sloped(45.0, 0.2, 0.2),
+                    sloped(20.0, 0.6, 0.1),
+                ],
+            ),
+        ];
+        for (outline, sides) in cases {
+            let points = outline.points();
+            let n = points.len();
+            let reversed: Vec<DVec2> = points.iter().rev().copied().collect();
+            // Each edge of the reversed outline takes the side of the edge between the same two points.
+            let reversed_sides: Vec<RoofSide> = (0..n)
+                .map(|j| {
+                    let (a, b) = (reversed[j], reversed[(j + 1) % n]);
+                    let k = (0..n)
+                        .find(|&k| points[k] == b && points[(k + 1) % n] == a)
+                        .expect("the same edge");
+                    sides[k].clone()
+                })
+                .collect();
+            let forwards = generated(&roof(outline.clone(), sides)).expect("counter-clockwise");
+            let backwards =
+                generated(&roof(Polygon::new(reversed), reversed_sides)).expect("clockwise");
+            assert_eq!(forwards.top.len(), backwards.top.len());
+            assert!(backwards.mesh(0.0).is_closed(1e-6));
+            let mut compared = 0;
+            for point in samples(&forwards.eaves) {
+                if let (Some(one), Some(other)) =
+                    (top_at(&forwards, point), top_at(&backwards, point))
+                {
+                    assert!((one - other).abs() < 1e-9, "{point}: {one} and {other}");
+                    compared += 1;
+                }
+            }
+            assert!(compared > 50, "{compared} points compared");
+        }
+    }
+
+    #[test]
+    fn what_the_generator_refuses_it_names() {
+        // A pitch of 80°, past the steepest; a thickness of 0; no slope; a crooked outline; sloped sides of two
+        // pitches over right angles; a notch narrower than twice the overhang; a gable along a side the outline
+        // turns in from (the long sides of a T's bar, gabled beside its stem).
+        let rectangle = Polygon::rectangle(DVec2::ZERO, DVec2::new(9.0, 7.0));
+        let refused = |outline: &Polygon, sides: Vec<RoofSide>| {
+            generated(&roof(outline.clone(), sides)).err()
+        };
+        assert_eq!(
+            refused(&rectangle, vec![sloped(80.0, 0.4, 0.2); 4]),
+            Some(Refused::Side)
+        );
+        assert_eq!(
+            refused(&rectangle, vec![sloped(30.0, 0.4, 0.0); 4]),
+            Some(Refused::Side)
+        );
+        assert_eq!(
+            refused(&rectangle, vec![gable(0.3); 4]),
+            Some(Refused::NoSlope)
+        );
+        let crooked = Polygon::new(
+            [
+                [0.0, 0.0],
+                [10.0, 0.0],
+                [10.0, 4.0],
+                [5.0, 3.0],
+                [4.0, 10.0],
+                [0.0, 10.0],
+            ]
+            .map(DVec2::from)
+            .to_vec(),
+        );
+        assert_eq!(
+            refused(&crooked, vec![sloped(30.0, 0.4, 0.2); 6]),
+            Some(Refused::Shape)
+        );
+        let mut uneven = vec![sloped(30.0, 0.4, 0.2); 6];
+        uneven[0] = sloped(35.0, 0.4, 0.2);
+        assert_eq!(refused(&ell(), uneven), Some(Refused::UnevenSlopes));
+        let notched = Polygon::new(
+            [
+                [0.0, 0.0],
+                [12.0, 0.0],
+                [12.0, 8.0],
+                [6.3, 8.0],
+                [6.3, 6.0],
+                [5.7, 6.0],
+                [5.7, 8.0],
+                [0.0, 8.0],
+            ]
+            .map(DVec2::from)
+            .to_vec(),
+        );
+        assert_eq!(
+            refused(&notched, vec![sloped(30.0, 0.4, 0.2); 8]),
+            Some(Refused::Overhangs)
+        );
+        let tee = Polygon::new(
+            [
+                [0.0, 0.0],
+                [12.0, 0.0],
+                [12.0, 4.0],
+                [8.0, 4.0],
+                [8.0, 10.0],
+                [4.0, 10.0],
+                [4.0, 4.0],
+                [0.0, 4.0],
+            ]
+            .map(DVec2::from)
+            .to_vec(),
+        );
+        let slope = sloped(30.0, 0.4, 0.2);
+        let sides = vec![
+            gable(0.4),
+            slope.clone(),
+            gable(0.4),
+            slope.clone(),
+            slope.clone(),
+            slope.clone(),
+            gable(0.4),
+            slope,
+        ];
+        assert_eq!(refused(&tee, sides), Some(Refused::Open));
+    }
+
+    #[test]
+    fn a_flat_roof_is_one_face_at_its_base() {
+        // Every side sloped at 0°, 30 cm past the outline: one face over the L and its overhang.
+        let generated =
+            generated(&roof(ell(), vec![sloped(0.0, 0.3, 0.2); 6])).expect("a flat roof");
+        assert_eq!(generated.top.len(), 1);
+        let face = &generated.top[0];
+        assert!(face.points().iter().all(|p| (p.z - BASE).abs() < 1e-12));
+        // 64 m², 40 m round, five corners out and one in: 64 + 40 × 0.3 + (5 − 1) × 0.3².
+        let area = 64.0 + 40.0 * 0.3 + 4.0 * 0.09;
+        assert!(
+            (face.shape.area() - area).abs() < 1e-9,
+            "{}",
+            face.shape.area()
+        );
+        let mesh = generated.mesh(0.0);
+        assert!(mesh.is_closed(1e-6));
+        assert!(
+            (mesh.volume() - area * 0.2).abs() < 1e-9,
+            "{}",
+            mesh.volume()
+        );
+    }
+
+    #[test]
+    fn an_imported_roof_keeps_its_faces() {
+        // The sample's roof keeps LH3D's faces (its stand-ins): every point drawn is one of theirs.
+        let house = sample::house();
+        let level = house
+            .levels()
+            .find(|level| !level.roofs.is_empty())
+            .expect("the sample's roof")
+            .clone();
+        let imported: Vec<DVec3> = level.roofs[0]
+            .imported_faces
+            .iter()
+            .flat_map(|face| face.points.clone())
+            .collect();
+        let drawn = roofs(&level, Length::ZERO, Colours(&house.materials));
+        assert_eq!(drawn.len(), 1, "one part, of one material");
+        for part in &drawn {
+            assert!(part.mesh.positions.iter().all(|&p| holds(&imported, p)));
+        }
+        // Edited, it drops them (journal/D-005): generated from its outline and sides, a closed slab of other points.
+        let mut edited = level;
+        edited.roofs[0].imported_faces.clear();
+        let drawn = roofs(&edited, Length::ZERO, Colours(&house.materials));
+        assert_eq!(drawn.len(), 1);
+        assert!(drawn[0].mesh.is_closed(1e-6));
+        assert!(!drawn[0].mesh.positions.iter().all(|&p| holds(&imported, p)));
+    }
+
+    /// The outline of the cells of a 3 × 3 grid that `mask` sets, columns `widths` wide and rows `heights` high,
+    /// when it is one polygon without holes.
+    fn cells(mask: u16, widths: [f64; 3], heights: [f64; 3]) -> Option<Polygon> {
+        let (mut xs, mut ys) = ([0.0; 4], [0.0; 4]);
+        for k in 0..3 {
+            xs[k + 1] = xs[k] + widths[k];
+            ys[k + 1] = ys[k] + heights[k];
+        }
+        let rectangles: Vec<Vec<DVec2>> = (0..9)
+            .filter(|bit| mask & (1 << bit) != 0)
+            .map(|bit| {
+                let (i, j) = (bit % 3, bit / 3);
+                Polygon::rectangle(DVec2::new(xs[i], ys[j]), DVec2::new(widths[i], heights[j]))
+                    .points()
+                    .to_vec()
+            })
+            .collect();
+        let shapes = union(&rectangles);
+        let [shape] = shapes.as_slice() else {
+            return None;
+        };
+        let outline = Polygon::new(shape.outline.clone()).simplified();
+        (shape.holes.is_empty() && outline.is_simple()).then_some(outline)
+    }
+
+    /// The area an outline with right angles covers once each edge is pushed out by its overhang: its own, a strip
+    /// along each edge, a square more at each corner out and less at each corner in.
+    fn grown_area(outline: &[DVec2], overhangs: &[f64]) -> f64 {
+        let n = outline.len();
+        let area = Polygon::new(outline.to_vec()).area();
+        (0..n)
+            .map(|k| {
+                let (before, after) = ((k + n - 1) % n, k);
+                let turn =
+                    (outline[k] - outline[before]).perp_dot(outline[(k + 1) % n] - outline[k]);
+                outline[k].distance(outline[(k + 1) % n]) * overhangs[k]
+                    + turn.signum() * overhangs[before] * overhangs[after]
+            })
+            .sum::<f64>()
+            + area
+    }
+
+    /// The counter-clockwise outline with right angles `outline`, each edge pushed out by `overhang`.
+    fn grown(outline: &[DVec2], overhang: f64) -> Vec<DVec2> {
+        let n = outline.len();
+        let inwards = |k: usize| (outline[(k + 1) % n] - outline[k]).normalize().perp();
+        (0..n)
+            .map(|k| outline[k] - (inwards((k + n - 1) % n) + inwards(k)) * overhang)
+            .collect()
+    }
+
+    /// How far `point`, inside the outline with edges along `x` and `y` `outline`, lies from it, measured as the
+    /// largest of the distances along `x` and along `y` (the L∞ distance): the wavefront of a roof of one pitch over
+    /// right angles keeps such squares inside.
+    fn square_distance(outline: &[DVec2], point: DVec2) -> f64 {
+        let n = outline.len();
+        (0..n)
+            .map(|k| {
+                let (a, b) = (outline[k], outline[(k + 1) % n]);
+                let (low, high) = (a.min(b), a.max(b));
+                let dx = (low.x - point.x).max(0.0).max(point.x - high.x);
+                let dy = (low.y - point.y).max(0.0).max(point.y - high.y);
+                dx.max(dy)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 64,
+            // Most masks of the grid make no simple polygon (cells apart, or touching at a corner).
+            max_global_rejects: 4096,
+            ..ProptestConfig::default()
+        })]
+
+        /// Whatever its shape (cells of a grid), turn, place and way round, and its sides' pitch, overhang and
+        /// thickness, a roof over an outline with right angles covers it and its overhangs once, its faces closing a
+        /// slab, its top as high as its eaves plus the pitch over the distance to them (L∞, in the outline's frame).
+        #[test]
+        fn a_rectilinear_roof_s_faces_cover_its_outline_and_overhang(
+            mask in 1u16..512,
+            widths in proptest::array::uniform3(2.0f64..6.0),
+            heights in proptest::array::uniform3(2.0f64..6.0),
+            turn in 0.0f64..std::f64::consts::TAU,
+            shift in (-30.0f64..30.0, -30.0f64..30.0),
+            (pitch, overhang, thickness) in (0.0f64..60.0, 0.0f64..0.6, 0.05f64..0.4),
+            clockwise in proptest::bool::ANY,
+        ) {
+            let local = cells(mask, widths, heights);
+            prop_assume!(local.is_some(), "the cells make no simple polygon");
+            let local = local.expect("assumed").counter_clockwise();
+            let along = DVec2::from_angle(turn);
+            let place = |p: DVec2| along.rotate(p) + DVec2::from(shift);
+            let mut outline: Vec<DVec2> = local.points().iter().map(|&p| place(p)).collect();
+            if clockwise {
+                outline.reverse();
+            }
+            let n = outline.len();
+            let roof = roof(Polygon::new(outline.clone()), vec![sloped(pitch, overhang, thickness); n]);
+            let Ok(generated) = generated(&roof) else {
+                panic!("no roof over {:?} with {:?}", roof.outline, roof.sides);
+            };
+            let eaves = grown(local.points(), overhang);
+            let rise = pitch.to_radians().tan();
+            let mut sampled = 0;
+            for point in samples(&eaves) {
+                if let Some(height) = top_at(&generated, place(point)) {
+                    let expected = BASE - overhang * rise + rise * square_distance(&eaves, point);
+                    prop_assert!((height - expected).abs() < 1e-6, "{point}: {height} m, {expected} m expected");
+                    sampled += 1;
+                }
+            }
+            prop_assert!(sampled > 10, "{sampled} points sampled");
+            let faces: Vec<Vec<DVec2>> = generated
+                .top
+                .iter()
+                .map(|face| face.shape.outline.clone())
+                .collect();
+            let expected = grown_area(&local.points().iter().map(|&p| place(p)).collect::<Vec<_>>(), &vec![overhang; n]);
+            let sum: f64 = generated.top.iter().map(|face| face.shape.area()).sum();
+            prop_assert!((sum - expected).abs() < 1e-6 * expected, "{sum} m², {expected} expected");
+            let covered: f64 = union(&faces).iter().map(crate::plan::Shape::area).sum();
+            prop_assert!((covered - expected).abs() < 1e-6 * expected, "{covered} m² covered");
+            let left: f64 = difference(&[outline], &faces).iter().map(crate::plan::Shape::area).sum();
+            prop_assert!(left < 1e-6, "{left} m² of the outline left out");
+            prop_assert!(generated.mesh(0.0).is_closed(1e-6));
+        }
+
+        /// Over a convex outline, any mix of sloped sides and gables, each its own pitch, overhang and thickness,
+        /// gives a roof covering the outline whose solid closes, its top the lowest of the sloped sides' planes.
+        #[test]
+        fn a_convex_roof_closes_whatever_its_sides(
+            corners in proptest::collection::vec((0.0f64..1.0, 3.0f64..8.0), 3..9),
+            sides in proptest::collection::vec((proptest::bool::weighted(0.75), 0.0f64..60.0, 0.0f64..0.6, 0.05f64..0.4), 9),
+        ) {
+            // Corners round an ellipse, in order: a convex outline.
+            let mut turns: Vec<f64> = corners.iter().map(|(turn, _)| turn * std::f64::consts::TAU).collect();
+            turns.sort_by(f64::total_cmp);
+            let outline = Polygon::new(
+                turns
+                    .iter()
+                    .map(|&turn| DVec2::new(6.0 * turn.cos(), 4.0 * turn.sin()))
+                    .collect(),
+            );
+            prop_assume!(outline.is_simple() && outline.points().len() >= 3);
+            let n = outline.points().len();
+            let sides: Vec<RoofSide> = (0..n)
+                .map(|k| {
+                    let (sloping, pitch, overhang, thickness) = sides[k];
+                    if sloping { sloped(pitch, overhang, thickness) } else { gable(overhang) }
+                })
+                .collect();
+            prop_assume!(sides.iter().any(|side| matches!(side.kind, RoofSideKind::Slope { .. })));
+            let roof = roof(outline.clone(), sides);
+            // A short edge between overhangs that differ may be turned round by them: only then is the roof refused.
+            let points = roof.outline.points();
+            let shaped: Vec<super::Side> =
+                roof.sides.iter().map(super::Side::of).collect::<Option<_>>().expect("sides in range");
+            let generated = generated(&roof);
+            if super::eaves(points, &shaped).is_none() {
+                prop_assert_eq!(generated.err(), Some(Refused::Overhangs));
+                return Ok(());
+            }
+            prop_assert!(generated.is_ok(), "no roof over {:?}", roof.outline);
+            let generated = generated.expect("asserted");
+            for point in samples(points) {
+                let expected = (0..n)
+                    .filter_map(|k| {
+                        let RoofSideKind::Slope { pitch } = roof.sides[k].kind else {
+                            return None;
+                        };
+                        let (a, b) = (points[k], points[(k + 1) % n]);
+                        let inside = (point - a).dot((b - a).normalize().perp());
+                        Some(BASE + pitch.in_radians().tan() * inside)
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                if let Some(height) = top_at(&generated, point) {
+                    prop_assert!((height - expected).abs() < 1e-9, "{point}: {height} m, {expected} m expected");
+                }
+            }
+            let faces: Vec<Vec<DVec2>> =
+                generated.top.iter().map(|face| face.shape.outline.clone()).collect();
+            let left: f64 = difference(&[points.to_vec()], &faces)
+                .iter()
+                .map(crate::plan::Shape::area)
+                .sum();
+            prop_assert!(left < 1e-6, "{left} m² of the outline left out");
+            prop_assert!(generated.mesh(0.0).is_closed(1e-6));
+        }
+    }
 }
