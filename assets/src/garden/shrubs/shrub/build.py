@@ -1,4 +1,4 @@
-"""A shrub, a round bush (journal/D-004, D-new-asset-library): its usual size about 1.1 m high and 1.3 m across, as
+"""A shrub, a round bush (journal/D-004, D-011): its usual size about 1.1 m high and 1.3 m across, as
 `h3d_trees` says.
 """
 

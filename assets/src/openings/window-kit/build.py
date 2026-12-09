@@ -1,5 +1,5 @@
 """The window kit: a frame with its sill, a sash of a narrow profile with its glass, a handle (journal/D-004,
-D-new-asset-library).
+D-011).
 
 The core assembles it for any window: its frame stretched to the opening, its width (`frame`) and the sill's height
 kept; one to three sashes within, their profile kept (`profile`), sliding ones overlapping by it, each on its own

@@ -11,9 +11,9 @@ pub(crate) struct Piece {
     pub(crate) colour: Option<crate::model::Colour>,
     /// The model's material the piece's glTF material names (its name an identifier), if any.
     pub(crate) material: Option<crate::id::Id>,
-    /// The name of the node it hangs from: a kit's part's role (journal/D-new-asset-library).
+    /// The name of the node it hangs from: a kit's part's role (journal/D-011).
     pub(crate) node: Option<String>,
-    /// The image its material's base colour texture shows, when the file embeds it (journal/D-new-asset-library, R1):
+    /// The image its material's base colour texture shows, when the file embeds it (journal/D-011, R1):
     /// its index among the file's images.
     pub(crate) image: Option<usize>,
 }

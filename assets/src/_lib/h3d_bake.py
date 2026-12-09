@@ -1,4 +1,4 @@
-"""Textures for the detailed exports (journal/D-new-asset-library, R1; D-004): each material whose role has a pattern
+"""Textures for the detailed exports (journal/D-011, R1; D-004): each material whose role has a pattern
 (wood, fabric, bark, stone, water, foliage) given a procedural one, in object coordinates (metres), and baked by
 Cycles into a picture the export embeds; the objects of that material joined into one and unfolded first. A kit is
 left as it is: the core assembles it from its parts by their names, which joining would lose.

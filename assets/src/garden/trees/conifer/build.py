@@ -1,4 +1,4 @@
-"""A conifer, a fir's cone of tiers (journal/D-004, D-new-asset-library): its usual size about 12 m high and 5 m
+"""A conifer, a fir's cone of tiers (journal/D-004, D-011): its usual size about 12 m high and 5 m
 across, as `h3d_trees` says.
 """
 

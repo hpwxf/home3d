@@ -175,11 +175,11 @@ struct Importer<'f> {
     materials: Vec<h3d_core::model::Material>,
     /// The variant of a material an element's slot transform makes, by the material and the transform's text.
     variants: HashMap<(Id, String), Id>,
-    /// How many doors and windows hang as the import could not read (journal/D-005, R-new-hanging).
+    /// How many doors and windows hang as the import could not read (journal/D-005, R13).
     hangings_unread: usize,
 }
 
-/// Our asset a tree LH3D draws as a picture becomes (journal/D-new-asset-library), embedded in the app.
+/// Our asset a tree LH3D draws as a picture becomes (journal/D-011), embedded in the app.
 pub const TREE_ASSET: &str = "broadleaf-tree";
 /// A common tree's width and height, metres, for a sprite whose size LH3D does not give.
 const TREE_WIDTH: f64 = 5.0;
@@ -468,7 +468,7 @@ impl Importer<'_> {
         })
     }
 
-    /// LH3D's upright picture of a tree (`Sprite`) as our broadleaf tree (journal/D-new-asset-library): its crown
+    /// LH3D's upright picture of a tree (`Sprite`) as our broadleaf tree (journal/D-011): its crown
     /// its plan symbol's rectangle (`viewType="4"`), centred where the rectangle is, as high as its picture (its
     /// slot's `materialTransforms`' second number, the picture's height in metres). Its place's scale is not applied:
     /// no sprite seen has one, and whether LH3D writes the rectangle and the transform scaled or not is not known. A
@@ -666,7 +666,7 @@ impl Importer<'_> {
                 self.hangings_unread += 1;
             }
         }
-        // The hanging its mesh shows, where the symbol told it (journal/D-005, R-new-hanging).
+        // The hanging its mesh shows, where the symbol told it (journal/D-005, R13).
         if hanging_read && filling.asset.is_some() {
             filling.mesh_hanging = Some(filling.leaf);
         }
@@ -2133,7 +2133,7 @@ mod tests {
             imported.bundle.files.contains_key(path),
             "its mesh in the bundle"
         );
-        // The hanging its symbol shows is the one its mesh shows (journal/D-005, R-new-hanging).
+        // The hanging its symbol shows is the one its mesh shows (journal/D-005, R13).
         assert_eq!(door.filling.mesh_hanging, Some(door.filling.leaf));
         // Its mesh, read back as the 3D view reads it, lies in the opening: 0 to 0.9 along the wall, across its
         // middle, up from the floor.
@@ -2178,7 +2178,7 @@ mod tests {
     #[test]
     fn a_door_whose_symbol_has_no_rectangle_hangs_unread() {
         // The front door, its mesh kept, its symbol's rectangle gone: its hanging is not read, and its mesh's is not
-        // known (journal/D-005, R-new-hanging).
+        // known (journal/D-005, R13).
         let file = fixture_with_a_door_mesh_and(|xml| {
             let edited = xml.replacen(r#" rect="-0.45,-0.075,0.9,0.975""#, "", 1);
             assert_ne!(edited, xml, "the front door's rectangle removed");

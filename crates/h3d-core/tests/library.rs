@@ -1,4 +1,4 @@
-//! The repository's `assets/` read as a library (journal/D-004, D-new-asset-library): every export describes itself
+//! The repository's `assets/` read as a library (journal/D-004, D-011): every export describes itself
 //! and has its picture, as the app will read it.
 
 use std::path::{Path, PathBuf};
@@ -115,7 +115,7 @@ fn triangles(export: &[u8]) -> usize {
 
 #[test]
 fn every_catalogue_asset_draws() {
-    // Each asset placed alone, at its own size: drawn with its mesh's parts, not a box (journal/D-new-asset-library).
+    // Each asset placed alone, at its own size: drawn with its mesh's parts, not a box (journal/D-011).
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let mut found = Vec::new();
     files(&root, &root, &mut found);

@@ -1,4 +1,4 @@
-//! The catalogue (lot 5f, journal/D-new-asset-library): our assets, by category, with their pictures and a search;
+//! The catalogue (lot 5f, journal/D-011): our assets, by category, with their pictures and a search;
 //! one chosen, a tap in the plan places it as it says it goes (on the floor, on a wall's face at its height, under the
 //! ceiling, on the site); Replace with… puts another in an object's place. Assets imported from the disk join the
 //! embedded ones for the session; a project carries a copy of those it uses that the app does not embed.
@@ -45,7 +45,7 @@ impl std::fmt::Debug for Pictures {
     }
 }
 
-/// The library the views and the catalogue use, in the order of precedence (journal/D-new-asset-library): the
+/// The library the views and the catalogue use, in the order of precedence (journal/D-011): the
 /// copies the project open carries, what it was made with; then the embedded assets; then those imported this
 /// session.
 pub(super) fn assembled(
@@ -457,7 +457,7 @@ impl App {
     }
 
     /// The project's copy of `asset` when the app does not embed it, so that the project opens anywhere with it; the
-    /// app's doing, outside the edit (journal/D-new-asset-library).
+    /// app's doing, outside the edit (journal/D-011).
     fn carry(&mut self, asset: &Asset) {
         if crate::library::embedded().get(&asset.name).is_some() {
             return;

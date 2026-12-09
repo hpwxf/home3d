@@ -1,4 +1,4 @@
-"""A tall kitchen column holding a built-in oven (journal/D-004, D-new-asset-library): its usual size; placed, the core
+"""A tall kitchen column holding a built-in oven (journal/D-004, D-011): its usual size; placed, the core
 scales it onto its object's box, its front facing -y.
 """
 

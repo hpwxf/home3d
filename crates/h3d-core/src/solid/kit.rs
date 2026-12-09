@@ -1,9 +1,9 @@
-//! Doors and windows built from a kit (journal/D-new-asset-library): the parts of one export, each node's role the
+//! Doors and windows built from a kit (journal/D-011): the parts of one export, each node's role the
 //! prefix of its name, assembled for an opening's outline, its count of leaves, sliding or swinging, its hinges and the
 //! face it opens to. Derived, as walls are (journal/D-003).
 //!
 //! Kits are boxes: a part's normals are carried by the mirrors only, not by the stretches. A detailed kit's rounded
-//! edges (journal/D-new-asset-library, R1) are a few millimetres wide: their normals tilt a little when a part is
+//! edges (journal/D-011, R1) are a few millimetres wide: their normals tilt a little when a part is
 //! stretched, which shading does not show.
 
 use glam::{DVec2, DVec3};

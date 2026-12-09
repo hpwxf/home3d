@@ -27,7 +27,7 @@ translation always gives the same word. A new term goes here when an entry first
 | source (of an asset) | source | what an asset is built from: `assets/src/<category>/…/<name>/` |
 | export | export | the `.glb` file Blender writes from a source |
 | manifest | manifeste | `assets/MANIFEST`, the hash of each asset's sources at its last export |
-| library | bibliothèque | a directory tree of exports, its folders the categories (D-new-asset-library) |
+| library | bibliothèque | a directory tree of exports, its folders the categories (D-011) |
 | catalogue | catalogue | the library as the app shows it: categories, pictures, a search |
 | embedded asset | asset embarqué | an asset built into the binary and the wasm, always at hand |
 | imported asset | asset importé | an asset the user adds from the disk, kept by the app; a project using it carries a copy |

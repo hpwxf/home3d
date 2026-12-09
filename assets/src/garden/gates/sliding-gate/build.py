@@ -1,5 +1,5 @@
 """A sliding gate, 3.5 m wide and 1.6 m high, its leaf of vertical bars on its rail (journal/D-004,
-D-new-asset-library): placed, the core scales it onto its object's box, its front facing -y.
+D-011): placed, the core scales it onto its object's box, its front facing -y.
 """
 
 import os

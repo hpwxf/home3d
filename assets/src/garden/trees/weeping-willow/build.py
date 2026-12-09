@@ -1,5 +1,5 @@
 """A weeping willow, curtains of leaves hanging from its crown nearly to the ground (journal/D-004,
-D-new-asset-library): its usual size about 9.5 m high and 8.5 m across, as `h3d_trees` says.
+D-011): its usual size about 9.5 m high and 8.5 m across, as `h3d_trees` says.
 """
 
 import math

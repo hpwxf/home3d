@@ -1,4 +1,4 @@
-"""A garden pond (journal/D-004, D-new-asset-library): its water level with the ground in an irregular outline of about
+"""A garden pond (journal/D-004, D-011): its water level with the ground in an irregular outline of about
 3 by 2 m, stones along its edge, clumps of reeds on its back half, its front (-y) clear; its box, stones and reeds
 included, about 3.5 by 2.5 by 1.2 m. An object stands on its box's bottom, so water below the ground cannot be
 drawn: the water lies at it. Placed, the core scales it onto its object's box.

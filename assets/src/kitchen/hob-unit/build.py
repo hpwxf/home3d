@@ -1,4 +1,4 @@
-"""A kitchen base cabinet with a hob on its worktop (journal/D-004, D-new-asset-library): its usual size; placed, the
+"""A kitchen base cabinet with a hob on its worktop (journal/D-004, D-011): its usual size; placed, the
 core scales it onto its object's box, its front facing -y.
 """
 

@@ -15,7 +15,7 @@ use super::{Part, Surface};
 
 /// The parts of every object of `level`, and of every door, window and roof window, whose floor stands at
 /// `elevation`, their meshes read from `files` (the bundle's), and our assets' from the bundle's copies then from
-/// `library` (journal/D-new-asset-library). An object whose mesh is missing or unreadable is drawn as its box; a door,
+/// `library` (journal/D-011). An object whose mesh is missing or unreadable is drawn as its box; a door,
 /// window or roof window without a mesh draws nothing.
 pub(super) fn meshes(
     level: &Level,
@@ -29,7 +29,7 @@ pub(super) fn meshes(
         let Some(wall) = level.wall(opening.wall) else {
             continue;
         };
-        // A door or window with no mesh, or naming a kit, is assembled from it (journal/D-new-asset-library),
+        // A door or window with no mesh, or naming a kit, is assembled from it (journal/D-011),
         // already in its frame and hanging.
         if let Some(pieces) = from_kit(opening, library) {
             let (along, across) = (wall.direction(), wall.direction().perp());
@@ -56,7 +56,7 @@ pub(super) fn meshes(
         let (along, across) = (wall.direction(), wall.direction().perp());
         let origin = (wall.start + along * opening.position.in_metres()).extend(floor);
         let (scale, shift) = stretch(opening);
-        // The hanging the mesh shows turned to the one set (journal/D-005, R-new-hanging): mirrored along the wall
+        // The hanging the mesh shows turned to the one set (journal/D-005, R13): mirrored along the wall
         // about the outline's middle, across it about the wall's axis.
         let (flip, middle) = mirror(opening);
         let place = |p: DVec3| {
@@ -203,7 +203,7 @@ fn stretch(opening: &Opening) -> (DVec2, DVec2) {
 
 /// The pieces of the mesh an asset names, when it is found and reads into triangles: a bundle's mesh in the bundle;
 /// one of our assets first in the bundle's copy (`library/<name>.glb`), what the project was made with, then in
-/// `library` (journal/D-new-asset-library).
+/// `library` (journal/D-011).
 fn pieces(
     asset: Option<&AssetRef>,
     files: &BTreeMap<String, Vec<u8>>,
@@ -218,7 +218,7 @@ fn pieces(
 }
 
 /// The export one of our assets is drawn from: the detailed one first, then the bundle's copy (`library/<name>.glb`),
-/// what the project was made with, then `library`'s (journal/D-new-asset-library).
+/// what the project was made with, then `library`'s (journal/D-011).
 pub(super) fn export<'a>(
     name: &str,
     files: &'a BTreeMap<String, Vec<u8>>,
@@ -235,12 +235,12 @@ pub(super) fn export<'a>(
 }
 
 /// The asset if it is a bundle's mesh: a door, window or roof window naming one of ours draws its hole only, never
-/// the export as an object's (journal/D-new-asset-library); a door or window naming none is built from our kit.
+/// the export as an object's (journal/D-011); a door or window naming none is built from our kit.
 fn bundled(asset: Option<&AssetRef>) -> Option<&AssetRef> {
     asset.filter(|asset| matches!(asset, AssetRef::Bundle(_)))
 }
 
-/// The kit a door or window is built from, by its kind, when it names no mesh (journal/D-new-asset-library).
+/// The kit a door or window is built from, by its kind, when it names no mesh (journal/D-011).
 pub(crate) const DOOR_KIT: &str = "door-kit";
 /// The window's kit.
 pub(crate) const WINDOW_KIT: &str = "window-kit";
@@ -261,11 +261,11 @@ fn from_kit(opening: &Opening, library: &Library) -> Option<Vec<super::glb::Piec
     (!pieces.is_empty()).then_some(pieces)
 }
 
-/// Where a bundle keeps its copies of our assets (journal/D-new-asset-library).
+/// Where a bundle keeps its copies of our assets (journal/D-011).
 const LIBRARY_FOLDER: &str = "library/";
 
 /// The pieces moved and scaled, per axis, from their bounds onto a box of `size` standing centred on the origin, as
-/// an object's box stands (journal/D-new-asset-library): the export's own origin plays no part. An axis along which
+/// an object's box stands (journal/D-011): the export's own origin plays no part. An axis along which
 /// the pieces have no extent keeps its scale; a box of no size, which `validate` reports, moves them unscaled.
 fn onto_box(pieces: &mut [super::glb::Piece], size: DVec3) {
     let points = pieces.iter().flat_map(|piece| &piece.mesh.positions);
@@ -519,7 +519,7 @@ mod tests {
     #[test]
     fn a_detailed_asset_stands_in_for_its_low_one() {
         // Natively, the detailed export of a name draws it, before the project's copy and the library's low one
-        // (journal/D-new-asset-library, R1), scaled onto the same box.
+        // (journal/D-011, R1), scaled onto the same box.
         let blue = [0.0, 0.0, 1.0, 1.0];
         let files = BTreeMap::from([(
             "library/cube.glb".to_owned(),
@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn a_library_mesh_s_picture_is_read() {
-        // A detailed export's baked picture (journal/D-new-asset-library, R1): the part dressed in it names it, and
+        // A detailed export's baked picture (journal/D-011, R1): the part dressed in it names it, and
         // its bytes are found in the export the mesh was read from.
         let picture = b"a picture, not decoded here".to_vec();
         let mut library = cube_library([1.0; 4]);
@@ -605,7 +605,7 @@ mod tests {
 
     #[test]
     fn a_detailed_kit_builds_doors() {
-        // A door with no mesh, from the detailed door kit when there is one (journal/D-new-asset-library, R1).
+        // A door with no mesh, from the detailed door kit when there is one (journal/D-011, R1).
         let kit = |colour: [f32; 4]| {
             crate::testing::boxes_glb(
                 r#"{"home3d":{"kind":"kit","frame":0.06,"profile":0}}"#,
@@ -687,7 +687,7 @@ mod tests {
     #[test]
     fn a_door_naming_an_asset_that_is_no_kit_draws_its_hole() {
         // An object's export drawn in a door's frame would stand shifted and unstretched: only a kit builds a door
-        // (journal/D-new-asset-library).
+        // (journal/D-011).
         let wall = Wall {
             id: Id::from_u128(1),
             start: DVec2::ZERO,

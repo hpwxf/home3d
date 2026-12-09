@@ -84,7 +84,7 @@ impl App {
         if ui.button("Open the sample house").clicked() {
             self.request_open(Opened::sample(), ui.ctx());
         }
-        // Our assets not embedded, from the disk: an export, or a zip of a tree of them (journal/D-new-asset-library).
+        // Our assets not embedded, from the disk: an export, or a zip of a tree of them (journal/D-011).
         if ui.button("Import assets…").clicked() {
             self.platform.pick_file(&self.inbox, ui.ctx());
         }

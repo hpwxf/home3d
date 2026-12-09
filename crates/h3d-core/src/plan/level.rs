@@ -45,7 +45,7 @@ pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {
 }
 
 /// The drawing of `level`, its doors and windows in the convention `symbols`, its objects of our assets as `library`
-/// says they are drawn (a circle for a crown or a light, journal/D-new-asset-library), the others as their boxes.
+/// says they are drawn (a circle for a crown or a light, journal/D-011), the others as their boxes.
 #[must_use]
 pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing {
     let mut drawing = Drawing::default();
@@ -444,7 +444,7 @@ mod tests {
 
     #[test]
     fn a_round_asset_is_drawn_as_a_circle() {
-        // A tree 4 m across: a crown in plan, its box's inscribed circle (journal/D-new-asset-library).
+        // A tree 4 m across: a crown in plan, its box's inscribed circle (journal/D-011).
         let (library, _) = crate::library::Library::read([(
             "garden/tree.glb".to_owned(),
             crate::testing::described_glb(r#"{"home3d":{"kind":"tree","symbol":"round"}}"#),

@@ -165,7 +165,7 @@ pub enum Delivery {
     /// opening under way.
     AssetsNews(String),
     /// The assets kept from earlier sessions, each as the user imported it (an export or a zip), and those of the
-    /// settings' directory, each as its path below it and its bytes (journal/D-new-asset-library).
+    /// settings' directory, each as its path below it and its bytes (journal/D-011).
     Assets {
         /// The files the user imported.
         kept: Vec<PickedFile>,
@@ -306,13 +306,13 @@ pub trait Platform: Debug {
     fn guard_unload(&self, _on: bool) {}
 
     /// Keeps `file`, an export or a zip of them the user imported, so that the next session imports it again
-    /// (journal/D-new-asset-library): in a browser in its storage, natively in the app's data folder. Nothing where
+    /// (journal/D-011): in a browser in its storage, natively in the app's data folder. Nothing where
     /// the platform keeps none; a failure is said in `inbox`.
     fn keep_asset(&self, _file: &PickedFile, _inbox: &Inbox, _ctx: &egui::Context) {}
 
     /// Delivers ([`Delivery::Assets`]) the assets kept from earlier sessions and, natively, those of `directory` (the
     /// settings' directory of assets, read in place) and of `detailed` (the settings' directory of detailed assets,
-    /// journal/D-new-asset-library, R1); nothing where the platform keeps none.
+    /// journal/D-011, R1); nothing where the platform keeps none.
     fn kept_assets(
         &self,
         _directory: Option<&str>,
@@ -777,7 +777,7 @@ impl Platform for Web {
 #[wasm_bindgen::prelude::wasm_bindgen(inline_js = r#"
 const DB = 'home3d';
 const STORES = ['bundles', 'models', 'saved'];
-// The assets the user imported, by their file's name (journal/D-new-asset-library): apart from the projects.
+// The assets the user imported, by their file's name (journal/D-011): apart from the projects.
 const ASSETS = 'assets';
 function why(error) {
   return error && error.name ? `${error.name}: ${error.message}` : String(error);

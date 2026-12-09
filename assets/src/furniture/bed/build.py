@@ -1,5 +1,5 @@
 """A double bed, 160 by 200 cm: its frame, mattress, two pillows and its headboard at its back (+y) (journal/D-004,
-D-new-asset-library): its usual size; placed, the core scales it onto its object's box, its front facing -y.
+D-011): its usual size; placed, the core scales it onto its object's box, its front facing -y.
 """
 
 import os

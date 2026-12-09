@@ -1,4 +1,4 @@
-"""A large oak, its crown wide and spreading on heavy boughs (journal/D-004, D-new-asset-library): its usual size about
+"""A large oak, its crown wide and spreading on heavy boughs (journal/D-004, D-011): its usual size about
 13.9 m high and 14 m across, as `h3d_trees` says.
 """
 

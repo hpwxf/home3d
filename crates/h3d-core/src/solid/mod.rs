@@ -45,7 +45,7 @@ pub enum Surface {
     Panel,
 }
 
-/// A picture an asset's export embeds (journal/D-new-asset-library, R1): which asset, and which of its export's
+/// A picture an asset's export embeds (journal/D-011, R1): which asset, and which of its export's
 /// images, in glTF's order. Its bytes are [`library_picture`]'s to find, in the export the mesh was read from.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LibraryPicture {
@@ -56,7 +56,7 @@ pub struct LibraryPicture {
 }
 
 /// The encoded bytes (PNG, JPEG) of `picture`, from the export its asset's mesh is drawn from: the detailed one, the
-/// bundle's copy, then the library's (journal/D-new-asset-library). `None` when that export holds no such image
+/// bundle's copy, then the library's (journal/D-011). `None` when that export holds no such image
 /// embedded.
 #[must_use]
 pub fn library_picture<'a>(
@@ -83,7 +83,7 @@ pub struct Part {
     /// The model's material it is dressed in, if any: its texture's, where it has one (journal/D-008, R9).
     pub material: Option<Id>,
     /// The picture its library export embeds and dresses it in, if any: a detailed asset's baked texture
-    /// (journal/D-new-asset-library, R1), read with its mesh's own coordinates, its colour the tint.
+    /// (journal/D-011, R1), read with its mesh's own coordinates, its colour the tint.
     pub picture: Option<LibraryPicture>,
     /// Its triangles.
     pub mesh: Mesh,
@@ -138,7 +138,7 @@ impl Solids {
 /// The solids of `level`, whose floor stands at `elevation`: its walls, the floor slab under it if any (its outline
 /// less the level's slab openings), its rooms' floors, its roofs, and its objects', doors' and windows' meshes read
 /// from `files` (the bundle's) or, for our assets, from the bundle's copies then `library`
-/// (journal/D-new-asset-library); coloured after `materials` (the project's). Those of the elements the user hid are
+/// (journal/D-011); coloured after `materials` (the project's). Those of the elements the user hid are
 /// left out (journal/D-005, R11).
 #[must_use]
 pub fn level(

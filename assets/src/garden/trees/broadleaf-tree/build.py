@@ -1,4 +1,4 @@
-"""A broadleaf tree, its crown rounded (an oak's, a lime's) (journal/D-004, D-new-asset-library): its usual size about
+"""A broadleaf tree, its crown rounded (an oak's, a lime's) (journal/D-004, D-011): its usual size about
 7.7 m high and 6.2 m across, as `h3d_trees` says.
 """
 

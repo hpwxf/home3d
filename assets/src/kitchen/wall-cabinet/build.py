@@ -1,4 +1,4 @@
-"""A kitchen wall cabinet, 60 cm, hung above the worktop (journal/D-004, D-new-asset-library): its usual size; placed,
+"""A kitchen wall cabinet, 60 cm, hung above the worktop (journal/D-004, D-011): its usual size; placed,
 the core scales it onto its object's box, its front facing -y.
 """
 

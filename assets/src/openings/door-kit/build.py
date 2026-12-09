@@ -1,4 +1,4 @@
-"""The door kit: a frame, a leaf and a lever handle on each side (journal/D-004, D-new-asset-library).
+"""The door kit: a frame, a leaf and a lever handle on each side (journal/D-004, D-011).
 
 The core assembles it for any door: its frame stretched to the opening, its width kept (`frame`); the leaf, one to
 three of them, stretched within; each handle at its size on its leaf's latch side. Each object's role is its name's

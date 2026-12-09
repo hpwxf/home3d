@@ -1,5 +1,5 @@
 """A carport for one car: four posts, two beams, a single-pitch corrugated roof sloping to its back (+y); `--width`,
-`--depth` and `--height` (its front's) give its size, metres (journal/D-004, D-new-asset-library): placed, the core
+`--depth` and `--height` (its front's) give its size, metres (journal/D-004, D-011): placed, the core
 scales it onto its object's box, its front facing -y.
 """
 

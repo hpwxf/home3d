@@ -67,7 +67,7 @@ pub fn user_project() -> Option<PathBuf> {
     found.into_iter().next()
 }
 
-/// The repository's own library (`assets/`, journal/D-new-asset-library), read as the app reads one.
+/// The repository's own library (`assets/`, journal/D-011), read as the app reads one.
 pub fn repository_library() -> h3d_core::library::Library {
     fn files(base: &Path, dir: &Path, found: &mut Vec<(String, Vec<u8>)>) {
         for entry in std::fs::read_dir(dir).expect("assets/ reads").flatten() {

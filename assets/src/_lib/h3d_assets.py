@@ -6,7 +6,7 @@ A build script runs inside Blender, headless:
         --python assets/src/<category>/<name>/build.py -- \
         --output assets/<category>/<name>.glb --picture assets/<category>/<name>.png [options]
 
-Conventions (journal/D-004, D-new-asset-library): metres, the model's z up (the glTF exporter turns it into glTF's
+Conventions (journal/D-004, D-011): metres, the model's z up (the glTF exporter turns it into glTF's
 y up); an object stands by its bounds' bottom centre, its origin ignored; a kit's origin on the floor at the
 opening's middle, the kit in the x-z plane; materials named for their role so that the app can override them. An
 export describes itself (`describe`), and has a picture rendered beside it (`finish`).
@@ -20,7 +20,7 @@ from mathutils import Matrix, Vector
 
 PICTURE_SIDE = 256  # pixels
 
-# The level of detail the command line asks for (journal/D-new-asset-library, R1): `low`, committed, the web's;
+# The level of detail the command line asks for (journal/D-011, R1): `low`, committed, the web's;
 # `high`, built locally for the native app.
 DETAIL = "low"
 
@@ -105,7 +105,7 @@ def export_glb(path):
 
 
 def describe(label, kind="object", placement="floor", height=0.0, symbol="box", aliases=(), frame=0.0, profile=0.0):
-    """What the export says of itself, under `home3d` in its glTF scene's extras (journal/D-new-asset-library).
+    """What the export says of itself, under `home3d` in its glTF scene's extras (journal/D-011).
 
     kind: object, kit or tree; placement: floor, wall (`height` of its bottom above the floor, metres), ceiling or
     site; symbol: box or round, how the plan draws it; aliases: its former names; for a kit, frame and profile: the
@@ -235,7 +235,7 @@ def scene_bounds():
 def build_matched(build):
     """Builds the asset with `build()` into an empty scene. At the high level, the low one first, to measure, then the
     high one moved and scaled per axis onto the low one's bounds: the two of one size whatever the finer level adds
-    (journal/D-new-asset-library, R1), an object's box the same whichever draws it."""
+    (journal/D-011, R1), an object's box the same whichever draws it."""
     global DETAIL
     if not high():
         empty_scene()

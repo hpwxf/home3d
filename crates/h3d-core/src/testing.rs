@@ -17,7 +17,7 @@ pub(crate) fn glb(nodes: &str, primitive: &str, materials: &str) -> Vec<u8> {
 }
 
 /// A `.glb` of a unit cube whose scene carries `extras`, a JSON value (none when empty): an export describing itself
-/// (journal/D-new-asset-library).
+/// (journal/D-011).
 pub(crate) fn described_glb(extras: &str) -> Vec<u8> {
     glb_described(extras, r#"[{"mesh":0}]"#, "", "")
 }
@@ -26,7 +26,7 @@ pub(crate) fn described_glb(extras: &str) -> Vec<u8> {
 pub(crate) type NamedBox<'a> = (&'a str, [f64; 3], [f64; 3], [f32; 4]);
 
 /// A `.glb` whose scene holds one box per node, each `(name, lower corner, upper corner, colour)` in our frame
-/// (`z` up), its scene carrying `extras`: a kit as Blender exports one (journal/D-new-asset-library), each node's name
+/// (`z` up), its scene carrying `extras`: a kit as Blender exports one (journal/D-011), each node's name
 /// its role.
 pub(crate) fn boxes_glb(extras: &str, boxes: &[NamedBox<'_>]) -> Vec<u8> {
     // glTF's (x, y, z) is ours (x, -z, y): the unit cube's [0, 1]³ scaled and moved onto each box.
@@ -129,7 +129,7 @@ fn glb_json(extras: &str, roots: &str, nodes: &str, meshes: &str, materials: &st
 }
 
 /// A `.glb` of a unit cube in glTF's frame with texture coordinates, its material dressed in `picture`, the bytes of
-/// an image the file embeds: a detailed export, its baked picture inside (journal/D-new-asset-library, R1).
+/// an image the file embeds: a detailed export, its baked picture inside (journal/D-011, R1).
 pub(crate) fn textured_glb(picture: &[u8]) -> Vec<u8> {
     let corners: [[f32; 3]; 8] = [
         [0.0, 0.0, 0.0],

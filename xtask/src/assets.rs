@@ -22,7 +22,7 @@ const MANIFEST: &str = "assets/MANIFEST";
 const MANIFEST_HEADER: &str = "# Written by `cargo xtask assets` (journal/D-004); checked by its test. Do not edit.\n\
                                # <asset> <hash of its sources and of _lib> <Blender that exported it>\n";
 
-/// Where the detailed exports go, for the native app: local, ignored by git (journal/D-new-asset-library, R1).
+/// Where the detailed exports go, for the native app: local, ignored by git (journal/D-011, R1).
 const DETAILED: &str = "assets-hd";
 
 /// Exports the named assets, or all of them, at the high level of detail into [`DETAILED`], each with its picture: no
@@ -444,7 +444,7 @@ mod tests {
 
     #[test]
     fn detailed_exports_lie_beside_the_tracked_tree_and_are_ignored() {
-        // One per asset, in the exports' tree of categories, under a folder git ignores (journal/D-new-asset-library,
+        // One per asset, in the exports' tree of categories, under a folder git ignores (journal/D-011,
         // R1): never committed, whatever `cargo xtask assets --detail` writes there.
         let root = crate::workspace_root();
         let sources = super::sources(&root).unwrap();

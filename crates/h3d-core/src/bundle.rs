@@ -1,6 +1,6 @@
 //! The project bundle, `.h3d` (journal/D-003): a zip holding `model.json` (the model, versioned, readable),
 //! `images/` (underlays, photos), `meshes/` (glTF binary), `textures/` (materials' pictures) and `library/` (copies of
-//! our assets the project uses and the app does not embed, journal/D-new-asset-library).
+//! our assets the project uses and the app does not embed, journal/D-011).
 //!
 //! It works on bytes, not files, so the browser build reads and writes it too (journal/D-002). The same project
 //! always gives the same bytes: entries are sorted, dated and permissioned identically, and the JSON is
@@ -19,7 +19,7 @@ use crate::model::{AssetRef, Project};
 /// theirs. 3: materials' textures and levels' panels, which an older reader would drop without a word (journal/D-005,
 /// R6, R7). 4: the outline a resized door's or window's mesh was made for (journal/D-005, R10). 5: the
 /// elements marked hidden (journal/D-005, R11). 6: the hanging a door's or window's mesh shows (journal/D-005,
-/// R-new-hanging); a bundle may carry copies of our assets (`library/`), which an older reader would refuse as an
+/// R13); a bundle may carry copies of our assets (`library/`), which an older reader would refuse as an
 /// unexpected file rather than as a newer schema.
 pub const SCHEMA_VERSION: u32 = 6;
 
@@ -86,7 +86,7 @@ pub enum BundleError {
 
 impl Bundle {
     /// The bundle as zip bytes, every file it holds: what a browser keeps, an undo there naming again a mesh an edit
-    /// dropped (journal/D-002, D-new-asset-library).
+    /// dropped (journal/D-002, D-011).
     ///
     /// # Errors
     /// A file outside `images/`, `library/`, `meshes/` and `textures/`, or a file the model refers to and the bundle
@@ -97,7 +97,7 @@ impl Bundle {
 
     /// The bundle as zip bytes for a file the user saves or exports: a mesh (`meshes/`) or a copy of one of our
     /// assets (`library/`) that no element names is left out, one an undo might have wanted while the project was
-    /// open (journal/D-new-asset-library).
+    /// open (journal/D-011).
     ///
     /// # Errors
     /// As [`Bundle::write`].
@@ -241,7 +241,7 @@ fn in_bundle(asset: Option<&AssetRef>) -> Option<&str> {
     }
 }
 
-/// The names of our assets a level's elements name (journal/D-new-asset-library), whose copies a bundle may carry.
+/// The names of our assets a level's elements name (journal/D-011), whose copies a bundle may carry.
 fn library_names(level: &crate::model::Level) -> impl Iterator<Item = &str> {
     level
         .objects
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn a_bundle_carries_copies_of_library_assets() {
-        // A copy of one of our assets not embedded in the app, which an object names (journal/D-new-asset-library).
+        // A copy of one of our assets not embedded in the app, which an object names (journal/D-011).
         let mut bundle = sample_bundle();
         bundle.project.storeys[0]
             .level
@@ -378,7 +378,7 @@ mod tests {
     #[test]
     fn a_save_drops_meshes_no_element_names() {
         // A door switched to our kit leaves its LH3D mesh, an undone placement its asset's copy: kept while the
-        // project is open, an undo may want them; not saved (journal/D-new-asset-library).
+        // project is open, an undo may want them; not saved (journal/D-011).
         let mut bundle = sample_bundle();
         for orphan in ["meshes/old-door.glb", "library/stool.glb"] {
             bundle.files.insert(orphan.to_owned(), b"glTF".to_vec());

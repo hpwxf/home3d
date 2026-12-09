@@ -1,4 +1,4 @@
-"""A compact electric car, generic (journal/D-004, D-new-asset-library): a body, a glazed cabin, its roof and four
+"""A compact electric car, generic (journal/D-004, D-011): a body, a glazed cabin, its roof and four
 wheels, no maker's mark. Its front faces -y, as every asset's: its length runs along y, as LH3D's cars lie
 (`docs/lh3d-format.md`). `--length`, `--width`, `--height` and `--wheelbase` give its size, metres (by default a
 compact car's, about 4.2 by 1.8 by 1.5 m).

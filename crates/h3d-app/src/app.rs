@@ -182,7 +182,7 @@ pub struct App {
     /// What the frame times measure, as the diagnostics name it: another view, level or camera starts them afresh.
     measuring: String,
     /// Our assets as the views and the catalogue see them: the embedded ones, those imported this session, the
-    /// project's copies (journal/D-new-asset-library).
+    /// project's copies (journal/D-011).
     library: h3d_core::library::Library,
     /// The assets imported from the disk this session.
     imported: h3d_core::library::Library,
@@ -198,7 +198,7 @@ pub struct App {
     /// The directory of assets last read, to read again once the settings name another.
     asset_directory_read: String,
     /// The directory of detailed assets the settings name (natively), `cargo xtask assets --detail`'s output, read in
-    /// place at each start; empty for none (journal/D-new-asset-library, R1).
+    /// place at each start; empty for none (journal/D-011, R1).
     detailed_directory: String,
     /// The directory of detailed assets last read.
     detailed_directory_read: String,
@@ -309,7 +309,7 @@ impl App {
         if let Some(storage) = storage {
             app.restore_settings(storage);
         }
-        // Our assets imported in earlier sessions, and the settings' directory of them (journal/D-new-asset-library).
+        // Our assets imported in earlier sessions, and the settings' directory of them (journal/D-011).
         app.read_assets(&cc.egui_ctx);
         if let Some(store) = app.platform.store() {
             store.list(&app.inbox, &cc.egui_ctx);
@@ -333,7 +333,7 @@ impl App {
     }
 
     /// Our assets as the views draw them: the project's copies, the embedded, the imported, and natively the detailed
-    /// ones standing in (journal/D-new-asset-library).
+    /// ones standing in (journal/D-011).
     pub fn library(&mut self) -> &h3d_core::library::Library {
         self.keep_library();
         &self.library
@@ -699,7 +699,7 @@ impl App {
                 ui.checkbox(&mut filling.sliding, "Sliding");
             });
             // An imported mesh whose hanging the import could not read is drawn as it is; once told that it shows
-            // the hanging set, flips mirror it (journal/D-005, R-new-hanging).
+            // the hanging set, flips mirror it (journal/D-005, R13).
             if filling.mesh_hanging.is_none()
                 && !filling.sliding
                 && matches!(filling.asset, Some(h3d_core::model::AssetRef::Bundle(_)))
@@ -712,7 +712,7 @@ impl App {
             {
                 filling.mesh_hanging = Some(filling.leaf);
             }
-            // A count of leaves or a sliding its mesh does not show: ours to build (journal/D-new-asset-library).
+            // A count of leaves or a sliding its mesh does not show: ours to build (journal/D-011).
             if (filling.leaves, filling.sliding) != (before.1, before.2)
                 && matches!(filling.asset, Some(h3d_core::model::AssetRef::Bundle(_)))
             {

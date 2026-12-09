@@ -1,5 +1,5 @@
 """A pile of logs on a pallet: logs half a metre long, stacked in rows narrowing upwards (journal/D-004,
-D-new-asset-library): placed, the core scales it onto its object's box, its front facing -y.
+D-011): placed, the core scales it onto its object's box, its front facing -y.
 """
 
 import os

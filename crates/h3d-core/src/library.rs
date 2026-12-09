@@ -1,4 +1,4 @@
-//! The asset library (journal/D-new-asset-library): a directory tree of `.glb` exports, its folders the catalogue's
+//! The asset library (journal/D-011): a directory tree of `.glb` exports, its folders the catalogue's
 //! categories, each export describing itself in its glTF scene's `extras`, its picture beside it. The core reads the
 //! files it is given; finding them (embedded, imported, a directory) is the app's.
 
@@ -16,7 +16,7 @@ const EXTRAS_KEY: &str = "home3d";
 pub struct Library {
     assets: BTreeMap<String, Asset>,
     aliases: BTreeMap<String, String>,
-    /// The detailed exports, by name, that stand in for the low ones natively (journal/D-new-asset-library, R1).
+    /// The detailed exports, by name, that stand in for the low ones natively (journal/D-011, R1).
     detailed: BTreeMap<String, Vec<u8>>,
     /// The detailed exports' pictures, by name, that the catalogue shows natively in the low ones' stead.
     detailed_pictures: BTreeMap<String, Vec<u8>>,
@@ -55,7 +55,7 @@ pub struct Metadata {
     pub kit: Option<KitSizes>,
 }
 
-/// The widths a door's or window's kit keeps when the core assembles it for an opening (journal/D-new-asset-library):
+/// The widths a door's or window's kit keeps when the core assembles it for an opening (journal/D-011):
 /// its frame's and its leaves' or sashes' profiles stay as modelled, what lies between them stretches.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KitSizes {
@@ -145,7 +145,7 @@ pub enum LibraryIssue {
 
 impl Asset {
     /// The size of its mesh's bounds, metres, `x` and `y` in plan, `z` up: the box an object of it takes when placed
-    /// (journal/D-new-asset-library). `None` for an export with no triangle.
+    /// (journal/D-011). `None` for an export with no triangle.
     #[must_use]
     pub fn size(&self) -> Option<glam::DVec3> {
         let pieces = crate::solid::glb::read(&self.export)?;
@@ -240,7 +240,7 @@ impl Library {
     }
 
     /// The assets of `other` this library lacks, added after its own: of one name in both, this library's is kept
-    /// (journal/D-new-asset-library). The names `other` had that this one hides. `other`'s detailed exports are not
+    /// (journal/D-011). The names `other` had that this one hides. `other`'s detailed exports are not
     /// taken: they are set on the library assembled ([`Library::set_detailed`]).
     pub fn merge(&mut self, other: &Library) -> Vec<String> {
         let mut hidden = Vec::new();
@@ -322,7 +322,7 @@ impl Library {
         })
     }
 
-    /// Takes `detailed`'s exports as the detailed ones of the assets of their names (journal/D-new-asset-library,
+    /// Takes `detailed`'s exports as the detailed ones of the assets of their names (journal/D-011,
     /// R1): drawn in their stead, before a project's copy; the catalogue and the plan keep the low ones' metadata.
     pub fn set_detailed(&mut self, detailed: Library) {
         self.detailed.clear();
@@ -572,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_library_merged_keeps_its_own_first() {
-        // The embedded assets hide an imported asset of their name (journal/D-new-asset-library).
+        // The embedded assets hide an imported asset of their name (journal/D-011).
         let (mut embedded, _) = Library::read(files(&[(
             "furniture/chair.glb",
             described_glb(r#"{"home3d":{"label":"Ours"}}"#),

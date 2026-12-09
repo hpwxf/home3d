@@ -1,8 +1,8 @@
-# D-new-asset-library — The asset library: a tree of self-describing exports, a few embedded, the rest imported on demand; doors and windows assembled from kits
+# D-011 — The asset library: a tree of self-describing exports, a few embedded, the rest imported on demand; doors and windows assembled from kits
 
 | | |
 |---|---|
-| **Identifier** | D-new-asset-library |
+| **Identifier** | D-011 |
 | **Date** | 2026-12-09 (last revision, [R1](#r1)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |

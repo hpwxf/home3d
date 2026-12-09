@@ -8,7 +8,7 @@ target/
 /projects
 
 # The detailed assets `cargo xtask assets --detail` builds for the native app: local, never committed
-# (journal/D-new-asset-library, R1).
+# (journal/D-011, R1).
 /assets-hd
 
 # Blender autosaves and backups; the .blend sources themselves are tracked.

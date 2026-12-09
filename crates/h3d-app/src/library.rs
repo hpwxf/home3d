@@ -1,4 +1,4 @@
-//! The assets built into the app, the binary and the wasm alike (journal/D-new-asset-library): a few basic ones,
+//! The assets built into the app, the binary and the wasm alike (journal/D-011): a few basic ones,
 //! always at hand, within [`BUDGET`]. The others the user imports from the disk.
 
 use std::sync::OnceLock;
@@ -26,7 +26,7 @@ const EMBEDDED: &[(&str, &[u8])] = &[
         "openings/window-kit.png",
         include_bytes!("../../../assets/openings/window-kit.png"),
     ),
-    // A few fixtures always at hand (journal/D-new-asset-library).
+    // A few fixtures always at hand (journal/D-011).
     (
         "electrical/socket.glb",
         include_bytes!("../../../assets/electrical/socket.glb"),
@@ -107,7 +107,7 @@ mod tests {
         for fixture in ["socket", "switch", "ceiling-light"] {
             assert!(embedded().get(fixture).is_some(), "{fixture} embedded");
         }
-        // What new doors and windows are built from (journal/D-new-asset-library) is always there.
+        // What new doors and windows are built from (journal/D-011) is always there.
         for kit in ["door-kit", "window-kit"] {
             let asset = embedded()
                 .get(kit)

@@ -1,4 +1,4 @@
-"""A kitchen sink unit, 120 cm: two doors, a steel sink and its tap (journal/D-004, D-new-asset-library): its usual
+"""A kitchen sink unit, 120 cm: two doors, a steel sink and its tap (journal/D-004, D-011): its usual
 size; placed, the core scales it onto its object's box, its front facing -y.
 """
 

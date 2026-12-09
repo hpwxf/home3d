@@ -281,7 +281,7 @@ impl Opening {
     /// A new opening of `kind` on `wall`, its middle `centre` from the wall's start, kept within the wall where it
     /// fits, at the size such an opening usually has: a door or an empty opening 0.9 m wide and 2.1 m high, a window
     /// 1.2 m wide from a sill at 0.9 m to a head at 2.15 m. It names no mesh: the 3D view builds a door or window
-    /// from our kit of its kind (journal/D-new-asset-library).
+    /// from our kit of its kind (journal/D-011).
     #[must_use]
     pub fn new(id: Id, wall: &Wall, kind: FillingKind, centre: Length) -> Self {
         let (width, sill, head, name) = match kind {
@@ -455,7 +455,7 @@ pub struct Filling {
     #[serde(default)]
     pub fitted: Option<MeshFit>,
     /// The hanging its mesh shows, as the importer read it or the user said it; the mesh is mirrored in the
-    /// opening's frame to show [`Filling::leaf`] instead (journal/D-005, R-new-hanging). `None`: not known, the mesh
+    /// opening's frame to show [`Filling::leaf`] instead (journal/D-005, R13). `None`: not known, the mesh
     /// drawn as it is; absent from bundles before schema 6.
     #[serde(default)]
     pub mesh_hanging: Option<Leaf>,
@@ -463,7 +463,7 @@ pub struct Filling {
 
 impl Filling {
     /// Made ours to build: its mesh dropped, with the outline and the hanging it was made for, so that the 3D view
-    /// builds it from the kit of its kind, as its count of leaves and sliding say (journal/D-new-asset-library). The
+    /// builds it from the kit of its kind, as its count of leaves and sliding say (journal/D-011). The
     /// mesh's file stays in the bundle while an undo may want it; a save drops it.
     pub fn make_ours(&mut self) {
         self.asset = None;
@@ -564,7 +564,7 @@ pub enum AssetRef {
     Bundle(String),
     /// One of our own assets, by its name (its export's stem, `assets/<category>/…/<name>.glb` in the repository's
     /// library): drawn from the bundle's copy, `library/<name>.glb`, then from the app's library
-    /// (journal/D-new-asset-library).
+    /// (journal/D-011).
     Library(String),
 }
 

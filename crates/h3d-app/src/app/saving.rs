@@ -16,9 +16,9 @@ use crate::settings::Settings;
 /// The key the settings are kept under (eframe's storage: `localStorage` in a browser, a file natively).
 const SETTINGS: &str = "home3d settings";
 /// The key the settings' directory of assets is kept under, apart from the settings, which stay a plain value
-/// (journal/D-new-asset-library).
+/// (journal/D-011).
 const ASSETS_DIRECTORY: &str = "assets_directory";
-/// The key the settings' directory of detailed assets is kept under (journal/D-new-asset-library, R1).
+/// The key the settings' directory of detailed assets is kept under (journal/D-011, R1).
 const DETAILED_DIRECTORY: &str = "detailed_directory";
 
 /// What saving and opening keep between frames.
@@ -312,7 +312,7 @@ impl App {
     /// (natively a dialog, in a browser a download).
     pub(super) fn save(&mut self, again: bool, ctx: &egui::Context) {
         let Some(opened) = &self.opened else { return };
-        // What no element names is left out of a file, kept in memory for an undo (journal/D-new-asset-library).
+        // What no element names is left out of a file, kept in memory for an undo (journal/D-011).
         match opened.bundle.write_pruned() {
             Ok(bytes) => {
                 let place = opened.place.as_ref().filter(|_| again);

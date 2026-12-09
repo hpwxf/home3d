@@ -1,5 +1,5 @@
 """A slatted garden bench, 150 cm, its back at its back (+y), its arms; on a floor, not the site, as it may stand on a
-terrace of a storey (journal/D-004, D-new-asset-library): placed, the core scales it onto its object's box, its
+terrace of a storey (journal/D-004, D-011): placed, the core scales it onto its object's box, its
 front facing -y.
 """
 

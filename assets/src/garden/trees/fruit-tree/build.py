@@ -1,4 +1,4 @@
-"""A fruit tree, low and wide (an apple's, a cherry's) (journal/D-004, D-new-asset-library): its usual size about 3.9 m
+"""A fruit tree, low and wide (an apple's, a cherry's) (journal/D-004, D-011): its usual size about 3.9 m
 high, 3.7 m by 2.7 m across, as `h3d_trees` says.
 """
 

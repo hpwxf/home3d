@@ -1,5 +1,5 @@
 """A two-leaf swing gate, 3 m wide and 1.6 m high, its posts and its leaves of vertical bars (journal/D-004,
-D-new-asset-library): placed, the core scales it onto its object's box, its front facing -y.
+D-011): placed, the core scales it onto its object's box, its front facing -y.
 """
 
 import os

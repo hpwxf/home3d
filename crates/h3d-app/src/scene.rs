@@ -210,7 +210,7 @@ impl LevelMesh {
 
 /// The texture array's layers and what each material and library picture samples. The materials' are built when a
 /// project opens: no edit changes them (journal/D-009), so the scenes built after an edit share them. The library
-/// pictures' follow, added as the objects dressed in them appear (journal/D-new-asset-library, R1).
+/// pictures' follow, added as the objects dressed in them appear (journal/D-011, R1).
 #[derive(Debug, Clone)]
 pub(crate) struct SceneTextures {
     /// The project opened they were built for.
@@ -781,7 +781,7 @@ mod tests {
     }
 
     /// A `.glb` of a unit cube with texture coordinates, its material dressed in `picture`, which it embeds: a
-    /// detailed export, as Blender writes one with its baked picture (journal/D-new-asset-library, R1).
+    /// detailed export, as Blender writes one with its baked picture (journal/D-011, R1).
     fn textured_glb(picture: &[u8]) -> Vec<u8> {
         let corners: [[f32; 3]; 8] = [
             [0.0, 0.0, 0.0],

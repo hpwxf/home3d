@@ -1,4 +1,4 @@
-"""A three-seat sofa, 200 cm: its base, cushions, back (+y) and arms (journal/D-004, D-new-asset-library): its usual
+"""A three-seat sofa, 200 cm: its base, cushions, back (+y) and arms (journal/D-004, D-011): its usual
 size; placed, the core scales it onto its object's box, its front facing -y.
 """
 

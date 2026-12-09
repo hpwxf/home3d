@@ -1,4 +1,4 @@
-"""Shared helpers for the trees and shrubs (journal/D-004, D-new-asset-library): low-poly, stylised shapes built from
+"""Shared helpers for the trees and shrubs (journal/D-004, D-011): low-poly, stylised shapes built from
 cones and lumpy icospheres, joined into one mesh per material (`bark`, `foliage`), so that a garden of them stays
 cheap to draw on the iPad. Every random choice is seeded by the asset's name, its folder's: an export's mesh is the
 same at each run.

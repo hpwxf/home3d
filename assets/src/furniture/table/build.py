@@ -1,4 +1,4 @@
-"""A dining table, 160 by 90 cm, on four legs (journal/D-004, D-new-asset-library): its usual size; placed, the core
+"""A dining table, 160 by 90 cm, on four legs (journal/D-004, D-011): its usual size; placed, the core
 scales it onto its object's box, its front facing -y.
 """
 

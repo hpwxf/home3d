@@ -3482,7 +3482,7 @@ fn typing_a_sill_raises_the_window() {
 
 #[test]
 fn the_hanging_an_imported_mesh_shows_is_said_in_its_panel() {
-    // A door with a mesh whose hanging the import could not read (journal/D-005, R-new-hanging): the user says the
+    // A door with a mesh whose hanging the import could not read (journal/D-005, R13): the user says the
     // mesh shows the hanging set, so that flips mirror it from then on.
     let mut bundle = h3d_core::sample::bundle();
     let door = bundle.project.storeys[0]
@@ -3526,7 +3526,7 @@ fn the_hanging_an_imported_mesh_shows_is_said_in_its_panel() {
 
 #[test]
 fn a_placed_door_has_its_mesh() {
-    // Built from the embedded door kit (journal/D-new-asset-library): no mesh named, a mesh drawn.
+    // Built from the embedded door kit (journal/D-011): no mesh named, a mesh drawn.
     let mut harness = editing_the_sample();
     harness.get_by_label("Door").click();
     harness.run();
@@ -3546,7 +3546,7 @@ fn a_placed_door_has_its_mesh() {
 #[test]
 fn changing_the_leaves_of_an_imported_window_builds_ours() {
     // An imported window's mesh shows one leaf: two leaves are ours to build, its mesh dropped
-    // (journal/D-new-asset-library); undone, it comes back.
+    // (journal/D-011); undone, it comes back.
     let mut bundle = h3d_core::sample::bundle();
     let window = bundle.project.storeys[0]
         .level
@@ -3586,7 +3586,7 @@ fn changing_the_leaves_of_an_imported_window_builds_ours() {
 #[test]
 fn a_project_kept_in_the_browser_opens_after_its_mesh_comes_back() {
     // An imported window made ours drops its mesh from the model, and an undo names it again: the browser's keeping
-    // must still hold it, or the project no longer opens there (journal/D-new-asset-library).
+    // must still hold it, or the project no longer opens there (journal/D-011).
     let mut bundle = h3d_core::sample::bundle();
     let window = bundle.project.storeys[0]
         .level
@@ -6022,7 +6022,7 @@ fn the_diagnostics_name_the_view_measured() {
 }
 
 /// A `.glb` of a box 0.08 m wide, 0.04 m deep and 0.08 m high, from the origin, its scene describing it with
-/// `extras` (journal/D-new-asset-library): an asset as Blender exports one, by hand.
+/// `extras` (journal/D-011): an asset as Blender exports one, by hand.
 fn box_glb(extras: &str) -> Vec<u8> {
     let corners: [[f32; 3]; 8] = [
         [0.0, 0.0, 0.0],
@@ -6218,7 +6218,7 @@ fn a_tree_goes_on_the_site_whatever_the_storey_shown() {
 fn a_site_object_is_selected_moved_and_deleted_from_a_storey_s_plan() {
     // The site's objects (trees, the car) are drawn under the storey shown: a tap there selects one, a drag moves it
     // and Delete removes it; dragged, it stands against the storey's walls, those the plan shows (journal/D-009,
-    // R-new-siteobjects). A bush of the site, just west of the sample's house.
+    // R14). A bush of the site, just west of the sample's house.
     let mut bundle = h3d_core::sample::bundle();
     let bush = h3d_core::model::Object {
         id: h3d_core::Id::from_u128(0xb0),
@@ -6408,7 +6408,7 @@ fn a_project_using_an_imported_asset_opens_without_it() {
 
 #[test]
 fn an_imported_asset_is_listed_in_the_next_session() {
-    // In a browser, kept in its storage; on the desktop, in the app's data folder (journal/D-new-asset-library).
+    // In a browser, kept in its storage; on the desktop, in the app's data folder (journal/D-011).
     for (disk, capabilities) in [
         (Disk::browser(), Capabilities::default()),
         (Disk::default(), desktop()),
@@ -6512,7 +6512,7 @@ fn replace_with_can_keep_the_size() {
 #[test]
 fn a_detailed_library_is_read_from_the_settings() {
     // Natively, the detailed exports `cargo xtask assets --detail` builds, read from a directory the settings name,
-    // stand in for the assets of their names (journal/D-new-asset-library, R1).
+    // stand in for the assets of their names (journal/D-011, R1).
     let disk = Disk::default();
     disk.directories.lock().unwrap().insert(
         "/home3d/assets-hd".to_owned(),

@@ -148,7 +148,7 @@ fn what_is_left_out_is_counted() {
 #[test]
 fn a_sprite_becomes_a_tree_of_its_size() {
     // LH3D's upright picture of a tree, 4 m across in plan, its picture 5.5 m high: our broadleaf tree in its place
-    // (journal/D-new-asset-library).
+    // (journal/D-011).
     let imported = fixture();
     let tree = imported
         .bundle
@@ -199,7 +199,7 @@ fn a_sprite_becomes_a_tree_of_its_size() {
 
 #[test]
 fn the_report_counts_hangings_not_read() {
-    // The window's symbol shows no swing; the doors' do (journal/D-005, R-new-hanging).
+    // The window's symbol shows no swing; the doors' do (journal/D-005, R13).
     let imported = fixture();
     let notes = &imported.report.notes;
     assert!(

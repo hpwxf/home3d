@@ -1,4 +1,4 @@
-"""A desk, 120 by 60 cm, its drawers on the right (journal/D-004, D-new-asset-library): its usual size; placed, the
+"""A desk, 120 by 60 cm, its drawers on the right (journal/D-004, D-011): its usual size; placed, the
 core scales it onto its object's box, its front facing -y.
 """
 
