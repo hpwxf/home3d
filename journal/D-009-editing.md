@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-materials](#r-new-materials)) |
+| **Date** | 2026-12-09 (last revision, [R-new-fitting](#r-new-fitting)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R-new-materials](#r-new-materials)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R-new-fitting](#r-new-fitting)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -45,6 +45,8 @@ What editing must handle:
   its default width wider than the stretch left between them; Fill from the walls failed on a closed room without
   showing where it leaked, and the Floor tool (now Slab) followed the storey below without saying so
   ([R21](#r21)).
+* doors higher than a low wall placed at their usual size without a word, an opening selected by its leaf only and
+  a slab opening over it taking the tap first (step 9's reproduction, [R-new-fitting](#r-new-fitting));
 * walls drawn by hand over a storey below, a few centimetres askew, one end snapped to a corner below and the other
   to an axis: Align with the storey below left them askew, out of its reach at one end (step 9's reproduction,
   [R17](#r17)).
@@ -230,6 +232,25 @@ What editing must handle:
 * shift alone, which the iPad has not;
 * **shift, or Right angle in the tool's rows** for a finger, as Several is for the selection.
 
+**An opening's usual size on a wall lower than it** ([R-new-fitting](#r-new-fitting)):
+
+* placed at that size all the same, its head above the wall, as LH3D allows;
+* refused;
+* **its head brought down to the wall's top**, a window's sill lowered only so far as to keep half its height.
+
+**Where a tap selects an opening** ([R-new-fitting](#r-new-fitting)):
+
+* on what its symbol draws (its leaf, its arc), under anything drawn over it, as since 4h: an empty opening, which draws
+  nothing in its gap, hardly at all;
+* **anywhere in its gap**, across its wall's thickness, before whatever the plan draws there.
+
+**An opening dragged off its wall** ([R-new-fitting](#r-new-fitting)):
+
+* kept on its wall, sliding along it: moved elsewhere only by deleting it and placing another, losing its leaves and
+  its mesh;
+* **put onto the wall under the pointer**, its middle there, fitted to that wall's free stretches without being
+  narrowed, in the same drag.
+
 **Walls out of plumb between storeys** (the user's choice, 2026-12-09, [R13](#r13)):
 
 * the storey below's walls drawn faintly in the edit mode, and snapped to, each wall corrected by hand;
@@ -320,7 +341,13 @@ What editing must handle:
     axis; a wall moved whole carries them all alike. The walls carried are not carried further;
   * a wall's openings keep their distance from its end that does not move, and move with it when it moves whole; a
     wall removed takes its openings with it; an opening moves along its wall only (onto another wall by a put), and
-    no further than its wall's ends; dragged, it snaps and stays within the wall's free stretches ([R5](#r5)); its
+    no further than its wall's ends; dragged, it snaps and stays within the wall's free stretches ([R5](#r5)); dragged
+    over another wall, once the pointer has been over its own or the drag started in its gap (a door's leaf at a
+    corner lies over the wall beside it), it is put on it, its middle under the pointer, in the stretch free of walls
+    and openings that holds it or the nearest one wide enough, never narrowed, then snapped there as along its own,
+    its head brought down to that wall's top as the tools place it, which the status bar says when the drag ends;
+    over its own wall or over none, it slides along its own; one drag, one edit (a move and a put of one opening are
+    one gesture, named a move) ([R-new-fitting](#r-new-fitting)); its
     width typed keeps its middle, its height its sill, its sill its height, and its mesh follows; a door or window
     duplicated keeps its mesh and its leaves, placed beside it where there is room;
   * a wall put in place of itself (its thickness, its heights) keeps its openings' distances from its start and
@@ -375,7 +402,10 @@ What editing must handle:
   moves, the plan follows each frame, the 3D view when the drag ends.
 * **An edit mode in the plan** (the user's choice). Outside it, one finger pans and a tap selects, as now. In it,
   tools:
-  * Select: a tap selects; a drag moves what it starts on: a handle of the selection (a wall's end, a polygon's corner, an
+  * Select: a tap selects, an opening anywhere in its gap (between its sides, across its wall's thickness) before
+    what the plan draws there, a slab opening over it say, and within the tap's reach of its gap after it, an object
+    against the wall under a window staying the object's ([R-new-fitting](#r-new-fitting)); a
+    drag moves what it starts on: a handle of the selection (a wall's end, a polygon's corner, an
     object's turning handle), else a wall, an opening or an object under the finger, which it selects; a room's,
     a slab opening's or the floor's inside is no handle, and a drag there pans. Split and Merge with…, under it, act
     on the selection (below, [R9](#r9)). A storey's plan draws the site under it: the site's objects there (trees,
@@ -404,9 +434,13 @@ What editing must handle:
     coordinates, which the tool's `x` and `y` fields show and take, typed, for a point exactly. A length typed, or a
     field's text, that draws nothing says why: no chain under way, not a number. The tool's rows (thickness, height,
     the line, Right angle, the next length and angle, `x` and `y`) stay the same while it is chosen, within the side
-    panel's field column (D-010). The Door, Window and Opening tools: a tap on a wall shown places one at the size such
-    an opening usually has, its middle as near where tapped as the wall's free stretches allow; it has no mesh until
-    step 5's catalogue ([R5](#r5));
+    panel's field column (D-010). The Door, Window and Opening tools: a tap on a wall shown places one at the tool's
+    size, its rows in the side panel (width, height, sill, named for the kind: Door width…), at first the size such an
+    opening usually has; its middle where tapped, fitted to the wall's stretch free of walls and openings
+    (`snap::fitted_to_free_span`, below), none narrower than 40 cm taking one; its head no higher than the wall's top
+    over it, a window's sill lowered only to keep half its height; the status bar saying when it was narrowed, moved
+    beside what stood where tapped, or lowered ([R-new-fitting](#r-new-fitting)); it is built from our kits (D-011)
+    ([R5](#r5));
   * two fingers pan and zoom, in every tool.
 
   The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not: values typed
@@ -763,6 +797,16 @@ What editing must handle:
   centimetres past it.
 * **The unforced order kept rather than the step's direction ranked before points.** A wall meant to join a corner
   off the steps of 15° would miss it; squareness is the user's to ask.
+* **A tool's opening lowered to its wall rather than placed above it or refused** ([R-new-fitting](#r-new-fitting)).
+  A head above the wall stays allowed (LH3D's imports have such doors), but a default the user did not choose should
+  not make one silently; refused, a low wall (a garden wall, a knee wall) would take no door at all. The status bar
+  says it, as it says a narrowing.
+* **An opening taken by its gap rather than its symbol** ([R-new-fitting](#r-new-fitting)). The gap is where the user
+  sees the opening; its symbol may lie elsewhere (a leaf swung into the room) or nowhere (an empty opening), and a
+  slab opening or a room drawn over it hid it.
+* **An opening put on another wall by the drag rather than kept on its own** ([R-new-fitting](#r-new-fitting)). A door
+  moved to the next wall kept its leaves and mesh only through a drag; never narrowed while dragged, since the user
+  sees where it fits and a narrowing by the way would stay once the pointer leaves the narrow stretch.
 * **An opening shrunk to the stretch tapped rather than refused or moved far.** A window tapped beside a door is
   meant there; refused, it had to be placed elsewhere, resized and slid back. The least width the front end asks
   keeps a sliver from becoming an opening: there it moves to the nearest stretch wide enough.
@@ -882,6 +926,10 @@ What editing must handle:
   targets.
 * Openings shrunk where the user meant another place: moved to a stretch wide enough instead, or the shrinking shown
   first.
+* A window wanted over a door, moved beside it by the tool: free stretches that know sills and heads ([R16](#r16)'s
+  limit, kept at [R-new-fitting](#r-new-fitting)).
+* Openings jumping onto a wall they were dragged across by mistake, though the drag is armed only over their own
+  wall or gap: the move to another wall behind a modifier, or once the pointer has stayed over it a moment.
 * Walls aligned that were meant apart, or walls off by more than 5 cm the user wants aligned: the tolerance as a
   setting, or the walls to align listed and confirmed one by one.
 * Walls meant a degree or two off square, in an old house, squared by the command: the squaring as an option of its
@@ -1171,3 +1219,19 @@ surface it lists, so that nothing changes out of sight. After review: a roof lis
 picture imported twice is one material; a large picture is kept smaller. A wall's ends, a panel's,
 a stair's surfaces and an imported roof's faces are not offered: an imported roof keeps LH3D's materials until it is
 edited (lot 9l), its sides' then showing.
+
+<a id="r-new-fitting"></a>
+### R-new-fitting — 2026-12-09
+
+Lot 9o, from step 9's reproduction (an opening tapped beside another refused, a door higher than a low wall placed
+without a word, an opening selected by its leaf only and a slab opening over it taking the tap): the Door, Window and
+Opening tools take up [R16](#r16)'s fitting, a stretch narrower than 40 cm taking none, and say when they narrowed or
+moved the opening; their size is set by their rows in the side panel, the same rows while the tool is chosen (D-010);
+the opening's head comes down to the wall's top, a window's sill only so far as to keep half its height; a tap or a
+drag in an opening's gap takes it before what the plan draws there; a drag over another wall puts the opening on it,
+fitted and snapped there without being narrowed, its head brought down to that wall's top, once the pointer has been
+over its own wall or the drag started in its gap, and back along its own wall over none; a move and a put of one
+opening are one gesture of the history, named a move. After its review: the drag armed so (a door's leaf at a corner
+carried it onto the wall beside), back to its own wall over none, the gap beyond the wall's faces after what the plan
+draws there, the head fitted on a drag as by the tools, the gesture limited to openings.
+Free stretches still ignore sills and heads: a window tapped over a door goes beside it.

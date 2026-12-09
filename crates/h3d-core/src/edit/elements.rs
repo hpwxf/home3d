@@ -21,6 +21,9 @@ pub(super) fn put(level: &mut Level, element: Element) -> String {
         }
     }
     let kind = element.kind();
+    // An opening put on another wall is moved there (journal/D-009, R-new-fitting).
+    let moved = matches!(&element, Element::Opening(new)
+        if level.openings.iter().any(|old| old.id == new.id && old.wall != new.wall));
     let replaced = match element {
         Element::Wall(e) => place(&mut level.walls, e, |e| e.id),
         Element::Opening(e) => place(&mut level.openings, e, |e| e.id),
@@ -33,7 +36,12 @@ pub(super) fn put(level: &mut Level, element: Element) -> String {
         Element::Stair(e) => place(&mut level.stairs, e, |e| e.id),
         Element::Text(e) => place(&mut level.texts, e, |e| e.id),
     };
-    format!("{} {kind}", if replaced { "change" } else { "add" })
+    let verb = match (moved, replaced) {
+        (true, _) => "move",
+        (false, true) => "change",
+        (false, false) => "add",
+    };
+    format!("{verb} {kind}")
 }
 
 /// Puts each of `elements` in `level`, in order, as [`put`] does; names what the last did.

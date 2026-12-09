@@ -77,6 +77,8 @@ pub(super) struct Editing {
     pub(super) splits: Splits,
     /// An underlay being placed (lot 9j).
     pub(super) underlays: Placing,
+    /// The Door, Window and Opening tools' state: the next opening's sizes (lot 9o).
+    pub(super) openings: super::openings::Openings,
 }
 
 impl Editing {
@@ -112,6 +114,7 @@ impl Default for Editing {
             regions: Regions::default(),
             splits: Splits::default(),
             underlays: Placing::default(),
+            openings: super::openings::Openings::default(),
         }
     }
 }
@@ -334,15 +337,9 @@ enum Grab {
         start: DVec2,
         targets: Targets,
     },
-    /// An opening along its wall: its first side `first` metres along the wall's `direction` when the drag started
-    /// at `start`; snapped to its neighbours.
-    Opening {
-        level: LevelRef,
-        id: Id,
-        start: DVec2,
-        first: f64,
-        direction: DVec2,
-    },
+    /// An opening, along its wall, snapped to its neighbours; onto another wall where the pointer goes over one (lot
+    /// 9o).
+    Opening(super::openings::Dragged),
     /// An object, as it was: by the drag, a side standing on a wall's face within reach.
     Element {
         level: LevelRef,
@@ -431,6 +428,9 @@ impl App {
         }
         if let Tool::Underlay(method) = self.editing.tool {
             self.placing_panel(ui, method);
+        }
+        if let Tool::Opening(kind) = self.editing.tool {
+            self.opening_panel(ui, kind);
         }
         if self.editing.tool != Tool::Wall {
             return;

@@ -43,8 +43,9 @@ fn the_picker_sets_the_selected_face() {
     let mut harness = sample_picking(None);
     let south = ground_wall(0);
     let before = ground_level(&harness).walls[0].materials;
-    // A tap outside the south wall, which runs east: its right face.
-    tap_model(&mut harness, [1.0, -0.08]);
+    // A tap outside the south wall, which runs east: its right face; west of the door, whose gap takes a tap since
+    // 9o.
+    tap_model(&mut harness, [0.6, -0.08]);
     assert_eq!(harness.state().selected(), Some(south));
     open_materials(&mut harness);
     assert!(chosen(&harness, "Right face"));

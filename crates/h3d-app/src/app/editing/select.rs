@@ -6,7 +6,6 @@ use glam::DVec2;
 use h3d_core::Id;
 use h3d_core::edit::{AxisEnd, Edit, LevelRef, carried};
 use h3d_core::model::{Level, Object};
-use h3d_core::units::Length;
 
 use super::snap::floor_polygons;
 use super::{App, Grab, Movable, Picking, Tool};
@@ -213,7 +212,7 @@ impl App {
     /// What a drag starting at `point` grabs: a handle of the selection, else a wall, an opening or an object under
     /// it (on a visible layer); a room's or a slab opening's inside is no handle, and pans.
     fn grab_at(&self, point: DVec2, reach: f64) -> Grab {
-        let (Some(opened), Some(plans)) = (&self.opened, &self.plans) else {
+        let (Some(opened), Some(_)) = (&self.opened, &self.plans) else {
             return Grab::Pan;
         };
         let Some(level_ref) = LevelRef::at(&opened.bundle.project, opened.level) else {
@@ -265,11 +264,8 @@ impl App {
                 }
             }
         }
-        let layers = &self.layers;
-        let Some(id) = plans
-            .level
-            .hit(point, reach, |layer| layers.contains(&layer))
-        else {
+        // An opening's gap first: what the plan draws over it (a slab opening) would take it (lot 9o).
+        let Some(id) = self.element_at(point, reach) else {
             return self.site_grab(point, reach);
         };
         if let Some(wall) = level.wall(id) {
@@ -287,15 +283,9 @@ impl App {
             };
         }
         if let Some(opening) = level.openings.iter().find(|o| o.id == id)
-            && let (Some(extent), Some(wall)) = (opening.extent(), level.wall(opening.wall))
+            && let Some(dragged) = self.opening_grab(level_ref, opening, point, reach)
         {
-            return Grab::Opening {
-                level: level_ref,
-                id,
-                start: point,
-                first: extent.start.in_metres(),
-                direction: wall.direction(),
-            };
+            return Grab::Opening(dragged);
         }
         if let Some(object) = level.objects.iter().find(|o| o.id == id) {
             return Grab::Element {
@@ -376,24 +366,15 @@ impl App {
                 };
                 (edit, Some(snapped))
             }
-            Grab::Opening {
-                level,
-                id,
-                start,
-                first,
-                direction,
-            } => {
-                let wanted = Length::metres(first + direction.dot(point - *start));
-                let slide = self.opened.as_ref().and_then(|opened| {
-                    h3d_core::snap::along_wall(opened.shown(), *id, wanted, reach)
-                });
-                let at = slide.map_or(wanted, |slide| slide.start);
-                let edit = Edit::Move {
-                    level: *level,
-                    id: *id,
-                    by: *direction * (at.in_metres() - first),
+            Grab::Opening(dragged) => {
+                let Some((edit, snapped, armed)) = self.opening_dragged(dragged, point, reach)
+                else {
+                    return;
                 };
-                (edit, slide.map(|slide| slide.snapped))
+                if let Some(Grab::Opening(held)) = &mut self.editing.grab {
+                    held.armed = armed;
+                }
+                (edit, snapped)
             }
             Grab::Element {
                 level,
@@ -433,11 +414,16 @@ impl App {
     pub(in crate::app) fn end_gesture(&mut self, ctx: &egui::Context) {
         self.editing.grab = None;
         self.editing.snapped = None;
+        // An opening fitted to the wall it was dragged onto: said once recorded (lot 9o).
+        let fitted = self.editing.openings.take_fitted();
         let Some(opened) = &mut self.opened else {
             return;
         };
         if let Some(levels) = opened.history.end_drag(&opened.bundle.project) {
             self.changed(ctx, &levels);
+            if fitted.is_some() {
+                self.saving.notice = fitted;
+            }
         }
     }
 
@@ -445,6 +431,7 @@ impl App {
     fn cancel_gesture(&mut self) {
         self.editing.grab = None;
         self.editing.snapped = None;
+        self.editing.openings.take_fitted();
         let Some(opened) = &mut self.opened else {
             return;
         };
@@ -490,7 +477,7 @@ fn outlined(level: &Level, id: Id) -> Option<Movable> {
 fn grab_element(grab: &Grab) -> Option<Id> {
     match grab {
         Grab::WallEnd { wall, .. } | Grab::Wall { wall, .. } => Some(*wall),
-        Grab::Opening { id, .. } => Some(*id),
+        Grab::Opening(dragged) => Some(dragged.opening.id),
         Grab::Element { object, .. } | Grab::Turn { object, .. } => Some(object.id),
         Grab::Corner { polygon, .. } if !matches!(polygon, Movable::Floor(..)) => {
             Some(polygon.id())

@@ -351,10 +351,25 @@ impl EditError {
 
 impl Edit {
     /// Whether `self` and `other` act on the same thing the same way (one element moved, one wall's end), so that a
-    /// drag goes on from one to the other.
+    /// drag goes on from one to the other. An opening moved along its wall, then put on another, is one (journal/D-009,
+    /// R-new-fitting): the only drag that goes from one kind of edit to the other.
     fn same_gesture(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Put { element: a, .. }, Self::Put { element: b, .. }) => a.id() == b.id(),
+            (
+                Self::Move { id, .. },
+                Self::Put {
+                    element: Element::Opening(opening),
+                    ..
+                },
+            )
+            | (
+                Self::Put {
+                    element: Element::Opening(opening),
+                    ..
+                },
+                Self::Move { id, .. },
+            ) => *id == opening.id,
             (Self::Remove { id: a, .. }, Self::Remove { id: b, .. })
             | (Self::Move { id: a, .. }, Self::Move { id: b, .. })
             | (Self::SetFloor { storey: a, .. }, Self::SetFloor { storey: b, .. })

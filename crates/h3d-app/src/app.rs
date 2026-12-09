@@ -1230,19 +1230,11 @@ impl App {
     /// it, else a site's object drawn under the storey shown, else nothing, selected; with `adding` (a shift or
     /// command tap, Select several in the edit mode), the element added to the selection or taken out of it.
     fn select_in_plan(&mut self, point: glam::DVec2, tolerance: f64, adding: bool) {
-        let layers = &self.layers;
-        let hit = self
-            .plans
-            .as_ref()
-            .and_then(|plans| {
-                plans
-                    .level
-                    .hit(point, tolerance, |layer| layers.contains(&layer))
-            })
-            .or_else(|| {
-                self.site_object_at(point, tolerance)
-                    .map(|object| object.id)
-            });
+        // An opening's gap first: what the plan draws over it (a slab opening) would take it (lot 9o).
+        let hit = self.element_at(point, tolerance).or_else(|| {
+            self.site_object_at(point, tolerance)
+                .map(|object| object.id)
+        });
         match hit {
             Some(id) if adding => {
                 self.toggle_selected(id);
