@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-002 |
-| **Date** | 2026-12-08 (last revision, [R-new-storage](#r-new-storage)) |
+| **Date** | 2026-12-08 (last revision, [R4](#r4)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R-new-storage](#r-new-storage)) |
+| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R4](#r4)) |
 | **Relations** | D-003 (the model the stack renders and the bundle it stores); `make_sound` journal/D-007 (egui chosen there too); `pdf-shrinker` journal/D-018 (the same core in the browser, on GitHub Pages) |
 
 ## 1. Context
@@ -18,7 +18,7 @@ offline use and file access on a tablet are.
 
 The target tablet is an **iPad, through Safari**; the tool must work offline and needs no server ([R1](#r1)).
 
-Saving arrives at step 4 ([R-new-storage](#r-new-storage)). Until the repository is public, the iPad reaches the app
+Saving arrives at step 4 ([R4](#r4)). Until the repository is public, the iPad reaches the app
 over plain HTTP on the local network: the page is not a secure context, and the Origin Private File System and
 `navigator.storage` (its quota, its persistence) need one. A project's bundle is a few megabytes (the user's: 3.6 MB
 of meshes and pictures); its model a few dozen kilobytes (87 KB). The user asked the iPad to save by itself after
@@ -43,19 +43,19 @@ every edit, with an export to Files by hand.
 * the file system through a wrapped build;
 * a sync server.
 
-**Which browser storage** ([R-new-storage](#r-new-storage)):
+**Which browser storage** ([R4](#r4)):
 
 * the Origin Private File System: files, but only in a secure context;
 * **`IndexedDB`**: a database of values, bytes included, in any context;
 * `localStorage`: strings, a few megabytes in all.
 
-**What is written after an edit** ([R-new-storage](#r-new-storage)):
+**What is written after an edit** ([R4](#r4)):
 
 * the whole bundle, zipped again;
 * **the model alone** (`model.json`), the bundle written when its files change: at import, as no edit changes
   them.
 
-**The settings** ([R-new-storage](#r-new-storage)):
+**The settings** ([R4](#r4)):
 
 * in the projects' database;
 * **eframe's own storage** (its `persistence` feature): `localStorage` in a browser, a file natively.
@@ -84,7 +84,7 @@ every edit, with an export to Files by hand.
 * **Web first**, through WebAssembly, with a native desktop build of the same front end. Safari on iPad is the
   reference browser: a feature that fails there is not done ([R1](#r1)).
 * **Storage on the tablet**: the browser's own storage, with import and export of the bundle (D-003); no server, no
-  wrapped build for now ([R1](#r1)). As built ([R-new-storage](#r-new-storage)):
+  wrapped build for now ([R1](#r1)). As built ([R4](#r4)):
   * projects kept in `IndexedDB`, each under a name of its own (an import never overwrites a project kept): its
     bundle, written when it is imported or its files change, and its model, written after every edit, the user's
     choice, both in one transaction; each request answered with the ticket of the project it is about; a keeping
@@ -119,14 +119,14 @@ every edit, with an export to Files by hand.
   the desktop keeps a native binary from the same crates.
 * **Browser storage with import and export rather than a wrapped build or a server.** The user works alone, with a
   few dozen photos per project (D-003); a server or a second toolchain would cost more than the manual export.
-* **`IndexedDB` rather than the Origin Private File System** ([R-new-storage](#r-new-storage)). Over the plain HTTP
+* **`IndexedDB` rather than the Origin Private File System** ([R4](#r4)). Over the plain HTTP
   that serves the iPad until the repository is public, a page has no secure context, and Safari gives it no private
   file system; `IndexedDB` holds bytes in any context. Rather than `localStorage`: a few megabytes of strings would
   not hold a bundle.
-* **The model after each edit rather than the whole bundle** ([R-new-storage](#r-new-storage)). The model is a few
+* **The model after each edit rather than the whole bundle** ([R4](#r4)). The model is a few
   dozen kilobytes, written in milliseconds; zipping megabytes of meshes again after each edit would stall the iPad's
   one thread for nothing, the files being the same.
-* **eframe's storage for the settings rather than the projects' database** ([R-new-storage](#r-new-storage)). It
+* **eframe's storage for the settings rather than the projects' database** ([R4](#r4)). It
   reads synchronously when the app starts, natively too; a few bytes fit `localStorage`.
 * **egui + own renderer rather than Bevy** ([R2](#r2)). The spike measured the same scene in both
   (`docs/plan/avancement/etape-0.md`). On the reference target, Safari on the iPad, egui shows its first frame in
@@ -189,8 +189,8 @@ Native and web from one crate: the `Platform` trait and its capabilities, native
 project, no native iPad app for now. Asked by the user: more features natively, as long as the minimal tool is shared
 with the web.
 
-<a id="r-new-storage"></a>
-### R-new-storage — 2026-12-08
+<a id="r4"></a>
+### R4 — 2026-12-08
 
 Lot 4c: saving, as built. The iPad reaches the app over plain HTTP, where Safari gives no private file system: the
 browser keeps projects in `IndexedDB`, the model after every edit (the user's choice) and the bundle when its files

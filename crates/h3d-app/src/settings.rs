@@ -46,7 +46,7 @@ impl Keyboard {
     }
 }
 
-/// How the plan draws the elements the user hid (journal/D-005, R-new-hidden); the 3D view never draws them.
+/// How the plan draws the elements the user hid (journal/D-005, R11); the 3D view never draws them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HiddenInPlan {

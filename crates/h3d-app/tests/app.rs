@@ -1118,7 +1118,7 @@ fn a_flipped_hinge_keeps_the_textures() {
             .value()
             .unwrap_or_default()
     };
-    // Built when the project opened; an edit derives the solids again, not the textures (journal/D-new-editing).
+    // Built when the project opened; an edit derives the solids again, not the textures (journal/D-009).
     assert!(
         !scene(&harness).contains("textures kept"),
         "{}",

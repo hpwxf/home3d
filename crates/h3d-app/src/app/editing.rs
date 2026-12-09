@@ -1,4 +1,4 @@
-//! The edit mode in the plan (journal/D-new-editing): a panel over the plan, unfolded when the mode is on, holding its
+//! The edit mode in the plan (journal/D-009): a panel over the plan, unfolded when the mode is on, holding its
 //! tools (lot 4r): Select, with Split and Merge with… acting on the selection, and the tools that add; with Select, a
 //! drag moves what it starts on (a handle of the selection, else a wall, an opening or an object), as one edit of the
 //! history, snapped in the core; outside the mode, the plan is only viewed.
@@ -71,7 +71,7 @@ impl Default for Editing {
     }
 }
 
-/// The tools of the edit mode (journal/D-new-editing).
+/// The tools of the edit mode (journal/D-009).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tool {
     /// A drag moves what it starts on; a tap selects.
@@ -392,7 +392,7 @@ fn handles(level: &Level, id: Id) -> Vec<DVec2> {
 
 impl App {
     /// The edit mode's panel, floating over the plan's top-left corner: its header turns the mode on, unfolding its
-    /// tools sideways, or off, folding them (journal/D-new-menus).
+    /// tools sideways, or off, folding them (journal/D-010).
     pub(super) fn edit_panel(&mut self, ui: &mut egui::Ui, rect: Rect) {
         if self.opened.is_none() {
             return;

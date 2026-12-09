@@ -1,4 +1,4 @@
-//! Snapping (journal/D-new-editing): a point drawn or dragged put on a nearby target of the model, within a reach the
+//! Snapping (journal/D-009): a point drawn or dragged put on a nearby target of the model, within a reach the
 //! front end gives in metres. Points first (walls' ends and footprint corners, polygons' corners), the nearest within
 //! reach; else lines (walls' axes and faces), the nearest, or where the direction stepped from the point dragged from
 //! crosses one; else steps from that point: a direction by [`ANGLE_STEP`] from the plan's `x` axis, a length by

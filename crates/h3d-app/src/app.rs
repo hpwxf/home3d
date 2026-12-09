@@ -1,4 +1,4 @@
-//! The application's frame: a menu bar (journal/D-new-menus), a side panel, and the 3D and plan views side by side
+//! The application's frame: a menu bar (journal/D-010), a side panel, and the 3D and plan views side by side
 //! (stacked when the window is taller than wide, as an iPad held upright).
 
 mod editing;
@@ -102,13 +102,13 @@ pub struct App {
     opened: Option<Opened>,
     /// Saving and opening: the question asked before changes are lost, the projects a browser keeps.
     saving: saving::State,
-    /// The edit mode in the plan, and the drag under way in it (journal/D-new-editing).
+    /// The edit mode in the plan, and the drag under way in it (journal/D-009).
     editing: editing::Editing,
     /// A project being opened, shown step by step (lot 4m).
     loading: Option<loading::Loading>,
     /// The windows the menu bar opens (lot 4n).
     windows: menus::Windows,
-    /// What the menus take of the input (journal/D-new-menus).
+    /// What the menus take of the input (journal/D-010).
     taken: MenuInput,
     /// Where the plan view was drawn last, for a point of the model to be found on screen.
     plan_rect: Option<Rect>,
@@ -165,7 +165,7 @@ pub struct App {
     measuring: String,
 }
 
-/// Whether an element is hidden, and how (journal/D-005, R-new-hidden).
+/// Whether an element is hidden, and how (journal/D-005, R11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hidden {
     /// Drawn.
@@ -177,7 +177,7 @@ enum Hidden {
     WithHost,
 }
 
-/// What the menus take of the input, seen as each frame begins (journal/D-new-menus).
+/// What the menus take of the input, seen as each frame begins (journal/D-010).
 #[derive(Debug, Default, Clone, Copy)]
 struct MenuInput {
     /// Whether the press under way began while a menu was open: it closes the menu, and does nothing in the views (a
@@ -359,7 +359,7 @@ impl App {
     }
 
     /// The project in 3D: built when a project opens, its changed levels built again after an edit, kept as it was
-    /// while a drag goes on, which the plan follows alone (journal/D-new-editing).
+    /// while a drag goes on, which the plan follows alone (journal/D-009).
     fn scene(&mut self) -> Option<&Arc<Scene>> {
         let opened = self.opened.as_ref()?;
         let dragging = opened.history.dragging();
@@ -429,7 +429,7 @@ impl App {
     }
 
     /// The project's generation the 3D scene was built for, building it if need be (`None` without a project, or while
-    /// one is opening, lot 4m): it stays while a drag goes on, the plan alone following (journal/D-new-editing).
+    /// one is opening, lot 4m): it stays while a drag goes on, the plan alone following (journal/D-009).
     pub fn scene_generation(&mut self) -> Option<u64> {
         self.scene().map(|scene| scene.generation)
     }
@@ -510,7 +510,7 @@ impl App {
         }
     }
 
-    /// The side panel: the project's state, the tool's settings, the selection (journal/D-new-menus).
+    /// The side panel: the project's state, the tool's settings, the selection (journal/D-010).
     fn side_panel(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             self.project_panel(ui);
@@ -572,7 +572,7 @@ impl App {
             return;
         };
         // A door's or window's leaves, read from LH3D's symbol where it shows them (journal/D-005, R2): corrected by
-        // hand, as an edit (journal/D-new-editing).
+        // hand, as an edit (journal/D-009).
         if let Some(opening) = opened.door_or_window(id) {
             let mut opening = opening.clone();
             let filling = &mut opening.filling;
@@ -708,7 +708,7 @@ impl App {
         }
     }
 
-    /// Cleans up the walls of every level, as one edit (journal/D-new-editing): what it changed said first, from a
+    /// Cleans up the walls of every level, as one edit (journal/D-009): what it changed said first, from a
     /// copy; nothing recorded when they are clean.
     fn clean_up(&mut self, ctx: &egui::Context) {
         let Some(opened) = &mut self.opened else {
@@ -761,7 +761,7 @@ impl App {
         }
     }
 
-    /// Hides the element `id`, or shows it again, as an edit (journal/D-005, R-new-hidden).
+    /// Hides the element `id`, or shows it again, as an edit (journal/D-005, R11).
     fn set_hidden(&mut self, id: Id, hidden: bool, ctx: &egui::Context) {
         let Some(opened) = &mut self.opened else {
             return;
@@ -797,7 +797,7 @@ impl App {
     }
 
     /// Marks `levels` changed: their plan and their solids are derived again, the other levels' kept
-    /// (journal/D-new-editing).
+    /// (journal/D-009).
     fn redraw(&mut self, levels: &[h3d_core::edit::LevelRef]) {
         self.generation += 1;
         let Some(opened) = &self.opened else { return };
@@ -892,7 +892,7 @@ impl App {
                 input.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::D))
             })
         {
-            // The usual Duplicate (journal/D-new-editing): doors, windows and openings, objects at 4j.
+            // The usual Duplicate (journal/D-009): doors, windows and openings, objects at 4j.
             self.duplicate(id, ctx);
         }
     }

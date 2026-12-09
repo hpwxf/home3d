@@ -87,7 +87,7 @@ user to check on the iPad.
 | The cleanup of imported walls: on demand, or at each import? | on demand, undone at will |
 | At 4f: a jog shorter than its thickness between walls nearly in line, which makes footprints overlap: removed by the cleanup, or kept? | removed, its neighbours joined across it |
 | At 4g, the user's request: opening a project takes seconds with no sign of where it stands | an indicator from the moment the file is chosen (4m) |
-| At 4h: a door's or window's mesh when its width, height or sill is typed | it follows, stretched from the outline it was made for (D-005, R-new-fit) |
+| At 4h: a door's or window's mesh when its width, height or sill is typed | it follows, stretched from the outline it was made for (D-005, R10) |
 | At 4i, the user's request: elements marked invisible, to simplify editing or for particular views; the Elements list sorted by category or by that mark | 4o |
 | Is the mark saved with the project? | yes, so that it holds when the project opens again |
 | What does a hidden element do? | gone from 3D always; in the plan, as a setting: gone too, or greyed and still selectable there |

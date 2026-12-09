@@ -1,4 +1,4 @@
-//! Rooms, slab openings and storeys' floor slabs made in the plan (lot 4i, journal/D-new-editing): the Room and Floor
+//! Rooms, slab openings and storeys' floor slabs made in the plan (lot 4i, journal/D-009): the Room and Floor
 //! tools fill from the walls (a room along their inner faces, a floor along their outer ones) or draw corner by
 //! corner, as the Slab opening tool does; a floor's corners are dragged with the Floor tool.
 

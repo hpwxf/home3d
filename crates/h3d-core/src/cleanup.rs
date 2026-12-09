@@ -1,4 +1,4 @@
-//! The cleanup of imported walls (journal/D-new-editing): LH3D leaves walls whose ends nearly meet, nearly in line,
+//! The cleanup of imported walls (journal/D-009): LH3D leaves walls whose ends nearly meet, nearly in line,
 //! drawn twice, or a jog shorter than its thickness in a run of walls; their footprints then overlap their
 //! neighbours'. The cleanup puts them right, as an edit the user asks for and undoes at will:
 //!

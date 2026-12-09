@@ -1,8 +1,8 @@
-# D-new-editing — Editing the model: edits as values applied by the core, undone by snapshots of the levels they change
+# D-009 — Editing the model: edits as values applied by the core, undone by snapshots of the levels they change
 
 | | |
 |---|---|
-| **Identifier** | D-new-editing |
+| **Identifier** | D-009 |
 | **Date** | 2026-12-09 (last revision, [R12](#r12)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
@@ -394,7 +394,7 @@ Lot 4h. Doors, windows and empty openings: placed on a wall by a tap, at default
 stretches (between its joined neighbours' faces, and on either side of a wall standing on it), where they cut into no
 other wall; a slide snapped to those stretches' ends and the neighbours' sides, kept within them, stopped at the
 wall's ends by the core rather than refused; width, height and sill typed, each keeping what the user did not type,
-the mesh following (D-005, R-new-fit); duplicated beside themselves, by a button or ⌘D. With these tools, nothing
+the mesh following (D-005, R10); duplicated beside themselves, by a button or ⌘D. With these tools, nothing
 being drawn, a drag pans. `validate` refuses two openings of a wall overlapping and an opening below its floor. A
 check of heads against their wall was tried and left out: the user's project, as LH3D holds it, has seven doors and
 windows rising above their wall.
@@ -412,7 +412,7 @@ the one overlapping its region most; an outline whose sides cross is kept, Backs
 ### R7 — 2026-12-08
 
 Lot 4o. Hiding an element, or showing it again, is an edit (`Edit::SetHidden`), recorded and undone as any: the mark
-lives in the level's snapshot (D-005, R-new-hidden). An edit that removes an element removes its mark.
+lives in the level's snapshot (D-005, R11). An edit that removes an element removes its mark.
 
 <a id="r8"></a>
 ### R8 — 2026-12-08

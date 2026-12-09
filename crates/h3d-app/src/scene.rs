@@ -182,7 +182,7 @@ impl LevelMesh {
 }
 
 /// The texture array's layers and what each material samples, built when a project opens: no edit changes the
-/// materials (journal/D-new-editing), so the scenes built after an edit share them.
+/// materials (journal/D-009), so the scenes built after an edit share them.
 #[derive(Debug)]
 pub(crate) struct SceneTextures {
     /// The project opened they were built for: the renderer uploads them again when it changes.

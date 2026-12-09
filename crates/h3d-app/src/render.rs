@@ -230,7 +230,7 @@ struct Gpu {
     levels: Vec<Option<LevelBuffers>>,
     /// The scene's generation uploaded, if any.
     uploaded: Option<u64>,
-    /// The project opened whose textures are uploaded, if any: an edit keeps them (journal/D-new-editing).
+    /// The project opened whose textures are uploaded, if any: an edit keeps them (journal/D-009).
     uploaded_textures: Option<u64>,
     /// The selection's tinted parts, and the scene's generation, the element and the levels they were made for.
     selection: Option<(SelectionKey, Option<LevelBuffers>)>,

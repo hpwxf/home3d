@@ -161,7 +161,7 @@ pub(crate) fn joints(walls: &[Wall]) -> Vec<Joint> {
         .collect()
 }
 
-/// What is joined to the wall `walls[wall]` (journal/D-new-editing: an edit moving its ends carries them).
+/// What is joined to the wall `walls[wall]` (journal/D-009: an edit moving its ends carries them).
 pub(crate) fn joined(walls: &[Wall], wall: usize) -> Joined {
     let mut joined = Joined::default();
     for group in groups(walls) {

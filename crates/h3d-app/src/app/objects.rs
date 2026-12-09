@@ -1,4 +1,4 @@
-//! Furniture (lot 4j, journal/D-new-editing): an object's angle and height typed, its copy beside it; the edit mode
+//! Furniture (lot 4j, journal/D-009): an object's angle and height typed, its copy beside it; the edit mode
 //! drags it, standing it against a wall's face, and turns it by its handle (`app/editing.rs`).
 
 use eframe::egui;

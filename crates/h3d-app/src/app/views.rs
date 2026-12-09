@@ -1,4 +1,4 @@
-//! The views shown (lot 4v, journal/D-new-menus): the 3D view alone, the plan alone, or both side by side, a divider
+//! The views shown (lot 4v, journal/D-010): the 3D view alone, the plan alone, or both side by side, a divider
 //! between them dragged to share the room; chosen by three icons on the menu bar.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};

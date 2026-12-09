@@ -95,7 +95,7 @@ pub(super) fn meshes(
 }
 
 /// How an opening's mesh is stretched in its frame, along the wall (`x`) and up (`y` here, the frame's `z`): from the
-/// outline it was made for onto the one the opening has (journal/D-005, R-new-fit), as a scale then a shift; none for a
+/// outline it was made for onto the one the opening has (journal/D-005, R10), as a scale then a shift; none for a
 /// mesh made for the outline it has.
 fn stretch(opening: &Opening) -> (DVec2, DVec2) {
     let none = (DVec2::ONE, DVec2::ZERO);

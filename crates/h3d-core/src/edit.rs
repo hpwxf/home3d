@@ -1,4 +1,4 @@
-//! Editing the model (journal/D-new-editing): an edit is a value saying what changes, in the model's terms; one
+//! Editing the model (journal/D-009): an edit is a value saying what changes, in the model's terms; one
 //! function applies it with its consequences, or refuses it and leaves the project as it was. A history undoes and
 //! redoes edits by keeping the levels they changed, before and after, so that an undo is exact by construction.
 
@@ -94,7 +94,7 @@ pub enum AxisEnd {
     End,
 }
 
-/// A change of the model, in its own terms (journal/D-new-editing).
+/// A change of the model, in its own terms (journal/D-009).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {
     /// Adds `element` to `level`, or replaces the element there with its identifier, which must be of its kind. A
@@ -188,7 +188,7 @@ pub enum Edit {
         /// Whether walls out of line, apart or of two thicknesses are merged anyway, the user having confirmed it.
         force: bool,
     },
-    /// Marks the element `id` of `level` hidden, or shown again (journal/D-005, R-new-hidden): an edit, undone as
+    /// Marks the element `id` of `level` hidden, or shown again (journal/D-005, R11): an edit, undone as
     /// any other.
     SetHidden {
         /// The level.
@@ -198,7 +198,7 @@ pub enum Edit {
         /// Whether it is hidden.
         hidden: bool,
     },
-    /// Cleans up the walls of `levels` (journal/D-new-editing, [`crate::cleanup`]): walls drawn twice merged, jogs
+    /// Cleans up the walls of `levels` (journal/D-009, [`crate::cleanup`]): walls drawn twice merged, jogs
     /// shorter than their thickness removed, ends a hair apart joined, runs nearly straight put in line; openings kept
     /// where they are in plan, or slid back within a wall shortened past them.
     CleanUpWalls {
@@ -453,7 +453,7 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
 
 /// The walls an edit moving the wall `wall` of `level` moves: itself, and what is joined to the end `end` that moves,
 /// or to both when it moves whole (`None`): the walls' ends at those nodes, and those standing on it. Snapping leaves
-/// them all out, as they move with it (journal/D-new-editing).
+/// them all out, as they move with it (journal/D-009).
 #[must_use]
 pub fn carried(level: &Level, wall: Id, end: Option<AxisEnd>) -> Vec<Id> {
     let Some(index) = level.walls.iter().position(|w| w.id == wall) else {
@@ -1206,7 +1206,7 @@ struct Drag {
     last: Vec<Snapshot>,
 }
 
-/// The edits applied to a project, to undo and redo them (journal/D-new-editing).
+/// The edits applied to a project, to undo and redo them (journal/D-009).
 #[derive(Debug, Clone, Default)]
 pub struct History {
     done: Vec<Entry>,

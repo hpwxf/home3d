@@ -1,4 +1,4 @@
-//! The menu bar over the views and the windows it opens (lot 4n, journal/D-new-menus): the project's actions in File,
+//! The menu bar over the views and the windows it opens (lot 4n, journal/D-010): the project's actions in File,
 //! the edits' in Edit, the views' in View, the level shown in Level, Undo and Redo a tap away; the settings in a window
 //! of their own; the side panel kept for the project's state, the tool's settings and the selection.
 

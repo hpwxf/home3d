@@ -67,7 +67,7 @@ impl App {
 
     /// The selected opening's width, height and sill, typed or dragged (metres): a width keeps its middle where its
     /// wall's free stretch allows, a height its sill, a sill its height; each an edit, a drag one edit. A door's or
-    /// window's mesh follows (journal/D-005, R-new-fit). And Duplicate.
+    /// window's mesh follows (journal/D-005, R10). And Duplicate.
     pub(super) fn opening_values(&mut self, ui: &mut egui::Ui, id: Id) {
         let Some(opened) = &self.opened else { return };
         let project = &opened.bundle.project;

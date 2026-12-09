@@ -180,7 +180,7 @@ pub struct Level {
     /// written before them.
     #[serde(default)]
     pub panels: Vec<Panel>,
-    /// The elements the user marked hidden (journal/D-005, R-new-hidden): drawn in no 3D view, and in the plan as
+    /// The elements the user marked hidden (journal/D-005, R11): drawn in no 3D view, and in the plan as
     /// a setting says. Absent from bundles written before the mark.
     #[serde(default)]
     pub hidden: std::collections::BTreeSet<Id>,
@@ -392,7 +392,7 @@ impl Opening {
     }
 
     /// Whether it lies along `wall`, its own, overlapping it or within the slack of its ends: only then does it cut
-    /// walls, in plan and in 3D (journal/D-008, R-new-past). One wholly past them is in no wall, as `validate` says.
+    /// walls, in plan and in 3D (journal/D-008, R11). One wholly past them is in no wall, as `validate` says.
     #[must_use]
     pub fn lies_along(&self, wall: &Wall) -> bool {
         self.extent().is_some_and(|extent| {
@@ -450,7 +450,7 @@ pub struct Filling {
     #[serde(default)]
     pub sliding: bool,
     /// The outline its mesh was made for, once the opening was resized: the mesh is stretched from it onto the
-    /// outline the opening has (the user's choice, journal/D-005, R-new-fit). `None`: made for the outline it has.
+    /// outline the opening has (the user's choice, journal/D-005, R10). `None`: made for the outline it has.
     #[serde(default)]
     pub fitted: Option<MeshFit>,
 }
@@ -732,7 +732,7 @@ pub struct Issue {
 impl Project {
     /// An identifier no element, storey or material of the project has: one past the greatest it holds, or, should
     /// that be the last there is, the first free one. New elements drawn by the user take it (journal/D-005,
-    /// R-new-ids); imported ones keep LH3D's.
+    /// R9); imported ones keep LH3D's.
     #[must_use]
     pub fn fresh_id(&self) -> Id {
         let taken: HashSet<u128> = self
@@ -762,7 +762,7 @@ impl Project {
     /// or outside it, a wall too short to join ([`NODE_TOLERANCE`](crate::plan::joins::NODE_TOLERANCE)), a polygon
     /// that is not simple (a floor slab's included), a non-positive size or thickness (an object may be flat), an
     /// opacity or a material's colour outside `[0, 1]`, a value that is not a number. An edit is refused when it adds
-    /// one (journal/D-new-editing).
+    /// one (journal/D-009).
     #[must_use]
     pub fn validate(&self) -> Vec<Issue> {
         let mut issues = Vec::new();

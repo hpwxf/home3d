@@ -1,4 +1,4 @@
-//! The status bar along the window's bottom (lots 4r and 4s, journal/D-new-menus): the news of the last action first
+//! The status bar along the window's bottom (lots 4r and 4s, journal/D-010): the news of the last action first
 //! (a report, why an edit was refused), then what a tap or a drag does with the tool chosen, and how a gesture under
 //! way goes on.
 

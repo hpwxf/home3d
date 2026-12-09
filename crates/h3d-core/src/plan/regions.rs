@@ -1,4 +1,4 @@
-//! The regions a level's walls enclose (lot 4i, journal/D-new-editing): a room's outline along the walls' inner faces,
+//! The regions a level's walls enclose (lot 4i, journal/D-009): a room's outline along the walls' inner faces,
 //! made by a tap inside them; a floor slab's along their outer faces. Derived from the walls' joined footprints, whose
 //! openings are no gaps; nothing here is stored.
 

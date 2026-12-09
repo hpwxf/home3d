@@ -1,4 +1,4 @@
-//! Walls and rooms cut and merged (lots 4p, 4r and 4x, journal/D-new-editing): with a wall or a room selected, the
+//! Walls and rooms cut and merged (lots 4p, 4r and 4x, journal/D-009): with a wall or a room selected, the
 //! Split tool cuts that wall where tapped, or that room along a line drawn from its outline to its outline; the Merge
 //! with… tool merges into it the room tapped next, touching it, or the wall, in line with it, end to end.
 

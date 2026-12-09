@@ -1,4 +1,4 @@
-//! The cleanup of the user's walls (journal/D-new-editing, lot 4f): each wall's footprint a plain shape afterwards, a
+//! The cleanup of the user's walls (journal/D-009, lot 4f): each wall's footprint a plain shape afterwards, a
 //! simple polygon overlapping none of its neighbours'. Skips without `projects/`; its counts live in
 //! `projects/expectations.toml`.
 

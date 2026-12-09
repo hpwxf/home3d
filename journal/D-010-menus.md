@@ -1,13 +1,13 @@
-# D-new-menus — The app's layout: a menu bar over the views, a side panel for the project's state and the selection, the settings in a window
+# D-010 — The app's layout: a menu bar over the views, a side panel for the project's state and the selection, the settings in a window
 
 | | |
 |---|---|
-| **Identifier** | D-new-menus |
+| **Identifier** | D-010 |
 | **Date** | 2026-12-09 (last revision, [R3](#r3)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
 | **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)) |
-| **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-new-editing (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
+| **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
 

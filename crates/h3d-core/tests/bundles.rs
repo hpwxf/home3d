@@ -1,4 +1,4 @@
-//! Bundles the user saved stay readable (journal/D-003, R-new-kept): a synthetic bundle of each schema kept,
+//! Bundles the user saved stay readable (journal/D-003, R2): a synthetic bundle of each schema kept,
 //! committed when the schema came, is read by every later version, every value it holds kept.
 
 #![allow(
@@ -75,7 +75,7 @@ fn every_schema_s_bundle_still_opens() {
     let bundles = committed();
     assert!(
         bundles.iter().any(|(schema, _)| *schema == SCHEMA_VERSION),
-        "schema {SCHEMA_VERSION} needs its bundle committed (journal/D-003, R-new-kept): \
+        "schema {SCHEMA_VERSION} needs its bundle committed (journal/D-003, R2): \
          `cargo test -p h3d-core --test bundles -- --ignored`"
     );
     for (schema, bytes) in bundles {

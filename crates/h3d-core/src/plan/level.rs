@@ -65,7 +65,7 @@ pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {
         );
     }
     // Roof windows by their outline seen from above, solid, over their roof's dashed line, as panels are (journal/
-    // D-007, R-new-roof-windows).
+    // D-007, R9).
     for window in level.roofs.iter().flat_map(|roof| &roof.windows) {
         drawing.push(
             Layer::Roofs,

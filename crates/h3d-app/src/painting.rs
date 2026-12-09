@@ -69,7 +69,7 @@ fn style(layer: Layer) -> Style {
 /// The selected element's colour, over its own.
 const SELECTED: Color32 = Color32::from_rgb(255, 140, 0);
 
-/// What a hidden element is drawn in, when the plan keeps it (journal/D-005, R-new-hidden): a light grey.
+/// What a hidden element is drawn in, when the plan keeps it (journal/D-005, R11): a light grey.
 const HIDDEN: Color32 = Color32::from_rgb(190, 190, 190);
 
 /// Underlay pictures as textures, decoded once, by their path in the bundle; `None` when one cannot be decoded. One

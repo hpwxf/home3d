@@ -90,7 +90,7 @@ pub struct Opened {
     pub report: Option<Vec<String>>,
     /// The level shown: 0 is the site, then the storeys upwards.
     pub level: usize,
-    /// The edits made since it opened, to undo and redo them (journal/D-new-editing).
+    /// The edits made since it opened, to undo and redo them (journal/D-009).
     pub history: History,
     /// Where Save writes it again, natively: the bundle it was read from or last saved to.
     pub place: Option<Place>,
@@ -424,7 +424,7 @@ impl Opened {
     ///
     /// # Errors
     ///
-    /// The edit refused, the project left as it was (journal/D-new-editing).
+    /// The edit refused, the project left as it was (journal/D-009).
     pub fn put_opening(&mut self, opening: Opening) -> Result<Vec<LevelRef>, EditError> {
         let level = LevelRef::holding(&self.bundle.project, opening.id)
             .ok_or(EditError::NoElement(opening.id))?;
@@ -438,7 +438,7 @@ impl Opened {
     ///
     /// # Errors
     ///
-    /// The edit refused, the project left as it was (journal/D-new-editing).
+    /// The edit refused, the project left as it was (journal/D-009).
     pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
         self.history.apply(&mut self.bundle.project, edit)
     }
