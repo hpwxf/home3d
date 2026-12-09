@@ -14,6 +14,7 @@ pub mod plan;
 pub mod sample;
 pub mod snap;
 pub mod solid;
+pub mod underlay;
 pub mod units;
 
 pub use bundle::Bundle;

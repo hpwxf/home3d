@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-whole](#r-new-whole)) |
+| **Date** | 2026-12-09 (last revision, [R-new-placing](#r-new-placing)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R-new-follow](#r-new-follow)); the gaps marked in the plan, the Floor tool saying it follows the storey below, at 9r ([R-new-marked](#r-new-marked)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R-new-whole](#r-new-whole)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R-new-follow](#r-new-follow)); the gaps marked in the plan, the Floor tool saying it follows the storey below, at 9r ([R-new-marked](#r-new-marked)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R-new-whole](#r-new-whole)); underlays imported and placed by two points, given to another level, at 9j ([R-new-placing](#r-new-placing)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -51,6 +51,10 @@ What editing must handle:
 * a project begun from scratch: storeys added, removed, renamed, raised or lowered, made taller or shorter, which
   the reproduction could not do ([R-new-whole](#r-new-whole)). Such an edit changes which storeys there are, their
   order and their elevations: no level's snapshot holds that.
+* a project begun from its plans (step 9's reproduction, [R-new-placing](#r-new-placing)): each level's scanned plan
+  imported as an underlay (D-005: a picture, its centre, size, turn and opacity), at a scale nobody knows, turned as
+  the scanner left it; the plans of several levels brought to one scale and one place, a storey's over the one below,
+  on the iPad, by touch. The model held underlays, the app could neither import nor place one.
 
 ## 2. Options considered
 
@@ -160,7 +164,15 @@ What editing must handle:
 * **Select tapped again, chosen already: Select several**, its name saying so, tapped again back to one: the same,
   with no button more ([R-new-twice](#r-new-twice)).
 
-**Snapping:**
+**Placing an underlay** ([R-new-placing](#r-new-placing)):
+
+* its centre, size and turn typed: the scale of a scan is unknown, and found by trial;
+* handles dragged on the plan (move, scale, turn), as a picture editor has them: by eye, a finger's width off;
+* **by two of its points**: tapped on its picture, then the distance between them typed (its scale, its first point
+  staying), or each matched to a point of the plan tapped after it (a wall's corner, a point of the storey below's
+  underlay): scale, turn and place at once, as two pins put a sheet in place; its turn, its width and its opacity
+  typed besides.
+
 
 * in the app, against what is painted, in pixels;
 * **in the core** (`h3d_core::snap`), against the model's geometry, within a reach in metres that the app converts
@@ -247,7 +259,8 @@ What editing must handle:
 * **An edit is a value** (`h3d_core::edit::Edit`) in the model's terms: put an element (added, or replacing the one
   with its identifier), remove an element, move a wall's end, move an element, set a storey's floor slab, clean up
   the walls, align a storey's walls with the storey below's ([R13](#r13)), add, remove or set a storey (its name,
-  elevation and height, [R-new-whole](#r-new-whole)). An edit names the levels
+  elevation and height, [R-new-whole](#r-new-whole)), give an underlay to another level
+  ([R-new-placing](#r-new-placing)). An edit names the levels
   it changes, each by `Site` or its storey's identifier: one level for all but the cleanup, which runs on every
   level. One function applies it with its consequences; the app builds edits from the user's gestures and never
   changes the model otherwise.
@@ -380,6 +393,42 @@ What editing must handle:
   drawn upstairs joins its own storey's walls, a centimetre or two off those below, before it lines up on them. Its
   hidden elements are greyed, or gone and no targets, as the level's own are. The reach is the tap's tolerance (8
   points with a mouse, 12 under a finger), converted to metres by the plan's scale.
+* **An underlay is imported and placed** ([R-new-placing](#r-new-placing), `h3d_core::underlay`,
+  `app/underlays.rs`):
+  * Level > Import underlay… asks the platform's file picker (D-002) for a picture, a PNG or a JPEG (D-007's
+    decoders); whatever file answers it is the picker's answer, never a project opened (Open…, Import assets… or a file dropped
+    ending the request): anything else (a PDF, a HEIC
+    photo) is refused with a picture's message. The picture is decoded once at import, turned as its camera's EXIF
+    orientation says, and reduced to 4096 px on its longest side, the status bar saying so (then encoded again in its
+    format, else stored as picked); one of more than 64 Mpx is refused, too large to decode in a browser's tab. It
+    becomes an underlay of the level shown, one edit, its file stored in the bundle's `images/` (D-003) outside the
+    history, as a material's picture is: an undo takes the underlay back and leaves the file unused; a file saved or
+    exported leaves out any `images/` file no underlay names (`Bundle::write_pruned`, as D-011 prunes meshes), the
+    browser's keeping holds it, an undo there naming it again. Named after its file, half see-through, unturned, its
+    longer side across four fifths of the plan view and its middle there, so that every point of it is in reach of a
+    tap; selected, the status bar naming View > Elements as the way back to it;
+  * the side panel shows the selected underlay's angle, opacity and width (its height following), each typed or
+    dragged as an edit, and its level, chosen in a list: `Edit::UnderlayToLevel` takes it to that level as it lies in
+    plan, its hidden mark with it, one edit over both levels (to its own level, refused); the plan then shows that
+    level, the underlay still selected. No tap selects an underlay in the plan (above): it is selected in the Elements
+    list, by its name, or when imported;
+  * Scale by two points and Place on two points, in the side panel, need the underlay's level shown; each turns the
+    edit mode on with a tool of its own (the Select tool's button, or Escape, stops it), the status bar saying each
+    step. A point of the picture is kept as a fraction of its width and height (`PicturePoint`), whatever the
+    underlay's place, and must lie on the picture; a point of the plan is snapped as a wall's end is (the level's
+    points and lines, the storey below's walls), else taken where tapped: a point of the storey below's underlay.
+    Scale: two points of the picture (a further tap on it moving the second, said so), then the distance between
+    them typed in the side panel (Enter or Apply the distance): `Underlay::scaled`, the first point staying where it lies, the proportions and the turn kept. Place:
+    a point of the picture, where it goes, a second point of the picture, where it goes: `Underlay::matched`, the one
+    similarity taking each point of the picture onto its point of the plan, the proportions kept. A point within a
+    tap's reach of the one before it of its kind is refused and asked again, and the core refuses two points closer
+    than a millimetre (`PlacingError`); Backspace, or Take back a point, takes back the last. The last step places
+    the underlay, one edit, and Select comes back with it still selected. The points are drawn as they are tapped:
+    the picture's numbered, as it lies, the plan's crossed, each joined to its picture's point;
+  * while an underlay is placed, the storey below's underlays are drawn under the storey shown, beside its walls
+    (R13), more strongly than its walls (0.7 of their own opacity), unless View > Layers leaves out the storey below
+    or the underlays; on the lowest storey, the site's underlays stand for them, the site under the storeys or not;
+    outside the placing, only the storey below's walls.
 * **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
   not counting as gaps, the innermost of nested ones, a block of walls standing inside it (a pillar) not taken out; a
   tap in a region not closed, or in a wall, makes nothing and says so, the core naming where the region leaks
@@ -598,6 +647,23 @@ What editing must handle:
   panned, and Select's name shows what a tap will do; selecting several, it draws, which is why it goes back to one
   with the set deleted or the mode left. The user found a button more for it one too many. The rectangle holds elements
   whole rather than touching them: a room or a wall running past it is not taken by a box drawn round a cupboard.
+* **Two points rather than handles or values typed** ([R-new-placing](#r-new-placing)). A scan's scale is unknown and
+  its turn the scanner's: two points whose distance is known (a dimension written on the plan), or two corners the
+  plan shares with the walls drawn or with the storey below's plan, give both exactly, where handles give them by
+  eye and a finger's width off. A tap per point, the status bar saying which, suits a finger; a drag would hide the
+  point under it. The plan's points snap as walls do, so that a picture's corner lands on the wall's corner, not a
+  few centimetres off it.
+* **A point of the picture kept as a fraction of it rather than where it was tapped in the plan.** It stays the same
+  point of the picture whatever happens to the underlay between two taps (an undo, a value typed), and the core
+  needs nothing of the front end's views.
+* **The storey below's underlays drawn while placing only.** Placing a storey's plan over the plan below is when they
+  are needed; drawn always, two plans one over the other would blur the storey's walls being drawn.
+* **The picture's file outside the history rather than an edit of the bundle.** The history holds the model's
+  levels (above); a file unused costs nothing kept until the save, which leaves it out, and the same picture imported
+  again after an undo is stored once more under another name rather than found again.
+* **A picture reduced once at import rather than kept whole.** Every opening decodes it (D-007), on the iPad, in a
+  browser's memory: a 48 Mpx photo is some 190 MB decoded; 4096 px keeps a scanned plan's lines readable at the
+  scales a house is drawn at, and is within what WebGL2 takes as a texture on the iPad.
 * **Snapping in the core rather than in the app.** The same rules for the tests, the plan and, later, sections; the
   app gives only a reach.
 * **Targets by class rather than the nearest of any kind.** A length step is always within half a centimetre: taken
@@ -745,6 +811,11 @@ What editing must handle:
   press, or a rectangle from empty space.
 * Storeys meant to overlap or to leave a gap (a mezzanine, a split level) moved by the stacking: storeys set one by
   one, or floors within a level (the roadmap's "A level is not one floor", open).
+* Underlays from a PDF, which the user's plans may be: a PDF renderer in the wasm build (the roadmap's question:
+  images at 9j, a PDF a later lot's); a scan warped or skewed, two points then leaving it off elsewhere: a third point, an
+  affine or projective placing.
+* An underlay to be moved or turned by hand, two points being too many for a small correction: its handles in the
+  edit mode, or a tap selecting it in the plan.
 * Storeys of hundreds of walls aligned on the iPad, slow to answer (the decision compares walls pairwise: 480 walls
   in about 0.3 s natively): the clusters and the overlaps tested through a spatial index.
 
@@ -964,3 +1035,15 @@ project, whose name and materials change outside the history (fields 2, 3 and 4,
 following a storey's top, the storey below its floor when the two met or would overlap; the last storey kept, a floor
 set at or under the storey below's refused. Stairs reaching a storey removed reach the next one up, derived
 (D-005); the next storey keeps its floor slab.
+
+<a id="r-new-placing"></a>
+### R-new-placing — 2026-12-09
+
+Lot 9j, from step 9's reproduction, where underlays were neither imported nor placed: Level > Import underlay…, a
+picture made an underlay of the level shown, its file in the bundle's `images/`; its angle, opacity, width and level in
+the side panel (`Edit::UnderlayToLevel`, one edit over two levels); placed by two points of its picture and the
+distance between them, or by two of its points matched to two points of the plan (`h3d_core::underlay`), tap by tap,
+the status bar saying each step, two points that are one refused; the storey below's underlays drawn while placing,
+the site's under the lowest storey; the picture turned as its EXIF says and reduced to 4096 px once at import, a
+file saved or exported leaving out the pictures no underlay names (fields 1 to 5, after its review). Images only, PNG
+and JPEG: a PDF is left to a later lot.

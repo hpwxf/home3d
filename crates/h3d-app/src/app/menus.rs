@@ -86,6 +86,7 @@ impl App {
             self.request_new(ui.ctx());
         }
         if ui.button("Open…").clicked() {
+            self.underlay_unread();
             self.platform.pick_file(&self.inbox, ui.ctx());
         }
         if ui.button("Open the sample house").clicked() {
@@ -93,6 +94,7 @@ impl App {
         }
         // Our assets not embedded, from the disk: an export, or a zip of a tree of them (journal/D-011).
         if ui.button("Import assets…").clicked() {
+            self.underlay_unread();
             self.platform.pick_file(&self.inbox, ui.ctx());
         }
         self.kept_menu(ui);
@@ -215,6 +217,7 @@ impl App {
         let title = format!("Level: {}", names.get(shown).map_or("", String::as_str));
         let mut chosen = None;
         let mut storeys = false;
+        let mut underlay = false;
         ui.menu_button(title, |ui| {
             for (index, name) in names.iter().enumerate() {
                 if ui.selectable_label(index == shown, name).clicked() {
@@ -223,9 +226,14 @@ impl App {
             }
             ui.separator();
             storeys = ui.button("Storeys…").clicked();
+            // A plan's picture under the level shown, to build on (lot 9j).
+            underlay = ui.button("Import underlay…").clicked();
         });
         if storeys {
             self.windows.open(Window::Storeys);
+        }
+        if underlay {
+            self.import_underlay(ui.ctx());
         }
         if let Some(index) = chosen {
             self.show_level(index);

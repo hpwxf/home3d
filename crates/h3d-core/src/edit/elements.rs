@@ -183,6 +183,34 @@ pub(super) fn moved(level: &mut Level, id: Id, by: DVec2) -> Result<String, Edit
     Err(EditError::NoElement(id))
 }
 
+/// Takes the underlay `id` from the level `from` to the level `to`, as it lies in plan, its hidden mark with it, last
+/// of `to`'s underlays; names what it did.
+pub(super) fn underlay_to_level(
+    project: &mut Project,
+    id: Id,
+    from: LevelRef,
+    to: LevelRef,
+) -> Result<String, EditError> {
+    level_of(project, to).ok_or(EditError::NoLevel)?;
+    if from == to {
+        return Err(EditError::SameLevel);
+    }
+    let level = level_of_mut(project, from).ok_or(EditError::NoLevel)?;
+    let index = level
+        .underlays
+        .iter()
+        .position(|underlay| underlay.id == id)
+        .ok_or(EditError::NoElement(id))?;
+    let underlay = level.underlays.remove(index);
+    let hidden = level.hidden.remove(&id);
+    let level = level_of_mut(project, to).ok_or(EditError::NoLevel)?;
+    level.underlays.push(underlay);
+    if hidden {
+        level.hidden.insert(id);
+    }
+    Ok("move an underlay to another level".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use glam::DVec2;
@@ -674,6 +702,58 @@ mod tests {
         assert_eq!(house.site.underlays, [underlay]);
         while history.undo(&mut house).is_some() {}
         assert_eq!(house, original);
+    }
+
+    #[test]
+    fn an_underlay_given_to_another_level_is_undone_at_once() {
+        // The site's plan given to the first floor (lot 9j): one edit over both levels, its hidden mark with it.
+        let mut house = sample::house();
+        let original = house.clone();
+        let underlay = house.site.underlays[0].clone();
+        house.site.hidden.insert(underlay.id);
+        let hidden = house.clone();
+        let upstairs = LevelRef::Storey(house.storeys[1].id);
+        let mut history = History::default();
+        let edit = Edit::UnderlayToLevel {
+            underlay: underlay.id,
+            from: LevelRef::Site,
+            to: upstairs,
+        };
+        let changed = history.apply(&mut house, &edit).unwrap();
+        assert_eq!(changed, [LevelRef::Site, upstairs]);
+        assert_eq!(
+            history.undo_name(),
+            Some("move an underlay to another level")
+        );
+        assert_eq!(house.site.underlays, [] as [crate::model::Underlay; 0]);
+        assert_eq!(
+            house.storeys[1].level.underlays,
+            std::slice::from_ref(&underlay)
+        );
+        assert!(house.storeys[1].level.hidden.contains(&underlay.id));
+        assert!(!house.site.hidden.contains(&underlay.id));
+        history.undo(&mut house).unwrap();
+        assert_eq!(house, hidden);
+        // Not where it is said to be, to a level that is not there or to its own: refused, the project as it was.
+        let mut house = original.clone();
+        for (from, to, error) in [
+            (upstairs, LevelRef::Site, EditError::NoElement(underlay.id)),
+            (
+                LevelRef::Site,
+                LevelRef::Storey(Id::from_u128(0xdead)),
+                EditError::NoLevel,
+            ),
+            // To the level it is on: nothing to do.
+            (LevelRef::Site, LevelRef::Site, EditError::SameLevel),
+        ] {
+            let edit = Edit::UnderlayToLevel {
+                underlay: underlay.id,
+                from,
+                to,
+            };
+            assert_eq!(History::default().apply(&mut house, &edit), Err(error));
+            assert_eq!(house, original);
+        }
     }
 
     #[test]

@@ -15,6 +15,7 @@ mod side;
 mod splits;
 mod status;
 mod storeys;
+mod underlays;
 mod views;
 
 use std::collections::BTreeSet;
@@ -58,6 +59,10 @@ const SITE_UNDER: f32 = 0.35;
 /// How strongly the storey below's walls show under the storey shown, in the edit mode (journal/D-009,
 /// R13): fainter than the site, its walls a grey the storey's own dark walls stand out from.
 const STOREY_BELOW: f32 = 0.3;
+
+/// How strongly the storey below's underlays show while an underlay is being placed (journal/D-009, R-new-placing),
+/// times their own opacity: enough to pick a point on them through the one placed.
+const STOREY_BELOW_UNDERLAYS: f32 = 0.7;
 
 /// What the plans were drawn for: the project opened and the versions of the level shown, the site and the storey
 /// below (`None` when not drawn); the level; the symbols' convention; the hidden elements' look; the library's version.
@@ -1546,6 +1551,10 @@ impl App {
                 opacity: SITE_UNDER,
                 hidden: &site_hidden,
             };
+            // Placing an underlay, the storey below's seen through beside its walls, the site's under the lowest
+            // storey (lot 9j).
+            self.editing.underlays.beneath_painted = self.underlays_beneath_shown()
+                && underlays::paint_beneath(&painting, plans, opened, files, &mut self.textures);
             let under = (self.site_under, self.hidden_under());
             paint_under(&painting, plans, &under, files, &mut self.textures);
             let level_hidden = opened.shown().hidden_ids();

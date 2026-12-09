@@ -96,9 +96,9 @@ impl Bundle {
         self.zipped(|_| true)
     }
 
-    /// The bundle as zip bytes for a file the user saves or exports: a mesh (`meshes/`) or a copy of one of our
-    /// assets (`library/`) that no element names is left out, one an undo might have wanted while the project was
-    /// open (journal/D-011).
+    /// The bundle as zip bytes for a file the user saves or exports: a mesh (`meshes/`), a copy of one of our assets
+    /// (`library/`) or a picture (`images/`, an underlay's import undone, lot 9j) that no element names is left out,
+    /// one an undo might have wanted while the project was open (journal/D-011, journal/D-009).
     ///
     /// # Errors
     /// As [`Bundle::write`].
@@ -112,7 +112,9 @@ impl Bundle {
             .flat_map(|name| [format!("library/{name}.glb"), format!("library/{name}.png")])
             .collect();
         self.zipped(|path| {
-            !(path.starts_with("meshes/") || path.starts_with("library/"))
+            !(path.starts_with("meshes/")
+                || path.starts_with("library/")
+                || path.starts_with("images/"))
                 || named.contains(path)
                 || copies.contains(path)
         })
@@ -407,6 +409,21 @@ mod tests {
             read.files.contains_key("images/site-plan.png"),
             "pictures are kept"
         );
+    }
+
+    #[test]
+    fn a_save_drops_pictures_no_underlay_names() {
+        // An underlay's import undone leaves its picture (lot 9j): kept while the project is open, not saved.
+        let mut bundle = sample_bundle();
+        bundle
+            .files
+            .insert("images/undone-scan.jpg".to_owned(), b"JPEG".to_vec());
+        let read = Bundle::read(&bundle.write_pruned().unwrap()).unwrap();
+        assert!(!read.files.contains_key("images/undone-scan.jpg"));
+        assert!(read.files.contains_key("images/site-plan.png"));
+        // The browser's keeping holds it, an undo there naming it again.
+        let kept = Bundle::read(&bundle.write().unwrap()).unwrap();
+        assert!(kept.files.contains_key("images/undone-scan.jpg"));
     }
 
     #[test]

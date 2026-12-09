@@ -20,6 +20,7 @@ use h3d_core::units::Length;
 use super::App;
 use super::regions::{Region, Regions};
 use super::splits::Splits;
+use super::underlays::{Method, Placing};
 use crate::camera::PlanView;
 
 use select::handles;
@@ -68,6 +69,8 @@ pub(super) struct Editing {
     pub(super) regions: Regions,
     /// The Split tool's state (lot 4p).
     pub(super) splits: Splits,
+    /// An underlay being placed (lot 9j).
+    pub(super) underlays: Placing,
 }
 
 impl Editing {
@@ -96,6 +99,7 @@ impl Default for Editing {
             drawing: false,
             regions: Regions::default(),
             splits: Splits::default(),
+            underlays: Placing::default(),
         }
     }
 }
@@ -118,6 +122,8 @@ pub(super) enum Tool {
     Split,
     /// A tap places the asset chosen in the catalogue, as it says it goes (lot 5f).
     Object,
+    /// Taps on an underlay's picture and on the plan place it, by a distance or by matched points (lot 9j).
+    Underlay(Method),
 }
 
 /// What a tap with Select does to the selection (journal/D-009, R-new-several).
@@ -163,6 +169,7 @@ impl Editing {
         self.end_chain();
         self.regions.end();
         self.splits.end();
+        self.underlays.end();
     }
 
     /// `tool` chosen, the gesture under way forgotten.
@@ -206,7 +213,8 @@ impl Editing {
         self.on
             && (self.tool == Tool::Wall && self.chain.is_some()
                 || self.regions.drawing()
-                || self.splits.cutting())
+                || self.splits.cutting()
+                || matches!(self.tool, Tool::Underlay(_)))
     }
 
     /// After an edit: one not a drawing tool's own ends the chain of walls and the region being drawn, what they would
@@ -336,6 +344,9 @@ impl App {
         if let Tool::Region(region) = self.editing.tool {
             self.region_panel(ui, region);
         }
+        if let Tool::Underlay(method) = self.editing.tool {
+            self.placing_panel(ui, method);
+        }
         if self.editing.tool != Tool::Wall {
             return;
         }
@@ -370,6 +381,10 @@ impl App {
                 self.place_object(point, reach, ctx);
                 return true;
             }
+            Tool::Underlay(method) => {
+                self.underlay_tap(method, point, reach, ctx);
+                return true;
+            }
             Tool::Wall => {}
         }
         self.wall_tap(point, reach, ctx)
@@ -390,6 +405,10 @@ impl App {
                 if self.editing.on {
                     self.split_hover(ui, point, reach);
                 }
+                return;
+            }
+            Tool::Underlay(method) => {
+                self.underlay_hover(ui, method, point, reach);
                 return;
             }
             _ => {}
@@ -413,7 +432,7 @@ impl App {
             // Drawing walls, a drag aims the next one (a finger has no hover); without a chain under way, it pans.
             Tool::Wall => return self.editing.chain.is_none(),
             // Placing openings or merging, nothing is drawn: a drag pans, a tap that slips moving no wall.
-            Tool::Opening(_) | Tool::Merge | Tool::Object => return true,
+            Tool::Opening(_) | Tool::Merge | Tool::Object | Tool::Underlay(_) => return true,
             // The Floor tool drags the floor's corners; drawing a region, a drag aims its next corner.
             Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
             Tool::Region(_) => return !self.editing.regions.drawing(),
@@ -506,6 +525,7 @@ impl App {
             self.editing.tool == Tool::Region(Region::Floor),
         );
         self.paint_splits(painter, &to_pos);
+        self.paint_placing(painter, &to_pos);
         let Some(snapped) = self
             .editing
             .snapped

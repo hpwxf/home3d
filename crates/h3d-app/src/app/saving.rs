@@ -68,11 +68,23 @@ impl App {
     /// made a project at a step of the opening, once it is shown (lot 4m).
     pub(super) fn receive(&mut self, ctx: &egui::Context) {
         for file in ctx.input(|input| input.raw.dropped_files.clone()) {
+            // A file dropped is no answer to Import underlay… (lot 9j).
+            self.underlay_unread();
             self.platform.receive_drop(file, &self.inbox, ctx);
         }
         let mut refusals = Vec::new();
         for delivery in self.inbox.take() {
             match delivery {
+                // What Import underlay… asked for: a picture made an underlay, anything else refused as one, never a
+                // project opened (lot 9j).
+                Delivery::Reading(_) if self.underlay_awaited() => {}
+                Delivery::File(file, _) if self.underlay_awaited() => {
+                    self.underlay_arrived(&file, ctx);
+                }
+                Delivery::Unreadable(why) if self.underlay_awaited() => {
+                    self.underlay_unread();
+                    refusals.push(why);
+                }
                 // Our assets are imported, not opened.
                 Delivery::Reading(name) if super::catalogue::is_asset(&name) => {}
                 Delivery::File(file, _) if super::catalogue::is_asset(&file.name) => {

@@ -149,6 +149,7 @@ impl App {
         self.wall_values(ui, id);
         self.opening_values(ui, id);
         self.object_values(ui, id);
+        self.underlay_values(ui, id);
         self.leaf_values(ui, id);
         for line in lines {
             ui.label(line);

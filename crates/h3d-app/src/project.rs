@@ -317,7 +317,7 @@ fn elements_of(level: &Level) -> Vec<Element> {
         level
             .underlays
             .iter()
-            .map(|u| element(u.id, ElementKind::Underlay, "")),
+            .map(|u| element(u.id, ElementKind::Underlay, &u.name)),
     );
     elements.extend(level.texts.iter().map(|t| {
         let first = t.content.lines().next().unwrap_or_default();
@@ -434,6 +434,9 @@ impl Opened {
                 vec![format!("Length: {}", metres(measurement.length()))],
             ));
         }
+        if let Some(underlay) = describe_underlay(level, id) {
+            return Some(underlay);
+        }
         let object = level.objects.iter().find(|o| o.id == id)?;
         Some((
             "Object".to_owned(),
@@ -446,6 +449,21 @@ impl Opened {
             ],
         ))
     }
+}
+
+/// What the selection panel says of an underlay `id` of `level` (lot 9j); `None` for any other element.
+fn describe_underlay(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
+    let underlay = level.underlays.iter().find(|u| u.id == id)?;
+    let mut lines = Vec::new();
+    if !underlay.name.is_empty() {
+        lines.push(underlay.name.clone());
+    }
+    lines.push(format!("Picture: {}", underlay.image));
+    lines.push(format!(
+        "Size: {:.2} × {:.2} m",
+        underlay.size.x, underlay.size.y
+    ));
+    Some(("Underlay".to_owned(), lines))
 }
 
 /// What the selection panel says of a roof, a roof window or a panel `id` of `level`; `None` for any other element.

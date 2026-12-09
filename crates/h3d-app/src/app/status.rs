@@ -166,6 +166,7 @@ impl App {
                 Some(asset) => format!("Object: tap where the {} goes", asset.metadata.label),
                 None => "Object: choose one in the catalogue".to_owned(),
             },
+            Tool::Underlay(method) => self.underlay_status(method),
         }
     }
 

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-09 (last revision, [R-new-storeys](#r-new-storeys)) |
+| **Date** | 2026-12-09 (last revision, [R-new-underlays](#r-new-underlays)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Floor tool's fill follows said under its choice, at 9r ([R-new-follows](#r-new-follows)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R-new-storeys](#r-new-storeys)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Floor tool's fill follows said under its choice, at 9r ([R-new-follows](#r-new-follows)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R-new-storeys](#r-new-storeys)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R-new-underlays](#r-new-underlays)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -101,6 +101,8 @@ view gives it beside the side panel.
     dragged, a storey added above or under it (named `Storey N`, a name no storey has; the status bar saying it has
     no floor slab yet), or it removed (the last one kept); a name left empty refused; the list under the fields and
     buttons, so that a storey more or less moves none of them ([R-new-storeys](#r-new-storeys));
+    then **Import underlay…**, a picture made an underlay of the level shown ([R-new-underlays](#r-new-underlays),
+    D-009);
   * **Undo** and **Redo** as buttons on the bar; home3d's version, the platform and the renderer's backend on its
     right.
 * **The side panel** keeps the project's name and state (saved in the browser and when, changes not saved, Save again
@@ -307,3 +309,11 @@ storey sent the plan to the origin: File > New, after the question before change
 menu, a window adding, removing and setting storeys, its list under its fields and buttons (after its review, as
 9f's side panel); the plan's framing kept per level, a level drawing nothing leaving it where it was, Reset views
 fitting a level's underlays when it draws nothing else, else the storey under it.
+
+<a id="r-new-underlays"></a>
+### R-new-underlays — 2026-12-09
+
+Lot 9j: Import underlay… in the Level menu, after Storeys…, since an underlay is the level's; the selected underlay's
+angle, opacity, width and level in the side panel, its placing by two points (Scale by two points, Place on two
+points) under them, and while placing, the distance typed and a point taken back in the tool's settings (D-009,
+R-new-placing).

@@ -3,9 +3,9 @@
 //! redoes edits by keeping the levels they changed, before and after, so that an undo is exact by construction.
 //!
 //! Here, the edits, their errors and [`apply`]; each family of edits in a module of its own (lot 9e): `elements`
-//! (put, removed, moved), `walls` (an end moved, a wall cut, walls merged), `regions` (rooms cut and merged),
-//! `follow` (rooms, slab openings and floor slabs following the walls an edit moved), `history` ([`History`]),
-//! `storeys` (storeys added, removed and set, lot 9i).
+//! (put, removed, moved; an underlay given to another level, lot 9j), `walls` (an end moved, a wall cut, walls
+//! merged), `regions` (rooms cut and merged), `follow` (rooms, slab openings and floor slabs following the walls an
+//! edit moved), `history` ([`History`]), `storeys` (storeys added, removed and set, lot 9i).
 
 use std::collections::HashMap;
 
@@ -25,7 +25,7 @@ mod regions;
 mod storeys;
 mod walls;
 
-use elements::{moved, put, remove, remove_several};
+use elements::{moved, put, remove, remove_several, underlay_to_level};
 use regions::{merge_rooms, split_room};
 use walls::{merge_walls, move_wall, split_wall};
 
@@ -305,6 +305,16 @@ pub enum Edit {
         /// Its height, from its floor to the next storey's.
         height: Length,
     },
+    /// Takes the underlay `underlay` from the level `from` to the level `to` (lot 9j), as it lies in plan: a level's
+    /// plan given to another, its hidden mark with it.
+    UnderlayToLevel {
+        /// The underlay.
+        underlay: Id,
+        /// The level holding it.
+        from: LevelRef,
+        /// The level it goes to.
+        to: LevelRef,
+    },
 }
 
 impl EditError {
@@ -373,6 +383,7 @@ impl Edit {
                 vec![LevelRef::Storey(*storey)]
             }
             Self::AddStorey { storey } => vec![LevelRef::Storey(storey.id)],
+            Self::UnderlayToLevel { from, to, .. } => vec![*from, *to],
             Self::CleanUpWalls { levels } => levels.clone(),
             Self::RemoveSeveral { elements } => {
                 let mut levels: Vec<LevelRef> = Vec::new();
@@ -460,6 +471,9 @@ pub enum EditError {
     /// A storey's floor set at or under the floor of the storey below it: the storeys stay ordered upwards (lot 9i).
     #[error("a storey's floor must lie above the floor of the storey below it")]
     StoreysOutOfOrder,
+    /// An underlay given to the level it is on already (lot 9j).
+    #[error("the underlay is on that level already")]
+    SameLevel,
 }
 
 fn describe(issues: &[Issue]) -> String {
@@ -484,6 +498,10 @@ pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     // Several removed at once span levels: theirs, apart from the edits of one.
     let changed = match edit {
         Edit::RemoveSeveral { elements } => remove_several(project, elements),
+        // Two levels: apart from the edits of one.
+        Edit::UnderlayToLevel { underlay, from, to } => {
+            underlay_to_level(project, *underlay, *from, *to)
+        }
         _ if edit.whole() => storeys::change(project, edit),
         _ => change(project, edit),
     };
@@ -618,8 +636,11 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         | Edit::AlignWallWithBelow { .. }
         | Edit::AddStorey { .. }
         | Edit::RemoveStorey { .. }
-        | Edit::SetStorey { .. } => {
-            unreachable!("handled above, a removal of several and the storeys' edits by `apply`")
+        | Edit::SetStorey { .. }
+        | Edit::UnderlayToLevel { .. } => {
+            unreachable!(
+                "handled above, a removal of several, the storeys' edits and an underlay's level by `apply`"
+            )
         }
     }
 }
@@ -909,7 +930,7 @@ mod tests {
             level: level_ref,
             element,
         };
-        Some(match what % 16 {
+        Some(match what % 17 {
             0 => Edit::Move {
                 level: level_ref,
                 id: level.walls[pick(level.walls.len())?].id,
@@ -999,7 +1020,7 @@ mod tests {
             10 => aligning(level_ref, None)?,
             11 => aligning(level_ref, Some(level.walls[pick(level.walls.len())?].id))?,
             12 => floor_edit(project, level_ref, flag, by)?,
-            _ => storey_edit(project, level_ref, what, fresh, (dx, dy))?,
+            _ => later_edit(project, (level_ref, level), choice, fresh)?,
         })
     }
 
@@ -1018,6 +1039,39 @@ mod tests {
                 .step_by(2)
                 .map(|&id| (level_ref, id))
                 .collect(),
+        })
+    }
+
+    /// The edits of the storeys themselves (lot 9i) and an underlay given to another level (lot 9j), from `choice`.
+    fn later_edit(
+        project: &Project,
+        (level_ref, level): (LevelRef, &crate::model::Level),
+        choice: Choice,
+        fresh: Id,
+    ) -> Option<Edit> {
+        let (what, _, element, dx, dy, _, _) = choice;
+        match what % 17 {
+            16 => underlay_edit(project, level_ref, level, element),
+            _ => storey_edit(project, level_ref, what, fresh, (dx, dy)),
+        }
+    }
+
+    /// An underlay of `level` given to the next level up, the highest's to the site (lot 9j); `None` for a level
+    /// without one.
+    fn underlay_edit(
+        project: &Project,
+        level_ref: LevelRef,
+        level: &crate::model::Level,
+        pick: Index,
+    ) -> Option<Edit> {
+        let underlay = (!level.underlays.is_empty())
+            .then(|| level.underlays[pick.index(level.underlays.len())].id)?;
+        let index = project.levels().position(|l| std::ptr::eq(l, level))?;
+        let to = LevelRef::at(project, (index + 1) % (project.storeys.len() + 1))?;
+        Some(Edit::UnderlayToLevel {
+            underlay,
+            from: level_ref,
+            to,
         })
     }
 
@@ -1063,7 +1117,7 @@ mod tests {
             return None;
         };
         let storey = project.storeys.iter().find(|s| s.id == id)?;
-        Some(match what % 16 {
+        Some(match what % 17 {
             13 => {
                 let above = dx > 0.0;
                 let elevation = if above {
