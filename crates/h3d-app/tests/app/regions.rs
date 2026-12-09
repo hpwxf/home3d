@@ -4,8 +4,12 @@ use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use h3d_app::App;
+use h3d_app::platform::{Capabilities, PickedFile};
 
-use crate::{drag_in_plan, editing_the_sample, ground_level, sample_door, show_level, tap_model};
+use crate::{
+    drag_in_plan, editing_the_sample, ground_level, harness_picking, open_menu, sample_door,
+    show_level, tap_model,
+};
 
 /// Whether `polygon` has a corner at `at`, within a nanometre.
 fn has_corner(polygon: &h3d_core::geometry::Polygon, at: [f64; 2]) -> bool {
@@ -328,4 +332,181 @@ fn an_upper_floor_fills_over_the_walls_below_too() {
     harness.run();
     tap_model(&mut harness, [2.0, 2.0]);
     harness.get_by_label_contains("the site has no floor slab");
+}
+
+/// The sample with its ground floor's east wall stopping 15 cm short of the north wall's inner face, open in the edit
+/// mode: the kitchen leaks there, between the east wall's end and the north wall.
+fn leaking_kitchen() -> Harness<'static, App> {
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[0].level.walls[1].end = glam::DVec2::new(9.0, 6.725);
+    let picked = PickedFile {
+        name: "leaking.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness
+}
+
+#[test]
+fn a_failed_fill_shows_its_gap() {
+    let mut harness = leaking_kitchen();
+    harness.get_by_label("Room").click();
+    harness.run();
+    let rooms = ground_level(&harness).rooms;
+    tap_model(&mut harness, [7.0, 3.0]);
+    assert_eq!(ground_level(&harness).rooms, rooms, "nothing made");
+    // Marked in the plan: the gaps the plan paints, as the app keeps them.
+    let gaps = harness.state().gaps_shown().to_vec();
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    assert!(
+        (gaps[0].width().in_metres() - 0.15).abs() < 1e-6,
+        "{gaps:?}"
+    );
+    let middle = (gaps[0].from + gaps[0].to) / 2.0;
+    assert!(
+        middle.distance(glam::DVec2::new(8.94, 6.8)) < 0.1,
+        "between the east wall's end and the north wall: {gaps:?}"
+    );
+    // Said in the status bar, with where.
+    harness.get_by_label_contains("a gap of 15.0 cm at (");
+    // Another level: the marker and the news gone, its place being the ground floor's.
+    show_level(&mut harness, "First floor");
+    assert_eq!(harness.state().gaps_shown(), []);
+    assert!(harness.query_by_label_contains("a gap of").is_none());
+    show_level(&mut harness, "Ground floor");
+    tap_model(&mut harness, [7.0, 3.0]);
+    assert_eq!(harness.state().gaps_shown().len(), 1);
+    // Another tool: the marker and the news gone.
+    harness.get_by_label("Floor").click();
+    harness.run();
+    assert_eq!(harness.state().gaps_shown(), []);
+    assert!(harness.query_by_label_contains("a gap of").is_none());
+    // The Floor tool fills from the walls too, and leaks there as well.
+    let floor = harness.state().project().unwrap().storeys[0].floor.clone();
+    tap_model(&mut harness, [7.0, 3.0]);
+    assert_eq!(
+        harness.state().project().unwrap().storeys[0].floor,
+        floor,
+        "nothing set"
+    );
+    assert_eq!(harness.state().gaps_shown().len(), 1);
+    harness.get_by_label_contains("a gap of 15.0 cm at (");
+    // A fill that succeeds: the living room, closed, made again; the marker gone with the news.
+    harness.get_by_label("Room").click();
+    harness.run();
+    tap_model(&mut harness, [7.0, 3.0]);
+    assert_eq!(harness.state().gaps_shown().len(), 1);
+    tap_model(&mut harness, [1.0, 1.0]);
+    assert_eq!(harness.state().gaps_shown(), []);
+    assert!(harness.query_by_label_contains("a gap of").is_none());
+}
+
+#[test]
+fn the_floor_tool_says_it_follows_the_storey_below() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    show_level(&mut harness, "First floor");
+    harness.get_by_label("Floor").click();
+    harness.run();
+    // In the status bar, and in the tool's panel, naming the storey.
+    harness.get_by_label_contains("and of the storey below's (Ground floor)");
+    let row = harness
+        .get_by_label("Fill follows these walls and Ground floor's below")
+        .rect();
+    // Drawing corners, it follows nothing; its row in the panel says so, where it was.
+    harness.get_by_label("Draw corners").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("storey below").is_none());
+    let corners = harness.get_by_label("Corners drawn follow no walls").rect();
+    assert_eq!((corners.min, corners.height()), (row.min, row.height()));
+    // On the ground floor, nothing below to follow.
+    harness.get_by_label("Fill from the walls").click();
+    harness.run();
+    show_level(&mut harness, "Ground floor");
+    assert!(harness.query_by_label_contains("storey below").is_none());
+    harness.get_by_label_contains("along their outer faces");
+    assert_eq!(
+        harness.get_by_label("Fill follows these walls").rect().min,
+        row.min
+    );
+}
+
+/// The sample, its storeys' walls replaced: the first floor a 4 m square from the origin, its east wall stopping 50
+/// cm short of the south wall, or gone; the ground floor a ring from -2 to 6 m whose north wall stops 15 cm short of
+/// the east wall's face. Open on the first floor in the edit mode, the Floor tool chosen.
+fn over_a_leaking_storey(upper_east: bool) -> Harness<'static, App> {
+    let wall = |n: u128, start: [f64; 2], end: [f64; 2]| {
+        let mut wall = h3d_core::sample::house().storeys[0].level.walls[0].clone();
+        wall.id = h3d_core::Id::from_u128(0xf100_0000 + n);
+        (wall.start, wall.end) = (start.into(), end.into());
+        wall
+    };
+    let mut bundle = h3d_core::sample::bundle();
+    let ground = &mut bundle.project.storeys[0].level;
+    ground.walls = vec![
+        wall(11, [-2.0, -2.0], [6.0, -2.0]),
+        wall(12, [6.0, -2.0], [6.0, 6.0]),
+        wall(13, [5.725, 6.0], [-2.0, 6.0]),
+        wall(14, [-2.0, 6.0], [-2.0, -2.0]),
+    ];
+    ground.openings.clear();
+    ground.measurements.clear();
+    let mut upper = vec![
+        wall(1, [0.0, 0.0], [4.0, 0.0]),
+        wall(3, [4.0, 4.0], [0.0, 4.0]),
+        wall(4, [0.0, 4.0], [0.0, 0.0]),
+    ];
+    if upper_east {
+        upper.push(wall(2, [4.0, 4.0], [4.0, 0.625]));
+    }
+    bundle.project.storeys[1].level.walls = upper;
+    let picked = PickedFile {
+        name: "two storeys.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    show_level(&mut harness, "First floor");
+    harness.get_by_label("Floor").click();
+    harness.run();
+    harness
+}
+
+#[test]
+fn an_upper_floor_names_its_own_gap_before_the_storey_below_s() {
+    // Its own gap, which the user can close on the storey shown, rather than the one below that the fill also
+    // follows.
+    let mut harness = over_a_leaking_storey(true);
+    tap_model(&mut harness, [2.0, 2.0]);
+    let gaps = harness.state().gaps_shown().to_vec();
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    assert!((gaps[0].width().in_metres() - 0.5).abs() < 1e-6, "{gaps:?}");
+    harness.get_by_label_contains("a gap of 50.0 cm at (");
+    assert!(
+        harness
+            .query_by_label_contains("Ground floor's walls")
+            .is_none()
+    );
+    // None of its own within reach: the gap below, said to be there, and the way out.
+    let mut harness = over_a_leaking_storey(false);
+    tap_model(&mut harness, [2.0, 2.0]);
+    let gaps = harness.state().gaps_shown().to_vec();
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    assert!(
+        (gaps[0].width().in_metres() - 0.15).abs() < 1e-6,
+        "{gaps:?}"
+    );
+    harness.get_by_label_contains("a gap of 15.0 cm at (");
+    harness.get_by_label_contains("on Ground floor's walls");
+    harness.get_by_label_contains("(Draw corners)");
 }

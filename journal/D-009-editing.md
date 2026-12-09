@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-follow](#r-new-follow)) |
+| **Date** | 2026-12-09 (last revision, [R-new-marked](#r-new-marked)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R-new-follow](#r-new-follow)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R-new-follow](#r-new-follow)); the gaps marked in the plan, the Floor tool saying it follows the storey below, at 9r ([R-new-marked](#r-new-marked)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -42,7 +42,9 @@ What editing must handle:
   walls runs on demand;
 * the user's project reproduced by hand in the app (2026-12-09, [R16](#r16)): the snap took a storey below's outer
   corner or its axis without saying which, leaving walls 5 to 10 cm askew; a window tapped beside a door was refused,
-  its default width wider than the stretch left between them.
+  its default width wider than the stretch left between them; Fill from the walls failed on a closed room without
+  showing where it leaked, and the Floor tool followed the storey below without saying so
+  ([R-new-marked](#r-new-marked)).
 * walls drawn by hand over a storey below, a few centimetres askew, one end snapped to a corner below and the other
   to an axis: Align with the storey below left them askew, out of its reach at one end (step 9's reproduction,
   [R17](#r17)).
@@ -355,17 +357,24 @@ What editing must handle:
   hidden elements are greyed, or gone and no targets, as the level's own are. The reach is the tap's tolerance (8
   points with a mouse, 12 under a finger), converted to metres by the plan's scale.
 * **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
-  not counting as gaps, the innermost of nested ones, a block of walls standing inside it (a pillar) not taken out;
-  a tap in a region not closed, or in a wall, makes nothing and says so, the core naming where the region leaks
+  not counting as gaps, the innermost of nested ones, a block of walls standing inside it (a pillar) not taken out; a
+  tap in a region not closed, or in a wall, makes nothing and says so, the core naming where the region leaks
   (`regions::gaps`: crossings that would close it, none needless, narrow ones first, none wider than a metre,
-  [R15](#r15)); the room overlapping the region most (by at
-  least half the smaller) is made again, keeping its identifier, its name and its floor's material. The Floor tool
-  fills the storey's floor slab along the outer faces of its walls and of those of the storey below, on which it
-  rests (the user's imported floors follow the walls below), keeping its thickness and materials; the site has
-  none. Either draws corner by corner instead, the user's choice in the side panel for each tool, as the Slab
-  opening tool always does: each tap a corner, snapped as a wall's end is; a tap on the first corner closes the
-  outline from three corners on, on the last ends it, as Escape does; Backspace takes back a corner; an outline
-  whose sides cross is refused and kept, to be corrected. The Floor tool drags the floor's corners ([R6](#r6)).
+  [R15](#r15)); the plan marks those gaps, each a red bar between the walls' faces, ringed so that a slit shows at any
+  scale, its width beside it, and the status bar gives each one's width and middle, until the next fill, another tool,
+  level or project, leaving the edit mode, hiding the plan, an undo or a redo, an edit or a drag's step, or the tool's
+  choice between filling and drawing corners ([R-new-marked](#r-new-marked)); the room overlapping the region most (by
+  at least half the smaller) is made again, keeping its identifier, its name and its floor's material. The Floor tool
+  fills the storey's floor slab along the outer faces of its walls and of those of the storey below, on which it rests
+  (the user's imported floors follow the walls below), keeping its thickness and materials, as its hint in the status
+  bar says, naming that storey, and a row under its choice in the side panel ([R-new-marked](#r-new-marked), D-010);
+  where its fill finds no region, the gaps of the storey shown are marked first, closing them alone making the fill
+  succeed, else those of both levels' walls together (`regions::gaps_around`), the news saying which lie on the storey
+  below's walls (`regions::on_walls`) and naming Draw corners as the way out; the site has none. Either draws corner
+  by corner instead, the user's choice in the side panel for each tool, as the Slab opening tool always does: each tap
+  a corner, snapped as a wall's end is; a tap on the first corner closes the outline from three corners on, on the
+  last ends it, as Escape does; Backspace takes back a corner; an outline whose sides cross is refused and kept, to be
+  corrected. The Floor tool drags the floor's corners ([R6](#r6)).
 * **The Split and Merge with… tools act on the selection** ([R8](#r8), [R9](#r9)), greyed until it is one they act
   on (a wall or a room of the level shown, not hidden; for Merge with… too since [R12](#r12)). With a wall selected, a tap
   on it (within the tap's reach of its faces) cuts it there, to the centimetre along it, away from its ends: the wall
@@ -559,6 +568,21 @@ What editing must handle:
 * **15° and the centimetre** rather than finer steps: the angles a house uses (right angles, 45°) and the precision
   of a correction by hand; a typed value gives any other.
 * **No grid rather than a grid.** Corrections snap to the house's own geometry; a grid can come later.
+* **The gaps marked in the plan rather than named in words alone** ([R-new-marked](#r-new-marked)). A gap is a few
+  centimetres between two walls, or a slit of micrometres: the ring leads the eye there. The message gives its width
+  and its middle in the plan's metres, which help little until the app shows the pointer's position (9n): the ring
+  is what finds the gap. The marker is feedback of the edit mode, like a wall being drawn, painted by the app over
+  the drawing rather than a primitive of the core's drawing (D-007), which a print would carry; it goes with its
+  news, and both with anything that may have moved the walls or that leaves the plan they were found in.
+* **The storey shown's own gaps before those over both levels** ([R-new-marked](#r-new-marked)). Over both levels,
+  the gap named may lie on the storey below's walls alone, which the user cannot close on the storey shown, while a
+  gap of its own goes unnamed; closing its own makes the fill succeed whatever lies below. Where it has none within
+  reach, the gaps over both levels are all there is to show, said to lie below, with drawing the floor's corners as
+  the other way.
+* **The Floor tool saying it follows the storey below rather than following it silently**
+  ([R-new-marked](#r-new-marked)). The outline it fills is not the one its own walls draw where those below stand out;
+  said, the user knows why, and draws corners where it is not wanted. In the panel too: the status bar is cut short on
+  a narrow screen.
 * **The kind of target named rather than left to guess.** The snap took a storey below's outer corner or its axis
   without saying which, and a wall came out askew; named, the front end can show it before the tap.
 * **A forced direction before every target rather than a target beating the step.** A corner or an axis below, a few
@@ -875,3 +899,15 @@ parallel and apart; an outline that would cross itself stays as drawn, the edit'
 past a wall's end only where another wall joins it; a wall merged takes its edges onto the wall it went into. The
 floor slab and its openings follow the storey below's walls only when those moved. Undone with the walls, in the
 one edit.
+
+<a id="r-new-marked"></a>
+### R-new-marked — 2026-12-09
+
+Lot 9r, from the user's reproduction: a fill from the walls that finds no region marks the gaps `regions::gaps`
+names in the plan (a red bar between the walls' faces, ringed, its width beside it) and gives each one's width and
+middle in the status bar, the news going with the marker: at the next fill, another tool, level or project, leaving
+the edit mode, hiding the plan, an undo or a redo, an edit or a drag's step, or the tool's choice changed. The Floor
+tool's fill names the storey shown's own gaps first, else those of its walls and the storey below's together
+(`regions::gaps_around`), said to lie below where they do (`regions::on_walls`), Draw corners named as the way out.
+The Floor tool says that its fill follows the storey below's walls, naming that storey, in its hint and in a row
+under its choice (D-010).

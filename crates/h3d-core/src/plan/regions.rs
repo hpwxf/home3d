@@ -102,8 +102,16 @@ pub const GAP_REACH: Length = Length::metres(1.0);
 /// already enclosed, in a wall, or in a space no gap that narrow would close.
 #[must_use]
 pub fn gaps(level: &Level, point: DVec2) -> Vec<Gap> {
-    let outlines = outlines(&[level]);
-    let shapes = walls(&[level]);
+    gaps_around(&[level], point)
+}
+
+/// Where the walls of `levels` leak around `point`, as [`gaps`] names them, for [`around`]: a storey's floor follows
+/// the walls below it too, which may close a gap its own walls leave. Each level's walls are joined among themselves,
+/// as [`around`] joins them.
+#[must_use]
+pub fn gaps_around(levels: &[&Level], point: DVec2) -> Vec<Gap> {
+    let outlines = outlines(levels);
+    let shapes = walls(levels);
     if shapes.iter().any(|shape| filled(shape, point)) || hole_around(&shapes, point).is_some() {
         return Vec::new();
     }
@@ -138,6 +146,21 @@ pub fn gaps(level: &Level, point: DVec2) -> Vec<Gap> {
     let mut gaps: Vec<Gap> = needed.into_iter().copied().collect();
     gaps.sort_by(|a, b| a.width().in_metres().total_cmp(&b.width().in_metres()));
     gaps
+}
+
+/// Whether `point` lies in or on the walls of `level`, within a hundredth of a millimetre: on which level's walls a gap
+/// that [`gaps_around`] names over several levels ends.
+#[must_use]
+pub fn on_walls(level: &Level, point: DVec2) -> bool {
+    walls(&[level]).iter().any(|shape| {
+        filled(shape, point)
+            || shape.contours().any(|contour| {
+                (0..contour.len()).any(|i| {
+                    let (start, end) = (contour[i], contour[(i + 1) % contour.len()]);
+                    closest_on_segment(point, start, end).distance(point) <= SAME
+                })
+            })
+    })
 }
 
 /// The crossings from each corner of the walls' outlines to the nearest point of every edge not its own, through
@@ -437,7 +460,9 @@ fn put_back(point: DVec2, exact: &[&[DVec2]], grown: &[&[DVec2]]) -> DVec2 {
 mod tests {
     use glam::DVec2;
 
-    use super::{Gap, around, bridge, enclosed, gaps, hole_around, outlines, room_at};
+    use super::{
+        Gap, around, bridge, enclosed, gaps, gaps_around, hole_around, on_walls, outlines, room_at,
+    };
     use crate::id::Id;
     use crate::plan::shapes::union;
     use crate::sample;
@@ -649,6 +674,74 @@ mod tests {
         assert!(enclosed(&level, inside).is_some());
         assert_eq!(gaps(&level, inside), []);
         assert_eq!(gaps(&level, DVec2::new(0.0, 2.0)), [], "in a wall");
+    }
+
+    #[test]
+    fn the_storey_below_closes_a_gap_for_the_floor() {
+        // The room of `a_leaking_region_names_its_gap` over a storey whose walls close it.
+        let leaking = crate::model::Level {
+            walls: vec![
+                wall(1, [0.0, 0.0], [5.0, 0.0]),
+                wall(2, [4.0, 4.0], [4.0, 0.13]),
+                wall(3, [4.0, 4.0], [0.0, 4.0]),
+                wall(4, [0.0, 4.0], [0.0, 0.0]),
+            ],
+            ..crate::model::Level::default()
+        };
+        let below = crate::model::Level {
+            walls: vec![wall(5, [4.0, 4.0], [4.0, 0.0])],
+            ..crate::model::Level::default()
+        };
+        let inside = DVec2::new(2.0, 2.0);
+        assert_eq!(gaps_around(&[&leaking], inside), gaps(&leaking, inside));
+        assert_eq!(gaps_around(&[&leaking], inside).len(), 1);
+        assert!(around(&[&leaking], inside).is_none(), "it leaks alone");
+        assert!(around(&[&leaking, &below], inside).is_some());
+        assert_eq!(gaps_around(&[&leaking, &below], inside), []);
+    }
+
+    #[test]
+    fn a_gap_on_the_storey_below_is_named_over_both_levels() {
+        // A 4 m square whose east wall stops 50 cm short of the south wall, over a ring from -2 to 6 whose north wall
+        // stops 30 cm short of the east wall's face (the review's case): over both levels, only the gap below leaks.
+        let upper = crate::model::Level {
+            walls: vec![
+                wall(1, [0.0, 0.0], [4.0, 0.0]),
+                wall(2, [4.0, 4.0], [4.0, 0.6]),
+                wall(3, [4.0, 4.0], [0.0, 4.0]),
+                wall(4, [0.0, 4.0], [0.0, 0.0]),
+            ],
+            ..crate::model::Level::default()
+        };
+        let below = crate::model::Level {
+            walls: vec![
+                wall(11, [-2.0, -2.0], [6.0, -2.0]),
+                wall(12, [6.0, -2.0], [6.0, 6.0]),
+                wall(13, [5.6, 6.0], [-2.0, 6.0]),
+                wall(14, [-2.0, 6.0], [-2.0, -2.0]),
+            ],
+            ..crate::model::Level::default()
+        };
+        let inside = DVec2::new(2.0, 2.0);
+        let [own] = gaps(&upper, inside)[..] else {
+            panic!("one gap: {:?}", gaps(&upper, inside));
+        };
+        assert!((own.width().in_metres() - 0.5).abs() < 1e-6, "{own:?}");
+        assert!(on_walls(&upper, own.from) && on_walls(&upper, own.to));
+        let [across] = gaps_around(&[&upper, &below], inside)[..] else {
+            panic!("one gap: {:?}", gaps_around(&[&upper, &below], inside));
+        };
+        assert!(
+            (across.width().in_metres() - 0.3).abs() < 1e-6,
+            "{across:?}"
+        );
+        assert!(
+            (across.from.y - 6.0).abs() < 0.1 && (across.to.y - 6.0).abs() < 0.1,
+            "{across:?}"
+        );
+        assert!(on_walls(&below, across.from) && on_walls(&below, across.to));
+        assert!(!on_walls(&upper, across.from) && !on_walls(&upper, across.to));
+        assert!(!on_walls(&upper, inside), "in the room, on no wall");
     }
 
     /// A room whose two side walls stand on the face of a wall running on past them (a T at each), the far wall

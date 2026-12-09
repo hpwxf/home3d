@@ -21,6 +21,12 @@ impl App {
                 .iter()
                 .map(|error| (error.clone(), true))
                 .chain(
+                    self.editing
+                        .regions
+                        .leak_news()
+                        .map(|news| (news.to_owned(), true)),
+                )
+                .chain(
                     self.saving
                         .notice
                         .iter()
@@ -59,7 +65,8 @@ impl App {
 
     /// The news whole, wrapped, in a window over the status bar's start, after a tap on it; gone with the news.
     pub(super) fn news_window(&mut self, ctx: &egui::Context) {
-        if self.error.is_none() && self.saving.notice.is_none() {
+        let leak = self.editing.regions.leak_news().map(str::to_owned);
+        if self.error.is_none() && leak.is_none() && self.saving.notice.is_none() {
             self.saving.news_open = false;
         }
         let mut open = self.saving.news_open;
@@ -71,7 +78,7 @@ impl App {
             .pivot(egui::Align2::LEFT_BOTTOM)
             .default_pos(ctx.content_rect().left_bottom() + egui::vec2(8.0, -32.0))
             .show(ctx, |ui| {
-                if let Some(error) = &self.error {
+                for error in self.error.iter().chain(&leak) {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 if let Some(notice) = &self.saving.notice {
@@ -189,11 +196,17 @@ impl App {
         match region {
             _ if regions.by_corners(region) => format!("{name}: tap its corners one by one"),
             Region::Room => "Room: tap in a space walls enclose to fill a room there".to_owned(),
-            Region::Floor | Region::SlabOpening => {
-                "Floor: tap inside the walls to fill the storey's floor; drag \
-                its corners to move them"
-                    .to_owned()
-            }
+            // The fill follows the storey below's walls too (journal/D-009): said, or the floor's outline surprises.
+            Region::Floor | Region::SlabOpening => match self.storey_under() {
+                Some(below) => format!(
+                    "Floor: tap inside the walls to fill the storey's floor along the outer faces of its walls and of \
+                     the storey below's ({}), on which it rests; drag its corners to move them",
+                    below.name
+                ),
+                None => "Floor: tap inside the walls to fill the storey's floor along their outer faces; drag its \
+                    corners to move them"
+                    .to_owned(),
+            },
         }
     }
 }

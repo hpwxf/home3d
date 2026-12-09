@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-09 (last revision, [R6](#r6)) |
+| **Date** | 2026-12-09 (last revision, [R-new-follows](#r-new-follows)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Floor tool's fill follows said under its choice, at 9r ([R-new-follows](#r-new-follows)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -104,13 +104,14 @@ view gives it beside the side panel.
   header is three lines of a fixed height whatever they say (the name, the state, when it was saved or Save again),
   each cut short where long and read whole on a tap (in a popup under it, a finger having no hover) or on hover, and
   stays in view over the rest, which scrolls; a tool's rows are the same while it is chosen (the Wall tool's Next
-  length and Next angle greyed until a chain starts, named apart from a selected wall's Length and an object's
-  Angle); the selection's kind and id, then its actions on a row the same for every kind (Delete, Copy id, then Hide
-  or Show), then its fields, then a door's or window's leaves (the flips, greyed where they do not apply; the count;
-  Sliding, on a row of its own), and what the element says of itself last. Its fields and actions lie within a field
-  column, the side panel's first 172 points, rows of several choices going on to the next line rather than past it.
-  The panel **folds** to its triangle (**Side panel**, a disclosure triangle at its top-left), at the user's tap,
-  leaving its room to the views, and unfolds by the same triangle.
+  length and Next angle greyed until a chain starts, named apart from a selected wall's Length and an object's Angle;
+  under the Floor tool's choice, one row saying what it follows, [R-new-follows](#r-new-follows)); the selection's
+  kind and id, then its actions on a row the same for every kind (Delete, Copy id, then Hide or Show), then its
+  fields, then a door's or window's leaves (the flips, greyed where they do not apply; the count; Sliding, on a row of
+  its own), and what the element says of itself last. Its fields and actions lie within a field column, the side
+  panel's first 172 points, rows of several choices going on to the next line rather than past it. The panel **folds**
+  to its triangle (**Side panel**, a disclosure triangle at its top-left), at the user's tap, leaving its room to the
+  views, and unfolds by the same triangle.
 * **Windows**: the settings in a modal window, closed by Close, Escape or a tap outside; the element list, the
   diagnostics and the import's report in windows of their own, over the views' top right, moved and closed at will.
 * **A menu open takes the input**: a press that begins while one is open closes it and does nothing in the views;
@@ -184,6 +185,10 @@ view gives it beside the side panel.
   not, so that the plan never moves when the mode is turned on.
 * **A status bar rather than words beside controls** ([R1](#r1)). One place to look, whatever the tool, which the
   side panel's length or a window over it cannot push out of view; one line, cut short where the window is narrow.
+  A choice whose effect the plan does not show is also said under it ([R-new-follows](#r-new-follows)): the Floor
+  tool's fill follows the storey below's walls as well as its own, which the user had not guessed, and the bar's
+  hint saying so is cut short first on a narrow screen. One row of a fixed height, there while the tool is chosen,
+  whatever it says, so that the rows under it stay put.
 * **The news in the status bar rather than the side panel** ([R2](#r2)). The user's request: the line the eye goes to
   for what to do next says what the last action did, or why it did nothing; the side panel's top was out of view once
   the selection's fields grew.
@@ -265,3 +270,12 @@ within a field column; the Wall tool's Next length and Next angle greyed until a
 to its triangle. The edit mode's panel going over what lies beside a plan too narrow or too short for its tools,
 right of the side panel's field column, within the window, its tools scrolled where the window is shorter still
 (reserves of 4u's and 4w's reviews).
+
+<a id="r-new-follows"></a>
+### R-new-follows — 2026-12-09
+
+Lot 9r, from the user's reproduction, where the Floor tool followed the storey below without saying so: under the
+Floor tool's choice in the side panel, one row says what its fill follows (these walls and the storey below's, named;
+these walls; no walls when corners are drawn), as its hint in the status bar does. The row is there whenever the tool
+is chosen, one line cut short and read whole on a tap or hover, so that the rows under it keep their places
+(R6).

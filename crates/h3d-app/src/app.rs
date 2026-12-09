@@ -902,9 +902,11 @@ impl App {
     }
 
     /// Marks `levels` changed: their plan and their solids are derived again, the other levels' kept
-    /// (journal/D-009).
+    /// (journal/D-009); a leak marked is forgotten.
     fn redraw(&mut self, levels: &[h3d_core::edit::LevelRef]) {
         self.generation += 1;
+        // Where the walls leaked was found among walls that may have moved.
+        self.editing.regions.forget_leak();
         let Some(opened) = &self.opened else { return };
         for &level in levels {
             if let Some(version) = opened
