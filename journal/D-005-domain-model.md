@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-09 (last revision, [R-new-schema](#r-new-schema)) |
+| **Date** | 2026-12-09 (last revision, [R-new-garage](#r-new-garage)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R-new-schema](#r-new-schema)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R-new-schema](#r-new-schema)); the face a sectional leaf runs up to, at G2 ([R-new-garage](#r-new-garage)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -141,7 +141,8 @@ GUIDs.
     towards (left or right, looking from the wall's start to its end) ([R2](#r2)); and the hanging its imported mesh
     shows, when known, so that the mesh is mirrored to the hanging set ([R13](#r13)); and its **kind of leaf**: rigid
     leaves, which swing or slide, or one sectional leaf (a garage door), for which the count, the sliding and the
-    hanging are not read ([R-new-schema](#r-new-schema));
+    hanging are not read ([R-new-schema](#r-new-schema)), but for the face it opens to, read as the one it runs up
+    to and lies under the ceiling on, the room's ([R-new-garage](#r-new-garage));
   * `Room`: a name, a floor polygon, and its **floor offset**: how far its floor lies above its storey's floor
     (below, negative), zero but in a split level ([R-new-schema](#r-new-schema)); its area derived. Its floor lies over the storey's
     floor slab; it has no slab of its own;
@@ -413,3 +414,11 @@ the lower of its two sides') is decided here and changes nothing while offsets a
 left to a design with the user; field 5 says how a floor offset and a stair's implied foot and top would generalise
 to them without breaking this schema's bundles. After review: what a stair reaches from the top storey and from the
 site, a panel layout's origin and tilt, and windows on a slope going only with their roof, as the imported ones.
+
+<a id="r-new-garage"></a>
+### R-new-garage — 2026-12-09
+
+Lot G2, which builds the sectional leaf (D-011): the face a sectional leaf opens to is read, as the face it runs up
+to and lies open under the ceiling on, the room's; its count, its sliding and its hinges are still not read. A garage
+door's outside is then told from its inside by the same flip as a door's, in the plan's symbol and in 3D, with no
+new field. Field 3 said the whole hanging was not read.

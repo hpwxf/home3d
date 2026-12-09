@@ -31,7 +31,13 @@ fn the_repository_s_assets_form_a_library() {
         assert!(asset.picture.is_some(), "{}: no picture", asset.name);
         assert!(!asset.category.is_empty(), "{}: in no category", asset.name);
     }
-    for (kit, label) in [("door-kit", "Door"), ("window-kit", "Window")] {
+    for (kit, label) in [
+        ("door-kit", "Door"),
+        ("window-kit", "Window"),
+        // A garage door's and a window on a slope's (lot G2).
+        ("sectional-door-kit", "Sectional door"),
+        ("roof-window-kit", "Roof window"),
+    ] {
         let asset = library.get(kit).unwrap_or_else(|| panic!("{kit}"));
         assert_eq!(asset.category, ["openings"]);
         assert_eq!(asset.metadata.kind, AssetKind::Kit);
@@ -93,6 +99,64 @@ fn the_repository_s_assets_form_a_library() {
         assert_eq!(asset.metadata.placement, placement, "{name}");
         assert_eq!(asset.metadata.symbol, symbol, "{name}");
     }
+}
+
+#[test]
+fn the_repository_s_sectional_kit_builds_a_garage_door() {
+    // A garage door 3 m by 2.25 m in a wall, its leaf sectional, built from the repository's kit: its frame on its
+    // outline, its sections across it.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut found = Vec::new();
+    files(&root, &root, &mut found);
+    let (library, _) = Library::read(found);
+    let wall = h3d_core::model::Wall {
+        id: h3d_core::Id::from_u128(1),
+        start: glam::DVec2::ZERO,
+        end: glam::DVec2::new(6.0, 0.0),
+        thickness: h3d_core::Length::metres(0.25),
+        height_start: h3d_core::Length::metres(2.6),
+        height_end: h3d_core::Length::metres(2.6),
+        materials: h3d_core::model::WallMaterials::default(),
+    };
+    let mut door = h3d_core::model::Opening::new(
+        h3d_core::Id::from_u128(2),
+        &wall,
+        h3d_core::model::FillingKind::Door,
+        h3d_core::Length::metres(1.0),
+    );
+    door.position = h3d_core::Length::metres(1.0);
+    door.outline =
+        h3d_core::geometry::Polygon::rectangle(glam::DVec2::ZERO, glam::DVec2::new(3.0, 2.25));
+    door.filling.leaf_kind = h3d_core::model::LeafKind::Sectional;
+    let level = h3d_core::model::Level {
+        walls: vec![wall],
+        openings: vec![door],
+        ..h3d_core::model::Level::default()
+    };
+    let solids = h3d_core::solid::level(
+        &level,
+        h3d_core::Length::ZERO,
+        None,
+        &std::collections::BTreeMap::new(),
+        &[],
+        &library,
+    );
+    let parts: Vec<_> = solids.of(h3d_core::Id::from_u128(2)).collect();
+    let (low, high) = parts.iter().filter_map(|part| part.mesh.bounds()).fold(
+        (glam::DVec3::MAX, glam::DVec3::MIN),
+        |(low, high), (l, h)| (low.min(l), high.max(h)),
+    );
+    assert!(
+        (low.x - 1.0).abs() < 1e-6 && (high.x - 4.0).abs() < 1e-6,
+        "{low} {high}"
+    );
+    assert!(
+        low.z.abs() < 1e-6 && (high.z - 2.25).abs() < 1e-6,
+        "{low} {high}"
+    );
+    // Its frame's three parts; four sections, 2.2 m under a head of 5 cm, each its panel, two ribs and a seam; a
+    // grip's plate and grip on each face.
+    assert_eq!(parts.len(), 3 + 4 * 4 + 2 * 2);
 }
 
 /// The most triangles a tree may have (`assets/src/_lib/h3d_trees.py`'s budget).

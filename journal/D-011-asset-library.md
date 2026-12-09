@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-011 |
-| **Date** | 2026-12-09 (last revision, [R1](#r1)) |
+| **Date** | 2026-12-09 (last revision, [R-new-sectional](#r-new-sectional)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)) |
+| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)); a sectional door's kit and a roof window's, at step 9's G2 ([R-new-sectional](#r-new-sectional)) |
 | **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5k for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/avancement/etape-5.md` (the step) |
 
 ## 1. Context
@@ -140,7 +140,8 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
 * **The core reads libraries, the app finds them.** `h3d_core::library` holds a `Library`: its assets by name and
   alias, each its metadata and its bytes, built from `(path, bytes)` pairs and searched by label and category; the
   core reads no directory. The app holds three sources:
-  * **embedded**: a few basic assets in the binary and the wasm (the door and window kits, a socket, a switch, a
+  * **embedded**: a few basic assets in the binary and the wasm (the door and window kits, the sectional door's
+    ([R-new-sectional](#r-new-sectional)), a socket, a switch, a
     ceiling light, a broadleaf tree for imported sprites), within a budget of **1 MiB** of exports and pictures
     together, a test failing past it;
   * **imported**: `.glb` files or a `.zip` of a tree, picked by the user, kept by the app (in a browser in
@@ -159,7 +160,7 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   holds every file, an undo there naming one again.
 * **Doors and windows are assembled by the core** (`solid`) from a kit, one per kind (`door-kit`, `window-kit`,
   embedded): the nodes of one export, each node's role the prefix of its name before its first `_` or `.` (`jamb`,
-  `head`, `sill`, `rail`, `leaf`, `sash`, `glass`, `handle`), a part under an unnamed node taking its nearest named
+  `head`, `sill`, `rail`, `leaf`, `sash`, `glass`, `handle`, and a sectional door's `section`, [R-new-sectional](#r-new-sectional)), a part under an unnamed node taking its nearest named
   ancestor's, the rest of the name free. Frames are stretched to the opening's outline, their width and the sill's
   height kept; leaves and sashes share its width (one to three), their profile kept; a handle keeps its size on its
   leaf's latch side, at its height above a door leaf's foot, at a sash's middle; sliding sashes overlap by their
@@ -168,6 +169,20 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   wait for a kit that needs them.
   * A door or window **with no asset** is built from the kit of its kind: the kit is implied, never named in a
     bundle, so that one placed under schema 5 gets it too, and a later kit replaces it.
+  * **A sectional door** (D-005), with no asset, is built from `sectional-door-kit` ([R-new-sectional](#r-new-sectional)): its frame stretched as
+    a door's; one `section` modelled at the leaf's foot, the leaf from it to under the head cut into the count of
+    sections nearest to the modelled one's height, each the section's parts scaled onto it, across the frame's
+    inside; its handles at their size, at their height above the leaf's foot (the outline's bottom, a sill's top
+    when it has one), in the leaf's middle; the leaf and its handles moved across the wall so that the leaf's outer
+    face lies on the wall's face it runs up to, where the plan draws it (D-007), behind it to run up past the lintel;
+    the frame in the wall, mirrored to that face. Its leaves, sliding and hinges are not read.
+  * **A window on a roof's slope** (D-005's `SlopeWindow`) with no asset is built from `roof-window-kit`,
+    implied as a door's kit is ([R-new-sectional](#r-new-sectional)): modelled as a window, its `z` up the slope and its `+y` out of the
+    roof, `0` on the roof's top face; assembled as a window of one sash to the window's size on the slope, its
+    frame's widths kept, then given in the window's frame (`x` along the side's edge, `y` up the slope, `z` out of
+    the roof), which the roof tool carries onto the slope, cutting the roof by the window's outline. One kit, a
+    skylight closed, whether it pivots at its middle or hangs from its top; in the repository's library, embedded
+    by the roof tool's lot when it places one.
   * An imported door or window keeps LH3D's mesh, **mirrored in its opening's frame** when its hinges or its side
     differ from the hanging its mesh shows (kept with it, D-005): along the wall about the outline's middle, after
     the stretch onto the outline (D-005, R10); across it about the wall's axis. Where the import could not read that
@@ -254,7 +269,8 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   header.
 * Assets reused across many projects bloating bundles: a shared store of assets by hash, the bundle naming the hash.
 * Kits that cannot express a door or window the user needs (an arched leaf, a fanlight): exports per variant for
-  those, or parts of more roles.
+  those, or parts of more roles. A garage door that rolls up or tilts over: a kit of its own beside the sectional
+  one, or a kind of leaf more (D-005).
 * A mirrored LH3D mesh that looks wrong (a handle's text, an asymmetric profile): our kit in its place.
 * A fixture whose box misleads in plan (a corner bath, a curved sofa): its outline from above.
 
@@ -279,3 +295,16 @@ which the core reads and the 3D view draws) into `assets-hd/` with their picture
 a directory the settings name, a detailed export standing in for the asset of its name before the project's copy and
 the embedded asset, its picture shown in the catalogue, the low one's metadata kept for the catalogue and the
 plan.
+
+<a id="r-new-sectional"></a>
+### R-new-sectional — 2026-12-09
+
+Step 9's G2: two kits more, embedded and implied as the door's and the window's. A sectional garage door, the kind
+of leaf 9h reserved (D-005), is assembled from `sectional-door-kit`: a role more, `section`, one section modelled and
+repeated up the leaf to the count nearest its height, rather than a leaf stretched (its ribs and seams would stretch
+with it) or a kit per height. A window on a roof's slope with no asset (D-005's `SlopeWindow`) is assembled from
+`roof-window-kit` as a window of one sash, to its size, in the window's frame on the slope; placing it there and
+cutting the roof are the roof tool's (9l). Both generic: a ribbed steel leaf, a skylight clad in grey metal. The
+sectional leaf lies behind the wall's face it runs up to, as the plan draws it. Only the sectional kit is embedded,
+the embedded assets growing by 47,744 bytes (to 371,641, within the 1 MiB budget); the roof window's, which nothing
+draws until the roof tool places one, is embedded by that lot.

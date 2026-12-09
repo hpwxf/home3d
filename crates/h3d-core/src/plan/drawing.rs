@@ -24,6 +24,9 @@ pub struct Item {
     pub element: Option<Id>,
     /// What to draw.
     pub primitive: Primitive,
+    /// Whether a tap or a rectangle finds its element by it ([`Drawing::hit`], [`Drawing::held`]): not for what
+    /// the element reaches beyond itself, as where a sectional door lies open, metres into the room.
+    pub selects: bool,
 }
 
 /// A family of items, shown or hidden together, styled alike.
@@ -185,7 +188,7 @@ impl Drawing {
             .iter()
             .rev()
             // The walls' merged outline, tied to no element, lies over every wall: it must not hide them.
-            .filter(|item| item.element.is_some() && shown(item.layer))
+            .filter(|item| item.element.is_some() && item.selects && shown(item.layer))
             .find(|item| match &item.primitive {
                 Primitive::Fill { shape, .. } => {
                     contains(shape, point)
@@ -233,13 +236,14 @@ impl Drawing {
 
     /// The elements a box from `low` to `high` holds whole, for a selection by a rectangle (journal/D-009): each with an
     /// item on a layer `shown` accepts, and every such item of its own inside the box, a text by its anchor; in the
-    /// order they are first drawn. Its short identifier, which stands where its label does, is no part of it.
+    /// order they are first drawn. Its short identifier, which stands where its label does, is no part of it, nor
+    /// what selects nothing ([`Item::selects`]).
     #[must_use]
     pub fn held(&self, low: DVec2, high: DVec2, shown: impl Fn(Layer) -> bool) -> Vec<Id> {
         let (mut held, mut out) = (Vec::new(), std::collections::HashSet::new());
         for item in &self.items {
             let Some(id) = item.element else { continue };
-            if !shown(item.layer) || item.layer == Layer::Identifiers {
+            if !shown(item.layer) || item.layer == Layer::Identifiers || !item.selects {
                 continue;
             }
             let inside = item
@@ -285,6 +289,18 @@ impl Drawing {
             layer,
             element,
             primitive,
+            selects: true,
+        });
+    }
+
+    /// Pushes what `element` reaches beyond itself: drawn, shown and hidden with it, but no way to select it
+    /// ([`Item::selects`]).
+    pub(super) fn push_beyond(&mut self, layer: Layer, element: Option<Id>, primitive: Primitive) {
+        self.items.push(Item {
+            layer,
+            element,
+            primitive,
+            selects: false,
         });
     }
 }
@@ -554,6 +570,7 @@ mod tests {
                     sweep: Angle::degrees(-90.0),
                     width: super::Size::Points(1.0),
                 },
+                selects: true,
             }],
         };
         let (low, high) = quarter.bounds().unwrap();

@@ -4,6 +4,7 @@
 
 use eframe::egui::{self, Color32, Pos2, Sense, Stroke};
 use h3d_core::Id;
+use h3d_core::model::{FillingKind, LeafKind};
 
 use super::{App, Hidden};
 
@@ -195,10 +196,10 @@ impl App {
         });
     }
 
-    /// A door's or window's leaves, set by hand: their hinges, the face they open to, their count and sliding, and
-    /// which hanging its imported mesh shows; each an edit (journal/D-009). One row each, whatever the leaves: a
-    /// flip that does not apply greyed where it is, the count on rows of their own and sliding under them, within the
-    /// field column.
+    /// A door's or window's leaves, set by hand: their hinges, the face they open to, their count, sliding or a
+    /// door's sectional leaf, and which hanging its imported mesh shows; each an edit (journal/D-009). One row each,
+    /// whatever the leaves: a flip or a count that does not apply greyed where it is, the count on rows of their own
+    /// and sliding and sectional on one under them, within the field column.
     fn leaf_values(&mut self, ui: &mut egui::Ui, id: Id) {
         let Some(opened) = &mut self.opened else {
             return;
@@ -213,13 +214,19 @@ impl App {
                 filling.leaves,
                 filling.sliding,
                 filling.mesh_hanging,
+                filling.leaf_kind,
             );
+            // A sectional leaf has no hinges, count nor sliding; it runs up to the face it opens to (journal/D-005,
+            // R-new-garage).
+            let sectional = filling.leaf_kind == LeafKind::Sectional;
             in_column(ui, |ui| {
                 // Two leaves hang from both jambs, and sliding ones have no hinges: nothing to flip.
-                let hinged = filling.leaves != 2 && !filling.sliding;
+                let hinged = filling.leaves != 2 && !filling.sliding && !sectional;
                 if ui
                     .add_enabled(hinged, egui::Button::new("Flip hinges"))
-                    .on_disabled_hover_text(if filling.sliding {
+                    .on_disabled_hover_text(if sectional {
+                        "A sectional leaf has no hinges"
+                    } else if filling.sliding {
                         "Sliding leaves have no hinges"
                     } else {
                         "Two leaves hang from both jambs"
@@ -229,7 +236,10 @@ impl App {
                     filling.leaf.flip_hinges();
                 }
                 if ui
-                    .add_enabled(!filling.sliding, egui::Button::new("Flip side"))
+                    .add_enabled(
+                        !filling.sliding || sectional,
+                        egui::Button::new("Flip side"),
+                    )
                     .on_disabled_hover_text("Sliding leaves open to neither face")
                     .clicked()
                 {
@@ -237,20 +247,24 @@ impl App {
                 }
             });
             in_column(ui, |ui| {
-                for count in 1..=h3d_core::model::MAX_LEAVES {
-                    let label = if count == 1 {
-                        "1 leaf".to_owned()
-                    } else {
-                        format!("{count} leaves")
-                    };
-                    ui.radio_value(&mut filling.leaves, count, label);
-                }
+                ui.add_enabled_ui(!sectional, |ui| {
+                    for count in 1..=h3d_core::model::MAX_LEAVES {
+                        let label = if count == 1 {
+                            "1 leaf".to_owned()
+                        } else {
+                            format!("{count} leaves")
+                        };
+                        ui.radio_value(&mut filling.leaves, count, label)
+                            .on_disabled_hover_text("A sectional leaf is one");
+                    }
+                });
             });
-            ui.checkbox(&mut filling.sliding, "Sliding");
+            in_column(ui, |ui| sliding_or_sectional(ui, filling));
             // An imported mesh whose hanging the import could not read is drawn as it is; once told that it shows
             // the hanging set, flips mirror it (journal/D-005, R13). Last of the rows: it comes and goes.
             if filling.mesh_hanging.is_none()
                 && !filling.sliding
+                && !sectional
                 && matches!(filling.asset, Some(h3d_core::model::AssetRef::Bundle(_)))
                 && ui
                     .button("The 3D shows this hanging")
@@ -261,8 +275,9 @@ impl App {
             {
                 filling.mesh_hanging = Some(filling.leaf);
             }
-            // A count of leaves or a sliding its mesh does not show: ours to build (journal/D-011).
-            if (filling.leaves, filling.sliding) != (before.1, before.2)
+            // A count of leaves, a sliding or a sectional leaf its mesh does not show: ours to build (journal/D-011).
+            if (filling.leaves, filling.sliding, filling.leaf_kind)
+                != (before.1, before.2, before.4)
                 && matches!(filling.asset, Some(h3d_core::model::AssetRef::Bundle(_)))
             {
                 filling.make_ours();
@@ -272,6 +287,7 @@ impl App {
                 filling.leaves,
                 filling.sliding,
                 filling.mesh_hanging,
+                filling.leaf_kind,
             );
             if after != before {
                 match opened.put_opening(opening) {
@@ -280,6 +296,33 @@ impl App {
                 }
             }
         }
+    }
+}
+
+/// A door's or window's leaves sliding, or a door's one sectional leaf (journal/D-005, R-new-garage), side by side:
+/// Sliding greyed for a sectional leaf, Sectional for a window.
+fn sliding_or_sectional(ui: &mut egui::Ui, filling: &mut h3d_core::model::Filling) {
+    let sectional = filling.leaf_kind == LeafKind::Sectional;
+    ui.add_enabled(
+        !sectional,
+        egui::Checkbox::new(&mut filling.sliding, "Sliding"),
+    )
+    .on_disabled_hover_text("A sectional leaf runs up, not along");
+    let mut chosen = sectional;
+    if ui
+        .add_enabled(
+            filling.kind == FillingKind::Door,
+            egui::Checkbox::new(&mut chosen, "Sectional"),
+        )
+        .on_hover_text("A garage door of horizontal sections, running up under the ceiling")
+        .on_disabled_hover_text("Only a door has a sectional leaf")
+        .changed()
+    {
+        filling.leaf_kind = if chosen {
+            LeafKind::Sectional
+        } else {
+            LeafKind::Rigid
+        };
     }
 }
 

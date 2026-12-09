@@ -1,6 +1,7 @@
 //! Doors and windows built from a kit (journal/D-011): the parts of one export, each node's role the
 //! prefix of its name, assembled for an opening's outline, its count of leaves, sliding or swinging, its hinges and the
-//! face it opens to. Derived, as walls are (journal/D-003).
+//! face it opens to; a sectional door's leaf as sections stacked to its height; a window on a roof's slope to its size
+//! (journal/D-011, R-new-sectional). Derived, as walls are (journal/D-003).
 //!
 //! Kits are boxes: a part's normals are carried by the mirrors only, not by the stretches. A detailed kit's rounded
 //! edges (journal/D-011, R1) are a few millimetres wide: their normals tilt a little when a part is
@@ -9,7 +10,7 @@
 use glam::{DVec2, DVec3};
 
 use crate::library::KitSizes;
-use crate::model::{Filling, HingeEnd, Opening, WallFace};
+use crate::model::{Filling, HingeEnd, LeafKind, Opening, WallFace};
 
 use super::glb::Piece;
 
@@ -22,8 +23,11 @@ enum Group {
     Rail,
     /// A leaf or a sash, and its glass (`leaf`, `sash`, `glass`): one per leaf, stretched, its profile kept.
     Leaf,
-    /// A handle: one per leaf, at its size, on the leaf's latch side.
+    /// A handle: one per leaf, at its size, on the leaf's latch side; a sectional door's, at its size in the leaf's
+    /// middle.
     Handle,
+    /// A sectional door's section (`section`): one modelled at the leaf's foot, repeated up to its head.
+    Section,
 }
 
 /// The group of a node named `name`: its role is the name's prefix before its first `_` or `.`. `None` for a role
@@ -35,6 +39,7 @@ fn group(name: Option<&str>) -> Option<Group> {
         "rail" => Some(Group::Rail),
         "leaf" | "sash" | "glass" => Some(Group::Leaf),
         "handle" => Some(Group::Handle),
+        "section" => Some(Group::Section),
         _ => None,
     }
 }
@@ -182,36 +187,48 @@ fn spans(
 
 /// The kit's parts assembled for `opening`, in its frame: `x` along the wall from its position, `y` towards the wall's
 /// left face, `z` up from the level's floor. The kit is modelled hinged at its `-x` end (`Start`), opening to its `+y`
-/// face (`Left`), its frame filling the outline's bounds. Empty for an opening without an outline or a kit without a
-/// frame.
-pub(super) fn assemble(kit: &[Piece], sizes: KitSizes, opening: &Opening) -> Vec<Piece> {
+/// face (`Left`), its frame filling the outline's bounds; a sectional leaf is built from its kit's sections
+/// ([`sectional`]), on the wall's face `half` metres from its axis. Empty for an opening without an outline or a kit
+/// without a frame.
+pub(super) fn assemble(kit: &[Piece], sizes: KitSizes, opening: &Opening, half: f64) -> Vec<Piece> {
     let Some(outline) = opening.outline.bounds() else {
         return Vec::new();
     };
-    let parts: Vec<(Group, &Piece)> = kit
-        .iter()
+    match opening.filling.leaf_kind {
+        LeafKind::Rigid => assemble_in(kit, sizes, outline, &opening.filling),
+        LeafKind::Sectional => sectional(kit, sizes, outline, opening.filling.leaf.opens, half),
+    }
+}
+
+/// The kit's parts that have a role, each with its group.
+fn roles(kit: &[Piece]) -> Vec<(Group, &Piece)> {
+    kit.iter()
         .filter_map(|piece| Some((group(piece.node.as_deref())?, piece)))
-        .collect();
-    let Some(frame_bounds) = bounds(&parts, &[Group::Frame]) else {
-        return Vec::new();
-    };
-    let filling = &opening.filling;
+        .collect()
+}
+
+/// The frame's parts, and the rails when `rails`, stretched onto `outline` (`x` along, `y` up), mirrored across the
+/// wall when it opens to its right face; with the stretches, to place the rest; `None` for a kit without a frame.
+fn framed(
+    parts: &[(Group, &Piece)],
+    sizes: KitSizes,
+    outline: (DVec2, DVec2),
+    opens: WallFace,
+    rails: bool,
+) -> Option<(Built, Slice, Slice)> {
+    let frame_bounds = bounds(parts, &[Group::Frame])?;
     let (along, up) = frame_slices(
         frame_bounds,
         outline,
         sizes.frame.in_metres(),
-        sill_height(&parts, frame_bounds.0.z),
+        sill_height(parts, frame_bounds.0.z),
     );
     let mut built = Built {
-        side: if filling.leaf.opens == WallFace::Right {
-            -1.0
-        } else {
-            1.0
-        },
+        side: if opens == WallFace::Right { -1.0 } else { 1.0 },
         pieces: Vec::new(),
     };
-    for (group, piece) in &parts {
-        if *group == Group::Frame || (*group == Group::Rail && filling.sliding) {
+    for (group, piece) in parts {
+        if *group == Group::Frame || (*group == Group::Rail && rails) {
             built.add(
                 piece,
                 &|p| DVec3::new(along.at(p.x), p.y, up.at(p.z)),
@@ -219,7 +236,26 @@ pub(super) fn assemble(kit: &[Piece], sizes: KitSizes, opening: &Opening) -> Vec
             );
         }
     }
-    let Some(leaf) = bounds(&parts, &[Group::Leaf]) else {
+    Some((built, along, up))
+}
+
+/// The kit's parts assembled for rigid leaves, `filling`'s, within `outline` (`x` along, `y` up).
+fn assemble_in(
+    kit: &[Piece],
+    sizes: KitSizes,
+    outline: (DVec2, DVec2),
+    filling: &Filling,
+) -> Vec<Piece> {
+    let parts = roles(kit);
+    let Some((mut built, along, up)) =
+        framed(&parts, sizes, outline, filling.leaf.opens, filling.sliding)
+    else {
+        return Vec::new();
+    };
+    let (Some(leaf), Some(frame_bounds)) = (
+        bounds(&parts, &[Group::Leaf]),
+        bounds(&parts, &[Group::Frame]),
+    ) else {
         return built.pieces;
     };
     let profile = sizes.profile.in_metres();
@@ -319,9 +355,129 @@ fn leaf_parts(
                 },
                 span.hinged_at_end,
             ),
-            Group::Frame | Group::Rail => {}
+            Group::Frame | Group::Rail | Group::Section => {}
         }
     }
+}
+
+/// A sectional door's kit assembled for `outline` (`x` along, `y` up), running up to the face `opens`: its frame
+/// stretched as a door's; its leaf, from the kit's section's foot to under the head, across the section's width
+/// stretched, cut into the count of sections nearest to the kit's section's height, each the section's parts scaled
+/// onto it; its handles at their size, at their height above the leaf's foot, as far from its middle as in the kit.
+/// The leaf lies behind the wall's face it runs up to, `half` metres from the wall's axis, its outer face (the
+/// kit's `-y`) on it, as the plan draws it (journal/D-007, R-new-overhead): so it runs up past the lintel. Leaves,
+/// sliding and hinges are not read (journal/D-005, R-new-garage). Empty for a kit without a frame or a section.
+fn sectional(
+    kit: &[Piece],
+    sizes: KitSizes,
+    outline: (DVec2, DVec2),
+    opens: WallFace,
+    half: f64,
+) -> Vec<Piece> {
+    let parts = roles(kit);
+    let Some((mut built, along, up)) = framed(&parts, sizes, outline, opens, false) else {
+        return Vec::new();
+    };
+    let (Some((frame_low, frame_high)), Some((low, high))) = (
+        bounds(&parts, &[Group::Frame]),
+        bounds(&parts, &[Group::Section]),
+    ) else {
+        return built.pieces;
+    };
+    let pitch = high.z - low.z;
+    // The leaf and its grips moved across the wall from the kit's place onto the face.
+    let onto_face = half - low.y;
+    // The leaf: from the section's foot to under the head, its frame's width kept.
+    let foot = up.at(low.z);
+    let top = up.at(frame_high.z) - sizes.frame.in_metres().min(frame_high.z - frame_low.z);
+    let across = Slice {
+        from: (low.x, high.x),
+        to: (along.at(low.x), along.at(high.x)),
+        low: 0.0,
+        high: 0.0,
+    };
+    let tall = (top - foot).max(0.0);
+    let count = if pitch > 0.0 {
+        (tall / pitch).round().max(1.0)
+    } else {
+        1.0
+    };
+    let each = tall / count;
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a door's height over a section's, a few dozen at most, positive"
+    )]
+    let sections = count as usize;
+    for k in 0..sections {
+        #[expect(clippy::cast_precision_loss, reason = "a few dozen sections")]
+        let bottom = foot + each * k as f64;
+        let height = Slice {
+            from: (low.z, high.z),
+            to: (bottom, bottom + each),
+            low: 0.0,
+            high: 0.0,
+        };
+        for (group, piece) in &parts {
+            if *group == Group::Section {
+                built.add(
+                    piece,
+                    &|p| DVec3::new(across.at(p.x), p.y + onto_face, height.at(p.z)),
+                    false,
+                );
+            }
+        }
+    }
+    let middle = f64::midpoint(across.to.0, across.to.1) - f64::midpoint(low.x, high.x);
+    for (group, piece) in &parts {
+        if *group == Group::Handle {
+            built.add(
+                piece,
+                &|p| {
+                    DVec3::new(
+                        p.x + middle,
+                        p.y + onto_face,
+                        (foot + (p.z - low.z)).min(top),
+                    )
+                },
+                false,
+            );
+        }
+    }
+    built.pieces
+}
+
+/// A window on a roof's slope built from the roof window kit, `size` its outline's (`x` along the side's edge, `y` up
+/// the slope, metres), in the window's frame: `x` and `y` from its lowest corner nearest the edge's first point, `z`
+/// out of the roof's top face, the kit's `+y` (journal/D-011, R-new-sectional). The kit is modelled as a window is, in
+/// its `x`-`z` plane, its `z` up the slope, its `y` out of the roof (`0` the top face), one sash; its frame stretched
+/// onto the size, its widths kept. Empty for a kit without a frame.
+pub(super) fn on_slope(kit: &[Piece], sizes: KitSizes, size: DVec2) -> Vec<Piece> {
+    let filling = Filling {
+        kind: crate::model::FillingKind::Window,
+        name: String::new(),
+        asset: None,
+        leaf: crate::model::Leaf::default(),
+        leaves: 1,
+        sliding: false,
+        fitted: None,
+        mesh_hanging: None,
+        leaf_kind: LeafKind::Rigid,
+    };
+    let mut pieces = assemble_in(kit, sizes, (DVec2::ZERO, size), &filling);
+    // The kit's (x, y, z) to the slope's (x, z, y): a mirror, which turns the triangles inside out.
+    for piece in &mut pieces {
+        for p in piece
+            .mesh
+            .positions
+            .iter_mut()
+            .chain(piece.mesh.normals.iter_mut())
+        {
+            *p = DVec3::new(p.x, p.z, p.y);
+        }
+        piece.mesh.indices = super::mesh::reversed(&piece.mesh.indices);
+    }
+    pieces
 }
 
 /// How the frame's bounds, the kit's `frame` corners, stretch onto the outline's `bounds` (`x` along the wall, `y` up):
@@ -374,7 +530,8 @@ mod tests {
     use crate::id::Id;
     use crate::library::Library;
     use crate::model::{
-        Colour, FillingKind, HingeEnd, Leaf, Level, Opening, Wall, WallFace, WallMaterials,
+        AssetRef, Colour, FillingKind, HingeEnd, Leaf, LeafKind, Level, Opening, SlopeWindow, Wall,
+        WallFace, WallMaterials,
     };
     use crate::solid::{self, Part};
     use crate::testing::boxes_glb;
@@ -385,10 +542,13 @@ mod tests {
     const HANDLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
     const GLASS: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
     const RAIL: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
+    const SECTION: [f32; 4] = [0.0, 1.0, 1.0, 1.0];
 
     /// The kits a library embeds, drawn by hand: a door 1 m by 2.1 m, its frame 6 cm, a plain leaf, a handle at its
     /// `+x` end (its hinges at `-x`, the kit's `Start`); a window 1 m by 1.2 m, a sill 5 cm high, one sash of a 5 cm
-    /// profile, its glass, its handle.
+    /// profile, its glass, its handle; a sectional door 2.4 m by 2 m, its frame 5 cm, one section 0.5 m high at its
+    /// foot, a grip outside (`-y`, away from the face it opens to); a roof window 0.8 m by 1.2 m, a sill as high as
+    /// its frame, one sash, its glass.
     fn kits() -> Library {
         let door = boxes_glb(
             r#"{"home3d":{"kind":"kit","label":"Door","frame":0.06,"profile":0}}"#,
@@ -418,9 +578,37 @@ mod tests {
                 ),
             ],
         );
+        let sectional = boxes_glb(
+            r#"{"home3d":{"kind":"kit","label":"Sectional door","frame":0.05,"profile":0}}"#,
+            &[
+                ("jamb_left", [-1.2, -0.05, 0.0], [-1.15, 0.05, 2.0], FRAME),
+                ("jamb_right", [1.15, -0.05, 0.0], [1.2, 0.05, 2.0], FRAME),
+                ("head", [-1.15, -0.05, 1.95], [1.15, 0.05, 2.0], FRAME),
+                ("section", [-1.15, -0.02, 0.0], [1.15, 0.02, 0.5], SECTION),
+                (
+                    "handle_grip",
+                    [-0.1, -0.05, 0.3],
+                    [0.1, -0.02, 0.35],
+                    HANDLE,
+                ),
+            ],
+        );
+        let roof_window = boxes_glb(
+            r#"{"home3d":{"kind":"kit","label":"Roof window","frame":0.06,"profile":0.05}}"#,
+            &[
+                ("jamb_left", [-0.4, -0.12, 0.0], [-0.34, 0.04, 1.2], FRAME),
+                ("jamb_right", [0.34, -0.12, 0.0], [0.4, 0.04, 1.2], FRAME),
+                ("head", [-0.34, -0.12, 1.14], [0.34, 0.04, 1.2], FRAME),
+                ("sill", [-0.34, -0.12, 0.0], [0.34, 0.04, 0.06], FRAME),
+                ("sash", [-0.34, -0.03, 0.06], [0.34, 0.03, 1.14], LEAF),
+                ("glass", [-0.29, -0.005, 0.11], [0.29, 0.005, 1.09], GLASS),
+            ],
+        );
         Library::read([
             ("openings/door-kit.glb".to_owned(), door),
             ("openings/window-kit.glb".to_owned(), window),
+            ("openings/sectional-door-kit.glb".to_owned(), sectional),
+            ("openings/roof-window-kit.glb".to_owned(), roof_window),
         ])
         .0
     }
@@ -653,5 +841,210 @@ mod tests {
         };
         assert!(near(handle_y(WallFace::Left), -handle_y(WallFace::Right)));
         assert!(handle_y(WallFace::Left).abs() > 0.01);
+    }
+
+    #[test]
+    fn a_sectional_door_s_leaf_follows_its_opening() {
+        // A garage door 3 m wide, 2.25 m high: its frame on the outline, sections of the kit's height or near it
+        // stacked from the floor to under the head, across the frame's inside, whatever its leaves and sliding say.
+        let parts = built(FillingKind::Door, (3.0, 0.0, 2.25), |filling| {
+            filling.leaf_kind = LeafKind::Sectional;
+            filling.leaves = 2;
+            filling.sliding = true;
+        });
+        let (low, high) = all(&parts);
+        assert!(near(low.x, 1.0) && near(high.x, 4.0), "{low} {high}");
+        assert!(near(low.z, 0.0) && near(high.z, 2.25), "{low} {high}");
+        assert_eq!(of(&parts, LEAF), Vec::new(), "no rigid leaf");
+        assert_eq!(of(&parts, RAIL), Vec::new(), "no rail");
+        let mut sections = of(&parts, SECTION);
+        sections.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
+        // 2.2 m under the head: four sections of 0.55 m, the nearest count to the kit's 0.5 m.
+        assert_eq!(sections.len(), 4, "{sections:?}");
+        assert!(near(sections[0].0.z, 0.0), "from the floor");
+        assert!(near(sections[3].1.z, 2.2), "to under the head");
+        for pair in sections.windows(2) {
+            assert!(near(pair[0].1.z, pair[1].0.z), "one on the next: {pair:?}");
+        }
+        for (low, high) in &sections {
+            assert!(near(high.z - low.z, 0.55), "as high as each other");
+            assert!(
+                near(low.x, 1.05) && near(high.x, 3.95),
+                "across the frame's inside"
+            );
+        }
+        // The grip at its size, at its height above the foot, in the middle, outside.
+        let [(grip_low, grip_high)] = of(&parts, HANDLE)[..] else {
+            panic!("one grip");
+        };
+        assert!(near(grip_high.x - grip_low.x, 0.2) && near(grip_high.z - grip_low.z, 0.05));
+        assert!(near(f64::midpoint(grip_low.x, grip_high.x), 2.5));
+        assert!(near(grip_low.z, 0.3));
+        // The leaf behind the wall's left face (0.1 m from its axis), its grip outside, in the opening.
+        for (low, high) in &sections {
+            assert!(near(low.y, 0.1) && near(high.y, 0.14), "{low} {high}");
+        }
+        assert!(
+            grip_high.y <= 0.1 + 1e-9,
+            "outside, away from the face it opens to"
+        );
+        assert!(
+            parts
+                .iter()
+                .all(|part| part.mesh.normals_agree() && part.mesh.volume() > 0.0)
+        );
+        // Lower, fewer sections; running up to the right face, mirrored across the wall.
+        let low_door = built(FillingKind::Door, (2.4, 0.0, 1.0), |filling| {
+            filling.leaf_kind = LeafKind::Sectional;
+            filling.leaf.opens = WallFace::Right;
+        });
+        let sections = of(&low_door, SECTION);
+        assert_eq!(sections.len(), 2);
+        assert!(
+            sections
+                .iter()
+                .all(|(low, high)| near(high.y, -0.1) && near(low.y, -0.14))
+        );
+        let [(grip_low, _)] = of(&low_door, HANDLE)[..] else {
+            panic!("one grip");
+        };
+        assert!(
+            grip_low.y >= -0.1 - 1e-9,
+            "the grip towards the left face, now outside"
+        );
+        assert!(
+            low_door
+                .iter()
+                .all(|part| part.mesh.normals_agree() && part.mesh.volume() > 0.0)
+        );
+    }
+
+    #[test]
+    fn a_roof_window_s_kit_fills_its_size_on_the_slope() {
+        let window = SlopeWindow {
+            id: Id::from_u128(3),
+            name: String::new(),
+            offset: DVec2::new(1.0, 0.5),
+            size: DVec2::new(0.66, 0.98),
+            asset: None,
+        };
+        let pieces =
+            super::super::meshes::slope_window_kit(&window, &kits()).expect("built from the kit");
+        let bounds = |pieces: &[super::Piece]| {
+            pieces
+                .iter()
+                .filter_map(|piece| piece.mesh.bounds())
+                .fold((DVec3::MAX, DVec3::MIN), |(low, high), (l, h)| {
+                    (low.min(l), high.max(h))
+                })
+        };
+        // In the window's frame: `x` along the edge, `y` up the slope, both from its corner; `z` out of the roof.
+        let (low, high) = bounds(&pieces);
+        assert!(near(low.x, 0.0) && near(high.x, 0.66), "{low} {high}");
+        assert!(near(low.y, 0.0) && near(high.y, 0.98), "{low} {high}");
+        assert!(
+            near(low.z, -0.12) && near(high.z, 0.04),
+            "the kit's depth: {low} {high}"
+        );
+        // Its glass flat on the slope, within its sash's profile.
+        let glass: Vec<_> = pieces
+            .iter()
+            .filter(|piece| piece.colour == Some(Colour::linear(GLASS)))
+            .collect();
+        let [glass] = glass[..] else {
+            panic!("one pane");
+        };
+        let (glass_low, glass_high) = glass.mesh.bounds().expect("triangles");
+        assert!(near(glass_high.z - glass_low.z, 0.01));
+        assert!(
+            near(glass_low.x, 0.11) && near(glass_high.y, 0.98 - 0.11),
+            "{glass_low} {glass_high}"
+        );
+        assert!(
+            pieces
+                .iter()
+                .all(|piece| piece.mesh.normals_agree() && piece.mesh.volume() > 0.0)
+        );
+        // A window naming a mesh is drawn by it, not by the kit.
+        let named = SlopeWindow {
+            asset: Some(AssetRef::Bundle("meshes/skylight.glb".to_owned())),
+            ..window
+        };
+        assert_eq!(
+            super::super::meshes::slope_window_kit(&named, &kits()),
+            None
+        );
+    }
+
+    #[test]
+    fn a_sectional_leaf_lies_where_the_plan_draws_it() {
+        // A wall 25 cm thick, a garage door 2.4 m by 2 m running up to either face: in 3D its leaf's outer face on the
+        // wall's face where the plan draws its leaf.
+        for opens in [WallFace::Left, WallFace::Right] {
+            let wall = Wall {
+                id: Id::from_u128(1),
+                start: DVec2::ZERO,
+                end: DVec2::new(5.0, 0.0),
+                thickness: Length::metres(0.25),
+                height_start: Length::metres(2.5),
+                height_end: Length::metres(2.5),
+                materials: WallMaterials::default(),
+            };
+            let mut door = Opening::new(
+                Id::from_u128(2),
+                &wall,
+                FillingKind::Door,
+                Length::metres(2.0),
+            );
+            door.position = Length::metres(1.0);
+            door.outline = Polygon::rectangle(DVec2::ZERO, DVec2::new(2.4, 2.0));
+            door.filling.leaf_kind = LeafKind::Sectional;
+            door.filling.leaf.opens = opens;
+            let level = Level {
+                walls: vec![wall],
+                openings: vec![door],
+                ..Level::default()
+            };
+            let parts: Vec<Part> =
+                solid::level(&level, Length::ZERO, None, &BTreeMap::new(), &[], &kits())
+                    .of(Id::from_u128(2))
+                    .cloned()
+                    .collect();
+            let sections = of(&parts, SECTION);
+            assert_ne!(sections, Vec::new());
+            // The plan's leaf: its one solid line along the wall, across it at `y`.
+            let drawing = crate::plan::drawing(&level, crate::plan::Symbols::French);
+            let leaf: Vec<f64> = drawing
+                .items
+                .iter()
+                .filter_map(|item| match &item.primitive {
+                    crate::plan::Primitive::Line {
+                        points,
+                        dashed: false,
+                        ..
+                    } if item.element == Some(Id::from_u128(2))
+                        && points.len() == 2
+                        && near(points[0].y, points[1].y) =>
+                    {
+                        Some(points[0].y)
+                    }
+                    _ => None,
+                })
+                .collect();
+            let [plan_y] = leaf[..] else {
+                panic!("{opens:?}: one leaf in plan: {leaf:?}");
+            };
+            let outer = |(low, high): &(DVec3, DVec3)| match opens {
+                WallFace::Left => low.y,
+                WallFace::Right => high.y,
+            };
+            for section in &sections {
+                assert!(
+                    near(outer(section), plan_y),
+                    "{opens:?}: {section:?} against {plan_y}"
+                );
+            }
+            assert!(near(plan_y.abs(), 0.125), "{opens:?}: on the face");
+        }
     }
 }

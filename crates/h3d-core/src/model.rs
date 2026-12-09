@@ -472,7 +472,8 @@ pub struct Filling {
     #[serde(default)]
     pub mesh_hanging: Option<Leaf>,
     /// What its leaves are made of (journal/D-005, R-new-schema): rigid leaves, which swing or slide, or one
-    /// sectional leaf, for which `leaves`, `sliding` and the hanging are not read. Rigid in bundles before schema 7.
+    /// sectional leaf, for which `leaves`, `sliding` and the hinges are not read, and the face it opens to is the one
+    /// it runs up to, the room's (journal/D-005, R-new-garage). Rigid in bundles before schema 7.
     #[serde(default)]
     pub leaf_kind: LeafKind,
 }
@@ -484,8 +485,8 @@ pub enum LeafKind {
     /// Rigid leaves, side by side, each one piece: they swing on their hinges or slide along the wall.
     #[default]
     Rigid,
-    /// One leaf of horizontal sections hinged together, running up its side rails to lie under the ceiling: a
-    /// sectional garage door.
+    /// One leaf of horizontal sections hinged together, running up its side rails to lie under the ceiling on the
+    /// face it opens to: a sectional garage door, built from its kit (journal/D-011, R-new-sectional).
     Sectional,
 }
 

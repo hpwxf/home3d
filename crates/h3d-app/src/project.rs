@@ -2,7 +2,7 @@
 //! the sample house. Everything works on bytes: the browser hands over no path (journal/D-002).
 
 use h3d_core::edit::{Edit, EditError, Element as Edited, History, LevelRef};
-use h3d_core::model::{FillingKind, HingeEnd, Level, Opening, WallFace};
+use h3d_core::model::{FillingKind, HingeEnd, LeafKind, Level, Opening, WallFace};
 use h3d_core::{Bundle, Id, Length, Project};
 use h3d_lh3d::{Lh3dFile, joins};
 
@@ -375,41 +375,7 @@ impl Opened {
             ));
         }
         if let Some(opening) = level.openings.iter().find(|o| o.id == id) {
-            let title = match opening.filling.kind {
-                FillingKind::Door => "Door",
-                FillingKind::Window => "Window",
-                FillingKind::None => "Opening",
-            };
-            let mut lines = Vec::new();
-            if !opening.filling.name.is_empty() {
-                lines.push(opening.filling.name.clone());
-            }
-            if let Some(extent) = opening.extent() {
-                lines.push(format!("Width: {}", metres(extent.width)));
-                lines.push(format!("Height: {}", metres(extent.head - extent.sill)));
-                lines.push(format!("Sill: {}", metres(extent.sill)));
-            }
-            let filling = &opening.filling;
-            if filling.kind != FillingKind::None {
-                lines.push(format!(
-                    "Leaves: {}{}",
-                    filling.leaves,
-                    if filling.sliding { ", sliding" } else { "" }
-                ));
-            }
-            if filling.kind != FillingKind::None && !filling.sliding {
-                if filling.leaves == 1 {
-                    lines.push(match filling.leaf.hinges {
-                        HingeEnd::Start => "Hinges: start side".to_owned(),
-                        HingeEnd::End => "Hinges: end side".to_owned(),
-                    });
-                }
-                lines.push(match filling.leaf.opens {
-                    WallFace::Left => "Opens to: left face".to_owned(),
-                    WallFace::Right => "Opens to: right face".to_owned(),
-                });
-            }
-            return Some((title.to_owned(), lines));
+            return Some(describe_opening(opening));
         }
         if let Some(room) = level.rooms.iter().find(|r| r.id == id) {
             let mut lines = Vec::new();
@@ -449,6 +415,49 @@ impl Opened {
             ],
         ))
     }
+}
+
+/// What the selection panel says of a door, a window or an empty opening: its title and lines.
+fn describe_opening(opening: &Opening) -> (String, Vec<String>) {
+    let metres = |length: Length| format!("{:.2} m", length.in_metres());
+    let title = match opening.filling.kind {
+        FillingKind::Door => "Door",
+        FillingKind::Window => "Window",
+        FillingKind::None => "Opening",
+    };
+    let mut lines = Vec::new();
+    if !opening.filling.name.is_empty() {
+        lines.push(opening.filling.name.clone());
+    }
+    if let Some(extent) = opening.extent() {
+        lines.push(format!("Width: {}", metres(extent.width)));
+        lines.push(format!("Height: {}", metres(extent.head - extent.sill)));
+        lines.push(format!("Sill: {}", metres(extent.sill)));
+    }
+    let filling = &opening.filling;
+    let sectional = filling.leaf_kind == LeafKind::Sectional;
+    if sectional {
+        lines.push("Sectional leaf".to_owned());
+    } else if filling.kind != FillingKind::None {
+        lines.push(format!(
+            "Leaves: {}{}",
+            filling.leaves,
+            if filling.sliding { ", sliding" } else { "" }
+        ));
+    }
+    if filling.kind != FillingKind::None && (!filling.sliding || sectional) {
+        if filling.leaves == 1 && !sectional {
+            lines.push(match filling.leaf.hinges {
+                HingeEnd::Start => "Hinges: start side".to_owned(),
+                HingeEnd::End => "Hinges: end side".to_owned(),
+            });
+        }
+        lines.push(match filling.leaf.opens {
+            WallFace::Left => "Opens to: left face".to_owned(),
+            WallFace::Right => "Opens to: right face".to_owned(),
+        });
+    }
+    (title.to_owned(), lines)
 }
 
 /// What the selection panel says of an underlay `id` of `level` (lot 9j); `None` for any other element.

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use glam::{DVec2, DVec3};
 
 use crate::library::Library;
-use crate::model::{AssetRef, FillingKind, Level, Opening};
+use crate::model::{AssetRef, FillingKind, LeafKind, Level, Opening};
 use crate::plan::Shape;
 use crate::units::Length;
 
@@ -31,7 +31,7 @@ pub(super) fn meshes(
         };
         // A door or window with no mesh, or naming a kit, is assembled from it (journal/D-011),
         // already in its frame and hanging.
-        if let Some(pieces) = from_kit(opening, library) {
+        if let Some(pieces) = from_kit(opening, wall.thickness.in_metres() / 2.0, library) {
             let (along, across) = (wall.direction(), wall.direction().perp());
             let origin = (wall.start + along * opening.position.in_metres()).extend(floor);
             parts.extend(pieces.into_iter().map(|piece| Part {
@@ -244,12 +244,18 @@ fn bundled(asset: Option<&AssetRef>) -> Option<&AssetRef> {
 pub(crate) const DOOR_KIT: &str = "door-kit";
 /// The window's kit.
 pub(crate) const WINDOW_KIT: &str = "window-kit";
+/// A sectional door's kit (journal/D-011, R-new-sectional).
+pub(crate) const SECTIONAL_DOOR_KIT: &str = "sectional-door-kit";
+/// A window on a roof's slope's kit (journal/D-011, R-new-sectional).
+pub(crate) const ROOF_WINDOW_KIT: &str = "roof-window-kit";
 
 /// The parts of `opening`'s kit assembled for it, in its frame: the kit of its kind when it names no mesh, kits being
-/// implied, never named; `None` for an empty opening, one naming a mesh, or a kit `library` lacks.
-fn from_kit(opening: &Opening, library: &Library) -> Option<Vec<super::glb::Piece>> {
+/// implied, never named; a sectional leaf on its wall's face, `half` metres from its axis. `None` for an empty
+/// opening, one naming a mesh, or a kit `library` lacks.
+fn from_kit(opening: &Opening, half: f64, library: &Library) -> Option<Vec<super::glb::Piece>> {
     let filling = &opening.filling;
     let name = match (&filling.asset, filling.kind) {
+        (None, FillingKind::Door) if filling.leaf_kind == LeafKind::Sectional => SECTIONAL_DOOR_KIT,
         (None, FillingKind::Door) => DOOR_KIT,
         (None, FillingKind::Window) => WINDOW_KIT,
         _ => return None,
@@ -257,7 +263,37 @@ fn from_kit(opening: &Opening, library: &Library) -> Option<Vec<super::glb::Piec
     let asset = library.get(name)?;
     let sizes = asset.metadata.kit?;
     let kit = super::glb::read(library.detailed_export(name).unwrap_or(&asset.export))?;
-    let pieces = super::kit::assemble(&kit, sizes, opening);
+    let pieces = super::kit::assemble(&kit, sizes, opening, half);
+    (!pieces.is_empty()).then_some(pieces)
+}
+
+/// The parts of a window on a roof's slope built from our roof window kit when it names no mesh, the kit implied as a
+/// door's is (journal/D-011, R-new-sectional), in the window's frame: `x` along the side's edge and `y` up the
+/// slope, both from the window's [`SlopeWindow::offset`] corner, `z` out of the roof's top face; a right-handed frame,
+/// which the roof tool carries onto the slope (`x` the edge's direction, `y` up the slope on it, `z` their cross
+/// product, out of the roof) and cuts the roof by the window's outline. `None` for a window naming a mesh or a
+/// kit `library` lacks.
+///
+/// [`SlopeWindow::offset`]: crate::model::SlopeWindow::offset
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lot 9l draws the windows it places on a slope")
+)]
+pub(super) fn slope_window_kit(
+    window: &crate::model::SlopeWindow,
+    library: &Library,
+) -> Option<Vec<super::glb::Piece>> {
+    if window.asset.is_some() {
+        return None;
+    }
+    let asset = library.get(ROOF_WINDOW_KIT)?;
+    let sizes = asset.metadata.kit?;
+    let kit = super::glb::read(
+        library
+            .detailed_export(ROOF_WINDOW_KIT)
+            .unwrap_or(&asset.export),
+    )?;
+    let pieces = super::kit::on_slope(&kit, sizes, window.size);
     (!pieces.is_empty()).then_some(pieces)
 }
 

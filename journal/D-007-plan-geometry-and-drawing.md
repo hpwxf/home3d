@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-08 (last revision, [R9](#r9)) |
+| **Date** | 2026-12-09 (last revision, [R-new-overhead](#r-new-overhead)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R-new-overhead](#r-new-overhead)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -131,7 +131,11 @@ What the drawing must handle:
     the quarter circle it sweeps, thin for a window; a window's glazing as a double line in the middle of the wall,
     its frame closing the wall's faces; sliding leaves as two panels in the wall; a bare opening's jambs;
   * **LH3D's look**: the opening framed across the wall; a door's leaves as thin panels and their arcs, or sliding
-    panels; a window's glazing as one line, a mullion between its leaves, no swing, as LH3D draws them.
+    panels; a window's glazing as one line, a mullion between its leaves, no swing, as LH3D draws them;
+  * in both, a **sectional door** (D-005) as its leaf closed on the wall's face it runs up to, and, dashed, the
+    outline of where it lies open under the ceiling, as wide as the opening and as deep into the room as the door is
+    high, drawn and hidden with the door but no way to select it (an item's `selects`: neither a tap nor a rectangle
+    finds the door by it) ([R-new-overhead](#r-new-overhead)).
 
   Each element's short identifier (`Id::short`, the end of its UUID) is drawn on a layer of its own, hidden by
   default in the app, for the user to point at an element.
@@ -285,3 +289,12 @@ Lot 4d, a reserve from 3j: a roof's windows (D-005, R5) are drawn in plan as the
 from above, solid, on the roofs' layer, selectable as their element. Drawn over their roof, they take a tap near
 an edge they share with it, as the topmost item does: on the user's project, a window nearly filling its roof leaves
 the roof's outline to a tap only once zoomed in; the element list reaches the roof too.
+
+<a id="r-new-overhead"></a>
+### R-new-overhead — 2026-12-09
+
+Lot G2: a sectional door (D-005) neither swings nor slides, and a swing's arc would say it does. It is drawn, in both
+conventions, as its leaf closed on the face it runs up to and, dashed, where it lies open under the ceiling: the
+overhead door's usual mark in a plan, which also shows the depth of garage it takes. The dashed line is the one roofs
+and slab openings already use for what lies above the cut. The outline selects nothing: a tap metres into the
+garage would otherwise select the door, and a rectangle round the door would have to hold where it lies open.
