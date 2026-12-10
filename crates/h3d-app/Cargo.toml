@@ -18,6 +18,10 @@ glam.workspace = true
 image.workspace = true
 serde.workspace = true
 
+# The build identifier beside the version (journal/D-012).
+[build-dependencies]
+h3d-buildinfo.workspace = true
+
 # winit needs a display server backend on Linux; CI builds and tests there.
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { workspace = true, features = ["x11", "wayland"] }

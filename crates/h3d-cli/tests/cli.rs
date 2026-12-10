@@ -42,6 +42,50 @@ fn files(dir: &Path) -> Vec<String> {
     names
 }
 
+/// The version, then the build identifier (journal/D-012), which this test builds from the very tree it
+/// checks out: inside a checkout with `git` at hand, a short hash, `-dirty` or not, so a build script that cannot read
+/// this checkout fails here rather than showing the version alone; outside a checkout, or without `git`, nothing. An
+/// identifier imposed through the environment is taken as is.
+#[test]
+fn version_names_the_build() {
+    let dir = workspace("version");
+    let out = home3d(&dir, &["--version"]);
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let line = stdout.trim_end();
+    let version = concat!("home3d ", env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        line,
+        format!("{version} {}", env!("H3D_BUILD_ID")).trim_end()
+    );
+    if std::env::var_os("H3D_BUILD_ID").is_some() {
+        return;
+    }
+    let git = Command::new("git")
+        .arg("--version")
+        .output()
+        .is_ok_and(|out| out.status.success());
+    let checkout = git
+        && Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.git")
+            .exists();
+    let id = line
+        .strip_prefix(version)
+        .and_then(|rest| rest.strip_prefix(' '));
+    assert_eq!(
+        id.is_some(),
+        checkout,
+        "an identifier exactly inside a checkout: {line}"
+    );
+    if let Some(id) = id {
+        let hash = id.strip_suffix("-dirty").unwrap_or(id);
+        assert!(
+            hash.len() >= 7 && hash.chars().all(|c| c.is_ascii_hexdigit()),
+            "a short commit hash: {id}"
+        );
+    }
+}
+
 #[test]
 fn help_prints_and_writes_nothing() {
     let dir = workspace("help");

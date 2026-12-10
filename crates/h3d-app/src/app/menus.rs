@@ -75,7 +75,7 @@ impl App {
                 }
                 ui.label(self.platform.name());
                 ui.separator();
-                ui.label(format!("v{}", h3d_core::version()));
+                ui.label(format!("v{}", crate::VERSION));
                 ui.strong("home3d");
             });
         });
