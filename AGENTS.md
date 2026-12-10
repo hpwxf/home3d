@@ -23,6 +23,7 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
 | Reviewing a lot before it closes | `docs/plan/review.md` |
 | The decisions in force | the index in `journal/README.md` |
 | Why a choice was made | `journal/` (ADRs in English; format in `journal/README.md`). Fields 1–5 are the text in force; read `## Revisions` only for history (`sed '/^## Revisions/q'`) |
+| How the app's UI behaves, tool by tool | `docs/ui.md` |
 | Terms (English ↔ French, building vocabulary) | `docs/GLOSSARY.md` |
 | The Live Home 3D file format, as observed | `docs/lh3d-format.md` |
 | Similar projects, references to read, crates to use, licences of third-party models | `docs/research/similar-projects.md` |
