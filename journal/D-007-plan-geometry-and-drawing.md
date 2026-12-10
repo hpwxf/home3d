@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-10 (last revision, [R14](#r14)) |
+| **Date** | 2026-12-10 (last revision, [R15](#r15)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)); the drawing's layers named families, at 9za ([R14](#r14)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)); the drawing's layers named families, at 9za ([R14](#r14)); the desktop's dialogs as sheets on macOS, after a crash ([R15](#r15)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -167,8 +167,10 @@ What the drawing must handle:
   egui's renderer with a sampler that filters across them, egui painting the underlay as before ([R7](#r7)).
 * **Files reach the app through the `Platform` trait** (D-002): `pick_file`, with `rfd` on the desktop and on the
   web, and dropped files (egui's `dropped_files`) deliver a file's name and bytes, or why it could not be read, into
-  an inbox the app reads at each frame ([R3](#r3)): the desktop's dialog holds the frame while it is open, the
-  browser answers later. A `.lhzd` is imported in the app, on bytes (D-005), and its report is shown.
+  an inbox the app reads at each frame ([R3](#r3)): the browser answers later; on macOS the desktop's dialog is a
+  sheet on the app's window, which keeps it from input, its answer awaited on a thread of its own; elsewhere the
+  desktop's dialog is modal and holds the frame while it is open ([R15](#r15)). A `.lhzd` is
+  imported in the app, on bytes (D-005), and its report is shown.
 * **Selection** is a query on the drawing (`Drawing::hit`): the topmost item tied to an element whose fill holds
   the tapped point, or whose fill or line passes within a tolerance of it (metres, from a few points at the current
   scale), on a family shown ([R4](#r4)); a text sized in metres (a free text) within the box its letters take,
@@ -358,3 +360,16 @@ wide glyphs and combining marks in the estimate; a text too small to be drawn no
 Lot 9za: the drawing's layers (`plan::Layer`, an item's `layer`) are named families (`plan::Family`, an item's
 `family`), the user having given the word *layer* to the layers of the project's own that they name and put elements
 on (D-005); what a family holds and how it is drawn are unchanged.
+
+<a id="r15"></a>
+### R15 — 2026-12-10
+
+After a crash on macOS. The desktop's dialogs (`rfd::FileDialog`, to open, to pick a picture, to save) ran modally
+from the frame: their nested event loop dispatched an event to winit while it was still handling the frame's, and
+winit aborts the process then ("tried to handle event while another event is currently being handled"), here as the
+user resized the save dialog. On macOS they are now `rfd::AsyncFileDialog`, a sheet on the app's window that returns
+at once and keeps the window from input until it closes; a thread of their own awaits the answer, reads or writes the
+file there, and delivers into the inbox, which the app already read at each frame for the browser. Elsewhere they
+stay modal: an asynchronous dialog there is a window of its own that leaves the app usable, and a save answered
+after an edit, or after another project opened, would mark the edit saved or give that project the place chosen.
+rfd falls back to a modal dialog on macOS when the app has no window to hang a sheet on, which the app always has.

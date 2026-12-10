@@ -111,7 +111,8 @@ pub fn is_picture(name: &str) -> bool {
         .is_some_and(|(_, extension)| PICTURES.contains(&extension.to_ascii_lowercase().as_str()))
 }
 
-/// What the platform hands the app, now or at a later frame: the browser does everything asynchronously.
+/// What the platform hands the app, now or at a later frame: the browser does everything asynchronously, the
+/// desktop's dialogs on macOS too.
 #[derive(Debug, Clone)]
 pub enum Delivery {
     /// A file chosen, its name, being read: a browser reads it after the frame that chose it.
@@ -190,7 +191,7 @@ pub enum Delivery {
 }
 
 /// Where the platform's deliveries arrive. On the web the file picker and the browser's storage answer after the
-/// frame that asked, so the app reads its inbox at each frame.
+/// frame that asked, as the desktop's dialogs do on macOS, so the app reads its inbox at each frame.
 #[derive(Debug, Clone, Default)]
 pub struct Inbox(Arc<Mutex<Vec<Delivery>>>);
 
@@ -284,7 +285,8 @@ pub trait Platform: Debug {
     fn capabilities(&self) -> Capabilities;
 
     /// Asks the user for a project file (journal/D-007, R3). It arrives in `inbox`, now or later, or why it could not
-    /// be read, and `ctx` is asked to repaint when it does; nothing arrives when the user cancels.
+    /// be read, and `ctx` is asked to repaint when it does; [`Delivery::Cancelled`] when the user cancels, where the
+    /// platform says so.
     fn pick_file(&self, inbox: &Inbox, ctx: &egui::Context);
 
     /// Asks the user for a picture (an underlay, lot 9j; a material's texture, lot 9k), as [`Platform::pick_file`]
@@ -373,60 +375,48 @@ impl Platform for Native {
         }
     }
 
-    /// The system's dialog, which holds the frame while it is open.
+    /// The system's dialog ([`ask_path`]).
     fn pick_file(&self, inbox: &Inbox, ctx: &egui::Context) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Projects", &[h3d_core::bundle::EXTENSION, "lhzd"])
-            .add_filter("Assets", &["glb", "zip"])
-            .add_filter("Pictures", &PICTURES)
-            .add_filter("All files", &["*"])
-            .pick_file()
-        else {
-            inbox.deliver(Delivery::Cancelled);
-            return;
-        };
-        match std::fs::read(&path) {
-            Ok(bytes) => inbox.deliver(Delivery::File(
-                PickedFile {
-                    name: file_name(&path),
-                    bytes,
-                },
-                saved_here(&path),
-            )),
-            Err(error) => inbox.refuse(&file_name(&path), &error.to_string()),
-        }
-        ctx.request_repaint();
+        let (inbox, ctx) = (inbox.clone(), ctx.clone());
+        ask_path(
+            &[
+                ("Projects", &[h3d_core::bundle::EXTENSION, "lhzd"]),
+                ("Assets", &["glb", "zip"]),
+                ("Pictures", &PICTURES),
+                ("All files", &["*"]),
+            ],
+            None,
+            move |picked| {
+                match picked {
+                    Some(path) => read_picked(&path, true, &inbox, &ctx),
+                    None => inbox.deliver(Delivery::Cancelled),
+                }
+                ctx.request_repaint();
+            },
+        );
     }
 
-    /// The system's dialog, offering pictures first.
+    /// The system's dialog ([`ask_path`]), offering pictures first.
     fn pick_picture(&self, inbox: &Inbox, ctx: &egui::Context) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Pictures", &PICTURES)
-            .add_filter("All files", &["*"])
-            .pick_file()
-        else {
-            inbox.deliver(Delivery::Cancelled);
-            ctx.request_repaint();
-            return;
-        };
-        match std::fs::read(&path) {
-            Ok(bytes) => inbox.deliver(Delivery::File(
-                PickedFile {
-                    name: file_name(&path),
-                    bytes,
-                },
-                None,
-            )),
-            Err(error) => inbox.refuse(&file_name(&path), &error.to_string()),
-        }
-        ctx.request_repaint();
+        let (inbox, ctx) = (inbox.clone(), ctx.clone());
+        ask_path(
+            &[("Pictures", &PICTURES), ("All files", &["*"])],
+            None,
+            move |picked| {
+                match picked {
+                    Some(path) => read_picked(&path, false, &inbox, &ctx),
+                    None => inbox.deliver(Delivery::Cancelled),
+                }
+                ctx.request_repaint();
+            },
+        );
     }
 
     fn receive_drop(&self, file: egui::DroppedFileHandle, inbox: &Inbox, ctx: &egui::Context) {
         read_dropped_now(&file, inbox, ctx);
     }
 
-    /// To `place` without asking, else through the system's dialog, which holds the frame while it is open.
+    /// To `place` without asking, else where the system's dialog says ([`ask_path`]).
     fn save_file(
         &self,
         name: &str,
@@ -435,28 +425,22 @@ impl Platform for Native {
         inbox: &Inbox,
         ctx: &egui::Context,
     ) {
-        let path = if let Some(Place(path)) = place {
-            path.clone()
-        } else {
-            let Some(path) = rfd::FileDialog::new()
-                .add_filter("home3d project", &[h3d_core::bundle::EXTENSION])
-                .set_file_name(name)
-                .save_file()
-            else {
-                return;
-            };
-            with_extension(path)
-        };
-        inbox.deliver(match write_whole(&path, &bytes) {
-            Ok(()) => Delivery::Saved {
-                name: file_name(&path),
-                place: Some(Place::path(&path)),
+        if let Some(Place(path)) = place {
+            write_saved(path, &bytes, inbox);
+            ctx.request_repaint();
+            return;
+        }
+        let (inbox, ctx) = (inbox.clone(), ctx.clone());
+        ask_path(
+            &[("home3d project", &[h3d_core::bundle::EXTENSION])],
+            Some(name),
+            move |chosen| {
+                if let Some(path) = chosen {
+                    write_saved(&with_extension(path), &bytes, &inbox);
+                    ctx.request_repaint();
+                }
             },
-            Err(error) => {
-                Delivery::NotSaved(format!("{}: cannot be written: {error}", path.display()))
-            }
-        });
-        ctx.request_repaint();
+        );
     }
 
     /// Into the app's data folder (`assets/` in eframe's storage directory), whole or not at all.
@@ -547,6 +531,105 @@ impl Platform for Native {
         });
         ctx.request_repaint();
     }
+}
+
+/// Asks the user for a file through the system's dialog, to open, or to save as `save_as` when given, with `filters`
+/// (a name and its extensions); gives `then` the path chosen, `None` when the user cancels.
+///
+/// On macOS, a dialog run modally from the frame (`rfd::FileDialog`) spins a nested event loop inside winit's handler,
+/// and the first event it dispatches to the app (resizing the dialog) aborts the process ("tried to handle event
+/// while another event is currently being handled"). There `rfd::AsyncFileDialog` opens a sheet on the app's window,
+/// which returns at once and keeps the window from input until it closes; its answer is awaited, and `then` run, on a
+/// thread of its own. Elsewhere the dialog stays modal and `then` runs before this returns: an asynchronous dialog
+/// there is a window of its own that leaves the app usable, and an edit made meanwhile would be marked saved, or a
+/// project opened meanwhile given the place chosen for the one before.
+#[cfg(not(target_arch = "wasm32"))]
+fn ask_path(
+    filters: &[(&str, &[&str])],
+    save_as: Option<&str>,
+    then: impl FnOnce(Option<std::path::PathBuf>) + Send + 'static,
+) {
+    #[cfg(target_os = "macos")]
+    {
+        let mut dialog = rfd::AsyncFileDialog::new();
+        for (name, extensions) in filters {
+            dialog = dialog.add_filter(*name, extensions);
+        }
+        // Started here, on the main thread, where macOS wants the sheet begun.
+        let answer: std::pin::Pin<Box<dyn std::future::Future<Output = _> + Send>> = match save_as {
+            Some(name) => Box::pin(dialog.set_file_name(name).save_file()),
+            None => Box::pin(dialog.pick_file()),
+        };
+        std::thread::spawn(move || {
+            then(block_on(answer).map(|handle| handle.path().to_path_buf()));
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut dialog = rfd::FileDialog::new();
+        for (name, extensions) in filters {
+            dialog = dialog.add_filter(*name, extensions);
+        }
+        then(match save_as {
+            Some(name) => dialog.set_file_name(name).save_file(),
+            None => dialog.pick_file(),
+        });
+    }
+}
+
+/// Wakes the thread that waits in [`block_on`].
+#[cfg(target_os = "macos")]
+struct Unpark(std::thread::Thread);
+
+#[cfg(target_os = "macos")]
+impl std::task::Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Runs `future` to its end on the calling thread, parked between polls: a dialog's answer needs no executor.
+#[cfg(target_os = "macos")]
+fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+    let mut future = std::pin::pin!(future);
+    let waker = std::task::Waker::from(Arc::new(Unpark(std::thread::current())));
+    let mut context = std::task::Context::from_waker(&waker);
+    loop {
+        if let std::task::Poll::Ready(answer) = future.as_mut().poll(&mut context) {
+            return answer;
+        }
+        std::thread::park();
+    }
+}
+
+/// Reads the file picked at `path` into `inbox`, with the place it can be saved back to when `project`; said
+/// first, for the app to show a large file being read off the frame.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_picked(path: &std::path::Path, project: bool, inbox: &Inbox, ctx: &egui::Context) {
+    inbox.deliver(Delivery::Reading(file_name(path)));
+    ctx.request_repaint();
+    match std::fs::read(path) {
+        Ok(bytes) => inbox.deliver(Delivery::File(
+            PickedFile {
+                name: file_name(path),
+                bytes,
+            },
+            if project { saved_here(path) } else { None },
+        )),
+        Err(error) => inbox.refuse(&file_name(path), &error.to_string()),
+    }
+}
+
+/// Writes a bundle to `path` whole, and says in `inbox` whether it was.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_saved(path: &std::path::Path, bytes: &[u8], inbox: &Inbox) {
+    inbox.deliver(match write_whole(path, bytes) {
+        Ok(()) => Delivery::Saved {
+            name: file_name(path),
+            place: Some(Place::path(path)),
+        },
+        Err(error) => Delivery::NotSaved(format!("{}: cannot be written: {error}", path.display())),
+    });
 }
 
 /// `path`, ending with the bundle's extension: where a dialog does not add it (GTK, Windows), a name typed without it
