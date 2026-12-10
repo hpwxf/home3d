@@ -20,8 +20,9 @@ use crate::model::{AssetRef, Project};
 /// R6, R7). 4: the outline a resized door's or window's mesh was made for (journal/D-005, R10). 5: the
 /// elements marked hidden (journal/D-005, R11). 6: the hanging a door's or window's mesh shows (journal/D-005,
 /// R13); a bundle may carry copies of our assets (`library/`), which an older reader would refuse as an
-/// unexpected file rather than as a newer schema.
-pub const SCHEMA_VERSION: u32 = 6;
+/// unexpected file rather than as a newer schema. 7: stairs and free texts, a roof side's materials and panels, a
+/// sectional leaf, a room's floor offset (journal/D-005, R15), which an older reader would drop.
+pub const SCHEMA_VERSION: u32 = 7;
 
 /// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
 /// with defaults or migrating the one before (journal/D-003, R2). Older ones came before the user saved any
@@ -95,9 +96,9 @@ impl Bundle {
         self.zipped(|_| true)
     }
 
-    /// The bundle as zip bytes for a file the user saves or exports: a mesh (`meshes/`) or a copy of one of our
-    /// assets (`library/`) that no element names is left out, one an undo might have wanted while the project was
-    /// open (journal/D-011).
+    /// The bundle as zip bytes for a file the user saves or exports: a mesh (`meshes/`), a copy of one of our assets
+    /// (`library/`) or a picture (`images/`, an underlay's import undone, lot 9j) that no element names is left out,
+    /// one an undo might have wanted while the project was open (journal/D-011, journal/D-009).
     ///
     /// # Errors
     /// As [`Bundle::write`].
@@ -111,7 +112,9 @@ impl Bundle {
             .flat_map(|name| [format!("library/{name}.glb"), format!("library/{name}.png")])
             .collect();
         self.zipped(|path| {
-            !(path.starts_with("meshes/") || path.starts_with("library/"))
+            !(path.starts_with("meshes/")
+                || path.starts_with("library/")
+                || path.starts_with("images/"))
                 || named.contains(path)
                 || copies.contains(path)
         })
@@ -260,6 +263,13 @@ fn library_names(level: &crate::model::Level) -> impl Iterator<Item = &str> {
                 .flat_map(|roof| &roof.windows)
                 .filter_map(|window| named(window.asset.as_ref())),
         )
+        .chain(
+            level
+                .roofs
+                .iter()
+                .flat_map(crate::model::Roof::slope_windows)
+                .filter_map(|window| named(window.asset.as_ref())),
+        )
 }
 
 /// The name of our asset `asset` names, if it names one.
@@ -271,7 +281,7 @@ fn named(asset: Option<&AssetRef>) -> Option<&str> {
 }
 
 /// The bundle files the model refers to: underlay images and meshes (objects', doors' and windows', roof
-/// windows').
+/// windows', imported or placed on a slope).
 fn referenced_files(project: &Project) -> Vec<&str> {
     let textures = project
         .materials
@@ -298,11 +308,20 @@ fn level_files(level: &crate::model::Level) -> impl Iterator<Item = &str> {
         .iter()
         .flat_map(|roof| &roof.windows)
         .filter_map(|window| in_bundle(window.asset.as_ref()));
+    let slope_windows = level
+        .roofs
+        .iter()
+        .flat_map(crate::model::Roof::slope_windows)
+        .filter_map(|window| in_bundle(window.asset.as_ref()));
     let images = level
         .underlays
         .iter()
         .map(|underlay| underlay.image.as_str());
-    objects.chain(fillings).chain(roof_windows).chain(images)
+    objects
+        .chain(fillings)
+        .chain(roof_windows)
+        .chain(slope_windows)
+        .chain(images)
 }
 
 #[cfg(test)]
@@ -393,6 +412,21 @@ mod tests {
     }
 
     #[test]
+    fn a_save_drops_pictures_no_underlay_names() {
+        // An underlay's import undone leaves its picture (lot 9j): kept while the project is open, not saved.
+        let mut bundle = sample_bundle();
+        bundle
+            .files
+            .insert("images/undone-scan.jpg".to_owned(), b"JPEG".to_vec());
+        let read = Bundle::read(&bundle.write_pruned().unwrap()).unwrap();
+        assert!(!read.files.contains_key("images/undone-scan.jpg"));
+        assert!(read.files.contains_key("images/site-plan.png"));
+        // The browser's keeping holds it, an undo there naming it again.
+        let kept = Bundle::read(&bundle.write().unwrap()).unwrap();
+        assert!(kept.files.contains_key("images/undone-scan.jpg"));
+    }
+
+    #[test]
     fn a_referenced_file_must_be_there() {
         let mut bundle = sample_bundle();
         bundle.files.clear();
@@ -421,6 +455,44 @@ mod tests {
         assert!(
             matches!(bundle.write(), Err(BundleError::MissingFile(path)) if path == "meshes/skylight.glb")
         );
+    }
+
+    #[test]
+    fn a_window_on_a_slope_must_find_its_mesh_and_a_save_keeps_it() {
+        // Placed on a roof side's slope (journal/D-005, R15): its mesh in the bundle, or a copy of our asset.
+        let window = |asset: crate::model::AssetRef| crate::model::SlopeWindow {
+            id: crate::Id::from_u128(0x5c2),
+            name: String::new(),
+            offset: glam::DVec2::new(1.0, 1.0),
+            size: glam::DVec2::new(0.78, 1.18),
+            asset: Some(asset),
+        };
+        let mut bundle = sample_bundle();
+        bundle.project.storeys[1].level.roofs[0].sides[0]
+            .windows
+            .push(window(crate::model::AssetRef::Bundle(
+                "meshes/velux.glb".to_owned(),
+            )));
+        assert!(
+            matches!(bundle.write(), Err(BundleError::MissingFile(path)) if path == "meshes/velux.glb")
+        );
+        bundle
+            .files
+            .insert("meshes/velux.glb".to_owned(), b"glTF".to_vec());
+        let saved = Bundle::read(&bundle.write_pruned().unwrap()).unwrap();
+        assert!(saved.files.contains_key("meshes/velux.glb"));
+
+        bundle.project.storeys[1].level.roofs[0].sides[0]
+            .windows
+            .push(crate::model::SlopeWindow {
+                id: crate::Id::from_u128(0x5c3),
+                ..window(crate::model::AssetRef::Library("roof-window".to_owned()))
+            });
+        bundle
+            .files
+            .insert("library/roof-window.glb".to_owned(), b"glTF".to_vec());
+        let saved = Bundle::read(&bundle.write_pruned().unwrap()).unwrap();
+        assert!(saved.files.contains_key("library/roof-window.glb"));
     }
 
     #[test]

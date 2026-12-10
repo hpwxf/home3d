@@ -236,8 +236,8 @@ struct Gpu {
     selection: Option<(SelectionKey, Option<LevelBuffers>)>,
 }
 
-/// What the selection's buffers were made for: the scene's generation, the element, the levels shown.
-type SelectionKey = (u64, Id, Vec<usize>);
+/// What the selection's buffers were made for: the scene's generation, the elements, the levels shown.
+type SelectionKey = (u64, Vec<Id>, Vec<usize>);
 
 /// A level's buffers, or `None` for a level with nothing to draw.
 fn level_buffers(device: &wgpu::Device, level: &LevelMesh) -> Option<LevelBuffers> {
@@ -795,14 +795,14 @@ impl Gpu {
         &mut self,
         device: &wgpu::Device,
         scene: &Scene,
-        selected: Option<Id>,
+        selected: &[Id],
         shown: &[usize],
     ) {
-        let Some(id) = selected else {
+        if selected.is_empty() {
             self.selection = None;
             return;
-        };
-        let key = (scene.generation, id, shown.to_vec());
+        }
+        let key = (scene.generation, selected.to_vec(), shown.to_vec());
         if self
             .selection
             .as_ref()
@@ -810,7 +810,7 @@ impl Gpu {
         {
             return;
         }
-        let buffers = level_buffers(device, &scene.selection(id, shown));
+        let buffers = level_buffers(device, &scene.selection(selected, shown));
         self.selection = Some((key, buffers));
     }
 
@@ -895,8 +895,8 @@ pub(crate) struct SceneCallback {
     pub(crate) scene: Option<Arc<Scene>>,
     /// The levels drawn, as indices into the scene's.
     pub(crate) shown: Vec<usize>,
-    /// The element selected, drawn again tinted.
-    pub(crate) selected: Option<Id>,
+    /// The elements selected, drawn again tinted.
+    pub(crate) selected: Vec<Id>,
 }
 
 impl egui_wgpu::CallbackTrait for SceneCallback {
@@ -929,7 +929,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         }
         if let Some(scene) = &self.scene {
             gpu.upload(device, queue, scene);
-            gpu.upload_selection(device, scene, self.selected, &self.shown);
+            gpu.upload_selection(device, scene, &self.selected, &self.shown);
         }
         queue.write_buffer(
             &gpu.uniforms,

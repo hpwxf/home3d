@@ -1,7 +1,8 @@
 //! The Elements window (journal/D-008, lots 4o and 4q): the level's elements found by identifier or name, as a tree
 //! (a wall's openings under it, a roof's windows under it, as they are hidden with it), by category or the hidden
 //! first; a row's box hides or shows its element, its bin deletes it once confirmed in place; the selection shown,
-//! scrolled to as it changes.
+//! scrolled to as it changes; a shift or command click, or Select several in the edit mode, adds a row to the
+//! selection, and the bin of a row selected with others deletes them all (lot 9g).
 
 use std::collections::{HashMap, HashSet};
 
@@ -32,8 +33,10 @@ enum Ask {
     Hide(Id, bool),
     /// Its bin tapped: to confirm the deletion.
     Confirm(Id),
-    /// Confirmed: to delete its element.
+    /// Confirmed: to delete its element, or the selection it is one of.
     Delete(Id),
+    /// Its label clicked: to select its element, alone or added to the selection (or taken out) when `true`.
+    Select(Id, bool),
 }
 
 impl App {
@@ -48,11 +51,14 @@ impl App {
         let level = opened.shown();
         let marked = &level.hidden;
         let hidden = level.hidden_ids();
+        let selection = self.selection();
         let (query, selected, order) = (
             &mut self.element_query,
-            &mut self.selected,
+            self.selected,
             &mut self.element_order,
         );
+        let adding = self.editing.several()
+            || ui.input(|input| input.modifiers.shift || input.modifiers.command);
         ui.horizontal(|ui| {
             let label = ui.label("Find");
             ui.add(
@@ -68,10 +74,10 @@ impl App {
         });
         let groups = arranged(
             groups(opened.elements(), &hosts(level)),
-            |element| element.matches(query) || *selected == Some(element.id),
+            |element| element.matches(query) || selection.contains(&element.id),
             (*order == ElementOrder::HiddenFirst).then_some(&hidden),
         );
-        let listed = listed(&groups, *selected, ROWS);
+        let listed = listed(&groups, selected, ROWS);
         let mut asked = None;
         let (scrolled, confirm) = (&mut self.elements_scrolled, &mut self.elements_confirm);
         let (mut shown_selection, mut shown_confirm) = (false, false);
@@ -101,11 +107,10 @@ impl App {
                             confirming: *confirm == Some(element.id),
                         };
                         shown_confirm |= row.confirming;
-                        if let Some(ask) = row.ui(ui, selected, scrolled) {
+                        if let Some(ask) = row.ui(ui, (&selection, selected, adding), scrolled) {
                             asked = Some(ask);
                         }
-                        // After the row: a click on it selects it this frame, and must not scroll the list.
-                        shown_selection |= *selected == Some(element.id);
+                        shown_selection |= selected == Some(element.id);
                     }
                 }
                 if skipped > 0 {
@@ -123,18 +128,31 @@ impl App {
         if !shown_confirm {
             *confirm = None;
         }
+        if asked.is_some() || tapped {
+            *confirm = None;
+        }
+        if let Some(asked) = asked {
+            self.answer(asked, &selection, ui.ctx());
+        }
+    }
+
+    /// Does what a row asked: the deletion confirmed (the selection's, when the row is one of several selected), the
+    /// row selected, alone or added, its element hidden or shown.
+    fn answer(&mut self, asked: Ask, selection: &[Id], ctx: &egui::Context) {
         match asked {
-            Some(Ask::Confirm(id)) => *confirm = Some(id),
-            Some(Ask::Delete(id)) => {
-                *confirm = None;
-                self.remove(id, ui.ctx());
+            Ask::Confirm(id) => self.elements_confirm = Some(id),
+            Ask::Delete(id) if selection.len() > 1 && selection.contains(&id) => self.delete(ctx),
+            Ask::Delete(id) => self.remove(id, ctx),
+            Ask::Select(id, adding) => {
+                if adding {
+                    self.toggle_selected(id);
+                } else {
+                    self.select(Some(id));
+                }
+                // Chosen here: already in view, and not to be scrolled to.
+                self.elements_scrolled = self.selected;
             }
-            Some(Ask::Hide(id, hide)) => {
-                *confirm = None;
-                self.set_hidden(id, hide, ui.ctx());
-            }
-            None if tapped => *confirm = None,
-            None => {}
+            Ask::Hide(id, hide) => self.set_hidden(id, hide, ctx),
         }
     }
 }
@@ -150,6 +168,12 @@ fn hosts(level: &h3d_core::model::Level) -> HashMap<Id, Id> {
                 .roofs
                 .iter()
                 .flat_map(|roof| roof.windows.iter().map(move |window| (window.id, roof.id))),
+        )
+        .chain(
+            level
+                .roofs
+                .iter()
+                .flat_map(|roof| roof.slope_windows().map(move |window| (window.id, roof.id))),
         )
         .collect()
 }
@@ -247,11 +271,12 @@ struct Row<'a> {
 const BIN: egui::Vec2 = egui::vec2(28.0, 22.0);
 
 impl Row<'_> {
-    /// Draws the row: the selection highlighted, and scrolled to when it changed. What the row asks, if anything.
+    /// Draws the row: the selection highlighted (the elements selected, the last of them, whether a click adds), the
+    /// last scrolled to when it changed. What the row asks, if anything.
     fn ui(
         &self,
         ui: &mut egui::Ui,
-        selected: &mut Option<Id>,
+        (selection, selected, adding): (&[Id], Option<Id>, bool),
         scrolled: &mut Option<Id>,
     ) -> Option<Ask> {
         let element = self.element;
@@ -271,7 +296,16 @@ impl Row<'_> {
                     }
                 } else if element.kind == ElementKind::RoofWindow {
                     ui.add_space(BIN.x);
-                } else if bin(ui, &format!("Delete {kind} {short}")).clicked() {
+                } else if bin(
+                    ui,
+                    &if selection.len() > 1 && selection.contains(&element.id) {
+                        format!("Delete the {} selected", selection.len())
+                    } else {
+                        format!("Delete {kind} {short}")
+                    },
+                )
+                .clicked()
+                {
                     asked = Some(Ask::Confirm(element.id));
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -299,17 +333,14 @@ impl Row<'_> {
                         ""
                     };
                     let text = format!("{kind} {} {short}{mark}", element.name);
-                    let is_selected = *selected == Some(element.id);
+                    let is_selected = selection.contains(&element.id);
                     // A long name cut short, the row kept to the window's width.
                     let label = ui.add(egui::Button::selectable(is_selected, text).truncate());
                     if label.clicked() {
-                        *selected = Some(element.id);
-                        // Chosen here: already in view.
-                        *scrolled = *selected;
-                    }
-                    if is_selected && *scrolled != *selected {
+                        asked = Some(Ask::Select(element.id, adding));
+                    } else if selected == Some(element.id) && *scrolled != selected {
                         label.scroll_to_me(Some(egui::Align::Center));
-                        *scrolled = *selected;
+                        *scrolled = selected;
                     }
                 });
             });

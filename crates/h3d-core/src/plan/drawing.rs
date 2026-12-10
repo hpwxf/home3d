@@ -24,6 +24,9 @@ pub struct Item {
     pub element: Option<Id>,
     /// What to draw.
     pub primitive: Primitive,
+    /// Whether a tap or a rectangle finds its element by it ([`Drawing::hit`], [`Drawing::held`]): not for what
+    /// the element reaches beyond itself, as where a sectional door lies open, metres into the room.
+    pub selects: bool,
 }
 
 /// A family of items, shown or hidden together, styled alike.
@@ -35,6 +38,8 @@ pub enum Layer {
     Rooms,
     /// Holes in the floor.
     SlabOpenings,
+    /// Stairs: their treads, their way up, their cut (lot 9h; drawn from lot 9m).
+    Stairs,
     /// Walls, cut by their openings.
     Walls,
     /// Doors and windows.
@@ -45,21 +50,25 @@ pub enum Layer {
     Roofs,
     /// Dimension lines.
     Dimensions,
+    /// Free texts (lot 9h; drawn from lot 9q).
+    Texts,
     /// Each element's short identifier, for pointing at it (`Id::short`).
     Identifiers,
 }
 
 impl Layer {
     /// Every layer, bottom first.
-    pub const ALL: [Layer; 9] = [
+    pub const ALL: [Layer; 11] = [
         Layer::Underlays,
         Layer::Rooms,
         Layer::SlabOpenings,
+        Layer::Stairs,
         Layer::Walls,
         Layer::Openings,
         Layer::Objects,
         Layer::Roofs,
         Layer::Dimensions,
+        Layer::Texts,
         Layer::Identifiers,
     ];
 
@@ -70,11 +79,13 @@ impl Layer {
             Layer::Underlays => "Underlays",
             Layer::Rooms => "Rooms",
             Layer::SlabOpenings => "Slab openings",
+            Layer::Stairs => "Stairs",
             Layer::Walls => "Walls",
             Layer::Openings => "Doors and windows",
             Layer::Objects => "Objects",
             Layer::Roofs => "Roofs",
             Layer::Dimensions => "Dimensions",
+            Layer::Texts => "Texts",
             Layer::Identifiers => "Identifiers",
         }
     }
@@ -177,7 +188,7 @@ impl Drawing {
             .iter()
             .rev()
             // The walls' merged outline, tied to no element, lies over every wall: it must not hide them.
-            .filter(|item| item.element.is_some() && shown(item.layer))
+            .filter(|item| item.element.is_some() && item.selects && shown(item.layer))
             .find(|item| match &item.primitive {
                 Primitive::Fill { shape, .. } => {
                     contains(shape, point)
@@ -223,23 +234,54 @@ impl Drawing {
             .and_then(|item| item.element)
     }
 
+    /// The elements a box from `low` to `high` holds whole, for a selection by a rectangle (journal/D-009): each with an
+    /// item on a layer `shown` accepts, and every such item of its own inside the box, a text by its anchor; in the
+    /// order they are first drawn. Its short identifier, which stands where its label does, is no part of it, nor
+    /// what selects nothing ([`Item::selects`]).
+    #[must_use]
+    pub fn held(&self, low: DVec2, high: DVec2, shown: impl Fn(Layer) -> bool) -> Vec<Id> {
+        let (mut held, mut out) = (Vec::new(), std::collections::HashSet::new());
+        for item in &self.items {
+            let Some(id) = item.element else { continue };
+            if !shown(item.layer) || item.layer == Layer::Identifiers || !item.selects {
+                continue;
+            }
+            let inside = item
+                .primitive
+                .points()
+                .iter()
+                .all(|p| p.cmpge(low).all() && p.cmple(high).all());
+            if !inside {
+                out.insert(id);
+            } else if !held.contains(&id) {
+                held.push(id);
+            }
+        }
+        held.retain(|id| !out.contains(id));
+        held
+    }
+
     /// The items on `layer`.
     pub fn on(&self, layer: Layer) -> impl Iterator<Item = &Item> {
         self.items.iter().filter(move |item| item.layer == layer)
     }
 
     /// The smallest box holding every item's geometry, text anchors included, but not the underlays, whose sheets
-    /// reach far beyond the building; `None` when nothing else is drawn.
+    /// reach far beyond the building; the underlays' when nothing else is drawn (a storey begun on its plan, lot 9i);
+    /// `None` when nothing is drawn at all.
     #[must_use]
     pub fn bounds(&self) -> Option<(DVec2, DVec2)> {
-        self.items
-            .iter()
-            .filter(|item| item.layer != Layer::Underlays)
-            .flat_map(|item| item.primitive.points())
-            .fold(None, |bounds, p| match bounds {
-                None => Some((p, p)),
-                Some((lo, hi)) => Some((lo.min(p), hi.max(p))),
-            })
+        let bounds = |underlays: bool| {
+            self.items
+                .iter()
+                .filter(|item| (item.layer == Layer::Underlays) == underlays)
+                .flat_map(|item| item.primitive.points())
+                .fold(None, |bounds, p| match bounds {
+                    None => Some((p, p)),
+                    Some((lo, hi)) => Some((lo.min(p), hi.max(p))),
+                })
+        };
+        bounds(false).or_else(|| bounds(true))
     }
 
     pub(super) fn push(&mut self, layer: Layer, element: Option<Id>, primitive: Primitive) {
@@ -247,6 +289,18 @@ impl Drawing {
             layer,
             element,
             primitive,
+            selects: true,
+        });
+    }
+
+    /// Pushes what `element` reaches beyond itself: drawn, shown and hidden with it, but no way to select it
+    /// ([`Item::selects`]).
+    pub(super) fn push_beyond(&mut self, layer: Layer, element: Option<Id>, primitive: Primitive) {
+        self.items.push(Item {
+            layer,
+            element,
+            primitive,
+            selects: false,
         });
     }
 }
@@ -361,6 +415,57 @@ mod tests {
     use super::{Layer, Primitive};
 
     #[test]
+    fn a_box_holds_the_elements_drawn_whole_within_it() {
+        let project = crate::sample::house();
+        let ground = &project.storeys[0].level;
+        let drawing = crate::plan::drawing(ground, crate::plan::Symbols::French);
+        // About the east wall and the window's leaf swung in: the wall and its window, not the rooms, the wall between
+        // them or the measurement, which reach beyond.
+        let (east, window) = (ground.walls[1].id, ground.openings[1].id);
+        let held = drawing.held(DVec2::new(7.5, -0.5), DVec2::new(9.6, 7.5), |_| true);
+        assert_eq!(held, [east, window]);
+        // Its layer hidden, an element is not held; the window's layer hidden, the wall alone.
+        let held = drawing.held(DVec2::new(7.5, -0.5), DVec2::new(9.6, 7.5), |layer| {
+            layer != Layer::Openings
+        });
+        assert_eq!(held, [east]);
+        // A box short of the wall's ends holds the window alone.
+        assert_eq!(
+            drawing.held(DVec2::new(7.5, 1.0), DVec2::new(9.6, 6.0), |_| true),
+            [window]
+        );
+    }
+
+    #[test]
+    fn an_identifier_sticking_out_of_a_box_is_no_part_of_its_element() {
+        use super::{Anchor, Drawing, Size};
+        use crate::id::Id;
+        use crate::units::Angle;
+        let id = Id::from_u128(7);
+        let mut drawing = Drawing::default();
+        drawing.push(
+            Layer::Objects,
+            Some(id),
+            Primitive::line(vec![DVec2::ZERO, DVec2::ONE], false, Size::Points(1.0)),
+        );
+        drawing.push(
+            Layer::Identifiers,
+            Some(id),
+            Primitive::Text {
+                at: DVec2::new(5.0, 5.0),
+                text: id.short(),
+                height: Size::Points(8.0),
+                rotation: Angle::ZERO,
+                anchor: Anchor::Centre,
+            },
+        );
+        assert_eq!(
+            drawing.held(DVec2::splat(-0.5), DVec2::splat(1.5), |_| true),
+            [id]
+        );
+    }
+
+    #[test]
     fn a_tap_finds_the_topmost_element() {
         let project = crate::sample::house();
         let ground = &project.storeys[0].level;
@@ -425,6 +530,33 @@ mod tests {
     }
 
     #[test]
+    fn the_underlays_bound_a_level_that_draws_nothing_else() {
+        let project = crate::sample::house();
+        let site = &project.site;
+        let drawing =
+            |level: &crate::model::Level| crate::plan::drawing(level, crate::plan::Symbols::French);
+        // The site draws its fences and objects: its underlay, larger, is left out.
+        let (low, high) = drawing(site).bounds().unwrap();
+        let underlay = &site.underlays[0];
+        let sheet_low = underlay.centre - underlay.size / 2.0;
+        assert!(
+            low.x > sheet_low.x || low.y > sheet_low.y,
+            "{low} {sheet_low}"
+        );
+        // The underlay alone: its sheet.
+        let alone = crate::model::Level {
+            underlays: site.underlays.clone(),
+            ..crate::model::Level::default()
+        };
+        let (low, high_alone) = drawing(&alone).bounds().unwrap();
+        assert!(low.distance(sheet_low) < 1e-9, "{low} {sheet_low}");
+        assert!(high_alone.distance(underlay.centre + underlay.size / 2.0) < 1e-9);
+        assert_ne!(high_alone, high);
+        // Nothing at all.
+        assert_eq!(drawing(&crate::model::Level::default()).bounds(), None);
+    }
+
+    #[test]
     fn an_arc_is_bounded_by_what_it_draws() {
         use crate::units::Angle;
         let quarter = super::Drawing {
@@ -438,6 +570,7 @@ mod tests {
                     sweep: Angle::degrees(-90.0),
                     width: super::Size::Points(1.0),
                 },
+                selects: true,
             }],
         };
         let (low, high) = quarter.bounds().unwrap();

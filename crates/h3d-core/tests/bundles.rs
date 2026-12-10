@@ -11,8 +11,9 @@ use h3d_core::Bundle;
 use h3d_core::bundle::{KEPT_SINCE, SCHEMA_VERSION};
 use h3d_core::id::Id;
 use h3d_core::model::{
-    AssetRef, Colour, Leaf, Material, MaterialTexture, MeshFit, Object, Panel, PanelMaterials,
-    RoofSideKind, RoofWindow, SlabMaterials, WallMaterials,
+    AssetRef, Colour, FillingKind, Flight, Leaf, LeafKind, Material, MaterialTexture, MeshFit,
+    Object, Panel, PanelLayout, PanelMaterials, RoofSideKind, RoofSideMaterials, RoofWindow,
+    SlabMaterials, SlopeWindow, Stair, StairMaterials, StairShape, Text, Turn, WallMaterials,
 };
 use h3d_core::units::{Angle, Length};
 use serde_json::Value;
@@ -180,7 +181,8 @@ const PIXEL: &[u8] = &[
 ];
 
 /// The sample house given every optional value a bundle may hold: textures, panels, roof windows, meshes in the
-/// bundle and in the library, materials on every surface, doors that slide, every kind of roof side. Synthetic.
+/// bundle and in the library, materials on every surface, doors that slide, a sectional door, every kind of roof
+/// side, panels and a window laid on a side, stairs of every shape, a free text, a room's floor lowered. Synthetic.
 fn every_field() -> Bundle {
     let mut bundle = h3d_core::sample::bundle();
     let project = &mut bundle.project;
@@ -256,8 +258,57 @@ fn every_field() -> Bundle {
             rest: material,
         },
     });
+    stairs_and_texts(&mut bundle.project, material, id);
     assert_eq!(bundle.project.validate(), Vec::new());
     bundle
+}
+
+/// Schema 7's elements on the ground floor (journal/D-005): stairs of every shape, a free text, a sectional door, a
+/// room's floor lowered.
+fn stairs_and_texts(
+    project: &mut h3d_core::Project,
+    material: Option<Id>,
+    id: impl Fn(u128) -> Id,
+) {
+    let ground = &mut project.storeys[0].level;
+    let garage = &mut ground.openings[1].filling;
+    garage.kind = FillingKind::Door;
+    garage.leaf_kind = LeafKind::Sectional;
+    ground.rooms[1].floor_offset = Length::metres(-0.17);
+    ground.texts.push(Text {
+        id: id(6),
+        content: "Terrace\nlevel with the floor".to_owned(),
+        position: DVec2::new(4.5, -1.5),
+        size: Length::metres(0.3),
+        rotation: Angle::degrees(15.0),
+    });
+    let stair = |n: u128, shape: StairShape, risers: &[u32]| Stair {
+        id: id(n),
+        name: "Stair".to_owned(),
+        start: DVec2::new(4.6, 4.0),
+        direction: Angle::degrees(90.0),
+        shape,
+        flights: risers.iter().map(|&risers| Flight { risers }).collect(),
+        width: Length::metres(0.9),
+        going: Length::metres(0.25),
+        materials: StairMaterials {
+            treads: material,
+            risers: material,
+            sides: material,
+        },
+    };
+    ground.stairs.extend([
+        stair(7, StairShape::Straight, &[15]),
+        stair(8, StairShape::L { turn: Turn::Left }, &[4, 11]),
+        stair(
+            9,
+            StairShape::U {
+                turn: Turn::Right,
+                gap: Length::metres(0.1),
+            },
+            &[8, 7],
+        ),
+    ]);
 }
 
 /// `material` on every surface of `project` that names one, every kind of roof side, and a roof window (`window`) on
@@ -284,6 +335,34 @@ fn on_every_surface(project: &mut h3d_core::Project, material: Option<Id>, windo
             room.floor = material;
         }
         for roof in &mut level.roofs {
+            for side in &mut roof.sides {
+                side.materials = RoofSideMaterials {
+                    top: material,
+                    under: material,
+                    edge: material,
+                };
+            }
+            roof.sides[0].panels = Some(PanelLayout {
+                size: DVec2::new(1.13, 1.72),
+                columns: 4,
+                rows: 2,
+                gap: Length::metres(0.02),
+                offset: DVec2::new(0.6, 0.5),
+                standoff: Length::metres(0.1),
+                tilt: Angle::degrees(10.0),
+                thickness: Length::metres(0.035),
+                materials: PanelMaterials {
+                    face: material,
+                    rest: material,
+                },
+            });
+            roof.sides[2].windows.push(SlopeWindow {
+                id: Id::from_u128(window.as_u128() + 0x100),
+                name: "Roof window".to_owned(),
+                offset: DVec2::new(2.0, 1.2),
+                size: DVec2::new(0.78, 1.18),
+                asset: Some(AssetRef::Library("roof-window".to_owned())),
+            });
             roof.sides[1].kind = RoofSideKind::Gable;
             roof.sides[3].kind = RoofSideKind::Other { code: 7 };
             for face in &mut roof.imported_faces {

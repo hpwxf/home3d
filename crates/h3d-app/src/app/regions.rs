@@ -1,13 +1,13 @@
-//! Rooms, slab openings and storeys' floor slabs made in the plan (lot 4i, journal/D-009): the Room and Floor
+//! Rooms, slab openings and storeys' floor slabs made in the plan (lot 4i, journal/D-009): the Room and Slab
 //! tools fill from the walls (a room along their inner faces, a floor along their outer ones) or draw corner by
-//! corner, as the Slab opening tool does; a floor's corners are dragged with the Floor tool.
+//! corner, as the Slab opening tool does; a floor's corners are dragged with the Slab tool.
 
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
 use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::geometry::Polygon;
-use h3d_core::model::{FloorSlab, Room, SlabMaterials, SlabOpening};
-use h3d_core::plan::regions::{around, room_at};
+use h3d_core::model::{FloorSlab, Level, Room, SlabMaterials, SlabOpening};
+use h3d_core::plan::regions::{Gap, around, gaps, gaps_around, on_walls, room_at};
 use h3d_core::snap::Snapped;
 use h3d_core::units::Length;
 
@@ -29,12 +29,36 @@ pub(super) enum Region {
 pub(super) struct Regions {
     /// Whether the Room tool draws corner by corner rather than fill from the walls.
     room_by_corners: bool,
-    /// Whether the Floor tool does.
+    /// Whether the Slab tool does.
     floor_by_corners: bool,
     /// The corners drawn so far.
     outline: Option<Outline>,
     /// Where the next corner would go, snapped, as the pointer hovers or a finger aims.
     pub(super) preview: Option<Snapped>,
+    /// Where the walls leak, after a fill from them found no region at the tap.
+    leak: Option<Leak>,
+}
+
+/// Where the walls leak and the news saying so, kept together so that they go together: marked in the plan and said
+/// in the status bar until the gesture is forgotten (another tool, level or project, leaving the edit mode, hiding
+/// the plan, an undo or a redo), a level changes (an edit, a drag's step), the tool's choice between filling and
+/// drawing corners changes, or the next fill.
+#[derive(Debug)]
+struct Leak {
+    gaps: Vec<Gap>,
+    news: String,
+}
+
+/// On which storey's walls a gap lies, as the Slab tool's news says it: its fill follows the storey below's walls
+/// too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lies {
+    /// On the walls of the storey shown.
+    Here,
+    /// From the storey shown's walls to the storey below's.
+    Across,
+    /// On the storey below's walls alone.
+    Below,
 }
 
 /// A region being drawn corner by corner.
@@ -59,10 +83,21 @@ impl Regions {
         self.outline.as_ref()?.points.last().copied()
     }
 
-    /// Ends the region being drawn, keeping nothing.
+    /// Ends the region being drawn, keeping nothing; the leak marked goes with it.
     pub(super) fn end(&mut self) {
         self.outline = None;
         self.preview = None;
+        self.leak = None;
+    }
+
+    /// Forgets the leak marked: the walls it was found among have changed.
+    pub(super) fn forget_leak(&mut self) {
+        self.leak = None;
+    }
+
+    /// The news of the leak marked, if any: an error of the status bar's, going with the marker.
+    pub(super) fn leak_news(&self) -> Option<&str> {
+        self.leak.as_ref().map(|leak| leak.news.as_str())
     }
 
     /// Whether `region`'s tool draws corner by corner: the Slab opening tool always, the others as chosen.
@@ -76,10 +111,21 @@ impl Regions {
 }
 
 impl App {
+    /// Where the walls leak, as the plan marks it after a fill from them found no region at the tap; empty
+    /// otherwise.
+    #[must_use]
+    pub fn gaps_shown(&self) -> &[Gap] {
+        self.editing
+            .regions
+            .leak
+            .as_ref()
+            .map_or(&[], |leak| leak.gaps.as_slice())
+    }
+
     /// A tap at `point` with a region tool: the Room tool fills the region the walls enclose (a room there made again,
-    /// keeping its name), the Floor tool the walls' outline (a tap on one of the floor's corners, which a drag moves,
+    /// keeping its name), the Slab tool the walls' outline (a tap on one of the floor's corners, which a drag moves,
     /// does nothing); else, and always for a slab opening, a corner: the first starts the outline, a tap on its first
-    /// corner closes it from three corners on, on its last ends it. The site has no floor slab: the Floor tool says so
+    /// corner closes it from three corners on, on its last ends it. The site has no floor slab: the Slab tool says so
     /// at once.
     pub(super) fn region_tap(
         &mut self,
@@ -175,16 +221,17 @@ impl App {
         }
     }
 
-    /// The Room and Floor tools' choice in the side panel: filling from the walls, or drawing corner by corner.
+    /// The Room and Slab tools' choice in the side panel: filling from the walls, or drawing corner by corner.
     pub(super) fn region_panel(&mut self, ui: &mut egui::Ui, region: Region) {
         if region == Region::SlabOpening {
             return;
         }
         ui.separator();
+        // The Slab tool lays the storey's slab, the structure; the floor seen in a room is the Room tool's.
         ui.heading(if region == Region::Room {
             "Room tool"
         } else {
-            "Floor tool"
+            "Floor slab tool"
         });
         let regions = &mut self.editing.regions;
         let by_corners = if region == Region::Room {
@@ -198,10 +245,31 @@ impl App {
         if *by_corners != before {
             regions.end();
         }
+        // What the Slab tool follows, said beside its choice as the status bar says it (the bar cut short on a narrow
+        // screen): one row, always there while the tool is chosen, cut short and read whole on a tap or hover, so
+        // that the rows under it stay put (journal/D-010).
+        if region == Region::Floor {
+            let follows = match self.storey_under() {
+                _ if self.editing.regions.floor_by_corners => "Drawn corner by corner",
+                Some(_) => "Rests on the walls below too",
+                None => "Rests on these walls",
+            };
+            super::side::cut_short(ui, follows);
+            // The slab is no element a tap selects (a storey's, with no identifier): removed from its tool. Always
+            // there, greyed with no slab or on the site, so that the rows under it stay put (journal/D-010).
+            let removable = self.storey_floor().is_some();
+            if ui
+                .add_enabled(removable, egui::Button::new("Remove the slab"))
+                .on_disabled_hover_text("No floor slab on this level")
+                .clicked()
+            {
+                self.remove_floor(ui.ctx());
+            }
+        }
     }
 
-    /// The region being drawn, its corners joined and the next one shown; with the Floor tool, the storey's floor
-    /// slab with its corners, which a drag moves.
+    /// The region being drawn, its corners joined and the next one shown; with the Slab tool, the storey's floor
+    /// slab with its corners, which a drag moves; where the walls leak, after a fill that found no region.
     pub(super) fn paint_regions(
         &self,
         painter: &egui::Painter,
@@ -226,6 +294,7 @@ impl App {
                 );
             }
         }
+        paint_gaps(painter, to_pos, self.gaps_shown());
         let Some(outline) = &self.editing.regions.outline else {
             return;
         };
@@ -260,29 +329,79 @@ impl App {
             return;
         };
         let shown = opened.shown();
-        match region {
-            Region::Room => match room_at(shown, point, project.fresh_id()) {
-                Some(room) => {
+        self.editing.regions.forget_leak();
+        let (gaps, otherwise) = match region {
+            Region::Room => {
+                if let Some(room) = room_at(shown, point, project.fresh_id()) {
                     self.put_region(level, Element::Room(room), ctx);
+                    return;
                 }
-                None => self.error = Some("tap inside walls that close all round".to_owned()),
-            },
-            Region::Floor => {
-                let below = opened
-                    .level
-                    .checked_sub(2)
-                    .and_then(|index| project.storeys.get(index))
-                    .map(|storey| &storey.level);
-                let levels: Vec<&h3d_core::model::Level> =
-                    std::iter::once(shown).chain(below).collect();
-                match around(&levels, point) {
-                    Some(outline) => {
-                        self.set_floor(outline, ctx);
-                    }
-                    None => self.error = Some("tap inside or on the walls".to_owned()),
-                }
+                let here = gaps(shown, point).into_iter().map(|gap| (gap, Lies::Here));
+                (here.collect(), "tap inside walls that close all round")
             }
-            Region::SlabOpening => {}
+            Region::Floor => {
+                let below = self.storey_under();
+                let levels: Vec<&Level> = std::iter::once(shown)
+                    .chain(below.map(|storey| &storey.level))
+                    .collect();
+                if let Some(outline) = around(&levels, point) {
+                    if self
+                        .storey_floor()
+                        .is_some_and(|floor| same_outline(&floor.outline, &outline))
+                    {
+                        // Nothing to do, and nothing in the plan says so: said in colour, as a refusal is, so that
+                        // the news is not missed (the user's check), with the way to the floor seen.
+                        self.error = Some(match below {
+                            Some(below) => format!(
+                                "Slab already there under these walls and {}'s: for a room's floor, tap inside the \
+                                 walls with the Room tool",
+                                below.name
+                            ),
+                            None => "Slab already there under these walls: for a room's floor, tap inside the walls \
+                                with the Room tool"
+                                .to_owned(),
+                        });
+                        self.saving.notice = None;
+                        return;
+                    }
+                    let news = match below {
+                        Some(below) => format!(
+                            "Floor slab set under the outer faces of these walls and of {}'s, on which it rests; \
+                             the floor seen in a room is the Room tool's",
+                            below.name
+                        ),
+                        None => "Floor slab set under the outer faces of these walls; the floor seen in a room is \
+                            the Room tool's"
+                            .to_owned(),
+                    };
+                    if self.set_floor(outline, ctx) {
+                        // Said: the slab was there already more often than not, and the plan shows no change.
+                        self.saving.notice = Some(news);
+                    }
+                    return;
+                }
+                (
+                    floor_gaps(shown, &levels, point),
+                    "tap inside or on the walls",
+                )
+            }
+            Region::SlabOpening => return,
+        };
+        let below = self.storey_under().map(|storey| storey.name.clone());
+        let news = leak_news(
+            &gaps,
+            below.as_deref().unwrap_or("the storey below"),
+            otherwise,
+        );
+        if gaps.is_empty() {
+            self.error = Some(news);
+        } else {
+            // The news goes with the marker, not with the next edit's.
+            self.error = None;
+            self.editing.regions.leak = Some(Leak {
+                gaps: gaps.into_iter().map(|(gap, _)| gap).collect(),
+                news,
+            });
         }
     }
 
@@ -307,6 +426,7 @@ impl App {
                     name: String::new(),
                     outline: polygon,
                     floor: None,
+                    floor_offset: h3d_core::Length::ZERO,
                 }),
                 ctx,
             ),
@@ -339,6 +459,33 @@ impl App {
                 self.error = Some(error.to_string());
                 false
             }
+        }
+    }
+
+    /// Removes the floor slab of the storey shown, one edit: the storey stands on nothing in 3D, and the one below
+    /// is open to the sky, as under a storey added until a slab is laid.
+    fn remove_floor(&mut self, ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let Some(storey) = opened
+            .level
+            .checked_sub(1)
+            .and_then(|index| opened.bundle.project.storeys.get(index))
+        else {
+            return;
+        };
+        let edit = Edit::SetFloor {
+            storey: storey.id,
+            floor: None,
+        };
+        match opened.apply(&edit) {
+            Ok(levels) => {
+                self.changed(ctx, &levels);
+                self.saving.notice =
+                    Some("Floor slab removed: lay it again with this tool".to_owned());
+            }
+            Err(error) => self.error = Some(error.to_string()),
         }
     }
 
@@ -378,5 +525,192 @@ impl App {
                 false
             }
         }
+    }
+}
+
+/// Where the Slab tool's fill leaks around `point`: the storey shown's own gaps first, which closed make its fill
+/// succeed whatever lies below; else those of its walls and the storey below's together, each said to lie on one or
+/// the other. `levels` are the storey shown's then the storey below's.
+fn floor_gaps(shown: &Level, levels: &[&Level], point: DVec2) -> Vec<(Gap, Lies)> {
+    let own = gaps(shown, point);
+    if !own.is_empty() {
+        return own.into_iter().map(|gap| (gap, Lies::Here)).collect();
+    }
+    gaps_around(levels, point)
+        .into_iter()
+        .map(|gap| {
+            let lies = match (on_walls(shown, gap.from), on_walls(shown, gap.to)) {
+                (true, true) => Lies::Here,
+                (false, false) => Lies::Below,
+                _ => Lies::Across,
+            };
+            (gap, lies)
+        })
+        .collect()
+}
+
+/// The news of a fill that found no region: where the walls leak, each gap's width and middle (in the plan's
+/// metres; the pointer's position is not shown yet), the storey `below` named where a gap lies on its walls, and the
+/// way out where one does: drawing the floor's corners. Else `otherwise`.
+fn leak_news(gaps: &[(Gap, Lies)], below: &str, otherwise: &str) -> String {
+    let each = |(gap, lies): &(Gap, Lies)| {
+        let middle = (gap.from + gap.to) / 2.0;
+        let place = match lies {
+            Lies::Here => String::new(),
+            Lies::Across => format!(" between these walls and {below}'s"),
+            Lies::Below => format!(" on {below}'s walls"),
+        };
+        format!(
+            "{} at ({:.2}, {:.2}) m{place}",
+            width_text(gap.width()),
+            middle.x,
+            middle.y
+        )
+    };
+    let (them, they_lie, what) = match gaps {
+        [] => return otherwise.to_owned(),
+        [gap] => ("it", "it lies", format!("a gap of {}", each(gap))),
+        _ => (
+            "them",
+            "they lie",
+            format!(
+                "{} gaps: {}",
+                gaps.len(),
+                gaps.iter().map(each).collect::<Vec<_>>().join(", ")
+            ),
+        ),
+    };
+    if gaps.iter().any(|(_, lies)| *lies != Lies::Here) {
+        format!(
+            "the walls leak through {what}, marked in red: close {them} where {they_lie}, then tap again, or draw \
+             the floor's corners (Draw corners)"
+        )
+    } else {
+        format!("the walls leak through {what}, marked in red: close {them}, then tap again")
+    }
+}
+
+/// A gap's width as a person reads it: centimetres, millimetres for less than one, micrometres for a slit.
+fn width_text(width: Length) -> String {
+    let metres = width.in_metres();
+    if metres >= 0.01 {
+        format!("{:.1} cm", metres * 100.0)
+    } else if metres >= 1e-4 {
+        format!("{:.1} mm", metres * 1000.0)
+    } else {
+        format!("{:.0} µm", metres * 1e6)
+    }
+}
+
+/// Whether two outlines are the same to the eye: the same corners, each within a centimetre (the tolerance by which a
+/// slab follows its walls, `edit::follow`), from any first corner and either way round. A slab followed or imported
+/// is a few ulps or millimetres off the one a fill lays on the same walls: laid again, nothing would show.
+fn same_outline(a: &Polygon, b: &Polygon) -> bool {
+    /// A centimetre, metres.
+    const NEAR: f64 = 0.01;
+    let (a, b) = (a.points(), b.points());
+    if a.len() != b.len() || a.is_empty() {
+        return false;
+    }
+    let reversed: Vec<DVec2> = b.iter().rev().copied().collect();
+    [b, reversed.as_slice()].into_iter().any(|b| {
+        (0..b.len()).any(|shift| {
+            a.iter()
+                .enumerate()
+                .all(|(index, point)| point.distance(b[(index + shift) % b.len()]) < NEAR)
+        })
+    })
+}
+
+/// Each gap a red bar between its ends on the walls' faces, ringed so that a slit of micrometres shows at any
+/// scale, its width beside the ring.
+fn paint_gaps(painter: &egui::Painter, to_pos: &dyn Fn(DVec2) -> Pos2, gaps: &[Gap]) {
+    let red = Color32::from_rgb(220, 30, 30);
+    for gap in gaps {
+        let (from, to) = (to_pos(gap.from), to_pos(gap.to));
+        let middle = from + (to - from) / 2.0;
+        painter.line_segment([from, to], Stroke::new(3.0, red));
+        let radius = 12.0_f32.max(from.distance(to) / 2.0 + 6.0);
+        painter.circle_stroke(middle, radius, Stroke::new(2.0, red));
+        painter.text(
+            middle + egui::vec2(radius + 4.0, -radius),
+            egui::Align2::LEFT_BOTTOM,
+            width_text(gap.width()),
+            egui::FontId::proportional(12.0),
+            red,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::DVec2;
+    use h3d_core::plan::regions::Gap;
+    use h3d_core::units::Length;
+
+    use h3d_core::geometry::Polygon;
+
+    use super::{Lies, leak_news, same_outline, width_text};
+
+    #[test]
+    fn outlines_a_few_millimetres_apart_from_any_corner_are_the_same() {
+        let square = Polygon::new(vec![
+            DVec2::new(0.0, 0.0),
+            DVec2::new(4.0, 0.0),
+            DVec2::new(4.0, 3.0),
+            DVec2::new(0.0, 3.0),
+        ]);
+        let mut points = square.points().to_vec();
+        points.rotate_left(2);
+        points[0].x += 0.004;
+        assert!(same_outline(&square, &Polygon::new(points.clone())));
+        points.reverse();
+        assert!(same_outline(&square, &Polygon::new(points)));
+        // Two centimetres off a corner, or a corner more: another slab.
+        let mut moved = square.points().to_vec();
+        moved[1].x += 0.02;
+        assert!(!same_outline(&square, &Polygon::new(moved)));
+        let mut more = square.points().to_vec();
+        more.push(DVec2::new(0.0, 1.5));
+        assert!(!same_outline(&square, &Polygon::new(more)));
+    }
+
+    #[test]
+    fn a_gap_s_width_reads_in_its_unit() {
+        assert_eq!(width_text(Length::metres(0.15)), "15.0 cm");
+        assert_eq!(width_text(Length::metres(0.004)), "4.0 mm");
+        assert_eq!(width_text(Length::metres(6e-6)), "6 µm");
+    }
+
+    #[test]
+    fn the_news_names_every_gap_or_says_what_to_do() {
+        let gap = |x: f64, width: f64| Gap {
+            from: DVec2::new(x, 1.0),
+            to: DVec2::new(x, 1.0 + width),
+        };
+        let news = |gaps: &[(Gap, Lies)]| leak_news(gaps, "Ground floor", "tap inside");
+        assert_eq!(news(&[]), "tap inside");
+        let one = news(&[(gap(2.0, 0.04), Lies::Here)]);
+        assert!(
+            one.contains("a gap of 4.0 cm at (2.00, 1.02) m, marked in red: close it,"),
+            "{one}"
+        );
+        assert!(!one.contains("Draw corners"), "{one}");
+        let two = news(&[(gap(2.0, 0.04), Lies::Here), (gap(5.0, 0.2), Lies::Below)]);
+        assert!(
+            two.contains("2 gaps")
+                && two.contains("20.0 cm at (5.00, 1.10) m on Ground floor's walls"),
+            "{two}"
+        );
+        assert!(
+            two.contains("close them where they lie") && two.contains("(Draw corners)"),
+            "{two}"
+        );
+        let across = news(&[(gap(2.0, 0.04), Lies::Across)]);
+        assert!(
+            across.contains("between these walls and Ground floor's"),
+            "{across}"
+        );
+        assert!(across.contains("close it where it lies"), "{across}");
     }
 }

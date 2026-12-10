@@ -6,9 +6,9 @@ use glam::{DVec2, DVec3};
 use crate::geometry::Polygon;
 use crate::id::Id;
 use crate::model::{
-    Binding, Colour, Filling, FillingKind, FloorSlab, Leaf, Level, Material, Measurement, Object,
-    Opening, Project, Roof, RoofFace, RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay,
-    Wall, WallMaterials,
+    Binding, Colour, Filling, FillingKind, FloorSlab, Leaf, LeafKind, Level, Material, Measurement,
+    Object, Opening, Project, Roof, RoofFace, RoofSide, RoofSideKind, RoofSideMaterials, Room,
+    SlabOpening, Storey, Underlay, Wall, WallMaterials,
 };
 use crate::units::{Angle, Length};
 
@@ -121,6 +121,7 @@ fn opening(
             sliding: false,
             fitted: None,
             mesh_hanging: None,
+            leaf_kind: LeafKind::Rigid,
         },
     }
 }
@@ -131,6 +132,7 @@ fn room(ids: &mut Ids, name: &str, min: [f64; 2], size: [f64; 2]) -> Room {
         name: name.to_owned(),
         outline: Polygon::rectangle(min.into(), size.into()),
         floor: None,
+        floor_offset: Length::ZERO,
     }
 }
 
@@ -189,6 +191,9 @@ fn first_floor(ids: &mut Ids) -> Level {
         },
         overhang: Length::metres(0.4),
         thickness: Length::metres(0.25),
+        materials: RoofSideMaterials::default(),
+        panels: None,
+        windows: Vec::new(),
     };
     let gable = RoofSide {
         kind: RoofSideKind::Gable,

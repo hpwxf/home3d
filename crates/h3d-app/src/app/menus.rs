@@ -1,6 +1,7 @@
 //! The menu bar over the views and the windows it opens (lot 4n, journal/D-010): the project's actions in File,
-//! the edits' in Edit, the views' in View, the level shown in Level, Undo and Redo a tap away; the settings in a window
-//! of their own; the side panel kept for the project's state, the tool's settings and the selection.
+//! the edits' in Edit, the views' in View, the level shown in Level and the storeys' window, Undo and Redo a tap away;
+//! the settings in a window of their own; the side panel kept for the project's state, the tool's settings and the
+//! selection.
 
 use eframe::egui;
 
@@ -18,6 +19,8 @@ enum Window {
     Diagnostics,
     /// What the LH3D import converted, approximated or left out.
     Report,
+    /// The project's storeys, added, removed and set (lot 9i).
+    Storeys,
 }
 
 /// The windows the menus opened, still open.
@@ -76,9 +79,14 @@ impl App {
         });
     }
 
-    /// Opening, the sample, saving or exporting, the projects the browser keeps, the import's report, the settings.
+    /// A new project, opening, the sample, saving or exporting, the projects the browser keeps, the import's report,
+    /// the settings.
     fn file_menu(&mut self, ui: &mut egui::Ui) {
+        if ui.button("New").clicked() {
+            self.request_new(ui.ctx());
+        }
         if ui.button("Open…").clicked() {
+            self.underlay_unread();
             self.platform.pick_file(&self.inbox, ui.ctx());
         }
         if ui.button("Open the sample house").clicked() {
@@ -86,6 +94,7 @@ impl App {
         }
         // Our assets not embedded, from the disk: an export, or a zip of a tree of them (journal/D-011).
         if ui.button("Import assets…").clicked() {
+            self.underlay_unread();
             self.platform.pick_file(&self.inbox, ui.ctx());
         }
         self.kept_menu(ui);
@@ -120,15 +129,16 @@ impl App {
     /// The edits that act on the project or the selection rather than through a tool.
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
         let selected = self.selected;
-        // Doors, windows, openings and objects have a copy beside them.
-        let opening = selected.is_some_and(|id| {
-            self.opened.as_ref().is_some_and(|opened| {
-                opened.bundle.project.levels().any(|level| {
-                    level.openings.iter().any(|o| o.id == id)
-                        || level.objects.iter().any(|o| o.id == id)
+        // Doors, windows, openings and objects have a copy beside them; one at a time.
+        let opening = !self.several_selected()
+            && selected.is_some_and(|id| {
+                self.opened.as_ref().is_some_and(|opened| {
+                    opened.bundle.project.levels().any(|level| {
+                        level.openings.iter().any(|o| o.id == id)
+                            || level.objects.iter().any(|o| o.id == id)
+                    })
                 })
-            })
-        });
+            });
         if ui
             .add_enabled(
                 selected.is_some(),
@@ -206,13 +216,25 @@ impl App {
         let shown = opened.level;
         let title = format!("Level: {}", names.get(shown).map_or("", String::as_str));
         let mut chosen = None;
+        let mut storeys = false;
+        let mut underlay = false;
         ui.menu_button(title, |ui| {
             for (index, name) in names.iter().enumerate() {
                 if ui.selectable_label(index == shown, name).clicked() {
                     chosen = Some(index);
                 }
             }
+            ui.separator();
+            storeys = ui.button("Storeys…").clicked();
+            // A plan's picture under the level shown, to build on (lot 9j).
+            underlay = ui.button("Import underlay…").clicked();
         });
+        if storeys {
+            self.windows.open(Window::Storeys);
+        }
+        if underlay {
+            self.import_underlay(ui.ctx());
+        }
         if let Some(index) = chosen {
             self.show_level(index);
         }
@@ -274,5 +296,13 @@ impl App {
                 }
             });
         self.windows.keep(Window::Report, open);
+        let mut open = self.windows.is_open(Window::Storeys) && self.opened.is_some();
+        egui::Window::new("Storeys")
+            .open(&mut open)
+            .pivot(egui::Align2::RIGHT_TOP)
+            .default_pos(corner)
+            .vscroll(true)
+            .show(ctx, |ui| self.storeys_ui(ui));
+        self.windows.keep(Window::Storeys, open);
     }
 }

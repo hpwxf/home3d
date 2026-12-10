@@ -43,6 +43,10 @@ pub enum Surface {
     Mesh,
     /// A panel's face, back or edges (journal/D-008, R10).
     Panel,
+    /// A stair's treads and landings, its sides and its underside (lot 9h; built from lot 9m).
+    Stair,
+    /// A riser: a stair's, or the step between two floors of a split level (lot 9h; built from lots 9m and 9x).
+    Riser,
 }
 
 /// A picture an asset's export embeds (journal/D-011, R1): which asset, and which of its export's
@@ -387,6 +391,7 @@ mod tests {
                 sliding: false,
                 fitted: None,
                 mesh_hanging: None,
+                leaf_kind: crate::model::LeafKind::Rigid,
             },
         }
     }
@@ -1329,6 +1334,7 @@ mod tests {
                 DVec2::new(5.0, 0.0),
             ]),
             floor: None,
+            floor_offset: crate::units::Length::ZERO,
         };
         let level = Level {
             rooms: vec![room.clone()],

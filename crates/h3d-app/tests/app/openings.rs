@@ -653,3 +653,96 @@ fn command_d_duplicates_the_selected_window() {
         Some(level.openings.last().unwrap().id)
     );
 }
+
+#[test]
+fn a_door_made_sectional_greys_its_leaves_in_their_places() {
+    let mut harness = harness(Capabilities::default());
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    let door = sample_door_selected(&mut harness);
+    let fields = [
+        "Width (m)",
+        "Flip hinges",
+        "Flip side",
+        "1 leaf",
+        "2 leaves",
+        "3 leaves",
+        "Sliding",
+        "Sectional",
+    ];
+    let before = fields.map(|label| harness.get_by_label(label).rect());
+    // Beside Sliding, on its row, within the side panel's field column (`FIELD_COLUMN`, 172 points from the
+    // window's left, the side panel's).
+    let (sliding, sectional) = (before[6], before[7]);
+    assert!(
+        (sectional.center().y - sliding.center().y).abs() < 1.0
+            && sectional.left() > sliding.right(),
+        "{sliding:?} {sectional:?}"
+    );
+    assert!(sectional.right() <= 172.0, "{sectional:?}");
+    harness.get_by_label("Sectional").click();
+    harness.run();
+    harness.get_by_label("Sectional leaf");
+    assert_eq!(
+        fields.map(|label| harness.get_by_label(label).rect()),
+        before,
+        "the fields in their places"
+    );
+    // One leaf of sections, with no hinges, sliding, nor count: greyed; it still runs up to one face or the other.
+    for greyed in ["Flip hinges", "1 leaf", "2 leaves", "3 leaves", "Sliding"] {
+        assert!(
+            harness.get_by_label(greyed).accesskit_node().is_disabled(),
+            "{greyed}"
+        );
+    }
+    assert!(
+        !harness
+            .get_by_label("Flip side")
+            .accesskit_node()
+            .is_disabled()
+    );
+    let filling = |harness: &Harness<'_, App>| {
+        harness
+            .state()
+            .project()
+            .unwrap()
+            .storeys
+            .iter()
+            .flat_map(|storey| &storey.level.openings)
+            .find(|opening| opening.id == door)
+            .unwrap()
+            .filling
+            .clone()
+    };
+    assert_eq!(
+        filling(&harness).leaf_kind,
+        h3d_core::model::LeafKind::Sectional
+    );
+    // Drawn with no swing, its leaf lying open dashed.
+    let drawn = |harness: &mut Harness<'_, App>| -> (usize, usize) {
+        let plan = harness.state_mut().plan().unwrap();
+        let mine = plan.items.iter().filter(|item| item.element == Some(door));
+        mine.fold((0, 0), |(arcs, dashed), item| match item.primitive {
+            Primitive::Arc { .. } => (arcs + 1, dashed),
+            Primitive::Line { dashed: true, .. } => (arcs, dashed + 1),
+            _ => (arcs, dashed),
+        })
+    };
+    assert_eq!(drawn(&mut harness), (0, 1));
+    // One edit: undone, a swinging door again.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(
+        filling(&harness).leaf_kind,
+        h3d_core::model::LeafKind::Rigid
+    );
+    assert_eq!(drawn(&mut harness), (1, 0));
+    // A window has no sectional leaf.
+    harness.state_mut().select(Some(sample_window()));
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("Sectional")
+            .accesskit_node()
+            .is_disabled()
+    );
+}

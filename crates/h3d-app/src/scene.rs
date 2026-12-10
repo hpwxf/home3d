@@ -71,6 +71,8 @@ fn colour(surface: Surface) -> [u8; 4] {
         Surface::Roof => [164, 78, 58, 255],
         Surface::Mesh => [182, 182, 186, 255],
         Surface::Panel => [40, 52, 90, 255],
+        Surface::Stair => [176, 140, 100, 255],
+        Surface::Riser => [150, 118, 84, 255],
     }
 }
 
@@ -509,14 +511,14 @@ impl Scene {
             .and_then(|(element, _)| element)
     }
 
-    /// The parts of element `id` in the levels `shown`, tinted with [`SELECTION`], to draw over the scene: every
-    /// triangle see-through, blended (journal/D-008). Empty when no shown level holds the element.
-    pub(crate) fn selection(&self, id: Id, shown: &[usize]) -> LevelMesh {
+    /// The parts of the elements `ids` in the levels `shown`, tinted with [`SELECTION`], to draw over the scene:
+    /// every triangle see-through, blended (journal/D-008). Empty when no shown level holds any of them.
+    pub(crate) fn selection(&self, ids: &[Id], shown: &[usize]) -> LevelMesh {
         let mut mesh = LevelMesh::default();
         for part in shown
             .iter()
             .filter_map(|&level| self.solids.get(level))
-            .flat_map(|solids| solids.of(id))
+            .flat_map(|solids| ids.iter().flat_map(|&id| solids.of(id)))
         {
             let first = u32::try_from(mesh.vertices.len())
                 .expect("an element holds fewer than 4 billion vertices");
@@ -761,7 +763,7 @@ mod tests {
             .map(|part| part.mesh.triangles())
             .sum();
         assert!(triangles > 0);
-        let selection = scene.selection(wall, &[0, 1]);
+        let selection = scene.selection(&[wall], &[0, 1]);
         assert_eq!(selection.triangles(), triangles);
         assert!(selection.indices.is_empty(), "drawn over, blended");
         assert!(
@@ -771,10 +773,10 @@ mod tests {
                 .all(|v| v.colour == super::SELECTION)
         );
         // An element on a level not shown, or no element: nothing.
-        assert_eq!(scene.selection(wall, &[0]).triangles(), 0);
+        assert_eq!(scene.selection(&[wall], &[0]).triangles(), 0);
         assert_eq!(
             scene
-                .selection(h3d_core::Id::from_u128(999_999), &[0, 1, 2])
+                .selection(&[h3d_core::Id::from_u128(999_999)], &[0, 1, 2])
                 .triangles(),
             0
         );

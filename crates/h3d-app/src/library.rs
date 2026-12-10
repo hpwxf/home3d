@@ -26,6 +26,16 @@ const EMBEDDED: &[(&str, &[u8])] = &[
         "openings/window-kit.png",
         include_bytes!("../../../assets/openings/window-kit.png"),
     ),
+    // A garage door's kit, which a sectional door implies (journal/D-011, R2). The roof window's is
+    // embedded by the lot that places windows on a slope (9l).
+    (
+        "openings/sectional-door-kit.glb",
+        include_bytes!("../../../assets/openings/sectional-door-kit.glb"),
+    ),
+    (
+        "openings/sectional-door-kit.png",
+        include_bytes!("../../../assets/openings/sectional-door-kit.png"),
+    ),
     // A few fixtures always at hand (journal/D-011).
     (
         "electrical/socket.glb",
@@ -108,7 +118,7 @@ mod tests {
             assert!(embedded().get(fixture).is_some(), "{fixture} embedded");
         }
         // What new doors and windows are built from (journal/D-011) is always there.
-        for kit in ["door-kit", "window-kit"] {
+        for kit in ["door-kit", "window-kit", "sectional-door-kit"] {
             let asset = embedded()
                 .get(kit)
                 .unwrap_or_else(|| panic!("{kit} embedded"));

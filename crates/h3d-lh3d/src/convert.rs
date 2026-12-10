@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, HashMap};
 use glam::{DVec2, DVec3};
 use h3d_core::bundle::Bundle;
 use h3d_core::model::{
-    AssetRef, Binding, Filling, FillingKind, FloorSlab, HingeEnd, Leaf, Level, Measurement, Object,
-    Opening, Project, Roof, RoofSide, RoofSideKind, Room, SlabOpening, Storey, Underlay, Wall,
-    WallFace,
+    AssetRef, Binding, Filling, FillingKind, FloorSlab, HingeEnd, Leaf, LeafKind, Level,
+    Measurement, Object, Opening, Project, Roof, RoofSide, RoofSideKind, RoofSideMaterials, Room,
+    SlabOpening, Storey, Underlay, Wall, WallFace,
 };
 use h3d_core::{Angle, Id, Length, Polygon};
 use roxmltree::Node;
@@ -635,6 +635,7 @@ impl Importer<'_> {
                 sliding: false,
                 fitted: None,
                 mesh_hanging: None,
+                leaf_kind: LeafKind::Rigid,
             },
             |item| {
                 let kind = if class(item) == "Door" {
@@ -657,6 +658,7 @@ impl Importer<'_> {
                     sliding: symbol.as_ref().is_some_and(Symbol::sliding),
                     fitted: None,
                     mesh_hanging: None,
+                    leaf_kind: LeafKind::Rigid,
                 }
             },
         );
@@ -694,6 +696,7 @@ impl Importer<'_> {
             name: node.attribute("customName").unwrap_or_default().to_owned(),
             outline: outline(node, "materialContour", frame)?,
             floor: self.slot(node, 0),
+            floor_offset: Length::ZERO,
         })
     }
 
@@ -971,6 +974,9 @@ impl Importer<'_> {
                 kind,
                 overhang: Length::metres(*overhang),
                 thickness: Length::metres(*thickness),
+                materials: RoofSideMaterials::default(),
+                panels: None,
+                windows: Vec::new(),
             },
             faces,
         ))

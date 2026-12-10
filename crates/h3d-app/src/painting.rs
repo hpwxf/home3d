@@ -57,6 +57,16 @@ fn style(layer: Layer) -> Style {
             Color32::from_rgb(190, 30, 140),
             Color32::from_rgb(190, 30, 140),
         ),
+        Layer::Stairs => (
+            Color32::from_rgba_unmultiplied(200, 170, 130, 90),
+            Color32::from_rgb(110, 80, 50),
+            Color32::from_rgb(110, 80, 50),
+        ),
+        Layer::Texts => (
+            Color32::TRANSPARENT,
+            Color32::from_rgb(30, 30, 30),
+            Color32::from_rgb(30, 30, 30),
+        ),
         Layer::Identifiers => (
             Color32::TRANSPARENT,
             Color32::from_rgb(10, 120, 60),
@@ -284,8 +294,8 @@ pub(crate) struct Painting<'a> {
     pub(crate) view: &'a PlanView,
     /// The layers shown.
     pub(crate) layers: &'a BTreeSet<Layer>,
-    /// The element drawn as selected.
-    pub(crate) selected: Option<h3d_core::Id>,
+    /// The elements drawn as selected.
+    pub(crate) selected: &'a [h3d_core::Id],
     /// 1 for the level looked at; less for the site under a storey.
     pub(crate) opacity: f32,
     /// The elements the user hid, with what goes with them: greyed where the drawing still holds them.
@@ -330,7 +340,7 @@ impl Painting<'_> {
                 style.fill = HIDDEN.gamma_multiply(0.25);
                 style.text = HIDDEN;
             }
-            if item.element.is_some() && item.element == self.selected {
+            if item.element.is_some_and(|id| self.selected.contains(&id)) {
                 style.stroke = SELECTED;
                 style.fill = SELECTED.gamma_multiply(0.6);
             }

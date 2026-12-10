@@ -906,6 +906,9 @@ mod tests {
             },
             overhang: Length::metres(overhang),
             thickness: Length::metres(thickness),
+            materials: crate::model::RoofSideMaterials::default(),
+            panels: None,
+            windows: Vec::new(),
         }
     }
 
@@ -914,6 +917,9 @@ mod tests {
             kind: RoofSideKind::Gable,
             overhang: Length::metres(overhang),
             thickness: Length::metres(0.2),
+            materials: crate::model::RoofSideMaterials::default(),
+            panels: None,
+            windows: Vec::new(),
         }
     }
 

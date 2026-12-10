@@ -65,8 +65,8 @@ fn the_status_bar_says_what_the_tool_does() {
         ("Window", "Window: tap a wall to place a window there"),
         ("Opening", "Opening: tap a wall to place an opening there"),
         (
-            "Floor",
-            "Floor: tap inside the walls to fill the storey's floor",
+            "Slab",
+            "Slab: tap inside the walls to lay the storey's floor slab",
         ),
     ] {
         harness.get_by_label(tool).click();

@@ -7,7 +7,7 @@ translation always gives the same word. A new term goes here when an entry first
 
 | English | French | Meaning |
 |---|---|---|
-| step (of the plan) | étape | a stage of `PLAN.md` |
+| step (of the plan) | étape | a stage of `PLAN.md`; a stair's step is « marche » (Building) |
 | lot | lot | a unit of work within a step (`0a`, `1c`) |
 | revision | révision | a dated change to a journal entry, `Rn` |
 | progress file | fichier d'avancement | `docs/plan/avancement/etape-N.md` |
@@ -44,10 +44,10 @@ translation always gives the same word. A new term goes here when an entry first
 | wall | mur | a parametric element: an axis, a thickness, a height |
 | opening | ouverture, baie | a hole in a wall, possibly filled by a door or a window |
 | slab | dalle | a floor or ceiling element bounded by a polygon |
-| room | pièce | a named region of a storey, with its floor slab |
+| room | pièce | a named region of a storey; its floor lies over the storey's floor slab, at the storey's floor or a floor offset above or below it, and it has no slab of its own (D-005) |
 | roof, roof side | toit, pan de toit | |
 | panel | panneau | a flat panel of an outline and a thickness, as LH3D's `WallPanel`: a solar panel on a roof (`Panel`) |
-| roof window | fenêtre de toit | a window or a glazed bay laid in a roof's slope, or upright in a gable (`RoofWindow`) |
+| roof window | fenêtre de toit | a window or a glazed bay laid in a roof's slope, or upright in a gable: imported in space (`RoofWindow`), or placed on a side's slope (`SlopeWindow`) |
 | plan (view) | plan, vue en plan | a horizontal cut seen from above |
 | section | coupe | a vertical cut |
 | elevation | élévation, façade | an exterior vertical view, uncut |
@@ -59,7 +59,19 @@ translation always gives the same word. A new term goes here when an entry first
 | level | niveau | the site or a storey: what elements belong to, with an elevation (D-005) |
 | site | terrain | the level outside the building: fences, low walls, the site underlay, outdoor objects |
 | measurement, dimension line | cote, ligne de cote | a distance between two points, drawn with its value |
-| slab opening | trémie | a hole in a floor (a stair void) |
+| slab opening | trémie | a hole in a floor drawn by hand; a stair's void in the slab above is derived from the stair (D-003) |
+| stair | escalier | straight, L or U: flights of steps from the floor it stands on to the next storey's (`Stair`, D-005) |
+| flight | volée | an unbroken run of a stair's steps, between its foot, a landing and its top |
+| step (of a stair) | marche | one level of a stair: its tread and the riser below it (not a step of the plan, « étape ») |
+| riser | contremarche | the upright face of a step; also the one between two floors of a split level |
+| tread, going | dessus de marche, giron | the flat of a step, walked on; how far it reaches in plan from one riser to the next |
+| landing | palier | the flat between two flights of a stair, or at its top |
+| well (of a stair) | jour (d'escalier) | the space between the two flights of a U stair |
+| split level | demi-niveau | a storey whose floor lies at several heights: a room's floor offset above or below its storey's, a riser where they meet (D-005) |
+| floor offset | décalage du sol | how far a room's floor lies above its storey's floor, below where negative (D-005) |
+| free text | texte libre | a text written on a level's plan, sized in metres on the plan (`Text`, D-005) |
+| sectional (door, leaf) | sectionnelle (porte) | a leaf of horizontal sections hinged together, running up side rails to lie under the ceiling: a garage door (D-005) |
+| panel layout | calepinage (des panneaux) | a grid of solar panels laid on a roof side's slope, the panels derived from it (D-005) |
 | pitch | pente | a roof side's angle with the horizontal |
 | gable | pignon | a roof side that stays vertical |
 | hip, hip roof | arêtier, toit en croupe | the edge rising from a corner where two sloped sides meet; a roof sloped on every side (D-008) |
@@ -99,8 +111,10 @@ translation always gives the same word. A new term goes here when an entry first
 | cut, merge; the Split tool | couper, fusionner ; l'outil Split | the wall selected cut in two where tapped, the room selected cut along a line from edge to edge (the Split tool); a room touching the one selected merged into it, or a wall in line with the one selected, end to end (Merge with…), D-009 |
 | gap, leak (of a region) | brèche, fuite (d'une région) | where the walls around a tap leave the region open: the narrowest crossing that would close it (D-009) |
 | handle | poignée | a part of the selection a drag moves or turns: a wall's end, a polygon's corner, an object's turning handle (D-009) |
+| selection, Select several, selection rectangle | sélection, Sélectionner plusieurs, rectangle de sélection | the elements selected, a set in the order added, the last shown in the panels; Select tapped again, chosen already, becomes Select several: a tap adds or takes out and a drag draws a rectangle selecting what it holds whole, as shift does (D-009) |
 | snapping, reach | magnétisme, portée | a point drawn or dragged put on a nearby target (an end, a face, a step of angle or length); how far it looks (D-009) |
 | forced direction, square | direction imposée, d'équerre | a direction the front end asks of a point drawn from another, before every target: square to the wall drawn before or to the plan's axes, or along an angle typed (D-009) |
+| chain (of walls); alignment: left, axis, right (face) | chaîne (de murs) ; alignement : gauche, axe, droite (face) | walls drawn by the Wall tool one after another, each from the last point; the line of a wall its points give: its left or right face, looking from its start to its end, or its axis (D-009) |
 | free stretch | portion libre | a stretch of a wall where an opening goes through its whole thickness, between the faces of the walls joined to it; less its other openings, where a new one is fitted, shrunk where narrower (D-009) |
 | keep (a project), export | conserver, exporter | a browser holding a project itself, when the user saves it, or after every edit with autosave on; the bundle written as a file the user takes elsewhere, a download into Files on the iPad (D-002) |
 | autosave, saved date, manage (the projects kept) | sauvegarde automatique, date de sauvegarde, gérer | autosave: the browser keeping a project after every edit, a setting off by default; the saved date: when it was last kept, the browser's record, not the project's; Manage: the window removing several projects kept or renaming one (D-002) |

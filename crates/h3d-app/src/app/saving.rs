@@ -47,6 +47,8 @@ pub(super) struct State {
 pub(super) enum Ask {
     /// Another project to open in place of the one with changes.
     Open(Box<Opened>),
+    /// A new project to begin in its place (File > New, lot 9i).
+    New(Box<Opened>),
     /// The window to close.
     Close,
 }
@@ -66,11 +68,23 @@ impl App {
     /// made a project at a step of the opening, once it is shown (lot 4m).
     pub(super) fn receive(&mut self, ctx: &egui::Context) {
         for file in ctx.input(|input| input.raw.dropped_files.clone()) {
+            // A file dropped is no answer to Import underlay… (lot 9j).
+            self.underlay_unread();
             self.platform.receive_drop(file, &self.inbox, ctx);
         }
         let mut refusals = Vec::new();
         for delivery in self.inbox.take() {
             match delivery {
+                // What Import underlay… asked for: a picture made an underlay, anything else refused as one, never a
+                // project opened (lot 9j).
+                Delivery::Reading(_) if self.underlay_awaited() => {}
+                Delivery::File(file, _) if self.underlay_awaited() => {
+                    self.underlay_arrived(&file, ctx);
+                }
+                Delivery::Unreadable(why) if self.underlay_awaited() => {
+                    self.underlay_unread();
+                    refusals.push(why);
+                }
                 // Our assets are imported, not opened.
                 Delivery::Reading(name) if super::catalogue::is_asset(&name) => {}
                 Delivery::File(file, _) if super::catalogue::is_asset(&file.name) => {
@@ -148,6 +162,17 @@ impl App {
             self.saving.guarded = losing;
             self.platform.guard_unload(losing);
         }
+    }
+
+    /// Begins a new project, the site and one storey (File > New, lot 9i), once the user decides about changes that
+    /// would be lost.
+    pub(super) fn request_new(&mut self, ctx: &egui::Context) {
+        let opened = Opened::new_project();
+        if self.losing() {
+            self.saving.asking = Some(Ask::New(Box::new(opened)));
+            return;
+        }
+        self.open_and_keep(opened, ctx);
     }
 
     /// Opens `opened`, once the user decides about changes that would be lost. In a browser, a project not kept yet
@@ -295,7 +320,7 @@ impl App {
     fn go_on_after_save(&mut self, ctx: &egui::Context) {
         match self.saving.after_save.take() {
             Some(AfterSave::Open) => {
-                if let Some(Ask::Open(next)) = self.saving.asking.take() {
+                if let Some(Ask::Open(next) | Ask::New(next)) = self.saving.asking.take() {
                     self.open_and_keep(*next, ctx);
                 }
             }
@@ -383,6 +408,7 @@ impl App {
         };
         let what = match asking {
             Ask::Open(_) => "Open the other project",
+            Ask::New(_) => "Begin a new project",
             Ask::Close => "Quit",
         };
         let store = self.platform.store().is_some();
@@ -414,7 +440,7 @@ impl App {
             Some(Choice::Discard) => {
                 self.saving.after_save = None;
                 match self.saving.asking.take() {
-                    Some(Ask::Open(next)) => self.open_and_keep(*next, ctx),
+                    Some(Ask::Open(next) | Ask::New(next)) => self.open_and_keep(*next, ctx),
                     Some(Ask::Close) => {
                         self.saving.closing = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);

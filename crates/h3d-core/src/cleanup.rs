@@ -598,6 +598,7 @@ mod tests {
                 sliding: false,
                 fitted: None,
                 mesh_hanging: None,
+                leaf_kind: crate::model::LeafKind::Rigid,
             },
         }
     }

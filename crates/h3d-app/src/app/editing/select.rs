@@ -9,7 +9,7 @@ use h3d_core::model::{Level, Object};
 use h3d_core::units::Length;
 
 use super::snap::floor_polygons;
-use super::{App, Grab, Movable, Tool};
+use super::{App, Grab, Movable, Picking, Tool};
 use crate::app::regions::Region;
 use crate::camera::PlanView;
 
@@ -38,7 +38,7 @@ pub(super) fn handles(level: &Level, id: Id) -> Vec<DVec2> {
 }
 
 impl App {
-    /// The Select tool's drag (and the Floor tool's, on the floor's corners), as [`App::edit_drag`] says.
+    /// The Select tool's drag (and the Slab tool's, on the floor's corners), as [`App::edit_drag`] says.
     pub(super) fn select_drag(
         &mut self,
         ui: &egui::Ui,
@@ -58,8 +58,17 @@ impl App {
         } else if response.drag_started()
             && let Some(origin) = ui.input(|input| input.pointer.press_origin())
         {
-            // The Floor tool grabs the floor's corners alone.
-            let grab = if self.editing.tool == Tool::Region(Region::Floor) {
+            // The Slab tool grabs the floor's corners alone; with shift, command or Select several, a drag draws a
+            // rectangle.
+            let rectangle = self.editing.tool == Tool::Select
+                && (self.editing.picking == Picking::Several
+                    || ui.input(|input| input.modifiers.shift || input.modifiers.command));
+            let grab = if rectangle {
+                Grab::Rectangle {
+                    from: model(origin),
+                    to: model(origin),
+                }
+            } else if self.editing.tool == Tool::Region(Region::Floor) {
                 self.floor_corner(model(origin), reach)
             } else {
                 self.grab_at(model(origin), reach)
@@ -86,6 +95,15 @@ impl App {
             }
             return true;
         }
+        if let Grab::Rectangle { from, .. } = grab {
+            let to = response.interact_pointer_pos().map_or(from, model);
+            self.editing.grab = Some(Grab::Rectangle { from, to });
+            if response.drag_stopped() {
+                self.editing.grab = None;
+                self.select_held(from, to);
+            }
+            return false;
+        }
         if response.dragged()
             && let Some(pos) = response.interact_pointer_pos()
         {
@@ -97,9 +115,38 @@ impl App {
         false
     }
 
+    /// Adds to the selection what the rectangle from `from` to `to` holds whole, as a tap would take it
+    /// (journal/D-009, R18): the level shown's elements on a visible layer, then the site's objects drawn
+    /// under the storey; not underlays, which no tap selects.
+    fn select_held(&mut self, from: DVec2, to: DVec2) {
+        let Some(plans) = &self.plans else {
+            return;
+        };
+        let (low, high) = (from.min(to), from.max(to));
+        let layers = &self.layers;
+        let mut held = plans.level.held(low, high, |layer| {
+            layer != h3d_core::plan::Layer::Underlays && layers.contains(&layer)
+        });
+        if let (Some(site), Some(drawing)) = (self.site_under_storey(), &plans.site) {
+            held.extend(
+                drawing
+                    .held(low, high, |layer| {
+                        layer == h3d_core::plan::Layer::Objects && layers.contains(&layer)
+                    })
+                    .into_iter()
+                    .filter(|&id| site.objects.iter().any(|object| object.id == id)),
+            );
+        }
+        self.add_to_selection(&held);
+    }
+
     /// The selection, if the plan shows it on a visible layer: only then has it handles. A site's object drawn under
-    /// the storey shown counts, its handles being the storey's plan's to drag.
+    /// the storey shown counts, its handles being the storey's plan's to drag. With several selected, none: they
+    /// move one by one.
     pub(in crate::app) fn shown_selection(&self) -> Option<Id> {
+        if self.several_selected() {
+            return None;
+        }
         let (id, plans) = (self.selected?, self.plans.as_ref()?);
         let drawn = |drawing: &h3d_core::plan::Drawing| {
             drawing
@@ -261,7 +308,7 @@ impl App {
         self.site_grab(point, reach)
     }
 
-    /// With the Floor tool, what a drag starting at `point` grabs: the storey's floor slab's corner within `reach`,
+    /// With the Slab tool, what a drag starting at `point` grabs: the storey's floor slab's corner within `reach`,
     /// else nothing, and the drag pans.
     fn floor_corner(&self, point: DVec2, reach: f64) -> Grab {
         let Some(opened) = &self.opened else {
@@ -371,7 +418,7 @@ impl App {
                 let edit = polygon.with_corner(*level, *index, snapped.point);
                 (edit, Some(snapped))
             }
-            Grab::Pan => return,
+            Grab::Rectangle { .. } | Grab::Pan => return,
         };
         let Some(opened) = &mut self.opened else {
             return;
@@ -449,6 +496,6 @@ fn grab_element(grab: &Grab) -> Option<Id> {
             Some(polygon.id())
         }
         // A floor's corner selects nothing: its storey is no element of the plan.
-        Grab::Corner { .. } | Grab::Pan => None,
+        Grab::Corner { .. } | Grab::Rectangle { .. } | Grab::Pan => None,
     }
 }

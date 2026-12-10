@@ -20,6 +20,7 @@ use h3d_core::units::Length;
 use super::App;
 use super::regions::{Region, Regions};
 use super::splits::Splits;
+use super::underlays::{Method, Placing};
 use crate::camera::PlanView;
 
 use select::handles;
@@ -28,6 +29,8 @@ mod panel;
 mod select;
 mod snap;
 mod wall;
+
+use wall::DrawnBy;
 
 pub(super) use panel::tools_band;
 
@@ -41,6 +44,9 @@ pub(super) struct Editing {
     pub(super) without_storey_below: bool,
     /// The tool a tap or a drag in the plan uses.
     tool: Tool,
+    /// What a tap with Select does to the selection: several, Select tapped again, for a finger (journal/D-009,
+    /// R18).
+    pub(super) picking: Picking,
     /// What the drag under way moves, if any.
     grab: Option<Grab>,
     /// Where the drag's point snapped last, for its guide.
@@ -58,13 +64,19 @@ pub(super) struct Editing {
     /// The side panel's fields for the next wall, as their text stands while they are edited.
     length_field: String,
     angle_field: String,
+    /// The side panel's fields for the next point's `x` and `y`.
+    point_fields: PointFields,
+    /// The Wall tool's line and right angle.
+    wall_choices: WallChoices,
     /// Whether the change under way is a drawing tool's own: any other ends what it draws, its last point no longer
     /// sure.
     pub(super) drawing: bool,
-    /// The Room, Slab opening and Floor tools' state (lot 4i).
+    /// The Room, Slab opening and Slab tools' state (lot 4i).
     pub(super) regions: Regions,
     /// The Split tool's state (lot 4p).
     pub(super) splits: Splits,
+    /// An underlay being placed (lot 9j).
+    pub(super) underlays: Placing,
 }
 
 impl Editing {
@@ -80,6 +92,7 @@ impl Default for Editing {
             on: false,
             without_storey_below: false,
             tool: Tool::Select,
+            picking: Picking::One,
             grab: None,
             snapped: None,
             chain: None,
@@ -89,9 +102,16 @@ impl Default for Editing {
             typed: String::new(),
             length_field: String::new(),
             angle_field: String::new(),
+            point_fields: PointFields::default(),
+            wall_choices: WallChoices {
+                by: DrawnBy::Axis,
+                square: false,
+                squared: false,
+            },
             drawing: false,
             regions: Regions::default(),
             splits: Splits::default(),
+            underlays: Placing::default(),
         }
     }
 }
@@ -114,19 +134,96 @@ pub(super) enum Tool {
     Split,
     /// A tap places the asset chosen in the catalogue, as it says it goes (lot 5f).
     Object,
+    /// Taps on an underlay's picture and on the plan place it, by a distance or by matched points (lot 9j).
+    Underlay(Method),
+}
+
+/// What a tap with Select does to the selection (journal/D-009, R18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Picking {
+    /// Selects the element tapped alone; shift or command adds it.
+    One,
+    /// Select several, Select tapped again once chosen (journal/D-009, R19): a tap adds to the selection or
+    /// takes out, a drag draws a rectangle selecting what it holds, as shift does on a keyboard; for a finger, which
+    /// has no shift.
+    Several,
+}
+
+impl Picking {
+    /// The other way.
+    pub(super) fn toggled(self) -> Self {
+        match self {
+            Self::One => Self::Several,
+            Self::Several => Self::One,
+        }
+    }
+}
+
+/// The side panel's fields for the Wall tool's next point (lot 9n).
+#[derive(Debug, Default)]
+struct PointFields {
+    /// Its `x` and `y` (metres), as their text stands while edited.
+    text: [String; 2],
+    /// Whether a field was typed in and not yet entered: its text is kept rather than shown afresh, so that `x`
+    /// typed, then `y`, give one point on Enter.
+    typed: bool,
+}
+
+/// The Wall tool's choices beside its thickness and height (lot 9n).
+#[derive(Debug, Clone, Copy)]
+struct WallChoices {
+    /// The line of a wall its points give: its left face, its axis or its right face.
+    by: DrawnBy,
+    /// Whether each wall drawn is squared to the one before, the first to the plan's axes, as shift does: Right
+    /// angle, for a finger.
+    square: bool,
+    /// Whether the point shown where the next would land was squared (Right angle, or shift held then): its step is
+    /// a right angle's, not 15°'s.
+    squared: bool,
 }
 
 /// Walls being drawn one after another, each from the last point.
-#[derive(Debug, Clone, Copy)]
-struct Chain {
+#[derive(Debug, Clone)]
+pub(super) struct Chain {
     level: LevelRef,
-    first: DVec2,
-    last: DVec2,
-    /// How many walls were drawn: a tap on the first point closes the chain from two on.
-    walls: usize,
+    /// The line of its walls the points give, kept while it goes on.
+    by: DrawnBy,
+    /// The points tapped or typed, the first first: its walls' faces or axes run through them; never empty.
+    points: Vec<DVec2>,
+    /// The walls drawn, one from each point to the next: a tap on the first point closes the chain from two on.
+    walls: Vec<Id>,
+    /// The project's revision once its last wall was drawn: an undo while it holds takes that wall back, the chain
+    /// going on from that wall's start (lot 9n).
+    revision: u64,
     /// Which way the next wall goes when only its length is given: where the pointer or a finger last aimed in the
     /// plan, else on from the last wall; a unit vector.
     aim: Option<DVec2>,
+}
+
+impl Chain {
+    /// Its first point.
+    fn first(&self) -> DVec2 {
+        self.points[0]
+    }
+
+    /// Its last point, where the next wall starts.
+    fn last(&self) -> DVec2 {
+        *self
+            .points
+            .last()
+            .expect("a chain starts with its first point")
+    }
+
+    /// The direction of the wall `index`, from its point to the next, as a unit vector; `None` past the last.
+    fn direction(&self, index: usize) -> Option<DVec2> {
+        let (from, to) = (self.points.get(index)?, self.points.get(index + 1)?);
+        (*to - *from).try_normalize()
+    }
+
+    /// The direction of the last wall drawn, `None` before the first.
+    fn last_direction(&self) -> Option<DVec2> {
+        self.direction(self.walls.len().checked_sub(1)?)
+    }
 }
 
 impl Editing {
@@ -138,6 +235,7 @@ impl Editing {
         self.end_chain();
         self.regions.end();
         self.splits.end();
+        self.underlays.end();
     }
 
     /// `tool` chosen, the gesture under way forgotten.
@@ -149,6 +247,11 @@ impl Editing {
     /// The tool chosen.
     pub(super) fn tool(&self) -> Tool {
         self.tool
+    }
+
+    /// Whether a tap in the plan adds to the selection, the mode on, Select chosen to select several.
+    pub(super) fn several(&self) -> bool {
+        self.on && self.tool == Tool::Select && self.picking == Picking::Several
     }
 
     /// Whether the Wall tool's chain is under way.
@@ -167,6 +270,27 @@ impl Editing {
         self.chain = None;
         self.preview = None;
         self.typed.clear();
+        self.point_fields.typed = false;
+    }
+
+    /// Before an undo of the project at `revision`: the chain under way without its last wall, going on from that
+    /// wall's start, if that wall is what the undo takes back (nothing changed the project since it was drawn); else
+    /// `None`, the undo ending the chain.
+    pub(super) fn chain_undone(&self, revision: Option<u64>) -> Option<Chain> {
+        let mut chain = self
+            .chain
+            .clone()
+            .filter(|chain| Some(chain.revision) == revision && !chain.walls.is_empty())?;
+        chain.aim = chain.last_direction();
+        chain.walls.pop();
+        chain.points.pop();
+        Some(chain)
+    }
+
+    /// After the undo [`Editing::chain_undone`] prepared: `chain` goes on, the project now at `revision`.
+    pub(super) fn go_on(&mut self, mut chain: Chain, revision: u64) {
+        chain.revision = revision;
+        self.chain = Some(chain);
     }
 
     /// Whether the keyboard's keys are a drawing tool's: the Wall tool's length being typed in the plan (Backspace its
@@ -176,7 +300,8 @@ impl Editing {
         self.on
             && (self.tool == Tool::Wall && self.chain.is_some()
                 || self.regions.drawing()
-                || self.splits.cutting())
+                || self.splits.cutting()
+                || matches!(self.tool, Tool::Underlay(_)))
     }
 
     /// After an edit: one not a drawing tool's own ends the chain of walls and the region being drawn, what they would
@@ -236,6 +361,8 @@ enum Grab {
         index: usize,
         targets: Targets,
     },
+    /// A rectangle drawn from `from` to `to`, selecting what it holds when the drag ends (lot 9g).
+    Rectangle { from: DVec2, to: DVec2 },
     /// Nothing: the drag pans.
     Pan,
 }
@@ -294,15 +421,16 @@ impl Movable {
 }
 
 impl App {
-    /// The tool's own settings in the side panel: the Wall tool's thickness and height; and the next wall's length
-    /// and angle (degrees, counter-clockwise from the plan's `x` axis), greyed until a chain is under way, typed: Enter
-    /// on a length draws the wall that way, on an angle aims it.
+    /// The tool's own settings in the side panel: a region tool's; the Wall tool's ([`App::wall_panel`]).
     pub(super) fn tool_panel(&mut self, ui: &mut egui::Ui) {
         if !self.editing.on {
             return;
         }
         if let Tool::Region(region) = self.editing.tool {
             self.region_panel(ui, region);
+        }
+        if let Tool::Underlay(method) = self.editing.tool {
+            self.placing_panel(ui, method);
         }
         if self.editing.tool != Tool::Wall {
             return;
@@ -338,15 +466,19 @@ impl App {
                 self.place_object(point, reach, ctx);
                 return true;
             }
+            Tool::Underlay(method) => {
+                self.underlay_tap(method, point, reach, ctx);
+                return true;
+            }
             Tool::Wall => {}
         }
         self.wall_tap(point, reach, ctx)
     }
 
-    /// With a region tool, its hover ([`App::region_hover`]). With the Wall tool, while a chain is under way: where the
-    /// next wall would end as the pointer hovers or a finger aims at `point`, which way it goes; a length typed on the
-    /// keyboard with the pointer over the plan, drawn on Enter; Escape clearing what is typed, else ending the chain.
-    /// Keys a text field has are its own.
+    /// With a region tool, its hover ([`App::region_hover`]). With the Wall tool: where the next point would land as
+    /// the pointer hovers or a finger aims at `point`, snapped, the first too; while a chain is under way, which way
+    /// the next wall goes, a length typed on the keyboard with the pointer over the plan, drawn on Enter, Escape
+    /// clearing what is typed, else ending the chain. Keys a text field has are its own.
     pub(super) fn edit_hover(&mut self, ui: &egui::Ui, point: Option<DVec2>, reach: f64) {
         match self.editing.tool {
             Tool::Region(_) => {
@@ -358,6 +490,10 @@ impl App {
                 if self.editing.on {
                     self.split_hover(ui, point, reach);
                 }
+                return;
+            }
+            Tool::Underlay(method) => {
+                self.underlay_hover(ui, method, point, reach);
                 return;
             }
             _ => {}
@@ -381,8 +517,8 @@ impl App {
             // Drawing walls, a drag aims the next one (a finger has no hover); without a chain under way, it pans.
             Tool::Wall => return self.editing.chain.is_none(),
             // Placing openings or merging, nothing is drawn: a drag pans, a tap that slips moving no wall.
-            Tool::Opening(_) | Tool::Merge | Tool::Object => return true,
-            // The Floor tool drags the floor's corners; drawing a region, a drag aims its next corner.
+            Tool::Opening(_) | Tool::Merge | Tool::Object | Tool::Underlay(_) => return true,
+            // The Slab tool drags the floor's corners; drawing a region, a drag aims its next corner.
             Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
             Tool::Region(_) => return !self.editing.regions.drawing(),
             // A cut being drawn, a drag aims its next point; else it pans.
@@ -422,7 +558,12 @@ impl App {
                 Stroke::new(2.0, orange),
             ));
         }
-        if let Some(id) = self.shown_selection()
+        if let Some(Grab::Rectangle { from, to }) = self.editing.grab {
+            paint_rectangle(painter, Rect::from_two_pos(to_pos(from), to_pos(to)));
+        }
+        // Selecting several, a drag draws a rectangle: no handle to show.
+        if !self.editing.several()
+            && let Some(id) = self.shown_selection()
             && let Some((level, _)) = self.holding_level(id)
         {
             if let Some(object) = level.objects.iter().find(|o| o.id == id) {
@@ -446,29 +587,14 @@ impl App {
             }
         }
         let guide = Stroke::new(1.0, Color32::from_rgb(40, 150, 220));
-        // The wall being drawn: from the chain's last point to where it would end, its length beside it.
-        if let (Some(chain), Some(preview)) = (self.editing.chain, self.editing.preview) {
-            let (from, to) = (to_pos(chain.last), to_pos(preview.point));
-            painter.line_segment([from, to], Stroke::new(2.0, orange));
-            let label = if self.editing.typed.is_empty() {
-                format!("{:.2} m", chain.last.distance(preview.point))
-            } else {
-                format!("{}_ m", self.editing.typed)
-            };
-            painter.text(
-                to + egui::vec2(8.0, -8.0),
-                egui::Align2::LEFT_BOTTOM,
-                label,
-                egui::FontId::proportional(12.0),
-                orange,
-            );
-        }
+        self.paint_wall_preview(painter, &to_pos);
         self.paint_regions(
             painter,
             &to_pos,
             self.editing.tool == Tool::Region(Region::Floor),
         );
         self.paint_splits(painter, &to_pos);
+        self.paint_placing(painter, &to_pos);
         let Some(snapped) = self
             .editing
             .snapped
@@ -479,8 +605,13 @@ impl App {
             return;
         };
         match snapped.target {
-            Target::Point { .. } => {
-                painter.circle_stroke(to_pos(snapped.point), 7.0, guide);
+            // Where the point snapped to is, and the foot on it a forced direction took (journal/D-009, R16).
+            Target::Point { at, .. } => {
+                painter.circle_stroke(to_pos(at), 7.0, guide);
+                if at.distance(snapped.point) > 1e-9 {
+                    painter.line_segment([to_pos(at), to_pos(snapped.point)], guide);
+                    painter.circle_stroke(to_pos(snapped.point), 4.0, guide);
+                }
             }
             Target::Line { start, end, .. } => {
                 painter.line_segment([to_pos(start), to_pos(end)], guide);
@@ -491,5 +622,13 @@ impl App {
             }
             Target::Free => {}
         }
+        self.paint_target_name(painter, to_pos(snapped.point), &snapped.target);
     }
+}
+
+/// The rectangle being drawn, selecting what it holds, at `rect` on screen.
+fn paint_rectangle(painter: &egui::Painter, rect: Rect) {
+    let blue = Color32::from_rgb(40, 150, 220);
+    painter.rect_filled(rect, 0.0, blue.gamma_multiply(0.12));
+    painter.rect_stroke(rect, 0.0, Stroke::new(1.0, blue), egui::StrokeKind::Inside);
 }

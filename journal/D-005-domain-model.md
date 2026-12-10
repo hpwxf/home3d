@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-09 (last revision, [R14](#r14)) |
+| **Date** | 2026-12-09 (last revision, [R16](#r16)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -30,7 +30,11 @@ What LH3D stores (`docs/lh3d-format.md`), read on the user's project:
 * measurements as two points, each possibly bound to an element.
 
 Since: a roof drawn in home3d has no faces from LH3D; its outline and sides must give them
-([R14](#r14)).
+([R14](#r14)). A house modelled in home3d alone (step 9) needs what the import never brought: stairs, free texts on
+the plan, a roof's own materials, a sectional garage door, solar panels laid out on a slope rather than placed one by
+one, and a storey whose floor lies at several heights, rooms a riser above or below the rest (a split level, asked
+by the user), with what stands in them following their floor ([R15](#r15)). Partial floors within a level joined by
+stairs, even of one step, are wanted later, to be designed with the user: the model must not close the door on them.
 
 ## 2. Options considered
 
@@ -57,6 +61,28 @@ Since: a roof drawn in home3d has no faces from LH3D; its outline and sides must
 * parameters only, generated at once;
 * parameters, plus the faces LH3D computed, kept as an imported shape until our generator exists;
 * faces only.
+
+**Stairs** ([R15](#r15)):
+
+* their void in the slab above stored, as a slab opening drawn by hand, or derived from the stair;
+* a stair between two storeys, or between two floors, each a storey's or one within a level;
+* the shape by parameters (straight, L or U, its flights' risers, a width and a going), or a free path of steps.
+
+**A floor at several heights within a storey** ([R15](#r15)):
+
+* a room's floor offset from its storey's floor;
+* several floors per level, each an outline and a height, rooms and stairs naming theirs;
+* a storey per floor height.
+
+And what an object's, an opening's or a stair's height is measured from: the level's floor, or the floor of the room
+it stands in.
+
+**A free text's size** ([R15](#r15)): metres on the plan, or output points, as the drawing's own labels (D-007).
+
+**A sectional door** ([R15](#r15)): a flag beside `sliding`, or a kind of leaf.
+
+**Panels and windows laid on a roof** ([R15](#r15)): placed in space one by one, as LH3D's are imported; or kept in
+a side's slope (a grid of panels, a window's corner and size) and derived from it.
 
 **Measurement points bound to an element:**
 
@@ -90,7 +116,7 @@ GUIDs.
 * **Panels** ([R7](#r7)): a level holds flat panels (LH3D's `WallPanel`s: solar panels on a roof's slope), each
   its outer face (a polygon in space, in the level's frame, counter-clockwise seen from outside), its thickness, set
   back from that face, and its materials: its face's, and the rest's (its back and its edges). Imported as they are
-  placed, as roof windows are; parametric panels come later ([R8](#r8)).
+  placed, as roof windows are ([R8](#r8)). Panels laid out on a roof are a roof side's layout, below ([R15](#r15)).
 * **Materials** ([R4](#r4)): the project holds a table of materials, each an identifier (LH3D's datablock GUID, so
   a re-import finds the same), a name, a colour (linear RGBA, its alpha the opacity, below 1 for glass), and possibly
   a texture ([R6](#r6)): a picture of the bundle (`textures/…`), its tint, the size one copy covers on a derived
@@ -98,7 +124,9 @@ GUIDs.
   names the materials of its surfaces: a wall its left and right faces, its top and its ends; a room its floor; a
   floor slab its top, its edge and its underside; each imported roof face its own. A mesh's parts carry their colours
   in their `.glb`, each glTF material named by the model material's identifier, which the core reads back for its
-  texture. A material named and not in the table draws in the front end's palette.
+  texture. A material named and not in the table draws in the front end's palette. A roof side names the materials
+  of the generated roof's faces over it: its top, its underside and its edge; a stair those of its treads and
+  landings, its risers, and the rest ([R15](#r15)).
 * **Elements of a level**:
   * `Wall`: start and end points of its axis, thickness centred on the axis, top height at start and end (linear; a
     middle control point off that line is reported by the importer);
@@ -111,20 +139,46 @@ GUIDs.
     outline the opening has ([R10](#r10)); its **leaves** (how many, side by side; swinging or sliding) and how they hang: the end of
     the opening a single leaf's hinges are at (towards the wall's start or its end) and the wall's face they open
     towards (left or right, looking from the wall's start to its end) ([R2](#r2)); and the hanging its imported mesh
-    shows, when known, so that the mesh is mirrored to the hanging set ([R13](#r13));
-  * `Room`: a name and a floor polygon; its area derived;
-  * `SlabOpening`: a polygon cut in its storey's floor (stair voids) ([R3](#r3));
+    shows, when known, so that the mesh is mirrored to the hanging set ([R13](#r13)); and its **kind of leaf**: rigid
+    leaves, which swing or slide, or one sectional leaf (a garage door), for which the count, the sliding and the
+    hanging are not read ([R15](#r15)), but for the face it opens to, read as the one it runs up
+    to and lies under the ceiling on, the room's ([R16](#r16));
+  * `Room`: a name, a floor polygon, and its **floor offset**: how far its floor lies above its storey's floor
+    (below, negative), zero but in a split level ([R15](#r15)); its area derived. Its floor lies over the storey's
+    floor slab; it has no slab of its own;
+  * `SlabOpening`: a polygon cut in its storey's floor, drawn by hand or imported (LH3D's stair voids) ([R3](#r3));
+    a `Stair`'s own void is derived, not one of these (D-003);
   * `Roof`: an outline, a base height, and per side of the outline a kind (`Slope` with its pitch, `Gable`, or
     `Other` keeping LH3D's code), an overhang and a thickness, from which its faces are generated (D-008; a flat roof
     every side `Slope` at a pitch of 0, no kind of its own); and, for an imported roof, the faces LH3D computed, as an
     **imported shape** drawn instead until the roof is edited, with its roof windows (their outline in space and their
-    filling's mesh, in the level's frame) ([R5](#r5), [R14](#r14));
+    filling's mesh, in the level's frame) ([R5](#r5), [R14](#r14)); per side also its materials and,
+    optionally, a **panel layout**: a grid of panels on its slope (a panel's size, columns and rows, the gap between
+    them, the grid's corner from the side's edge, measured on the slope from the roof's top face over the edge's
+    first point, how far they stand off the roof, their tilt up from the slope, their thickness and materials),
+    from which the panels are derived, and the **windows placed on its slope** (a corner and a size in the
+    slope's frame, a mesh or our kit's), their outline derived, removed only with their roof as the imported
+    ones until a tool places them ([R15](#r15));
+  * `Stair`: straight, L or U (which way it turns; a U's well between its flights), its flights from the foot up,
+    each its count of risers, a landing between two, its width and going, where it starts (the middle of its first
+    riser's foot) and the way it climbs; standing on its level, reaching the floor of the next storey up (from the
+    site, the lowest storey's; from the top storey, which has none above, its own height above its floor; from the
+    site of a project with no storey, nothing: no rise, until a stair is given a rise of its own). Its risers share
+    its rise; its void in the slab above is derived, never stored (D-003) ([R15](#r15));
+  * `Text`: a free text on the plan: what it says, its centre, the height of its letters (metres on the plan) and
+    its turn ([R15](#r15));
   * `Measurement`: two end points, an offset of the dimension line, and for each end an optional binding (element and
     point index) besides the last position;
   * `Underlay`: an image in the bundle, its rectangle in plan coordinates, its rotation and opacity;
   * `Object`: a name, an asset (a mesh in the bundle or in our library), position (its box's bottom centre),
     rotation about `z`, and the size of its bounding box, onto which a library mesh is scaled ([R13](#r13)).
-* **Derived, never stored**: wall joins and footprints, rooms' areas, walls' lengths, all meshes and drawings.
+* **Heights are measured from the floor an element stands on** ([R15](#r15)): an object's height and a stair's
+  foot from the floor of the room it stands in (the room whose outline holds it; in none, the storey's floor); an
+  opening's sill and head from the lower of the floors on its wall's two sides; a stair's top reaches the floor it
+  arrives on, found likewise on the next storey. While every room's offset is zero, that is the level's floor, as before; elements follow a
+  room's floor when it moves without being edited. The derivations read it from split levels on (lot 9x).
+* **Derived, never stored**: wall joins and footprints, rooms' areas, walls' lengths, a stair's risers' height and
+  its void in the slab above, panels laid out on a roof side and windows placed on it, all meshes and drawings.
   Joins come from geometry: ends close to each other or lying in another wall, by the rules of D-007 ([R1](#r1)).
 * **One exception, named**: an imported shape (a roof's faces) is stored, as LH3D computed it, for the roofs our
   generator does not build as LH3D did (D-008). It is marked as imported, read-only, drawn instead of the generated
@@ -162,6 +216,28 @@ GUIDs.
   edit them.
 * **The binding and the position for measurements.** The position draws the dimension without solving anything; the
   binding lets an edit move it later.
+* **A stair's void derived rather than stored** ([R15](#r15)): a void drawn by hand goes stale when the stair moves,
+  as stored joins would (above); a slab opening drawn by hand stays for what is not a stair's.
+* **A stair's shape by parameters rather than a free path** ([R15](#r15)): straight, L and U are the stairs of a
+  house, and their parameters are what a user types (risers, width, going); a free path is a later kind of shape,
+  a variant beside these.
+* **A room's floor offset rather than several floors per level, for now** ([R15](#r15)): one riser between rooms
+  (the split level the user asked for) needs no more, and keeps a storey one level; a storey per floor height would
+  split a storey the user draws as one. The general model, floors within a level joined by stairs, waits for its
+  design with the user, and stays open (field 5).
+* **Heights from the floor stood on rather than the level's** ([R15](#r15)): a room raised takes what stands in it
+  without an edit of each object, door and stair; measured from the level's floor, every one of them would be moved
+  by each change of the offset, and go wrong when one is missed.
+* **A free text in metres rather than output points** ([R15](#r15)): a text is an element placed among the walls, like
+  a measurement; in metres it keeps its size beside what it labels at every zoom and print scale, as a note written
+  on a paper plan. The drawing's own labels (rooms' names, dimension values) stay in output points (D-007).
+* **A kind of leaf rather than a flag beside `sliding`** ([R15](#r15)): a sectional leaf neither swings nor slides, and
+  other kinds (a roller door, an up-and-over door) would each need a flag that excludes the others. `sliding` stays,
+  read for rigid leaves: bundles keep it as written.
+* **A layout per roof side rather than panels placed one by one** ([R15](#r15)): solar panels come in grids on one
+  slope; a grid's parameters keep them on the slope when the roof changes, as the roof's faces are derived. LH3D's
+  panels stay as imported. A window placed on a slope is kept in the slope's frame for the same reason, beside an
+  imported roof's windows, kept in space.
 * **UUIDs, kept from LH3D.** No allocator to share between importer and editor, and a second import of the same file
   maps onto the same elements. A new element takes one past the greatest identifier of its project rather than a
   random one ([R9](#r9)): no randomness to bring into the core on both targets, and the project is
@@ -173,7 +249,13 @@ GUIDs.
 
 ## 5. What would change our mind
 
-* Elements that belong to several levels (a stair, a double-height space): a level range on the element.
+* Elements that belong to several levels (a stair past the next storey, a double-height space): a level range on
+  the element.
+* Partial floors within a level (split levels of several steps, mezzanines, landings) joined by stairs, once
+  designed with the user (roadmap): floors become elements of a level, each an outline, a height and its slab,
+  a room's floor offset read as the floor it lies on; a stair's foot and top named by a floor or a height rather
+  than implied (its foot the floor it stands on, its top the next storey's), absent meaning what this schema
+  means, so that its bundles keep reading the same ([R15](#r15)).
 * Derived joins that miss cases LH3D handled (walls meeting at a point that is not an end): store explicit joins for
   those.
 * Roof generation proving out of reach: keep imported faces as the editable truth, with simple manual tools.
@@ -316,3 +398,27 @@ A roof keeps LH3D's faces until it is edited and draws them meanwhile: the gener
 user's roofs as LH3D did. A flat roof is every side `Slope` at a pitch of 0, with no kind of its own. The model is
 unchanged; field 3 no longer waits for a generator. A side's own material is left to a later lot: a generated roof
 takes the front end's colour for roofs until then.
+
+<a id="r15"></a>
+### R15 — 2026-12-09
+
+Lot 9h, the schema of step 9 reserved at once so that its parallel lines do not each change it (schema 7, D-003).
+New: `Stair` (straight, L or U, its flights' risers, width and going, its start and direction, its materials),
+standing on its level and reaching the next storey's floor, its void in the slab above derived (D-003); `Text`, a
+free text whose size is in metres on the plan; a roof side's materials (top, underside, edge), its panel layout,
+from which panels are derived, and the windows placed on its slope, beside an imported roof's (for 9l, which the
+step plan's row of 9h did not name); a filling's kind of leaf, rigid or sectional; a room's floor offset from its
+storey's floor. The rule that heights are measured from the floor an element stands on (the room's; for an opening,
+the lower of its two sides') is decided here and changes nothing while offsets are zero; split levels apply it
+(9x), stairs (9m), the panels (9t), the roof's windows (9l) and materials (9k). Partial floors within a level are
+left to a design with the user; field 5 says how a floor offset and a stair's implied foot and top would generalise
+to them without breaking this schema's bundles. After review: what a stair reaches from the top storey and from the
+site, a panel layout's origin and tilt, and windows on a slope going only with their roof, as the imported ones.
+
+<a id="r16"></a>
+### R16 — 2026-12-09
+
+Lot G2, which builds the sectional leaf (D-011): the face a sectional leaf opens to is read, as the face it runs up
+to and lies open under the ceiling on, the room's; its count, its sliding and its hinges are still not read. A garage
+door's outside is then told from its inside by the same flip as a door's, in the plan's symbol and in 3D, with no
+new field. Field 3 said the whole hanging was not read.

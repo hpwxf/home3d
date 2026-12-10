@@ -163,15 +163,22 @@ fn info(path: &Path) -> Result<()> {
     let project = &bundle.project;
     println!("{} ({} KiB)", project.name, bytes.len() / 1024);
     let describe = |name: &str, level: &h3d_core::model::Level| {
-        let roof_windows: usize = level.roofs.iter().map(|roof| roof.windows.len()).sum();
+        // Imported ones and those placed on a slope.
+        let roof_windows: usize = level
+            .roofs
+            .iter()
+            .map(|roof| roof.windows.len() + roof.slope_windows().count())
+            .sum();
         println!(
-            "  {name}: {} walls, {} openings, {} rooms, {} roofs, {roof_windows} roof windows, {} measurements, \
-             {} underlays, {} objects, {} panels",
+            "  {name}: {} walls, {} openings, {} rooms, {} roofs, {roof_windows} roof windows, {} stairs, \
+             {} measurements, {} texts, {} underlays, {} objects, {} panels",
             level.walls.len(),
             level.openings.len(),
             level.rooms.len(),
             level.roofs.len(),
+            level.stairs.len(),
             level.measurements.len(),
+            level.texts.len(),
             level.underlays.len(),
             level.objects.len(),
             level.panels.len()

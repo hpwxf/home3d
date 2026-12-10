@@ -150,7 +150,7 @@ const TOOLS: [&str; 11] = [
     "Opening",
     "Room",
     "Slab opening",
-    "Floor",
+    "Slab",
 ];
 
 /// The tools a tap chooses with nothing selected: Split and Merge with… wait for a selection.
@@ -161,7 +161,7 @@ const CHOSEN: [&str; 8] = [
     "Opening",
     "Room",
     "Slab opening",
-    "Floor",
+    "Slab",
     "Select",
 ];
 
@@ -331,8 +331,13 @@ fn the_edit_mode_s_panel_covers_no_field_in_the_narrowest_split_view() {
             "Wall height (m)",
             "Next length (m)",
             "Next angle (°)",
+            "Alignment",
+            "Left",
+            "Axis",
+            "Right",
+            "Right angle",
         ],
-        &[],
+        &["x (m)", "y (m)"],
     );
 }
 
@@ -345,7 +350,7 @@ fn the_edit_mode_s_tools_scroll_by_touch_in_a_window_shorter_than_them() {
     harness.set_size(egui::vec2(420.0, 260.0));
     harness.run();
     let plan = harness.state().view_rects()[1].unwrap();
-    let floor = |harness: &Harness<'_, App>| harness.get_by_label("Floor").rect();
+    let floor = |harness: &Harness<'_, App>| harness.get_by_label("Slab").rect();
     assert!(
         floor(&harness).bottom() > plan.bottom(),
         "{:?}",
@@ -377,9 +382,9 @@ fn the_edit_mode_s_tools_scroll_by_touch_in_a_window_shorter_than_them() {
     }
     harness.run();
     assert!(plan.contains_rect(floor(&harness)), "{:?}", floor(&harness));
-    harness.get_by_label("Floor").click();
+    harness.get_by_label("Slab").click();
     harness.run();
-    assert!(chosen_tool(&harness, "Floor"));
+    assert!(chosen_tool(&harness, "Slab"));
 }
 
 #[test]

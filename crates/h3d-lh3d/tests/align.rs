@@ -11,8 +11,10 @@
 
 mod common;
 
+use glam::DVec2;
 use h3d_core::align::{WallAligned, squared_with_below, wall_with_below, with_below};
 use h3d_core::edit::{Edit, History};
+use h3d_core::model::{Level, Wall};
 use h3d_lh3d::{Lh3dFile, import};
 
 #[derive(Debug, serde::Deserialize)]
@@ -60,7 +62,14 @@ fn the_user_s_storeys_line_up_on_those_below() {
             .apply(&mut project, &Edit::AlignWithBelow { storey })
             .unwrap();
         let after = &project.storeys[index].level;
-        assert_eq!(*after, copy, "the edit is the alignment");
+        // The rooms and slab openings follow the walls in the edit's consequences (journal/D-009, R20).
+        let expected = Level {
+            rooms: after.rooms.clone(),
+            slab_openings: after.slab_openings.clone(),
+            ..copy
+        };
+        assert_eq!(*after, expected, "the edit is the alignment");
+        rooms_kept_on_their_walls(&before, after);
         let farthest = before
             .walls
             .iter()
@@ -114,4 +123,52 @@ fn the_user_s_storeys_line_up_on_those_below() {
     assert_eq!(farthest_mm, expected.squaring.farthest_moved_mm);
     while history.undo(&mut project).is_some() {}
     assert_eq!(project, imported.bundle.project);
+}
+
+/// The rooms of a storey after an edit, against `before`: the same, each simple where it moved, every edge that lay on
+/// a wall's face (within a millimetre, along the wall's axis) as near that face after it, or a piece of it, unless
+/// the room was left as drawn (journal/D-009, R20).
+fn rooms_kept_on_their_walls(before: &Level, after: &Level) {
+    let ids = |level: &Level| level.rooms.iter().map(|r| r.id).collect::<Vec<_>>();
+    assert_eq!(ids(before), ids(after));
+    let face = |wall: &Wall, side: f64| {
+        let along = wall.direction();
+        (
+            wall.start + along.perp() * side * wall.thickness.in_metres() / 2.0,
+            along,
+        )
+    };
+    let off = |point: DVec2, (origin, along): (DVec2, DVec2)| along.perp_dot(point - origin).abs();
+    for (was, room) in before.rooms.iter().zip(&after.rooms) {
+        if was == room {
+            continue;
+        }
+        assert!(room.outline.is_simple(), "room {} simple", room.id);
+        for (a, b) in was.outline.edges() {
+            for wall in &before.walls {
+                let middle = (a + b) / 2.0;
+                let along = (middle - wall.start).dot(wall.direction());
+                if along < 0.0 || along > wall.length().in_metres() || a.distance(b) < 0.05 {
+                    continue;
+                }
+                for side in [-1.0, 1.0] {
+                    let line = face(wall, side);
+                    if off(a, line) > 1e-3 || off(b, line) > 1e-3 {
+                        continue;
+                    }
+                    let now = face(after.wall(wall.id).expect("aligning removes no wall"), side);
+                    // As near as it was: an import leaves edges some micrometres off.
+                    let near = off(a, line).max(off(b, line)) + 1e-6;
+                    assert!(
+                        room.outline
+                            .edges()
+                            .any(|(c, d)| off(c, now) < near && off(d, now) < near),
+                        "room {}'s edge on wall {}'s face follows it",
+                        room.id,
+                        wall.id
+                    );
+                }
+            }
+        }
+    }
 }

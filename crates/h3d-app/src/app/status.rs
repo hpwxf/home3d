@@ -21,6 +21,12 @@ impl App {
                 .iter()
                 .map(|error| (error.clone(), true))
                 .chain(
+                    self.editing
+                        .regions
+                        .leak_news()
+                        .map(|news| (news.to_owned(), true)),
+                )
+                .chain(
                     self.saving
                         .notice
                         .iter()
@@ -59,7 +65,8 @@ impl App {
 
     /// The news whole, wrapped, in a window over the status bar's start, after a tap on it; gone with the news.
     pub(super) fn news_window(&mut self, ctx: &egui::Context) {
-        if self.error.is_none() && self.saving.notice.is_none() {
+        let leak = self.editing.regions.leak_news().map(str::to_owned);
+        if self.error.is_none() && leak.is_none() && self.saving.notice.is_none() {
             self.saving.news_open = false;
         }
         let mut open = self.saving.news_open;
@@ -71,7 +78,7 @@ impl App {
             .pivot(egui::Align2::LEFT_BOTTOM)
             .default_pos(ctx.content_rect().left_bottom() + egui::vec2(8.0, -32.0))
             .show(ctx, |ui| {
-                if let Some(error) = &self.error {
+                for error in self.error.iter().chain(&leak) {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 if let Some(notice) = &self.saving.notice {
@@ -97,9 +104,12 @@ impl App {
         }
         let cuttable = self.cuttable();
         match self.editing.tool() {
+            Tool::Select if self.editing.several() => "Select several: tap an element to add it to the selection or \
+                take it out, drag a rectangle to add what it holds, tap nothing to clear; Delete removes them all"
+                .to_owned(),
             Tool::Select => {
-                let base = "Select: tap an element to select it; drag a wall, an opening, an object or a handle to \
-                    move it";
+                let base = "Select: tap an element to select it, tap Select again to select several; drag a wall, \
+                    an opening, an object or a handle to move it";
                 match cuttable {
                     Some(Cuttable::Wall) if self.storey_under().is_some() => format!(
                         "{base}; Split, Merge with… and Align with below act on the wall selected"
@@ -134,10 +144,7 @@ impl App {
             Tool::Merge => "Merge with…: tap a room touching the selected one to merge it in; Select or Escape to \
                 stop"
                 .to_owned(),
-            Tool::Wall if self.editing.chaining() => "Wall: tap where it ends, or type its length then Enter; tap \
-                the last point to stop, the first to close"
-                .to_owned(),
-            Tool::Wall => "Wall: tap where the wall starts".to_owned(),
+            Tool::Wall => self.wall_status(),
             Tool::Opening(kind) => {
                 let (name, one) = match kind {
                     FillingKind::Door => ("Door", "a door"),
@@ -156,6 +163,7 @@ impl App {
                 Some(asset) => format!("Object: tap where the {} goes", asset.metadata.label),
                 None => "Object: choose one in the catalogue".to_owned(),
             },
+            Tool::Underlay(method) => self.underlay_status(method),
         }
     }
 
@@ -174,7 +182,7 @@ impl App {
         let name = match region {
             Region::Room => "Room",
             Region::SlabOpening => "Slab opening",
-            Region::Floor => "Floor",
+            Region::Floor => "Slab",
         };
         let regions = &self.editing.regions;
         if regions.drawing() {
@@ -186,11 +194,18 @@ impl App {
         match region {
             _ if regions.by_corners(region) => format!("{name}: tap its corners one by one"),
             Region::Room => "Room: tap in a space walls enclose to fill a room there".to_owned(),
-            Region::Floor | Region::SlabOpening => {
-                "Floor: tap inside the walls to fill the storey's floor; drag \
-                its corners to move them"
-                    .to_owned()
-            }
+            // The fill follows the storey below's walls too (journal/D-009): said, or the floor's outline surprises.
+            Region::Floor | Region::SlabOpening => match self.storey_under() {
+                Some(below) => format!(
+                    "Slab: tap inside the walls to lay the storey's floor slab under the outer faces of its walls \
+                     and of those below on {}, on which it rests (a room gives the floor seen); drag its corners to \
+                     move them",
+                    below.name
+                ),
+                None => "Slab: tap inside the walls to lay the storey's floor slab under their outer faces (a room \
+                    gives the floor seen); drag its corners to move them"
+                    .to_owned(),
+            },
         }
     }
 }

@@ -2,8 +2,8 @@
 //! the sample house. Everything works on bytes: the browser hands over no path (journal/D-002).
 
 use h3d_core::edit::{Edit, EditError, Element as Edited, History, LevelRef};
-use h3d_core::model::{FillingKind, HingeEnd, Level, Opening, WallFace};
-use h3d_core::{Bundle, Id, Length};
+use h3d_core::model::{FillingKind, HingeEnd, LeafKind, Level, Opening, WallFace};
+use h3d_core::{Bundle, Id, Length, Project};
 use h3d_lh3d::{Lh3dFile, joins};
 
 use crate::platform::Place;
@@ -35,6 +35,10 @@ pub enum ElementKind {
     Panel,
     /// An underlay image.
     Underlay,
+    /// A stair (lot 9h; drawn and selected in the plan from 9m).
+    Stair,
+    /// A free text (lot 9h; drawn and selected in the plan from 9q).
+    Text,
 }
 
 impl ElementKind {
@@ -54,6 +58,8 @@ impl ElementKind {
             Self::Dimension => "Dimension",
             Self::Panel => "Panel",
             Self::Underlay => "Underlay",
+            Self::Stair => "Stair",
+            Self::Text => "Text",
         }
     }
 }
@@ -120,6 +126,15 @@ impl Opened {
     #[must_use]
     pub fn sample() -> Self {
         Self::showing_ground(h3d_core::sample::bundle())
+    }
+
+    /// A project begun from scratch (File > New, lot 9i): the site and one storey, shown.
+    #[must_use]
+    pub fn new_project() -> Self {
+        Self::showing_ground(Bundle {
+            project: Project::new("New project"),
+            files: std::collections::BTreeMap::new(),
+        })
     }
 
     /// The file `name`, by its extension: a bundle, or an LH3D project imported now.
@@ -211,77 +226,107 @@ impl Opened {
     /// and their identifier, in the level's order, walls first.
     #[must_use]
     pub fn elements(&self) -> Vec<Element> {
-        let level = self.shown();
-        let element = |id: Id, kind: ElementKind, name: &str| Element {
-            id,
-            kind,
-            name: name.to_owned(),
-        };
-        let mut elements: Vec<Element> = level
-            .walls
-            .iter()
-            .map(|w| element(w.id, ElementKind::Wall, ""))
-            .collect();
-        elements.extend(level.openings.iter().map(|o| {
-            let kind = match o.filling.kind {
-                FillingKind::Door => ElementKind::Door,
-                FillingKind::Window => ElementKind::Window,
-                FillingKind::None => ElementKind::Opening,
-            };
-            element(o.id, kind, &o.filling.name)
-        }));
-        elements.extend(
-            level
-                .rooms
-                .iter()
-                .map(|r| element(r.id, ElementKind::Room, &r.name)),
-        );
-        elements.extend(
-            level
-                .slab_openings
-                .iter()
-                .map(|o| element(o.id, ElementKind::SlabOpening, "")),
-        );
-        elements.extend(
-            level
-                .roofs
-                .iter()
-                .map(|r| element(r.id, ElementKind::Roof, &r.name)),
-        );
-        elements.extend(
-            level
-                .roofs
-                .iter()
-                .flat_map(|r| &r.windows)
-                .map(|w| element(w.id, ElementKind::RoofWindow, &w.name)),
-        );
-        elements.extend(
-            level
-                .objects
-                .iter()
-                .map(|o| element(o.id, ElementKind::Object, &o.name)),
-        );
-        elements.extend(
-            level
-                .measurements
-                .iter()
-                .map(|m| element(m.id, ElementKind::Dimension, "")),
-        );
-        elements.extend(
-            level
-                .panels
-                .iter()
-                .map(|p| element(p.id, ElementKind::Panel, &p.name)),
-        );
-        elements.extend(
-            level
-                .underlays
-                .iter()
-                .map(|u| element(u.id, ElementKind::Underlay, "")),
-        );
-        elements
+        elements_of(self.shown())
     }
 
+    /// The elements of the project's levels, as the element list shows them, each level's in its order: the kinds
+    /// of a selection drawn from several levels (lot 9g).
+    #[must_use]
+    pub fn all_elements(&self) -> Vec<Element> {
+        self.bundle.project.levels().flat_map(elements_of).collect()
+    }
+}
+
+/// The elements of `level`, as the element list shows them, in the level's order, walls first.
+fn elements_of(level: &Level) -> Vec<Element> {
+    let element = |id: Id, kind: ElementKind, name: &str| Element {
+        id,
+        kind,
+        name: name.to_owned(),
+    };
+    let mut elements: Vec<Element> = level
+        .walls
+        .iter()
+        .map(|w| element(w.id, ElementKind::Wall, ""))
+        .collect();
+    elements.extend(level.openings.iter().map(|o| {
+        let kind = match o.filling.kind {
+            FillingKind::Door => ElementKind::Door,
+            FillingKind::Window => ElementKind::Window,
+            FillingKind::None => ElementKind::Opening,
+        };
+        element(o.id, kind, &o.filling.name)
+    }));
+    elements.extend(
+        level
+            .rooms
+            .iter()
+            .map(|r| element(r.id, ElementKind::Room, &r.name)),
+    );
+    elements.extend(
+        level
+            .slab_openings
+            .iter()
+            .map(|o| element(o.id, ElementKind::SlabOpening, "")),
+    );
+    elements.extend(
+        level
+            .roofs
+            .iter()
+            .map(|r| element(r.id, ElementKind::Roof, &r.name)),
+    );
+    elements.extend(
+        level
+            .roofs
+            .iter()
+            .flat_map(|r| &r.windows)
+            .map(|w| element(w.id, ElementKind::RoofWindow, &w.name)),
+    );
+    elements.extend(
+        level
+            .roofs
+            .iter()
+            .flat_map(h3d_core::model::Roof::slope_windows)
+            .map(|w| element(w.id, ElementKind::RoofWindow, &w.name)),
+    );
+    elements.extend(
+        level
+            .stairs
+            .iter()
+            .map(|s| element(s.id, ElementKind::Stair, &s.name)),
+    );
+    elements.extend(
+        level
+            .objects
+            .iter()
+            .map(|o| element(o.id, ElementKind::Object, &o.name)),
+    );
+    elements.extend(
+        level
+            .measurements
+            .iter()
+            .map(|m| element(m.id, ElementKind::Dimension, "")),
+    );
+    elements.extend(
+        level
+            .panels
+            .iter()
+            .map(|p| element(p.id, ElementKind::Panel, &p.name)),
+    );
+    elements.extend(
+        level
+            .underlays
+            .iter()
+            .map(|u| element(u.id, ElementKind::Underlay, &u.name)),
+    );
+    elements.extend(level.texts.iter().map(|t| {
+        let first = t.content.lines().next().unwrap_or_default();
+        element(t.id, ElementKind::Text, first)
+    }));
+    elements
+}
+
+impl Opened {
     /// The level shown.
     #[must_use]
     pub fn shown(&self) -> &Level {
@@ -330,41 +375,7 @@ impl Opened {
             ));
         }
         if let Some(opening) = level.openings.iter().find(|o| o.id == id) {
-            let title = match opening.filling.kind {
-                FillingKind::Door => "Door",
-                FillingKind::Window => "Window",
-                FillingKind::None => "Opening",
-            };
-            let mut lines = Vec::new();
-            if !opening.filling.name.is_empty() {
-                lines.push(opening.filling.name.clone());
-            }
-            if let Some(extent) = opening.extent() {
-                lines.push(format!("Width: {}", metres(extent.width)));
-                lines.push(format!("Height: {}", metres(extent.head - extent.sill)));
-                lines.push(format!("Sill: {}", metres(extent.sill)));
-            }
-            let filling = &opening.filling;
-            if filling.kind != FillingKind::None {
-                lines.push(format!(
-                    "Leaves: {}{}",
-                    filling.leaves,
-                    if filling.sliding { ", sliding" } else { "" }
-                ));
-            }
-            if filling.kind != FillingKind::None && !filling.sliding {
-                if filling.leaves == 1 {
-                    lines.push(match filling.leaf.hinges {
-                        HingeEnd::Start => "Hinges: start side".to_owned(),
-                        HingeEnd::End => "Hinges: end side".to_owned(),
-                    });
-                }
-                lines.push(match filling.leaf.opens {
-                    WallFace::Left => "Opens to: left face".to_owned(),
-                    WallFace::Right => "Opens to: right face".to_owned(),
-                });
-            }
-            return Some((title.to_owned(), lines));
+            return Some(describe_opening(opening));
         }
         if let Some(room) = level.rooms.iter().find(|r| r.id == id) {
             let mut lines = Vec::new();
@@ -389,6 +400,9 @@ impl Opened {
                 vec![format!("Length: {}", metres(measurement.length()))],
             ));
         }
+        if let Some(underlay) = describe_underlay(level, id) {
+            return Some(underlay);
+        }
         let object = level.objects.iter().find(|o| o.id == id)?;
         Some((
             "Object".to_owned(),
@@ -401,6 +415,64 @@ impl Opened {
             ],
         ))
     }
+}
+
+/// What the selection panel says of a door, a window or an empty opening: its title and lines.
+fn describe_opening(opening: &Opening) -> (String, Vec<String>) {
+    let metres = |length: Length| format!("{:.2} m", length.in_metres());
+    let title = match opening.filling.kind {
+        FillingKind::Door => "Door",
+        FillingKind::Window => "Window",
+        FillingKind::None => "Opening",
+    };
+    let mut lines = Vec::new();
+    if !opening.filling.name.is_empty() {
+        lines.push(opening.filling.name.clone());
+    }
+    if let Some(extent) = opening.extent() {
+        lines.push(format!("Width: {}", metres(extent.width)));
+        lines.push(format!("Height: {}", metres(extent.head - extent.sill)));
+        lines.push(format!("Sill: {}", metres(extent.sill)));
+    }
+    let filling = &opening.filling;
+    let sectional = filling.leaf_kind == LeafKind::Sectional;
+    if sectional {
+        lines.push("Sectional leaf".to_owned());
+    } else if filling.kind != FillingKind::None {
+        lines.push(format!(
+            "Leaves: {}{}",
+            filling.leaves,
+            if filling.sliding { ", sliding" } else { "" }
+        ));
+    }
+    if filling.kind != FillingKind::None && (!filling.sliding || sectional) {
+        if filling.leaves == 1 && !sectional {
+            lines.push(match filling.leaf.hinges {
+                HingeEnd::Start => "Hinges: start side".to_owned(),
+                HingeEnd::End => "Hinges: end side".to_owned(),
+            });
+        }
+        lines.push(match filling.leaf.opens {
+            WallFace::Left => "Opens to: left face".to_owned(),
+            WallFace::Right => "Opens to: right face".to_owned(),
+        });
+    }
+    (title.to_owned(), lines)
+}
+
+/// What the selection panel says of an underlay `id` of `level` (lot 9j); `None` for any other element.
+fn describe_underlay(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
+    let underlay = level.underlays.iter().find(|u| u.id == id)?;
+    let mut lines = Vec::new();
+    if !underlay.name.is_empty() {
+        lines.push(underlay.name.clone());
+    }
+    lines.push(format!("Picture: {}", underlay.image));
+    lines.push(format!(
+        "Size: {:.2} × {:.2} m",
+        underlay.size.x, underlay.size.y
+    ));
+    Some(("Underlay".to_owned(), lines))
 }
 
 /// What the selection panel says of a roof, a roof window or a panel `id` of `level`; `None` for any other element.
@@ -458,17 +530,42 @@ impl Opened {
     ///
     /// The edit refused, the project left as it was (journal/D-009).
     pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
-        self.history.apply(&mut self.bundle.project, edit)
+        self.keeping_the_level(|history, project| history.apply(project, edit))
     }
 
     /// Takes back the last edit; the levels it changed, or `None` when there was none.
     pub fn undo(&mut self) -> Option<Vec<LevelRef>> {
-        self.history.undo(&mut self.bundle.project)
+        self.keeping_the_level(History::undo)
     }
 
     /// Applies again the last edit taken back; the levels it changed, or `None` when there was none.
     pub fn redo(&mut self) -> Option<Vec<LevelRef>> {
-        self.history.redo(&mut self.bundle.project)
+        self.keeping_the_level(History::redo)
+    }
+
+    /// Runs `change` on the history and the project, the level shown kept by what it is rather than its place, which
+    /// a storey added or removed below it moves (lot 9i): a storey brought back (an undone removal, a redone
+    /// addition) is shown; a storey shown that is gone gives way to the one below it, else to the one that took its
+    /// place.
+    fn keeping_the_level<T>(&mut self, change: impl FnOnce(&mut History, &mut Project) -> T) -> T {
+        let shown = LevelRef::at(&self.bundle.project, self.level);
+        let before: Vec<Id> = self.bundle.project.storeys.iter().map(|s| s.id).collect();
+        let result = change(&mut self.history, &mut self.bundle.project);
+        let storeys = &self.bundle.project.storeys;
+        let back: Vec<usize> = (0..storeys.len())
+            .filter(|&index| !before.contains(&storeys[index].id))
+            .collect();
+        let count = storeys.len();
+        self.level = match (
+            back.as_slice(),
+            shown.and_then(|level| self.index_of(level)),
+        ) {
+            (&[index], _) => index + 1,
+            (_, Some(index)) => index,
+            _ if self.level > 1 => self.level - 1,
+            _ => self.level.min(count),
+        };
+        result
     }
 
     /// The index of `level` among the project's levels (0 the site), if it is there.
@@ -581,6 +678,52 @@ mod tests {
         for query in ["door", "kitchen", "0000ffff"] {
             assert!(!element.matches(query), "{query:?}");
         }
+    }
+
+    #[test]
+    fn the_list_holds_stairs_texts_and_windows_on_a_slope() {
+        // Schema 7's (lot 9h): a bundle holding them lists them, to be selected and removed before their tools come.
+        use glam::DVec2;
+        use h3d_core::model::{Flight, SlopeWindow, Stair, StairMaterials, StairShape, Text};
+        use h3d_core::{Angle, Id, Length};
+        let mut level = h3d_core::sample::house().storeys[1].level.clone();
+        level.stairs.push(Stair {
+            id: Id::from_u128(0x7001),
+            name: "Cellar stair".to_owned(),
+            start: DVec2::new(5.0, 4.0),
+            direction: Angle::ZERO,
+            shape: StairShape::Straight,
+            flights: vec![Flight { risers: 15 }],
+            width: Length::metres(0.9),
+            going: Length::metres(0.25),
+            materials: StairMaterials::default(),
+        });
+        level.texts.push(Text {
+            id: Id::from_u128(0x7002),
+            content: "Attic\nfloored".to_owned(),
+            position: DVec2::new(2.0, 2.0),
+            size: Length::metres(0.3),
+            rotation: Angle::ZERO,
+        });
+        level.roofs[0].sides[0].windows.push(SlopeWindow {
+            id: Id::from_u128(0x7003),
+            name: "Velux".to_owned(),
+            offset: DVec2::new(2.0, 1.0),
+            size: DVec2::new(0.78, 1.18),
+            asset: None,
+        });
+        let listed = super::elements_of(&level);
+        let find = |id: u128| listed.iter().find(|e| e.id == Id::from_u128(id)).cloned();
+        let (stair, text, window) = (find(0x7001), find(0x7002), find(0x7003));
+        assert_eq!(
+            stair.map(|e| (e.kind, e.name)),
+            Some((super::ElementKind::Stair, "Cellar stair".to_owned()))
+        );
+        assert_eq!(
+            text.map(|e| (e.kind, e.name)),
+            Some((super::ElementKind::Text, "Attic".to_owned()))
+        );
+        assert_eq!(window.map(|e| e.kind), Some(super::ElementKind::RoofWindow));
     }
 
     #[test]

@@ -3,9 +3,9 @@
 use glam::DVec2;
 
 use super::walls::move_wall;
-use super::{EditError, Element};
+use super::{EditError, Element, LevelRef, level_of, level_of_mut};
 use crate::id::Id;
-use crate::model::{Level, Opening, Wall};
+use crate::model::{Level, Opening, Project, Wall};
 use crate::units::Length;
 
 /// Adds `element` to `level`, or replaces the one with its identifier; names what it did.
@@ -27,8 +27,22 @@ pub(super) fn put(level: &mut Level, element: Element) -> String {
         Element::Room(e) => place(&mut level.rooms, e, |e| e.id),
         Element::SlabOpening(e) => place(&mut level.slab_openings, e, |e| e.id),
         Element::Object(e) => place(&mut level.objects, e, |e| e.id),
+        Element::Roof(e) => place(&mut level.roofs, e, |e| e.id),
+        Element::Measurement(e) => place(&mut level.measurements, e, |e| e.id),
+        Element::Underlay(e) => place(&mut level.underlays, e, |e| e.id),
+        Element::Stair(e) => place(&mut level.stairs, e, |e| e.id),
+        Element::Text(e) => place(&mut level.texts, e, |e| e.id),
     };
     format!("{} {kind}", if replaced { "change" } else { "add" })
+}
+
+/// Puts each of `elements` in `level`, in order, as [`put`] does; names what the last did.
+pub(super) fn put_several(level: &mut Level, elements: &[Element]) -> String {
+    elements
+        .iter()
+        .map(|element| put(level, element.clone()))
+        .last()
+        .unwrap_or_else(|| "put nothing".to_owned())
 }
 
 /// Removes the element `id` from `level`, with what goes with it; names what it did.
@@ -55,6 +69,7 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
         "an object"
     } else if let Some(index) = level.roofs.iter().position(|roof| roof.id == id) {
         gone.extend(level.roofs[index].windows.iter().map(|w| w.id));
+        gone.extend(level.roofs[index].slope_windows().map(|w| w.id));
         level.roofs.remove(index);
         "a roof"
     } else if take(&mut level.measurements, id, |e| e.id) {
@@ -63,6 +78,12 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
         "an underlay"
     } else if take(&mut level.panels, id, |e| e.id) {
         "a panel"
+    } else if take(&mut level.stairs, id, |e| e.id) {
+        "a stair"
+    } else if take(&mut level.texts, id, |e| e.id) {
+        "a text"
+    } else if level.roofs.iter().any(|roof| holds_window(roof, id)) {
+        return Err(EditError::RoofWindowAlone(id));
     } else {
         return Err(EditError::NoElement(id));
     };
@@ -72,6 +93,60 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
         }
     }
     Ok(format!("remove {kind}"))
+}
+
+/// Whether `id` is one of `roof`'s windows, imported or placed on a slope: either goes only with its roof.
+fn holds_window(roof: &crate::model::Roof, id: Id) -> bool {
+    roof.windows.iter().any(|window| window.id == id)
+        || roof.slope_windows().any(|window| window.id == id)
+}
+
+/// Removes each of `elements` from its level, with what goes with it; names what it did. An element given twice
+/// counts once; a roof window whose roof is not among them stays (journal/D-005), the name saying so, and alone is
+/// refused.
+pub(super) fn remove_several(
+    project: &mut Project,
+    elements: &[(LevelRef, Id)],
+) -> Result<String, EditError> {
+    let mut given: Vec<(LevelRef, Id)> = Vec::new();
+    for &element in elements {
+        if !given.contains(&element) {
+            given.push(element);
+        }
+    }
+    // A roof window goes with its roof: taken by it when its roof is given too, else left.
+    let (mut windows, mut kept) = (Vec::new(), Vec::new());
+    for &(level_ref, id) in &given {
+        let level = level_of(project, level_ref).ok_or(EditError::NoLevel)?;
+        if !level.ids().any(|held| held == id) {
+            return Err(EditError::NoElement(id));
+        }
+        let roof = level.roofs.iter().find(|roof| holds_window(roof, id));
+        match roof {
+            Some(roof) if given.contains(&(level_ref, roof.id)) => windows.push(id),
+            Some(_) => kept.push(id),
+            None => {}
+        }
+    }
+    given.retain(|(_, id)| !kept.contains(id));
+    if let (true, Some(&window)) = (given.is_empty(), kept.first()) {
+        return Err(EditError::RoofWindowAlone(window));
+    }
+    let mut name = String::new();
+    for &(level, id) in &given {
+        let level = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
+        // What an earlier one took (a wall's openings) is gone already; a roof's windows go with it.
+        if !windows.contains(&id) && level.ids().any(|held| held == id) {
+            name = remove(level, id)?;
+        }
+    }
+    if given.len() != 1 {
+        name = format!("remove {} elements", given.len());
+    }
+    if !kept.is_empty() {
+        name.push_str(" (roof windows stay with their roofs)");
+    }
+    Ok(name)
 }
 
 /// How far `opening` slides along `wall` when moved `along` metres: as far as keeps it within the wall's ends, or
@@ -115,6 +190,34 @@ pub(super) fn moved(level: &mut Level, id: Id, by: DVec2) -> Result<String, Edit
         return Ok("move an object".to_owned());
     }
     Err(EditError::NoElement(id))
+}
+
+/// Takes the underlay `id` from the level `from` to the level `to`, as it lies in plan, its hidden mark with it, last
+/// of `to`'s underlays; names what it did.
+pub(super) fn underlay_to_level(
+    project: &mut Project,
+    id: Id,
+    from: LevelRef,
+    to: LevelRef,
+) -> Result<String, EditError> {
+    level_of(project, to).ok_or(EditError::NoLevel)?;
+    if from == to {
+        return Err(EditError::SameLevel);
+    }
+    let level = level_of_mut(project, from).ok_or(EditError::NoLevel)?;
+    let index = level
+        .underlays
+        .iter()
+        .position(|underlay| underlay.id == id)
+        .ok_or(EditError::NoElement(id))?;
+    let underlay = level.underlays.remove(index);
+    let hidden = level.hidden.remove(&id);
+    let level = level_of_mut(project, to).ok_or(EditError::NoLevel)?;
+    level.underlays.push(underlay);
+    if hidden {
+        level.hidden.insert(id);
+    }
+    Ok("move an underlay to another level".to_owned())
 }
 
 #[cfg(test)]
@@ -305,7 +408,7 @@ mod tests {
         };
         assert_eq!(
             History::default().apply(&mut house, &edit),
-            Err(EditError::NoElement(Id::from_u128(0x5c1)))
+            Err(EditError::RoofWindowAlone(Id::from_u128(0x5c1)))
         );
         assert_eq!(house, before);
         // The roof removed takes it with it.
@@ -367,6 +470,302 @@ mod tests {
     }
 
     #[test]
+    fn several_elements_removed_as_one_edit_undone_at_once() {
+        // The selection deleted (lot 9g): a wall with its door, the door itself, a room, the measurement, the roof
+        // upstairs, the site's underlay and car, over three levels.
+        let mut house = sample::house();
+        let original = house.clone();
+        let (ground_level, upper, site) = (
+            ground(&house),
+            LevelRef::Storey(house.storeys[1].id),
+            LevelRef::Site,
+        );
+        let level = &house.storeys[0].level;
+        let door = level.openings[0].clone();
+        let elements = vec![
+            (ground_level, door.wall),
+            (ground_level, door.id),
+            (ground_level, level.rooms[0].id),
+            (ground_level, level.measurements[0].id),
+            (upper, house.storeys[1].level.roofs[0].id),
+            (site, house.site.underlays[0].id),
+            (site, house.site.objects[0].id),
+        ];
+        let mut history = History::default();
+        let changed = history
+            .apply(
+                &mut house,
+                &Edit::RemoveSeveral {
+                    elements: elements.clone(),
+                },
+            )
+            .unwrap();
+        assert_eq!(changed, vec![ground_level, upper, site]);
+        for (_, id) in &elements {
+            assert!(
+                house
+                    .levels()
+                    .all(|level| level.ids().all(|held| held != *id))
+            );
+        }
+        assert_eq!(history.undo_name(), Some("remove 7 elements"));
+        // One undo gives every one back, as it was; one redo takes them all again.
+        history.undo(&mut house);
+        assert_eq!(house, original);
+        assert_eq!(history.undo_name(), None);
+        history.redo(&mut house);
+        assert_eq!(house.storeys[1].level.roofs, []);
+        assert_eq!(house.site.objects, []);
+        // One the level does not hold refuses them all.
+        let mut again = original.clone();
+        let edit = Edit::RemoveSeveral {
+            elements: vec![
+                (ground_level, door.wall),
+                (ground_level, Id::from_u128(0xdead)),
+            ],
+        };
+        assert_eq!(
+            History::default().apply(&mut again, &edit),
+            Err(EditError::NoElement(Id::from_u128(0xdead)))
+        );
+        assert_eq!(again, original);
+    }
+
+    /// The sample with a window on its roof; the upper storey, the roof's and the window's identifiers.
+    fn with_roof_window() -> (Project, LevelRef, Id, Id) {
+        let mut house = sample::house();
+        let upper = LevelRef::Storey(house.storeys[1].id);
+        let roof = &mut house.storeys[1].level.roofs[0];
+        let window = Id::from_u128(0x5c2);
+        roof.windows.push(crate::model::RoofWindow {
+            id: window,
+            name: String::new(),
+            outline: vec![
+                glam::DVec3::new(1.0, 1.0, 3.0),
+                glam::DVec3::new(1.5, 1.0, 3.0),
+                glam::DVec3::new(1.5, 1.5, 3.0),
+            ],
+            asset: None,
+        });
+        let roof = roof.id;
+        (house, upper, roof, window)
+    }
+
+    #[test]
+    fn a_roof_window_among_several_stays_unless_its_roof_goes() {
+        // A rectangle round a skylight, or a shift tap on it: it goes only with its roof (journal/D-005), the
+        // rest of the set removed all the same, and the edit says so.
+        let (mut house, upper, roof, window) = with_roof_window();
+        let wall = house.storeys[1].level.walls[0].id;
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::RemoveSeveral {
+                    elements: vec![(upper, window), (upper, wall)],
+                },
+            )
+            .unwrap();
+        let level = &house.storeys[1].level;
+        assert!(level.wall(wall).is_none());
+        assert!(level.ids().any(|id| id == window));
+        assert_eq!(
+            history.undo_name(),
+            Some("remove a wall (roof windows stay with their roofs)")
+        );
+        // Listed before its roof, it goes with it, whatever the order.
+        let (mut house, ..) = with_roof_window();
+        history
+            .apply(
+                &mut house,
+                &Edit::RemoveSeveral {
+                    elements: vec![(upper, window), (upper, roof)],
+                },
+            )
+            .unwrap();
+        assert_eq!(house.storeys[1].level.roofs, []);
+        assert_eq!(history.undo_name(), Some("remove 2 elements"));
+        // Alone, it is refused, saying why.
+        let (mut house, ..) = with_roof_window();
+        let before = house.clone();
+        assert_eq!(
+            history.apply(
+                &mut house,
+                &Edit::RemoveSeveral {
+                    elements: vec![(upper, window)],
+                },
+            ),
+            Err(EditError::RoofWindowAlone(window))
+        );
+        assert_eq!(house, before);
+    }
+
+    #[test]
+    fn a_window_on_a_slope_goes_with_its_roof_as_an_imported_one() {
+        // Placed on a side's slope (lot 9h), it follows the rule of LH3D's roof windows until 9l gives it a tool.
+        let mut house = sample::house();
+        let upper = LevelRef::Storey(house.storeys[1].id);
+        let roof = &mut house.storeys[1].level.roofs[0];
+        let window = Id::from_u128(0x5c4);
+        roof.sides[0].windows.push(crate::model::SlopeWindow {
+            id: window,
+            name: String::new(),
+            offset: DVec2::new(1.0, 1.0),
+            size: DVec2::new(0.78, 1.18),
+            asset: None,
+        });
+        let roof = roof.id;
+        let before = house.clone();
+        let mut history = History::default();
+        for edit in [
+            Edit::Remove {
+                level: upper,
+                id: window,
+            },
+            Edit::RemoveSeveral {
+                elements: vec![(upper, window)],
+            },
+        ] {
+            assert_eq!(
+                history.apply(&mut house, &edit),
+                Err(EditError::RoofWindowAlone(window))
+            );
+            assert_eq!(house, before);
+        }
+        history
+            .apply(
+                &mut house,
+                &Edit::RemoveSeveral {
+                    elements: vec![(upper, window), (upper, roof)],
+                },
+            )
+            .unwrap();
+        assert_eq!(house.storeys[1].level.roofs, []);
+        assert_eq!(history.undo_name(), Some("remove 2 elements"));
+    }
+
+    #[test]
+    fn several_removed_are_named_by_what_goes() {
+        // An element given twice counts once; a wall with its door, two.
+        let mut house = sample::house();
+        let level = ground(&house);
+        let door = house.storeys[0].level.openings[0].clone();
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::RemoveSeveral {
+                    elements: vec![(level, door.wall), (level, door.wall)],
+                },
+            )
+            .unwrap();
+        assert_eq!(history.undo_name(), Some("remove a wall"));
+        history.undo(&mut house);
+        history
+            .apply(
+                &mut house,
+                &Edit::RemoveSeveral {
+                    elements: vec![(level, door.id), (level, door.wall), (level, door.id)],
+                },
+            )
+            .unwrap();
+        assert_eq!(history.undo_name(), Some("remove 2 elements"));
+    }
+
+    #[test]
+    fn a_roof_a_measurement_and_an_underlay_are_put_and_undone() {
+        // `Element` covers them (lot 9g): each replaced by its identifier, one edit each.
+        let mut house = sample::house();
+        let original = house.clone();
+        let mut history = History::default();
+        let mut roof = house.storeys[1].level.roofs[0].clone();
+        roof.name = "Roof".to_owned();
+        let mut measurement = house.storeys[0].level.measurements[0].clone();
+        measurement.offset = Length::metres(-1.2);
+        let mut underlay = house.site.underlays[0].clone();
+        underlay.opacity = 0.8;
+        for (level, element, name) in [
+            (
+                LevelRef::Storey(house.storeys[1].id),
+                Element::Roof(roof.clone()),
+                "change a roof",
+            ),
+            (
+                ground(&house),
+                Element::Measurement(measurement.clone()),
+                "change a measurement",
+            ),
+            (
+                LevelRef::Site,
+                Element::Underlay(underlay.clone()),
+                "change an underlay",
+            ),
+        ] {
+            history
+                .apply(&mut house, &Edit::Put { level, element })
+                .unwrap();
+            assert_eq!(history.undo_name(), Some(name));
+        }
+        assert_eq!(house.storeys[1].level.roofs, [roof]);
+        assert_eq!(house.storeys[0].level.measurements, [measurement]);
+        assert_eq!(house.site.underlays, [underlay]);
+        while history.undo(&mut house).is_some() {}
+        assert_eq!(house, original);
+    }
+
+    #[test]
+    fn an_underlay_given_to_another_level_is_undone_at_once() {
+        // The site's plan given to the first floor (lot 9j): one edit over both levels, its hidden mark with it.
+        let mut house = sample::house();
+        let original = house.clone();
+        let underlay = house.site.underlays[0].clone();
+        house.site.hidden.insert(underlay.id);
+        let hidden = house.clone();
+        let upstairs = LevelRef::Storey(house.storeys[1].id);
+        let mut history = History::default();
+        let edit = Edit::UnderlayToLevel {
+            underlay: underlay.id,
+            from: LevelRef::Site,
+            to: upstairs,
+        };
+        let changed = history.apply(&mut house, &edit).unwrap();
+        assert_eq!(changed, [LevelRef::Site, upstairs]);
+        assert_eq!(
+            history.undo_name(),
+            Some("move an underlay to another level")
+        );
+        assert_eq!(house.site.underlays, [] as [crate::model::Underlay; 0]);
+        assert_eq!(
+            house.storeys[1].level.underlays,
+            std::slice::from_ref(&underlay)
+        );
+        assert!(house.storeys[1].level.hidden.contains(&underlay.id));
+        assert!(!house.site.hidden.contains(&underlay.id));
+        history.undo(&mut house).unwrap();
+        assert_eq!(house, hidden);
+        // Not where it is said to be, to a level that is not there or to its own: refused, the project as it was.
+        let mut house = original.clone();
+        for (from, to, error) in [
+            (upstairs, LevelRef::Site, EditError::NoElement(underlay.id)),
+            (
+                LevelRef::Site,
+                LevelRef::Storey(Id::from_u128(0xdead)),
+                EditError::NoLevel,
+            ),
+            // To the level it is on: nothing to do.
+            (LevelRef::Site, LevelRef::Site, EditError::SameLevel),
+        ] {
+            let edit = Edit::UnderlayToLevel {
+                underlay: underlay.id,
+                from,
+                to,
+            };
+            assert_eq!(History::default().apply(&mut house, &edit), Err(error));
+            assert_eq!(house, original);
+        }
+    }
+
+    #[test]
     fn adding_an_object_is_undone() {
         // An object of our library placed from the catalogue (lot 5f): one edit, undone as any.
         let mut house = crate::sample::house();
@@ -392,6 +791,72 @@ mod tests {
             .unwrap();
         assert_eq!(house.storeys[0].level.objects.last(), Some(&tree));
         history.undo(&mut house);
+        assert_eq!(house, before);
+    }
+
+    #[test]
+    fn a_stair_and_a_text_are_put_and_removed_whole() {
+        // Reserved by lot 9h for the tools of 9m and 9q: put, changed and removed as any element.
+        use crate::model::{Flight, Stair, StairMaterials, StairShape, Text, Turn};
+        let mut house = sample::house();
+        let before = house.clone();
+        let level = ground(&house);
+        let stair = Stair {
+            id: house.fresh_id(),
+            name: String::new(),
+            start: DVec2::new(5.0, 4.0),
+            direction: crate::units::Angle::degrees(90.0),
+            shape: StairShape::L { turn: Turn::Right },
+            flights: vec![Flight { risers: 3 }, Flight { risers: 12 }],
+            width: Length::metres(0.9),
+            going: Length::metres(0.25),
+            materials: StairMaterials::default(),
+        };
+        let text = Text {
+            id: Id::from_u128(stair.id.as_u128() + 1),
+            content: "Pantry".to_owned(),
+            position: DVec2::new(7.0, 3.0),
+            size: Length::metres(0.25),
+            rotation: crate::units::Angle::ZERO,
+        };
+        let mut history = History::default();
+        for element in [Element::Stair(stair.clone()), Element::Text(text.clone())] {
+            history
+                .apply(&mut house, &Edit::Put { level, element })
+                .unwrap();
+        }
+        assert_eq!(house.storeys[0].level.stairs, vec![stair.clone()]);
+        assert_eq!(house.storeys[0].level.texts, vec![text.clone()]);
+        // A U wants two flights: the edit is refused, the model left as it was.
+        let u = Stair {
+            shape: StairShape::U {
+                turn: Turn::Left,
+                gap: Length::ZERO,
+            },
+            flights: vec![Flight { risers: 15 }],
+            ..stair.clone()
+        };
+        assert!(matches!(
+            history.apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Stair(u)
+                }
+            ),
+            Err(EditError::Refused(_))
+        ));
+        for id in [stair.id, text.id] {
+            history
+                .apply(&mut house, &Edit::Remove { level, id })
+                .unwrap();
+        }
+        assert!(
+            house.storeys[0].level.stairs.is_empty() && house.storeys[0].level.texts.is_empty()
+        );
+        for _ in 0..4 {
+            history.undo(&mut house);
+        }
         assert_eq!(house, before);
     }
 }

@@ -1,10 +1,11 @@
 //! Door and window symbols (journal/D-007, R5), on the openings' layer, tied to their opening, in the convention the
 //! front end chooses: French architectural drawing by default, or LH3D's look to compare with it. Doors and windows
-//! have one, two or three leaves, swinging or sliding; LH3D's look draws no window's swing, as LH3D does not.
+//! have one, two or three leaves, swinging or sliding; LH3D's look draws no window's swing, as LH3D does not. A
+//! sectional door draws its leaf and where it lies open.
 
 use glam::DVec2;
 
-use crate::model::{FillingKind, HingeEnd, Opening, Wall, WallFace};
+use crate::model::{FillingKind, HingeEnd, LeafKind, Opening, Wall, WallFace};
 use crate::units::Angle;
 
 use super::drawing::{Drawing, Layer, Primitive, Size};
@@ -89,6 +90,17 @@ pub(super) fn opening(drawing: &mut Drawing, wall: &Wall, opening: &Opening, sym
             }
         }
         FillingKind::None => {}
+        // A sectional door, in both conventions: its leaf closed on the face it runs up to, and, dashed, where it lies
+        // open under the ceiling, as deep into the room as it is high (journal/D-007, R10).
+        FillingKind::Door if filling.leaf_kind == LeafKind::Sectional => {
+            let tall = (extent.head - extent.sill).in_metres().max(0.0);
+            sectional(
+                drawing,
+                id,
+                (start + side * half, end + side * half),
+                side * tall,
+            );
+        }
         FillingKind::Door | FillingKind::Window if filling.sliding => {
             for panel in sliding(start, end, half, leaves) {
                 push(panel);
@@ -146,6 +158,31 @@ pub(super) fn opening(drawing: &mut Drawing, wall: &Wall, opening: &Opening, sym
             }
         },
     }
+}
+
+/// A sectional door's leaf closed from `from` to `to` on the wall's face, and, dashed, where it lies open, `deep` into
+/// the room: drawn with the door, but no way to tap it, metres into the garage ([`Drawing::push_beyond`]).
+fn sectional(
+    drawing: &mut Drawing,
+    id: Option<crate::id::Id>,
+    (from, to): (DVec2, DVec2),
+    deep: DVec2,
+) {
+    drawing.push(
+        Layer::Openings,
+        id,
+        Primitive::line(vec![from, to], false, LEAF),
+    );
+    drawing.push_beyond(
+        Layer::Openings,
+        id,
+        Primitive::Line {
+            points: vec![from, from + deep, to + deep, to],
+            closed: false,
+            width: HAIRLINE,
+            dashed: true,
+        },
+    );
 }
 
 /// A panel per leaf in the wall, from `start` to `end` on its axis, each overlapping the next, one behind the other
@@ -478,7 +515,7 @@ mod tests {
                     wall: wall.id,
                     position: Length::metres(position),
                     outline: Polygon::rectangle(DVec2::ZERO, DVec2::new(width, 2.0)),
-                    filling: Filling { kind: FillingKind::Door, name: String::new(), asset: None, leaf, leaves: 1, sliding: false, fitted: None, mesh_hanging: None },
+                    filling: Filling { kind: FillingKind::Door, name: String::new(), asset: None, leaf, leaves: 1, sliding: false, fitted: None, mesh_hanging: None, leaf_kind: crate::model::LeafKind::Rigid },
                 };
                 Level { walls: vec![wall], openings: vec![opening], ..Level::default() }
             };
@@ -606,6 +643,103 @@ mod tests {
             .collect();
         assert_eq!(across.len(), 2);
         assert!(across[0] * across[1] < 0.0, "{across:?}");
+    }
+
+    #[test]
+    fn a_sectional_door_draws_its_leaf_and_where_it_lies_open() {
+        for symbols in Symbols::ALL {
+            for opens in [WallFace::Left, WallFace::Right] {
+                let (ground, items) = items_of(FillingKind::Door, symbols, |f| {
+                    f.leaf_kind = crate::model::LeafKind::Sectional;
+                    f.leaves = 2;
+                    f.leaf.opens = opens;
+                });
+                let (origin, along, half, start, end) = frame(&ground);
+                let door = ground
+                    .openings
+                    .iter()
+                    .find(|o| o.filling.kind == FillingKind::Door)
+                    .unwrap();
+                let extent = door.extent().unwrap();
+                let tall = (extent.head - extent.sill).in_metres();
+                let sign = if opens == WallFace::Left { 1.0 } else { -1.0 };
+                assert_eq!(arcs(&items), [], "{symbols:?}: no swing");
+                let lines: Vec<(&Vec<DVec2>, bool)> = items
+                    .iter()
+                    .filter_map(|item| match &item.primitive {
+                        Primitive::Line { points, dashed, .. } => Some((points, *dashed)),
+                        _ => None,
+                    })
+                    .collect();
+                let at = |p: DVec2| {
+                    (
+                        (p - origin).dot(along),
+                        (p - origin).dot(along.perp()) * sign,
+                    )
+                };
+                // Its leaf across the opening on the face it runs up to, solid.
+                assert!(
+                    lines.iter().any(|(points, dashed)| {
+                        let (a, b) = (at(points[0]), at(points[points.len() - 1]));
+                        !dashed
+                            && points.len() == 2
+                            && (a.0 - start).abs() < 1e-9
+                            && (b.0 - end).abs() < 1e-9
+                            && (a.1 - half).abs() < 1e-9
+                            && (b.1 - half).abs() < 1e-9
+                    }),
+                    "{symbols:?} {opens:?}: {lines:?}"
+                );
+                // Where it lies open under the ceiling, dashed: as deep into the room as the door is high.
+                let [(open, _)] = lines
+                    .iter()
+                    .filter(|(_, dashed)| *dashed)
+                    .copied()
+                    .collect::<Vec<_>>()[..]
+                else {
+                    panic!("{symbols:?} {opens:?}: one dashed outline: {lines:?}");
+                };
+                let deepest = open.iter().map(|p| at(*p).1).fold(f64::MIN, f64::max);
+                assert!((deepest - (half + tall)).abs() < 1e-9, "{deepest}");
+                assert!(open.iter().all(|p| at(*p).1 >= half - 1e-9), "on its side");
+            }
+        }
+    }
+
+    #[test]
+    fn where_a_sectional_door_lies_open_does_not_select_it() {
+        let (ground, _) = items_of(FillingKind::Door, Symbols::French, |f| {
+            f.leaf_kind = crate::model::LeafKind::Sectional;
+        });
+        let door = ground
+            .openings
+            .iter()
+            .find(|o| o.filling.kind == FillingKind::Door)
+            .unwrap();
+        let drawing = crate::plan::drawing(&ground, Symbols::French);
+        let (origin, along, half, start, end) = frame(&ground);
+        let tall = door
+            .extent()
+            .map(|e| (e.head - e.sill).in_metres())
+            .unwrap();
+        let normal = along.perp();
+        // A tap on the dashed line's far side, deep in the room, finds no door.
+        let far = origin + along * f64::midpoint(start, end) + normal * (half + tall);
+        assert_ne!(drawing.hit(far, 0.05, |_| true), Some(door.id));
+        // On its leaf, it does.
+        let leaf = origin + along * f64::midpoint(start, end) + normal * half;
+        assert_eq!(drawing.hit(leaf, 0.05, |_| true), Some(door.id));
+        // A rectangle round the door in its wall holds it, the outline open past it.
+        let corners = [
+            origin + along * start - normal * (half + 0.05),
+            origin + along * end + normal * (half + 0.05),
+        ];
+        let (low, high) = (corners[0].min(corners[1]), corners[0].max(corners[1]));
+        assert!(
+            drawing
+                .held(low, high, |layer| layer == Layer::Openings)
+                .contains(&door.id)
+        );
     }
 
     #[test]
