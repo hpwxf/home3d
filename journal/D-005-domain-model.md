@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-10 (last revision, [R-new-ourwin](#r-new-ourwin)) |
+| **Date** | 2026-12-10 (last revision, [R21](#r21)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R-new-tilt](#r-new-tilt)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R-new-ourwin](#r-new-ourwin)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -86,7 +86,7 @@ it stands in.
 
 **Panels and windows laid on a roof** ([R15](#r15)): placed in space one by one, as LH3D's are imported; or kept in
 a side's slope (a grid of panels, a window's corner and size) and derived from it. Since: for panels, objects of the catalogue laid
-on the slope by a tilt, one by one ([R-new-tilt](#r-new-tilt)).
+on the slope by a tilt, one by one ([R20](#r20)).
 
 **Measurement points bound to an element:**
 
@@ -158,12 +158,12 @@ GUIDs.
     **imported shape** drawn instead until the roof is edited, with its roof windows (their outline in space and their
     filling's mesh, in the level's frame), which stay in space once it is, then removed alone ([R5](#r5), [R14](#r14),
     [R19](#r19)); a window of ours put on such a roof is one of them, its asset the roof window kit, its outline in the face's plane,
-    removed alone ([R-new-ourwin](#r-new-ourwin)); per side also its materials and,
+    removed alone ([R21](#r21)); per side also its materials and,
     optionally, a **panel layout**: a grid of panels on its slope (a panel's size, columns and rows, the gap between
     them, the grid's corner from the side's edge, measured on the slope from the roof's top face over the edge's
     first point, how far they stand off the roof, their tilt up from the slope, their thickness and materials), from
     which the panels would be derived: left in the schema, unused since solar panels are objects of the catalogue
-    ([R-new-tilt](#r-new-tilt)); and the **windows placed on its slope** (a corner and a size in the
+    ([R20](#r20)); and the **windows placed on its slope** (a corner and a size in the
     slope's frame, a mesh or our kit's), their outline derived, removed alone, unlike the imported ones
     ([R15](#r15), [R19](#r19)). The **slope's frame** of a side
     (`h3d_core::roofing::frame`) has its origin on the roof's top face over the side's edge's first point as stored,
@@ -194,7 +194,7 @@ GUIDs.
     rotation about `z`, and the size of its bounding box, onto which a library mesh is scaled ([R13](#r13));
     and a tilt about its own `x`, turned about its box's bottom centre, its back (`+y`) rising for a positive
     angle, zero (left out of the file) upright, as a solar panel laid on a roof's slope takes the slope's pitch
-    ([R-new-tilt](#r-new-tilt)).
+    ([R20](#r20)).
 * **Heights are measured from the floor an element stands on** ([R15](#r15), [R18](#r18)): an
   object's height and a stair's foot from the floor at the point it stands on; a door's (an opening walked through,
   its sill under 5 cm) sill and head from its doorway's floor; another opening's (a window) from the lower of the
@@ -293,7 +293,7 @@ GUIDs.
   other kinds (a roller door, an up-and-over door) would each need a flag that excludes the others. `sliding` stays,
   read for rigid leaves: bundles keep it as written.
 * **Solar panels placed one by one, as objects, rather than a layout per roof side** ([R15](#r15),
-  [R-new-tilt](#r-new-tilt)): at the user's check, a panel is an object of the catalogue, standing wherever it is put
+  [R20](#r20)): at the user's check, a panel is an object of the catalogue, standing wherever it is put
   (a roof's slope, a flat roof, a carport, the ground), a field of them by copies; laid on a slope, it takes the
   slope's pitch by its tilt, as placed (a later change of the roof's pitch leaves it, laid again by a drag). The side's
   layout stays in the schema, unused. LH3D's panels stay as imported. A window placed on a slope is kept in the
@@ -526,8 +526,8 @@ frame a mirror, its `z` still out of the roof), and what a split edge does with 
 review). Windows placed on a slope go alone; LH3D's go only with their roof while it keeps LH3D's faces, alone once
 they are dropped (after review).
 
-<a id="r-new-tilt"></a>
-### R-new-tilt — 2026-12-10
+<a id="r20"></a>
+### R20 — 2026-12-10
 
 Lot 9t, at the user's check of step 9's second landing: solar panels are objects of the catalogue, laid on a roof's
 slope or standing anywhere else, rather than a layout of a roof's side (9h's `PanelLayout`, left in the schema,
@@ -537,8 +537,8 @@ placed, whatever its depth; the plan draws its box seen from above (`Object::acr
 so that an upright object writes as before; schema 8, since an older reader would drop it, standing a panel upright
 at its slope's height.
 
-<a id="r-new-ourwin"></a>
-### R-new-ourwin — 2026-12-10
+<a id="r21"></a>
+### R21 — 2026-12-10
 
 At the user's check of 9t, on the sample's roof, imported: the Window tool places a window on a roof keeping LH3D's
 faces as LH3D's own windows are, a `RoofWindow` in space, its outline in the plane of the face under the tap

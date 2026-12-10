@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-10 (last revision, [R-new-kitwin](#r-new-kitwin)) |
+| **Date** | 2026-12-10 (last revision, [R19](#r19)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R-new-kitwin](#r-new-kitwin)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -204,7 +204,7 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
   objects' meshes from the bundle and from our library, door and window meshes, which the importer converts into
   their opening's frame (D-005, R3), and roof windows' meshes, which it converts into the level's frame (D-005, R5);
   a roof window in space of ours (on an imported roof, its asset the kit) is built from the roof window kit in the frame
-  of its outline's first corners ([R-new-kitwin](#r-new-kitwin)).
+  of its outline's first corners ([R19](#r19)).
   An object is placed by its position, its rotation about `z` and the level's elevation; a door or window by its
   opening's frame; a roof window by the level's elevation alone ([R7](#r7)); an object whose mesh is missing or
   unreadable is drawn as its box; our library's meshes are read from step 5 ([R5](#r5)). A spike read the user's project's 11 meshes (22 261 triangles); the crate adds 219 KiB to the wasm (6413 → 6632 KiB,
@@ -540,10 +540,10 @@ it past an upper wall thinner or offset. The rooms' floors over the slab are not
 lie over the walls' tops too. The 3D view builds a level again when the walls or the hidden marks of the level below
 changed, as it did for its stairs.
 
-<a id="r-new-kitwin"></a>
-### R-new-kitwin — 2026-12-10
+<a id="r19"></a>
+### R19 — 2026-12-10
 
-At the user's check of 9t: a window the Window tool places on a roof keeping LH3D's faces (D-005, R-new-ourwin) is a
+At the user's check of 9t: a window the Window tool places on a roof keeping LH3D's faces (D-005, R21) is a
 `RoofWindow` in space, its asset the roof window kit, assembled at its size rather than read as a mesh. It cuts the
 faces as LH3D's do (within 25 cm of their plane), and is built from the roof window kit
 (`meshes::spatial_roof_window`) in the frame of its outline: from its first corner, along its first edge, up its

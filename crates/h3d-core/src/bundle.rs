@@ -22,7 +22,7 @@ use crate::model::{AssetRef, Project};
 /// R13); a bundle may carry copies of our assets (`library/`), which an older reader would refuse as an
 /// unexpected file rather than as a newer schema. 7: stairs and free texts, a roof side's materials and panels, a
 /// sectional leaf, a room's floor offset (journal/D-005, R15), which an older reader would drop. 8: an object's tilt
-/// (journal/D-005, R-new-tilt), which an older reader would drop, standing a panel laid on a slope upright.
+/// (journal/D-005, R20), which an older reader would drop, standing a panel laid on a slope upright.
 pub const SCHEMA_VERSION: u32 = 8;
 
 /// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
