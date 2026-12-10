@@ -324,7 +324,7 @@ pub(crate) struct Scene {
     pub(crate) solids: Vec<Solids>,
     /// What of each level, as built, the level above it is built from: the level above a level whose stairs
     /// changed is built again, its floor opened where they reach it (lot 9m), and so is one whose walls or hidden
-    /// marks changed, its slab cut by the walls it rests on (D-008, R-new-bearing).
+    /// marks changed, its slab cut by the walls it rests on (D-008, R18).
     under: Vec<Under>,
     /// The textures, shared by the scenes of one project opened.
     pub(crate) textures: Arc<SceneTextures>,
@@ -438,7 +438,7 @@ impl Scene {
         let reused = |index: usize| {
             previous
                 // A level whose stairs, walls or hidden marks changed changes the one above, whose floor its stairs
-                // open (lot 9m) and its walls cut (D-008, R-new-bearing).
+                // open (lot 9m) and its walls cut (D-008, R18).
                 .filter(|(scene, changed)| {
                     scene.solids.len() == count
                         && !changed.contains(&index)
@@ -730,7 +730,7 @@ mod tests {
 
     #[test]
     fn walls_raised_into_the_slab_above_cut_it_in_the_scene() {
-        // The review of the user's check of 2b: the slab above follows the walls under it (D-008, R-new-bearing),
+        // The review of the user's check of 2b: the slab above follows the walls under it (D-008, R18),
         // though the edit names the level below alone.
         use h3d_core::solid::Surface;
         let mut bundle = h3d_core::sample::bundle();

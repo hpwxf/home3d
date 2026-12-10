@@ -162,7 +162,7 @@ impl Solids {
 /// copies then `library` (journal/D-011); coloured after `materials` (the project's). Those of the elements the user
 /// hid are left out (journal/D-005, R11). Alone, a level knows nothing of the storeys around it: its stairs, which
 /// climb to the next storey's floor, the voids the stairs below open in its floor, and its slab cut by the walls
-/// below that go through it (R-new-bearing), are [`level_at`]'s.
+/// below that go through it (R18), are [`level_at`]'s.
 #[must_use]
 pub fn level(
     level: &Level,

@@ -32,7 +32,7 @@ pub(super) fn voids(level: &Level, below: Option<&Level>) -> Vec<Vec<DVec2>> {
 }
 
 /// The footprints of the walls of `below`, whose floor stands at `elevation`, that rise through the slab above them
-/// to its top, the storey's floor at `top`, at both their ends (journal/D-008, R-new-bearing): cut from that slab, so
+/// to its top, the storey's floor at `top`, at both their ends (journal/D-008, R18): cut from that slab, so
 /// that a wall's faces and top and the slab's edge and top never lie in one plane, which the depth buffer cannot
 /// order (the user's check of 2b, a slab laid under the walls' outer faces). A wall stopping under the slab, within
 /// it, or sloping down into it at one end cuts nothing: the slab stays whole over it, no slot nor hole left above
