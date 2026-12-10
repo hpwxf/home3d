@@ -9,13 +9,13 @@ expression: "h3d_print::svg::write(&sheet)"
 <text transform="translate(198.75 129.63) rotate(0)" font-size="4.23" fill="#000000" text-anchor="middle"><tspan x="0" dy="-0.64">Living room</tspan><tspan x="0" dy="4.23">36.3 m²</tspan></text>
 <path d="M227.5 162.63 L258.75 162.63 L258.75 96.63 L227.5 96.63 Z" fill="none" stroke="#000000" stroke-width="0.13"/>
 <text transform="translate(243.12 129.63) rotate(0)" font-size="4.23" fill="#000000" text-anchor="middle"><tspan x="0" dy="-0.64">Kitchen</tspan><tspan x="0" dy="4.23">20.6 m²</tspan></text>
-<path d="M171.25 163.37 L168.75 165.87 L180 165.87 L180 163.37 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.05"/>
-<path d="M189.3 163.37 L189.3 165.87 L261.25 165.87 L258.75 163.37 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.05"/>
-<path d="M258.75 144.63 L258.75 163.38 L261.25 165.88 L261.25 144.63 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.05"/>
-<path d="M258.75 95.87 L258.75 132.62 L261.25 132.62 L261.25 93.38 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.05"/>
-<path d="M261.25 93.38 L168.75 93.38 L171.25 95.87 L258.75 95.87 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.05"/>
-<path d="M168.75 93.38 L168.75 165.88 L171.25 163.38 L171.25 95.87 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.05"/>
-<path d="M226.5 95.87 L226.5 163.38 L227.5 163.38 L227.5 95.87 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.05"/>
+<path d="M171.25 163.37 L168.75 165.87 L180 165.87 L180 163.37 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M189.3 163.37 L189.3 165.87 L261.25 165.87 L258.75 163.37 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M258.75 144.63 L258.75 163.38 L261.25 165.88 L261.25 144.63 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M258.75 95.87 L258.75 132.62 L261.25 132.62 L261.25 93.38 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M261.25 93.38 L168.75 93.38 L171.25 95.87 L258.75 95.87 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M168.75 93.38 L168.75 165.88 L171.25 163.38 L171.25 95.87 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M226.5 95.87 L226.5 163.38 L227.5 163.38 L227.5 95.87 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
 <path d="M168.75 93.38 L168.75 165.88 L180 165.88 L180 163.38 L171.25 163.38 L171.25 95.88 L226.5 95.88 L226.5 163.38 L189.3 163.38 L189.3 165.88 L261.25 165.88 L261.25 144.63 L258.75 144.63 L258.75 163.38 L227.5 163.38 L227.5 95.88 L258.75 95.88 L258.75 132.63 L261.25 132.63 L261.25 93.38 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
 <path d="M180 163.38 L180 154.08" fill="none" stroke="#000000" stroke-width="0.36"/>
 <path d="M180 154.07 A9.3 9.3 0 0 1 189.3 163.38" fill="none" stroke="#000000" stroke-width="0.18"/>
@@ -45,7 +45,7 @@ expression: "h3d_print::svg::write(&sheet)"
 <path d="M350 287 L350 281" fill="none" stroke="#000000" stroke-width="0.25"/>
 <text transform="translate(380 284) rotate(0)" font-size="2.82" fill="#000000" text-anchor="middle"><tspan x="0" dy="0.99">test</tspan></text>
 <path d="M278 278 L278 266" fill="none" stroke="#000000" stroke-width="0.25"/>
-<path d="M278 266 L276.8 269.6 L279.2 269.6 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.05"/>
+<path d="M278 266 L276.8 269.6 L279.2 269.6 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
 <text transform="translate(278 263) rotate(0)" font-size="3.53" fill="#000000" text-anchor="middle"><tspan x="0" dy="1.23">N</tspan></text>
 </g>
 </svg>

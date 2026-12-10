@@ -71,8 +71,11 @@ What exists:
   * **a crate of their own, `h3d-print`**, UI-free, used by the app and the command line.
 * **The PDF writer**: `printpdf`; **`krilla`** (on `pdf-writer`, Typst's exporter: fonts subset and embedded, MIT OR
   Apache-2.0); `pdf-writer` alone (the fallback: fonts by hand).
-* **The font**: the reader's (SVG naming a family: the title block's widths unknown); **one font embedded in
+* **The font**: the reader's (SVG naming a family: the texts' widths unknown); **one font embedded in
   `h3d-print`**, the one egui shows, so that the preview and the paper agree.
+* **Where a PDF is written** (the user's choice, 2026-12-10, once 6b measured `krilla`'s weight in the web build):
+  everywhere, the web build about 1.5 MiB heavier; **natively only**, a browser exporting the SVG, which it prints to
+  a PDF itself; `pdf-writer` alone in both, the font's subsetting ours to write.
 * **Where a section's line comes from**: stored on its level (a schema change, a mark A–A in the plan); **placed in
   the plan for the session** (two taps and a side), offered by the export window.
 
@@ -102,16 +105,18 @@ Proposed; settled by step 6's lots (`docs/plan/etape-6-drawings.md`), the open p
   * an **elevation**: the same view without a cut, from the project's `±x` and `±y` or square to a wall chosen; a
     ground line.
 * **Dimensions**: the user's measurements as drawn; on a plan's sheet, the façades' chained dimensions generated.
-* **Writers in `h3d-print`**: SVG of our own, PDF with `krilla`; the font embedded. `h3d-print` joins the UI-free
-  crates of `cargo xtask arch` and the wasm32 clippy step (`CI_STEPS`, `ci.yml` and `AGENTS.md` together, D-006).
+* **Writers in `h3d-print`**: SVG of our own, everywhere; PDF with `krilla`, behind the crate's feature `pdf`, built
+  natively only (the command line; the native app). Its texts in Ubuntu Light, egui's own font
+  (`epaint_default_fonts`, the Ubuntu Font Licence 1.0), subset and embedded, centred with the font's advances; one
+  glyph a character, no shaping. `h3d-print` joins the UI-free crates of `cargo xtask arch` and the wasm32 clippy step
+  (`CI_STEPS`, `ci.yml` and `AGENTS.md` together, D-006), without its feature.
 * **The app**: File > Export drawing…, a window choosing the view, the level, the scale, the paper and the format,
   with the sheet's preview painted as the plan is; section lines placed in the plan for the session;
-  `Platform::save_file` given the file's extension and media type.
+  `Platform::save_file` given the file's extension and media type. PDF offered where the platform says it can write
+  one (natively), SVG everywhere (D-002: a native-only feature adds, never is required).
 
 Left to settle:
 
-* `krilla` on wasm32 and the size it adds to the web build (6b); `pdf-writer` alone if either fails;
-* the font: which one, its licence, its size in the build (6b);
 * whether loops cut from the user's project close (6d): a part left open is drawn as lines.
 
 ## 4. Why
@@ -130,8 +135,10 @@ Left to settle:
   edit without bindings to solve.
 * **A crate of its own rather than the core or the app**: the core stays light, and the command line prints too.
 * **`krilla` rather than `printpdf` or `pdf-writer` alone**: fonts subset and embedded, maintained for Typst.
-* **An embedded font rather than the reader's**: the title block is laid out with known widths, and the paper looks
-  as the preview.
+* **A PDF natively only rather than everywhere**: `krilla` builds for wasm32 but adds about 1.5 MiB (500 KiB
+  compressed) to a web build of 9.5 MB, the font aside; a browser prints the SVG to a PDF itself.
+* **An embedded font rather than the reader's**: texts are centred with known widths, and the paper looks as the
+  preview; egui's own font costs the native app nothing more.
 * **Section lines for the session rather than stored**: no schema change in a first draft.
 
 ## 5. What would change our mind
@@ -139,7 +146,8 @@ Left to settle:
 * Sheets edited after export by hand, or several views to a sheet: a stored sheet.
 * Faces crossing each other in a section or an elevation drawn wrong, or files too large: exact hidden lines.
 * A DXF asked for (by whoever takes the drawings into a CAD tool): lines alone, so exact hidden lines first.
-* `krilla` too large for the web build: PDF natively only, or `pdf-writer` alone.
+* A PDF wanted from the iPad without the browser's printing: `krilla` in the web build, loaded on demand, or
+  `pdf-writer` alone.
 * Section lines wanted again from one session to the next: stored on their level, with their mark in the plan.
 
 ## Revisions

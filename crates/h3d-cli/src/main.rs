@@ -27,7 +27,7 @@ enum Command {
         /// The bundle to describe.
         bundle: PathBuf,
     },
-    /// Draws a level's plan to scale on a sheet, with its frame and its title block, as SVG.
+    /// Draws a level's plan to scale on a sheet, with its frame and its title block, as SVG or PDF.
     Drawing(DrawingArgs),
 }
 
@@ -50,7 +50,7 @@ struct DrawingArgs {
     /// The date in the title block [default: today's, in UTC].
     #[arg(long)]
     date: Option<String>,
-    /// The file to write; its extension says the format: .svg.
+    /// The file to write; its extension says the format: .svg or .pdf.
     #[arg(short, long, value_name = "FILE")]
     output: PathBuf,
 }
@@ -200,12 +200,14 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
     let extension = output
         .extension()
         .map(|extension| extension.to_string_lossy().to_ascii_lowercase());
-    if extension.as_deref() != Some("svg") {
-        bail!(
-            "cannot write {}: a drawing is written as .svg",
+    let pdf = match extension.as_deref() {
+        Some("svg") => false,
+        Some("pdf") => true,
+        _ => bail!(
+            "cannot write {}: a drawing is written as .svg or .pdf",
             output.display()
-        );
-    }
+        ),
+    };
     let bundle = open(&args.project)?;
     let project = &bundle.project;
     let (name, level) = match &args.level {
@@ -253,8 +255,12 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
     let drawing = h3d_core::plan::drawing(level, h3d_core::plan::Symbols::French);
     let sheet = sheet::plan(&drawing, layout, project.north, &title)
         .with_context(|| format!("cannot draw {name}"))?;
-    std::fs::write(output, h3d_print::svg::write(&sheet))
-        .with_context(|| format!("cannot write {}", output.display()))?;
+    let bytes = if pdf {
+        h3d_print::pdf::write(&sheet).with_context(|| format!("cannot draw {name} as PDF"))?
+    } else {
+        h3d_print::svg::write(&sheet).into_bytes()
+    };
+    std::fs::write(output, bytes).with_context(|| format!("cannot write {}", output.display()))?;
     println!("drawn: {}", output.display());
     Ok(())
 }

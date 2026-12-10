@@ -149,7 +149,7 @@ cargo xtask assets [door …]         # exports assets with Blender, headless, a
 cargo xtask assets --detail [door …]  # the detailed exports for the native app, into assets-hd/ (local, ignored)
 cargo run -p h3d-cli -- import <in.lhzd> [-o <out.h3d>] [--svg <dir>] [--force]   # LH3D → bundle, report, SVGs
 cargo run -p h3d-cli -- info <project.h3d>   # what a bundle holds
-cargo run -p h3d-cli -- drawing <project> [--level <name>] [--scale 100] [--paper a3] [--portrait] [--date …] -o <file.svg>   # a level's plan on a sheet
+cargo run -p h3d-cli -- drawing <project> [--level <name>] [--scale 100] [--paper a3] [--portrait] [--date …] -o <file.svg|.pdf>   # a level's plan on a sheet
 ```
 
 `cargo xtask` is an alias in `.cargo/config.toml`. The toolchain (1.100.0, with the `wasm32-unknown-unknown`
@@ -168,7 +168,7 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
 | `assets-hd/` | ignored: the detailed exports `cargo xtask assets --detail` builds for the native app, textured, each with its picture (D-011, R1) |
 | `assets/` | a library (D-011): tracked `.glb` exports with their `.png` pictures in a tree of categories (`assets/<category>/…/<name>.glb`), and `MANIFEST`; `assets/src/<category>/…/<name>/` the source of each (`build.py`, a `.blend` if modelled by hand), `assets/src/_lib/` the Python they share (D-004) |
 | `crates/h3d-lh3d` | the Live Home 3D importer (D-005), on bytes: `archive.rs` (the `.lhzd`), `xml.rs` (places, numbers, contours), the conversion, `ogre.rs` and `glb.rs` (meshes), `materials.rs` (HLMS datablocks to materials), `debug_svg.rs`, `joins.rs` (LH3D's wall corners, to measure our joins); `tests/fixtures/house.xml`, an invented project; tests on the user's project skip when `projects/` is absent |
-| `crates/h3d-print` | the drawings for print (D-new-drawings), UI-free: `svg.rs` (a sheet written as SVG, in millimetres, each family in its pen's ink and fill); `tests/` the sample's sheets as `insta` snapshots |
+| `crates/h3d-print` | the drawings for print (D-new-drawings), UI-free: `svg.rs` (a sheet written as SVG, in millimetres, each family in its pen's ink and fill), `pdf.rs` (a sheet written as PDF with `krilla`, egui's font embedded; behind the feature `pdf`, natively only), `paper.rs` (what both share); `tests/` the sample's sheets as `insta` snapshots, the PDF's page |
 | `crates/h3d-cli` | the `home3d` command line (clap, native only): `import`, `info`, `drawing`; `tests/cli.rs` runs the binary |
 | `crates/h3d-buildinfo` | the build identifier (short commit hash, `-dirty`) beside the version, D-012: `emit()`, called by the `build.rs` of `h3d-app` and `h3d-cli`, sets `H3D_BUILD_ID` and `H3D_VERSION` for `env!`; host only, never a dependency of the core |
 | `xtask` | development automation, standard library and a few small crates (`anyhow`, `unicode-normalization`): `ci`, `arch` (`arch.rs`, the architecture rules), `adr check` and `adr land` (`adr.rs`, the journal's numbers and provisional identifiers), `repo.rs` (what git and `jj` say: the files to commit, unpushed messages, the branch targeted), `web`, `serve`, `assets` |

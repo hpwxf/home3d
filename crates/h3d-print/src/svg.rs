@@ -6,15 +6,15 @@
 use std::fmt::Write as _;
 
 use glam::DVec2;
-use h3d_core::plan::{Anchor, Primitive, Size};
+use h3d_core::plan::{Primitive, Size};
 use h3d_core::sheet::{Sheet, pen};
 
-/// An output point (1/72 inch), millimetres.
-const POINT_MM: f64 = 25.4 / 72.0;
+use crate::paper::{POINT_MM, baselines, millimetres};
+
 /// A dashed line's dash and gap, millimetres.
 const DASH: (f64, f64) = (2.0, 1.0);
 /// The stroke round a fill, in its colour, millimetres.
-const SEAM: f64 = 0.05;
+const SEAM: f64 = 0.1;
 
 /// `sheet` as an SVG document, its size the paper's.
 #[must_use]
@@ -146,13 +146,8 @@ impl Paper {
         };
         let size = millimetres(*height);
         let lines: Vec<&str> = text.split('\n').collect();
-        let below = size * f64::from(u32::try_from(lines.len().saturating_sub(1)).unwrap_or(0));
-        // The first line's baseline from the anchor, in the text's frame (`y` down).
-        let first = match anchor {
-            Anchor::Centre => -below / 2.0 + size * 0.35,
-            Anchor::Bottom => -below - size * 0.2,
-            Anchor::Under(points) => f64::from(*points) * POINT_MM + size * 0.8,
-        };
+        // Each line's baseline from the anchor, in the text's frame (`y` down); a `tspan` steps from one to the next.
+        let baselines = baselines(lines.len(), size, *anchor, POINT_MM);
         let (x, y) = self.point(*at);
         // Plus zero: no `-0` for a level text.
         let degrees = -rotation.in_degrees() + 0.0;
@@ -164,7 +159,7 @@ impl Paper {
             mm_of(size)
         );
         for (i, line) in lines.iter().enumerate() {
-            let dy = if i == 0 { first } else { size };
+            let dy = if i == 0 { baselines[0] } else { size };
             let _ = write!(
                 svg,
                 "<tspan x=\"0\" dy=\"{}\">{}</tspan>",
@@ -183,14 +178,6 @@ impl Paper {
         if closed {
             path.push_str("Z ");
         }
-    }
-}
-
-/// A size on paper, millimetres.
-fn millimetres(size: Size) -> f64 {
-    match size {
-        Size::Metres(metres) => metres * 1000.0,
-        Size::Points(points) => points * POINT_MM,
     }
 }
 

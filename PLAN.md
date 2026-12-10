@@ -48,7 +48,6 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 Step 6, on the line `step-6` (`docs/plan/etape-6-drawings.md`):
 
-* **6b** — PDF with `krilla`, a font embedded; the web build's size
 * **6c** — the façades' chained dimensions, generated
 * **6d** — sections cut from the solids
 * **6e** — elevations
@@ -56,6 +55,6 @@ Step 6, on the line `step-6` (`docs/plan/etape-6-drawings.md`):
 * **6g** — measurements following the walls they are bound to
 * **6h** — the user's check
 
-Step 11, roofs, to design with the user (`docs/plan/roadmap.md`).
+Done: 6a, a plan's sheet in SVG; 6b, PDF natively ([progress](docs/plan/avancement/etape-6.md)).
 
-Done: 6a, a plan's sheet in SVG ([progress](docs/plan/avancement/etape-6.md)).
+Step 11, roofs, to design with the user (`docs/plan/roadmap.md`).

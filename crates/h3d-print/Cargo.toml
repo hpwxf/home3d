@@ -1,6 +1,6 @@
 [package]
 name = "h3d-print"
-description = "home3d's drawings for print: a sheet written as SVG (journal/D-new-drawings)"
+description = "home3d's drawings for print: a sheet written as SVG or PDF (journal/D-new-drawings)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,9 +8,17 @@ license.workspace = true
 authors.workspace = true
 publish = false
 
+[features]
+# PDF, natively only: `krilla` would add about 1.5 MiB to the web build (journal/D-new-drawings).
+pdf = ["dep:epaint_default_fonts", "dep:krilla", "dep:skrifa", "dep:thiserror"]
+
 [dependencies]
+epaint_default_fonts = { workspace = true, optional = true }
 glam.workspace = true
 h3d-core.workspace = true
+krilla = { workspace = true, optional = true }
+skrifa = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
 insta.workspace = true

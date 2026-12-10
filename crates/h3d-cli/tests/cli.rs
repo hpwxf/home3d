@@ -205,7 +205,7 @@ fn info_counts_roof_windows_and_panels() {
 }
 
 #[test]
-fn drawing_writes_an_svg() {
+fn drawing_writes_an_svg_or_a_pdf() {
     let dir = workspace("drawing");
     let out = home3d(
         &dir,
@@ -256,7 +256,7 @@ fn drawing_writes_an_svg() {
     let svg = std::fs::read_to_string(dir.join("first.svg")).unwrap();
     assert!(svg.contains("width=\"297mm\""), "A3 by default, upright");
 
-    // A level that is not there names those that are; a view too large says by how much; no other format yet.
+    // A level that is not there names those that are; a view too large says by how much; no other format.
     let out = home3d(
         &dir,
         &["drawing", "house.h3d", "--level", "Attic", "-o", "x.svg"],
@@ -271,7 +271,19 @@ fn drawing_writes_an_svg() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("at 1:1 the view needs"));
     let out = home3d(&dir, &["drawing", "house.h3d", "-o", "x.dwg"]);
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains(".svg"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains(".svg or .pdf"));
+    // As PDF, by its extension.
+    let out = home3d(&dir, &["drawing", "house.h3d", "-o", "plan.PDF"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        std::fs::read(dir.join("plan.PDF"))
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
     assert!(!dir.join("x.svg").exists() && !dir.join("x.dwg").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
