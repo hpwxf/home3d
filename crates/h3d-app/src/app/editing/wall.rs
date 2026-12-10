@@ -374,6 +374,7 @@ impl App {
             height_start: self.editing.wall_height,
             height_end: self.editing.wall_height,
             materials: h3d_core::model::WallMaterials::default(),
+            apex: None,
         };
         let mut elements = match chain_walls(&chain, opened.shown(), new, closing) {
             Ok(walls) => walls.into_iter().map(Element::Wall).collect::<Vec<_>>(),

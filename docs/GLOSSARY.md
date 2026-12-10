@@ -80,6 +80,7 @@ translation always gives the same word. A new term goes here when an entry first
 | slope frame | repère du versant | a sloped roof side's frame: along its edge as stored, up the slope, out of the roof, in which its windows and panels are placed (D-005) |
 | pitch | pente | a roof side's angle with the horizontal |
 | gable | pignon | a roof side that stays vertical; LH3D's roof closes it with a slab of its own, home3d with walls rising to the slopes' underside |
+| apex (of a wall) | sommet (d'un mur) | the point along a wall where its top turns, a gable's wall rising to it under the ridge (D-005) |
 | rake | rive | the sloped edge of a roof over a gable, reaching past it by the side's overhang |
 | roof segment | segment (de pan de toit) | in LH3D, one of the parts a roof side stacks from the eaves up, each a slope, a gable or a hole, of its own height (`docs/research/lh3d-roofs.md`) |
 | hole (of a roof side) | ouverture (d'un pan de toit) | in LH3D, a segment of a roof side that draws nothing |

@@ -89,9 +89,9 @@ fn end_point(wall: &Wall, which: Which) -> DVec2 {
     }
 }
 
-/// Moves the start of `level.walls[index]` by `start` and its end by `end`. Its openings keep their distance from its
-/// end when its start alone moves; from its start otherwise: when its end alone moves, and when both do, as a wall
-/// moved whole carries them.
+/// Moves the start of `level.walls[index]` by `start` and its end by `end`. Its openings and its apex keep their
+/// distance from its end when its start alone moves; from its start otherwise: when its end alone moves, and when both
+/// do, as a wall moved whole carries them.
 fn move_ends(level: &mut Level, index: usize, start: DVec2, end: DVec2) {
     let wall = &mut level.walls[index];
     let before = wall.length();
@@ -99,6 +99,9 @@ fn move_ends(level: &mut Level, index: usize, start: DVec2, end: DVec2) {
     wall.end += end;
     if start != DVec2::ZERO && end == DVec2::ZERO {
         let grown = wall.length() - before;
+        if let Some(apex) = &mut wall.apex {
+            apex.along = apex.along + grown;
+        }
         let id = wall.id;
         for opening in level.openings.iter_mut().filter(|o| o.wall == id) {
             opening.position = opening.position + grown;
@@ -107,7 +110,8 @@ fn move_ends(level: &mut Level, index: usize, start: DVec2, end: DVec2) {
 }
 
 /// Cuts the wall `wall` of `level` at `at` along its axis: it runs from its start to the cut, the new wall `new` from
-/// the cut to its end, with the same thickness and materials, their heights taken along the top between its ends;
+/// the cut to its end, with the same thickness and materials, their heights taken along the top, the apex with the
+/// part it lies in;
 /// each opening goes with the part it lies in, a dimension bound to the end with the second, a hidden mark to both.
 pub(super) fn split_wall(
     level: &mut Level,
@@ -165,20 +169,25 @@ pub(super) fn split_wall(
         }
     }
     let point = first.start + first.direction() * cut;
-    let t = if length > 0.0 { cut / length } else { 0.0 };
-    let height = Length::metres(
-        first.height_start.in_metres()
-            + (first.height_end.in_metres() - first.height_start.in_metres()) * t,
-    );
+    let height = first.top_at(at);
+    // The apex goes with the part it lies in; at the cut, the cut is the turn of both tops, and neither keeps it.
+    let apex = first.apex_within();
     let second = Wall {
         id: new,
         start: point,
         end: first.end,
         height_start: height,
+        apex: apex
+            .filter(|apex| apex.along.in_metres() > cut + SLACK)
+            .map(|apex| crate::model::Apex {
+                along: apex.along - at,
+                ..apex
+            }),
         ..first.clone()
     };
     level.walls[index].end = point;
     level.walls[index].height_end = height;
+    level.walls[index].apex = apex.filter(|apex| apex.along.in_metres() < cut - SLACK);
     level.walls.insert(index + 1, second);
     for opening in level.openings.iter_mut().filter(|o| o.wall == wall) {
         let after = opening
@@ -254,11 +263,16 @@ fn runs_on(first: &Wall, second: &Wall, slack: f64) -> bool {
         && ((low - first.length().in_metres()).abs() <= slack || high.abs() <= slack)
 }
 
+/// Whether either wall's top turns at an apex: merged, its top would run straight between the ends, the apex gone.
+fn turns(first: &Wall, second: &Wall) -> bool {
+    first.apex_within().is_some() || second.apex_within().is_some()
+}
+
 /// Merges the wall `other` of `level` into `keep` ([`super::Edit::MergeWalls`]): checked unless `force`d. The merged wall
 /// runs from the outer end of one to the outer end of the other, `keep`'s way unless only `other` holds doors or
 /// windows drawn by meshes (turned round with a wall, they would turn round in 3D); each opening of both where it was
 /// in plan, turned when its wall changed way; a dimension's end bound to `other` unbound, as when a wall is removed;
-/// `keep`'s thickness and materials.
+/// `keep`'s thickness and materials; a top turning at an apex refused unforced ([`turns`]), its apex gone forced.
 pub(super) fn merge_walls(
     level: &mut Level,
     keep: Id,
@@ -326,7 +340,7 @@ pub(super) fn merge_walls(
         if (first.thickness - second.thickness).in_metres().abs() > SAME_THICKNESS {
             return Err(EditError::ThicknessDiffers);
         }
-        if (joint_first.1 - joint_second.1).in_metres().abs() > IN_LINE {
+        if (joint_first.1 - joint_second.1).in_metres().abs() > IN_LINE || turns(&first, &second) {
             return Err(EditError::TopsDiffer);
         }
     }
@@ -368,6 +382,7 @@ pub(super) fn merge_walls(
     let wall = &mut level.walls[kept];
     (wall.start, wall.height_start) = start;
     (wall.end, wall.height_end) = end;
+    wall.apex = None;
     let merged_wall = wall.clone();
     rehome(level, &[first, second], &merged_wall);
     crate::cleanup::unbind(level, other);
@@ -589,6 +604,84 @@ mod tests {
             .unwrap();
         history.undo(&mut house);
         assert_eq!(house, sample::house());
+    }
+
+    /// A gable's wall 6 m long along `x`, from 0.5 m at its ends up to 2.5 m at its middle, its apex.
+    fn gable() -> crate::model::Wall {
+        crate::model::Wall {
+            id: Id::from_u128(0xa9e),
+            start: DVec2::ZERO,
+            end: DVec2::new(6.0, 0.0),
+            thickness: Length::metres(0.2),
+            height_start: Length::metres(0.5),
+            height_end: Length::metres(0.5),
+            materials: crate::model::WallMaterials::default(),
+            apex: Some(crate::model::Apex {
+                along: Length::metres(3.0),
+                height: Length::metres(2.5),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_wall_s_apex_goes_with_its_part_keeps_its_place_and_is_no_merge() {
+        let level = |walls: Vec<crate::model::Wall>| crate::model::Level {
+            walls,
+            ..crate::model::Level::default()
+        };
+        let new = Id::from_u128(0xa9f);
+        // Cut after it: the first part keeps it, the cut on the fall from it.
+        let mut cut = level(vec![gable()]);
+        super::split_wall(&mut cut, gable().id, Length::metres(4.0), new).unwrap();
+        let (first, second) = (cut.wall(gable().id).unwrap(), cut.wall(new).unwrap());
+        assert_eq!(first.apex, gable().apex);
+        assert_eq!(second.apex, None);
+        assert!((first.height_end.in_metres() - (2.5 - 2.0 / 3.0)).abs() < 1e-12);
+        assert_eq!(second.height_start, first.height_end);
+        // Cut before it: the second part takes it, measured from its own start.
+        let mut cut = level(vec![gable()]);
+        super::split_wall(&mut cut, gable().id, Length::metres(2.0), new).unwrap();
+        assert_eq!(cut.wall(gable().id).unwrap().apex, None);
+        let second = cut.wall(new).unwrap();
+        assert_eq!(
+            second.apex.map(|apex| apex.along),
+            Some(Length::metres(1.0))
+        );
+        // Cut at it: neither keeps it, both tops meeting there.
+        let mut cut = level(vec![gable()]);
+        super::split_wall(&mut cut, gable().id, Length::metres(3.0), new).unwrap();
+        assert!(cut.walls.iter().all(|w| w.apex.is_none()));
+        assert!(cut.walls.iter().all(|w| w.tops().1 == Length::metres(2.5)));
+        // Its start moved back a metre: the apex stays where it is in plan, 4 m from the new start.
+        let mut moved = level(vec![gable()]);
+        super::move_wall(&mut moved, 0, DVec2::new(-1.0, 0.0), DVec2::ZERO);
+        assert_eq!(
+            moved.walls[0].apex.map(|apex| apex.along),
+            Some(Length::metres(4.0))
+        );
+        // Its ends placed by the cleanup: the same.
+        let mut placed = level(vec![gable()]);
+        crate::cleanup::place(&mut placed, 0, DVec2::new(1.0, 0.0), DVec2::new(6.0, 0.0));
+        assert_eq!(
+            placed.walls[0].apex.map(|apex| apex.along),
+            Some(Length::metres(2.0))
+        );
+        // A wall in line beyond it: not merged unforced, its top turning; forced, the apex goes.
+        let beyond = crate::model::Wall {
+            id: new,
+            start: DVec2::new(6.0, 0.0),
+            end: DVec2::new(8.0, 0.0),
+            apex: None,
+            ..gable()
+        };
+        let mut pair = level(vec![gable(), beyond]);
+        assert_eq!(
+            super::merge_walls(&mut pair, gable().id, new, false),
+            Err(EditError::TopsDiffer)
+        );
+        super::merge_walls(&mut pair, gable().id, new, true).unwrap();
+        assert_eq!(pair.walls.len(), 1);
+        assert_eq!(pair.walls[0].apex, None);
     }
 
     #[test]
@@ -1187,6 +1280,7 @@ mod tests {
             height_start: Length::metres(2.5),
             height_end: Length::metres(2.5),
             materials: WallMaterials::default(),
+            apex: None,
         };
         let tilt = 0.5 * 0.5f64.to_radians().tan();
         let (short, long) = (0xd2_0001, 0xd2_0002);

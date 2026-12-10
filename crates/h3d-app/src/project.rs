@@ -424,7 +424,14 @@ impl Opened {
             .unwrap_or_else(|| self.shown());
         let metres = |length: Length| format!("{:.2} m", length.in_metres());
         if let Some(wall) = level.walls.iter().find(|w| w.id == id) {
-            let height = if wall.height_start == wall.height_end {
+            let height = if let Some(apex) = wall.apex_within() {
+                format!(
+                    "{} up to {} then {}",
+                    metres(wall.height_start),
+                    metres(apex.height),
+                    metres(wall.height_end)
+                )
+            } else if wall.height_start == wall.height_end {
                 metres(wall.height_start)
             } else {
                 format!(

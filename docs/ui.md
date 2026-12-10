@@ -336,7 +336,8 @@ tool's button, or Escape, stops it.
 The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not (D-010 for its layout:
 kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By kind:
 
-* **Wall**: thickness, heights, length (moves its end, as a drag does; D-009, R1).
+* **Wall**: thickness, heights, length (moves its end, as a drag does; D-009, R1); a gable's wall its apex's height
+  last (D-005, R-new-apex).
 * **Door, window, opening**: width (keeping its middle), height (keeping its sill), sill (keeping its height), its
   mesh following; a door's or window's leaves; Duplicate places a copy beside it where there is room, keeping its mesh
   and leaves.
@@ -350,7 +351,12 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   side and Next side (the side drawn along its edge in the plan from its first point; another roof selected shows its
   first); Sloped side or Gable side (an imported side of another kind shown as neither); its pitch, overhang and
   thickness, a drag one edit; Same for every side copies them to the others. The first such edit of an imported roof
-  drops LH3D's faces, its sides of another kind made gables, said so.
+  drops LH3D's faces, its sides of another kind made gables, said so. **Close the gables with walls** (greyed but on
+  a generated roof with a gable, D-010; lot 10b, D-009, R-new-gables): along each gable, the walls there rise to the
+  roof's underside, never lowered, others are put where none stands (the side's thickness, from the floor, stopping a
+  centimetre above it near the eaves), a wall's top turning at an apex under the ridge; they take doors and windows as
+  any wall. Said in the status bar, with what they will not do: follow the roof if it changes (closing them again
+  raises them to it); on gables closed already, said so.
 * **Object**: Angle (°), Tilt (°, short of 90° either way, D-009, R33), height above the floor (m); Duplicate puts its
   copy beside it along its width, 10 cm apart, with its mesh, size, angle, tilt and height; Replace with….
 * **Stair** (D-009, R32): its shape and turn, its risers (shared between its flights as the Stair tool shares them),

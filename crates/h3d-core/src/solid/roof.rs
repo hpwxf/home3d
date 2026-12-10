@@ -155,6 +155,57 @@ pub fn roof_side_at(roof: &Roof, point: DVec2) -> Option<usize> {
     }
 }
 
+/// The height of `roof`'s generated underside above its level's floor along the plan segment from `from` to `to`, as
+/// points `(share, height)`: the share along the segment, from 0 at `from` to 1 at `to`, and the height there, at
+/// every point where the underside changes plane, the segment's ends included; linear between them. What walls
+/// closing a gable rise to (lot 10b). `None` when the roof is not generated, the segment has no length, or a point of
+/// it lies under no face of the underside (past the eaves).
+#[must_use]
+pub fn underside_along(roof: &Roof, from: DVec2, to: DVec2) -> Option<Vec<DVec2>> {
+    let generated = generated(roof).ok()?;
+    let along = to - from;
+    let length = along.length();
+    if length < SAME {
+        return None;
+    }
+    let share = |p: DVec2| (p - from).dot(along) / along.length_squared();
+    let mut at: Vec<f64> = vec![0.0, 1.0];
+    for face in &generated.underside {
+        for contour in face.shape.contours() {
+            for i in 0..contour.len() {
+                let (a, b) = (contour[i], contour[(i + 1) % contour.len()]);
+                // A corner of the face on the segment, or where one of its edges crosses it.
+                if segment_distance(a, from, to) < ON {
+                    at.push(share(a));
+                }
+                let (side_a, side_b) = (along.perp_dot(a - from), along.perp_dot(b - from));
+                if side_a * side_b < 0.0 {
+                    let crossing = a + (b - a) * (side_a / (side_a - side_b));
+                    if segment_distance(crossing, from, to) < ON {
+                        at.push(share(crossing));
+                    }
+                }
+            }
+        }
+    }
+    at.retain(|t| (0.0..=1.0).contains(t));
+    at.sort_by(f64::total_cmp);
+    at.dedup_by(|x, y| (*x - *y).abs() * length < SAME);
+    at.into_iter()
+        .map(|t| {
+            let point = from + along * t;
+            generated
+                .underside
+                .iter()
+                .find(|face| {
+                    face.height_on(point).is_some()
+                        || Polygon::new(face.shape.outline.clone()).contains(point)
+                })
+                .map(|face| DVec2::new(t, face.plane.at(point)))
+        })
+        .collect()
+}
+
 /// The top faces of `generated` whose region holds `point`, its holes (a window's) left out.
 fn holding(generated: &Generated, point: DVec2) -> impl Iterator<Item = &Face> {
     generated.top.iter().filter(move |face| {

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-10 (last revision, [R38](#r38)) |
+| **Date** | 2026-12-10 (last revision, [R-new-gables](#r-new-gables)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)) |
+| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R-new-gables](#r-new-gables)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); D-010 (where the tools and commands sit); D-013 (layers); `docs/ui.md` (the edit mode's tools as built); `docs/plan/avancement/etape-4.md`, `etape-9.md` (the steps) |
 
 ## 1. Context
@@ -155,7 +155,10 @@ Each axis lists its options, the one chosen in bold.
   plan the wall's face on the tap's side of its axis.
 * **Roofs are edited whole** ([R29](#r29)): a roof is put with its sides and its windows on a slope; the first edit of
   an imported roof drops LH3D's faces (D-005). Windows on a slope are placed by the Window tool and removed alone; an
-  imported roof window goes only with its roof while that keeps LH3D's faces ([R34](#r34)).
+  imported roof window goes only with its roof while that keeps LH3D's faces ([R34](#r34)). `Edit::CloseGables`
+  closes a generated roof's gables with walls rising to its underside ([R-new-gables](#r-new-gables)): those standing
+  along a gable raised, never lowered, others put where none stands; stored, not derived, so a roof edited later
+  leaves them, and the edit again raises them to it.
 * **The hidden mark is an edit** (`Edit::SetHidden`, [R7](#r7)), in the level's snapshot, set on several levels'
   elements at once (`Edit::SetHiddenSeveral`, [R35](#r35)). **Layers** (D-013, [R37](#r37)): added, renamed, removed
   (the last refused), elements put on one (`SetLayer`); `Edit::OnLayer` puts what an edit adds on the layer chosen,
@@ -520,3 +523,10 @@ reasons; the edit mode's tools, gestures, rows, snapping targets and messages mo
 shortened to what changed structurally, their detail kept in the version history, the tests and the progress files.
 Found stale and corrected: Clean up walls is in the Edit menu (D-010), not a button of the project; Several beside
 Select was removed at R19.
+
+<a id="r-new-gables"></a>
+### R-new-gables — 2026-12-10
+
+Lot 10b: `Edit::CloseGables` closes a generated roof's gables with walls rising to its underside, a wall's top turning
+at an apex under the ridge (D-005), so that a door or a window goes in a gable as in any wall. The walls are stored:
+derived walls attached to their roof are step 11's.

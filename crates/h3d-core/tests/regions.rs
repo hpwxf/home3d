@@ -50,6 +50,7 @@ fn the_user_s_extension_redrawn_is_enclosed() {
             height_start: Length::metres(2.0),
             height_end: Length::metres(2.0),
             materials: WallMaterials::default(),
+            apex: None,
         })
         .collect();
     let level = Level {

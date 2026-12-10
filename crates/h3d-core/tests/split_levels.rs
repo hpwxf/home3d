@@ -383,6 +383,7 @@ fn wall(id: u128, start: [f64; 2], end: [f64; 2], thickness: f64) -> Wall {
         height_start: Length::metres(2.5),
         height_end: Length::metres(2.5),
         materials: WallMaterials::default(),
+        apex: None,
     }
 }
 

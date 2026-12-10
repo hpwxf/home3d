@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-10 (last revision, [R-new-roofbase](#r-new-roofbase)) |
+| **Date** | 2026-12-10 (last revision, [R-new-apex](#r-new-apex)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)); the project's layers, each element on one, schema 9, at 9za ([R22](#r22)); a roof made on a storey's floor where none of its walls stands under it, at 10a ([R-new-roofbase](#r-new-roofbase)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)); the project's layers, each element on one, schema 9, at 9za ([R22](#r22)); a roof made on a storey's floor where none of its walls stands under it, at 10a ([R-new-roofbase](#r-new-roofbase)); a wall's apex, schema 10, at 10b ([R-new-apex](#r-new-apex)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -137,7 +137,11 @@ GUIDs.
   landings, its risers, and the rest ([R15](#r15)).
 * **Elements of a level**:
   * `Wall`: start and end points of its axis, thickness centred on the axis, top height at start and end (linear; a
-    middle control point off that line is reported by the importer);
+    middle control point off that line is reported by the importer); and an optional **apex**, a distance along the
+    axis from its start and a height, where the top turns: straight up or down to it, then to the end, as a gable's
+    wall rises to its ridge ([R-new-apex](#r-new-apex)). An apex past the wall's ends is none. It keeps its place in
+    plan as a wall's ends move (from the end that stays), goes with the part it lies in when the wall is cut, and a
+    merge refuses it (forced, it goes). Schema 10;
   * `Opening`: its wall, its position along the wall (distance from the wall's start to the opening's left edge), its
     outline in the wall's plane (rectangle in the common case), a sill height, and its filling: door, window or none,
     with an optional asset (without one, a door or window is built from our kit of its kind,
@@ -569,3 +573,11 @@ Lot 10a: a roof made in home3d stands on its storey's floor where none of the st
 the walls of the storey below, the storey having none; or drawn over an outline clear of its walls), on its top
 otherwise; its base set afterwards as LH3D's Elevation. LH3D's main roof stands on a storey of its own, without
 walls, which the reproduction of 9v could not make.
+
+<a id="r-new-apex"></a>
+### R-new-apex — 2026-12-10
+
+Lot 10b: a wall's top may turn once, at an apex (`Wall::apex`: its distance along the axis, its height), so that a
+gable closed by walls is one wall per gable, a door or a window going anywhere in it, under the ridge included (the
+user's choice: the gable a wall, not LH3D's slab of the roof's own). Walls attached to their roof, their tops derived
+from it, are step 11's. Schema 10, a bundle of each schema before still read.

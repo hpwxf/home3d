@@ -928,3 +928,74 @@ fn a_roof_s_corners_snap_as_the_wall_tool_s_points() {
     let (low, _) = level.roofs[2].outline.bounds().unwrap();
     assert!(low.abs_diff_eq(DVec2::splat(1.5), 1e-6), "{low}");
 }
+
+#[test]
+fn close_the_gables_puts_walls_under_them() {
+    // A gable roof drawn on the attic, over 3 by 3.5 m: its sides along y slope, the two along x are gables.
+    let mut harness = roofing_a_level_without_walls();
+    harness.get_by_label("A rectangle").click();
+    harness.run();
+    tap_model(&mut harness, [1.5, 1.5]);
+    tap_model(&mut harness, [4.5, 5.0]);
+    let roof = attic(&harness).roofs[0].clone();
+    assert_eq!(harness.state().selected(), Some(roof.id));
+    harness.get_by_label("Close the gables with walls").click();
+    harness.run();
+    let level = attic(&harness);
+    assert_eq!(level.walls.len(), 2, "a wall per gable");
+    for wall in &level.walls {
+        let apex = wall.apex_within().expect("its top turns under the ridge");
+        assert!(apex.height > wall.height_start && apex.height > wall.height_end);
+    }
+    harness.get_by_label_contains("Closed the gables with 2 walls");
+    // Again: closed already, said.
+    harness.get_by_label("Close the gables with walls").click();
+    harness.run();
+    harness.get_by_label_contains("its gables are closed already");
+    assert_eq!(attic(&harness).walls.len(), 2);
+}
+
+#[test]
+fn a_door_goes_under_a_gable_s_apex_and_the_apex_is_set() {
+    // The attic's roof over 1.5 to 4.5 by 1.5 to 5.0 m, its gables along x, closed: the south gable's wall on y =
+    // 1.625 (25 cm thick), its apex under the ridge at x = 3.
+    let mut harness = roofing_a_level_without_walls();
+    harness.get_by_label("A rectangle").click();
+    harness.run();
+    tap_model(&mut harness, [1.5, 1.5]);
+    tap_model(&mut harness, [4.5, 5.0]);
+    harness.get_by_label("Close the gables with walls").click();
+    harness.run();
+    let south = attic(&harness)
+        .walls
+        .iter()
+        .find(|w| w.start.y < 2.0)
+        .expect("the south gable's wall")
+        .clone();
+    // A door tapped under the apex: fitted under the wall's top on both its sides, lower than the apex.
+    crate::choose(&mut harness, "Door");
+    harness.run();
+    tap_model(&mut harness, [3.0, 1.625]);
+    let level = attic(&harness);
+    let door = level.openings.first().expect("a door in the gable's wall");
+    assert_eq!(door.wall, south.id);
+    let extent = door.extent().unwrap();
+    for side in [extent.start, extent.start + extent.width] {
+        assert!(
+            extent.head <= south.top_at(side) + h3d_core::Length::metres(1e-9),
+            "{extent:?} under {:?}",
+            south.top_at(side)
+        );
+    }
+    // The wall selected, its apex's height typed.
+    harness.state_mut().select(Some(south.id));
+    harness.run();
+    type_into(&mut harness, "Apex height (m)", "1.2");
+    let wall = attic(&harness)
+        .walls
+        .iter()
+        .find(|w| w.id == south.id)
+        .unwrap()
+        .clone();
+    assert_eq!(wall.apex.unwrap().height, h3d_core::Length::metres(1.2));
+}

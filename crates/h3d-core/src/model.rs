@@ -328,7 +328,8 @@ pub struct PanelMaterials {
     pub rest: Option<Id>,
 }
 
-/// A straight wall: an axis on the floor, a thickness centred on it, a top that may slope.
+/// A straight wall: an axis on the floor, a thickness centred on it, a top that may slope, and turn once at an apex
+/// (a gable's wall, journal/D-005, R-new-apex).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Wall {
     /// The wall's identifier.
@@ -346,6 +347,19 @@ pub struct Wall {
     /// The materials of its surfaces.
     #[serde(default)]
     pub materials: WallMaterials,
+    /// Where its top turns, if it does: straight from `height_start` up or down to the apex, then to `height_end`
+    /// (journal/D-005, R-new-apex). None in bundles before schema 10.
+    #[serde(default)]
+    pub apex: Option<Apex>,
+}
+
+/// The point where a wall's top turns, in the wall's plane: a gable's wall rises to it under the ridge.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Apex {
+    /// Its distance along the axis from the wall's start, strictly between the two ends.
+    pub along: Length,
+    /// The top's height there, above the level's floor.
+    pub height: Length,
 }
 
 /// The materials of a wall's surfaces, each a [`Material`]'s identifier; sides as [`WallFace`] names them.
@@ -372,6 +386,52 @@ impl Wall {
     #[must_use]
     pub fn direction(&self) -> DVec2 {
         (self.end - self.start).normalize_or_zero()
+    }
+
+    /// The apex, when it lies strictly between the wall's ends: one past them is no apex, the top straight.
+    #[must_use]
+    pub fn apex_within(&self) -> Option<Apex> {
+        let length = self.length();
+        self.apex
+            .filter(|apex| apex.along > Length::ZERO && apex.along < length)
+    }
+
+    /// The top's height above the level's floor `along` from the start, along the axis: straight between the ends and
+    /// the apex, carried past the ends as the nearest stretch runs.
+    #[must_use]
+    pub fn top_at(&self, along: Length) -> Length {
+        let length = self.length().in_metres();
+        let (start, end) = (self.height_start.in_metres(), self.height_end.in_metres());
+        let line = |(s0, h0): (f64, f64), (s1, h1): (f64, f64), s: f64| {
+            if (s1 - s0).abs() < f64::EPSILON {
+                h0
+            } else {
+                h0 + (h1 - h0) * (s - s0) / (s1 - s0)
+            }
+        };
+        let s = along.in_metres();
+        let height = match self.apex_within() {
+            Some(apex) => {
+                let peak = (apex.along.in_metres(), apex.height.in_metres());
+                if s <= peak.0 {
+                    line((0.0, start), peak, s)
+                } else {
+                    line(peak, (length, end), s)
+                }
+            }
+            None => line((0.0, start), (length, end), s),
+        };
+        Length::metres(height)
+    }
+
+    /// The top's lowest and highest heights above the level's floor, over the wall.
+    #[must_use]
+    pub fn tops(&self) -> (Length, Length) {
+        let mut heights = vec![self.height_start, self.height_end];
+        heights.extend(self.apex_within().map(|apex| apex.height));
+        let low = heights.iter().copied().fold(heights[0], Length::min);
+        let high = heights.iter().copied().fold(heights[0], Length::max);
+        (low, high)
     }
 }
 
@@ -1644,7 +1704,8 @@ impl Level {
     fn validate_walls(&self, issues: &mut Vec<Issue>) {
         const SLACK: f64 = OPENING_SLACK;
         for wall in &self.walls {
-            let numbers = [wall.thickness, wall.height_start, wall.height_end];
+            let mut numbers = vec![wall.thickness, wall.height_start, wall.height_end];
+            numbers.extend(wall.apex.iter().flat_map(|apex| [apex.along, apex.height]));
             if !finite(&[wall.start, wall.end])
                 || !numbers.iter().all(|length| length.in_metres().is_finite())
             {

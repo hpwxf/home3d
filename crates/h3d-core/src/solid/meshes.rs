@@ -778,6 +778,7 @@ mod tests {
             height_start: Length::metres(2.5),
             height_end: Length::metres(2.5),
             materials: crate::model::WallMaterials::default(),
+            apex: None,
         };
         let mut door = Opening::new(
             Id::from_u128(2),
@@ -857,6 +858,7 @@ mod tests {
             height_start: Length::metres(2.5),
             height_end: Length::metres(2.5),
             materials: crate::model::WallMaterials::default(),
+            apex: None,
         };
         let mut door = Opening::new(
             Id::from_u128(2),
@@ -1102,6 +1104,7 @@ mod tests {
             height_start: Length::metres(2.5),
             height_end: Length::metres(2.5),
             materials: crate::model::WallMaterials::default(),
+            apex: None,
         };
         let opening = Opening {
             id: Id::from_u128(2),
@@ -1154,6 +1157,7 @@ mod tests {
             height_start: Length::metres(2.5),
             height_end: Length::metres(2.5),
             materials: crate::model::WallMaterials::default(),
+            apex: None,
         };
         let mut window = Opening::new(
             Id::from_u128(2),
@@ -1190,6 +1194,7 @@ mod tests {
             height_start: Length::metres(2.5),
             height_end: Length::metres(2.5),
             materials: crate::model::WallMaterials::default(),
+            apex: None,
         };
         let mut opening = Opening::new(
             Id::from_u128(2),

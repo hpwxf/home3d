@@ -122,6 +122,7 @@ impl Size {
             height_start: Length::metres(3.0),
             height_end: Length::metres(3.0),
             materials: WallMaterials::default(),
+            apex: None,
         };
         let extent = Opening::new(Id::from_u128(1), &wall, kind, Length::metres(5.0))
             .extent()
@@ -613,19 +614,16 @@ pub(super) fn on_wall(level: &Level, id: Id, wall: Id) -> Cow<'_, Level> {
     Cow::Owned(placed)
 }
 
-/// The top of `wall` over the stretch from `from` to `to` along its axis: the lower of its heights there, measured from
-/// the floor as an opening's are.
+/// The top of `wall` over the stretch from `from` to `to` along its axis: the lowest of its heights there (at its ends,
+/// or at the wall's apex between them), measured from the floor as an opening's are.
 fn wall_top(wall: &Wall, from: Length, to: Length) -> Length {
-    let length = wall.length().in_metres();
-    let at = |along: Length| {
-        let share = if length > 0.0 {
-            (along.in_metres() / length).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        wall.height_start + (wall.height_end - wall.height_start) * share
-    };
-    at(from).min(at(to))
+    let length = wall.length();
+    let at = |along: Length| wall.top_at(along.max(Length::ZERO).min(length));
+    let apex = wall
+        .apex_within()
+        .filter(|apex| apex.along > from && apex.along < to)
+        .map(|apex| apex.height);
+    apex.into_iter().fold(at(from).min(at(to)), Length::min)
 }
 
 /// The opening `id` of `project`, with its level, named and held.

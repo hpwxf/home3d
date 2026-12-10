@@ -855,6 +855,7 @@ impl App {
         {
             alike(&mut changed, side);
         }
+        self.close_gables_button(ui, level, roof);
         let values = [
             pitch,
             current.overhang.in_metres(),
@@ -914,6 +915,55 @@ impl App {
         self.field_edit(ui.ctx(), &edit, touched);
         self.say_made_gables(roof.id, made);
         true
+    }
+
+    /// The button closing `roof`'s gables with walls, in `level` ([`App::close_gables`]).
+    fn close_gables_button(&mut self, ui: &mut egui::Ui, level: LevelRef, roof: &Roof) {
+        // Always there, greyed but on a generated roof with a gable, so that the rows under it stay put
+        // (journal/D-010): its gables closed by walls that take doors and windows (lot 10b).
+        let closable = roof.imported_faces.is_empty()
+            && roof.sides.iter().any(|s| s.kind == RoofSideKind::Gable)
+            && generates(roof).is_ok();
+        if ui
+            .add_enabled(closable, egui::Button::new("Close the gables with walls"))
+            .on_hover_text(
+                "Walls along each gable up to the roof's underside, raising those there: a door or a window goes in \
+                 them as in any wall",
+            )
+            .on_disabled_hover_text("A roof built here with a gable side; edit an imported roof's side first")
+            .clicked()
+        {
+            self.close_gables(level, roof.id, ui.ctx());
+        }
+    }
+
+    /// The gables of the roof `roof` of `level` closed by walls (lot 10b), said in the status bar, with what the walls
+    /// will not do: follow the roof when it changes.
+    fn close_gables(&mut self, level: LevelRef, roof: Id, ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let edit = Edit::CloseGables {
+            level,
+            roof,
+            fresh: opened.bundle.project.fresh_id(),
+        };
+        match opened.apply(&edit) {
+            Ok(levels) => {
+                let name = opened.history.undo_name().map(str::to_owned);
+                self.changed(ctx, &levels);
+                self.saving.notice = name.map(|name| {
+                    format!(
+                        "{}: they stay as they are if the roof changes, close them again then",
+                        name.replacen("close", "Closed", 1)
+                    )
+                });
+            }
+            Err(error) => {
+                let why = told(&error);
+                self.error = Some(why);
+            }
+        }
     }
 
     /// Says that `made` sides of LH3D's other kinds became gables, once the roof `id` holds no imported faces.

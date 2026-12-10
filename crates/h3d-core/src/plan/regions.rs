@@ -578,6 +578,7 @@ mod tests {
             height_start: crate::units::Length::metres(2.5),
             height_end: crate::units::Length::metres(2.5),
             materials: crate::model::WallMaterials::default(),
+            apex: None,
         }
     }
 
