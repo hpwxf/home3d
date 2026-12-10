@@ -80,6 +80,22 @@ fn style(family: Family) -> Style {
     Style { fill, stroke, text }
 }
 
+/// How `family` looks on paper: its pen's greys (`h3d_core::sheet::pen`), nothing filled where the pen fills nothing.
+fn print_style(family: Family) -> Style {
+    let pen = h3d_core::sheet::pen(family);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a grey clamped to 0..=1, times 255"
+    )]
+    let grey = |level: f64| Color32::from_gray((level.clamp(0.0, 1.0) * 255.0).round() as u8);
+    Style {
+        fill: pen.fill.map_or(Color32::TRANSPARENT, grey),
+        stroke: grey(pen.ink),
+        text: grey(pen.ink),
+    }
+}
+
 /// The selected element's colour, over its own.
 const SELECTED: Color32 = Color32::from_rgb(255, 140, 0);
 
@@ -311,6 +327,9 @@ pub(crate) struct Painting<'a> {
     /// Whether the walls' fill is see-through, their outline as ever: in the edit mode, as a setting says, so that the
     /// underlay under them shows (journal/D-010, R11).
     pub(crate) walls_see_through: bool,
+    /// Whether the drawing is a sheet in paper space, previewed as printed (journal/D-new-drawings): each family in
+    /// its pen's greys, its points the paper's, scaled with the view.
+    pub(crate) print: bool,
 }
 
 impl Painting<'_> {
@@ -326,6 +345,8 @@ impl Painting<'_> {
         )]
         match size {
             Size::Metres(metres) => metres as f32 * self.view.scale,
+            // A point of paper, 1/72 inch, at the view's scale.
+            Size::Points(points) if self.print => points as f32 * self.view.scale * (0.0254 / 72.0),
             Size::Points(points) => points as f32,
         }
     }
@@ -345,7 +366,11 @@ impl Painting<'_> {
             if !self.families.contains(&item.family) {
                 continue;
             }
-            let mut style = style(item.family);
+            let mut style = if self.print {
+                print_style(item.family)
+            } else {
+                style(item.family)
+            };
             if item.element.is_some_and(|id| self.hidden.contains(&id)) {
                 style.stroke = HIDDEN;
                 style.fill = HIDDEN.gamma_multiply(0.25);

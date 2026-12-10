@@ -5,6 +5,7 @@ mod annotations;
 mod catalogue;
 mod editing;
 mod elements;
+mod exporting;
 mod eye;
 mod kept;
 mod levels;
@@ -157,6 +158,8 @@ pub struct App {
     loading: Option<loading::Loading>,
     /// The windows the menu bar opens (lot 4n).
     windows: menus::Windows,
+    /// File > Export drawing…'s choices and the section lines placed this session (lot 6f).
+    exporting: exporting::Exporting,
     /// What the menus take of the input (journal/D-010).
     taken: MenuInput,
     /// Where the plan view was drawn last, for a point of the model to be found on screen.
@@ -323,6 +326,7 @@ impl App {
             editing: editing::Editing::default(),
             loading: None,
             windows: menus::Windows::default(),
+            exporting: exporting::Exporting::default(),
             taken: MenuInput::default(),
             plan_rect: None,
             views: views::Views::default(),
@@ -488,6 +492,7 @@ impl App {
         self.editing.forget_gesture();
         self.versions = vec![0; opened.bundle.project.levels().count()];
         self.opened = Some(opened);
+        self.exporting.forget_project();
         self.generation += 1;
         self.opened_at = self.generation;
         self.plans = None;
@@ -1582,6 +1587,7 @@ impl App {
         let capabilities = self.platform.capabilities();
         let yes_no = |value: bool| if value { "yes" } else { "no" };
         ui.label(format!("Files: {}", yes_no(capabilities.file_system)));
+        ui.label(format!("PDF: {}", yes_no(capabilities.pdf)));
         ui.label(format!(
             "External tools: {}",
             yes_no(capabilities.external_tools)
@@ -1748,6 +1754,7 @@ impl App {
                 opacity: SITE_UNDER,
                 hidden: &site_hidden,
                 walls_see_through: self.editing.on && self.settings.walls_see_through,
+                print: false,
             };
             // Placing an underlay, the storey below's seen through beside its walls, the site's under the lowest
             // storey (lot 9j).
@@ -1819,7 +1826,9 @@ impl App {
                         .any(|event| matches!(event, egui::Event::Touch { .. }))
             });
             let tolerance = f64::from(tap_tolerance(touch) / plan.scale);
-            if !self.edit_tap(point, tolerance, ui.ctx()) {
+            if self.export_tap(point) {
+                // A section line's point, placed for the export window (lot 6f).
+            } else if !self.edit_tap(point, tolerance, ui.ctx()) {
                 let adding = adding(ui) || self.editing.several();
                 self.select_in_plan(point, tolerance, f64::from(plan.scale), adding);
             }
@@ -1843,6 +1852,7 @@ impl App {
             StrokeKind::Inside,
         );
         self.paint_edit(&painter, rect, &plan);
+        self.paint_section_lines(&painter, rect, &plan);
         view_title(&painter, rect, "Plan");
         self.plan = Some(plan);
         self.plan_rect = Some(rect);

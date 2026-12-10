@@ -37,6 +37,7 @@ fn diagnostics_list_the_platform_capabilities() {
         file_system: true,
         external_tools: false,
         multiple_windows: true,
+        pdf: false,
     });
     assert!(
         harness.query_by_label("Files: yes").is_none(),

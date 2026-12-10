@@ -128,10 +128,14 @@ Proposed; settled by step 6's lots (`docs/plan/etape-6-drawings.md`), the open p
   (`epaint_default_fonts`, the Ubuntu Font Licence 1.0), subset and embedded, centred with the font's advances; one
   glyph a character, no shaping. `h3d-print` joins the UI-free crates of `cargo xtask arch` and the wasm32 clippy step
   (`CI_STEPS`, `ci.yml` and `AGENTS.md` together, D-006), without its feature.
-* **The app**: File > Export drawing…, a window choosing the view, the level, the scale, the paper and the format,
-  with the sheet's preview painted as the plan is; section lines placed in the plan for the session;
-  `Platform::save_file` given the file's extension and media type. PDF offered where the platform says it can write
-  one (natively), SVG everywhere (D-002: a native-only feature adds, never is required).
+* **The app**: File > Export drawing… (`app/exporting.rs`, D-010), a window choosing the view (the level shown's
+  plan, a section line placed in the plan for the session by two taps, an elevation by a point of the compass or
+  square to the wall selected), the scale, the paper, the site's elements and the format, with the sheet's preview
+  painted as printed (`Painting`'s print mode: the pens' greys, paper points scaled); the platform writes it
+  (`Platform::export_file`: a file chosen natively, a download of the format's media type in a browser,
+  `Delivery::Exported`, the project's Save untouched), PDF where it says it can (`Capabilities::pdf`,
+  `Platform::write_pdf`, natively: `h3d-print`'s feature `pdf` on the native target only), dated by its clock
+  (`Platform::now`); SVG everywhere (D-002: a native-only feature adds, never is required).
 
 Left to settle:
 

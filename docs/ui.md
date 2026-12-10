@@ -425,3 +425,25 @@ or removes it, each an edit of the storeys (D-009, R22): the storeys above follo
 its floor when the two met or would overlap; the last storey is kept; a floor set at or under the storey below's is
 refused. A storey shown that is removed gives way to the one below it. The project's layers are listed there too
 (D-013): one chosen puts what is added next on it, as one edit with the addition (`Edit::OnLayer`, D-009, R37).
+
+## Exporting a drawing
+
+File > Export drawing… (D-new-drawings, D-010) opens a window over the views' top left. It makes a sheet of the
+project at a scale on a paper, previews it as printed, and writes it where the user chooses (natively) or as a
+download (in a browser, into Files on the iPad). Nothing of it is kept in the project.
+
+* **View**: Plan (the level shown); a section line placed this session (Section A, B…); North, South, East or West
+  elevation (the façade facing that point by the project's compass, square to the plan's nearest axis, titled by the
+  point it truly faces); Elevation square to the wall (the wall selected alone, seen from its right: an outer wall's
+  outside).
+* **Place a section line**: the next two taps in the plan are its points (Cancel, or closing the window, ends it); it
+  looks to the left of the first to the second, the first on the paper's left. It cuts across its whole width. While
+  the window is open the plan draws each line in red with its name and arrows to the side it looks at. The lines last
+  the session, and are forgotten when another project opens.
+* **Scale** 1:20 to 1:200, **paper** A4 to A1, **Landscape** or not; **With the site** for a section or an
+  elevation (its fences, trees and cars, which may stand far from the house).
+* **Format**: SVG; PDF where the platform writes one (the desktop). In a browser, the SVG prints to a PDF from
+  Safari.
+* **Export the drawing…** above the preview; a view too large for its paper at its scale says so in place of both.
+  The file is named after the project and the sheet's view (`Sample house - Plan Ground floor.svg`). The status bar
+  says "Exported" and the file's name; the project's own Save is not affected.

@@ -23,6 +23,8 @@ enum Window {
     Storeys,
     /// The materials' picker (lot 9k).
     Materials,
+    /// File > Export drawing… (journal/D-new-drawings, lot 6f).
+    Export,
 }
 
 /// The windows the menus opened, still open.
@@ -117,6 +119,10 @@ impl App {
                 self.keep(ui.ctx());
             } else if save || save_as {
                 self.save(save, ui.ctx());
+            }
+            // A drawing of the project for print or sharing: written where the user chooses, the project untouched.
+            if ui.button("Export drawing…").clicked() {
+                self.windows.open(Window::Export);
             }
             if report && ui.button("Import report…").clicked() {
                 self.windows.open(Window::Report);
@@ -326,5 +332,22 @@ impl App {
             self.material_not_awaited();
         }
         self.windows.keep(Window::Materials, open);
+        let mut open = self.windows.is_open(Window::Export) && self.opened.is_some();
+        egui::Window::new("Export drawing")
+            .open(&mut open)
+            // Over the views' top left, clear of the plan's middle, where a section line is tapped.
+            .pivot(egui::Align2::LEFT_TOP)
+            .default_pos(ctx.content_rect().left_top() + egui::vec2(8.0, 40.0))
+            .vscroll(true)
+            .show(ctx, |ui| self.export_ui(ui));
+        if !open {
+            self.exporting.closed();
+        }
+        self.windows.keep(Window::Export, open);
+    }
+
+    /// Whether the export window is open, which shows the section lines in the plan.
+    pub(super) fn windows_export_open(&self) -> bool {
+        self.windows.is_open(Window::Export) && self.opened.is_some()
     }
 }

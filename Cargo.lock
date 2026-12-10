@@ -1634,6 +1634,7 @@ dependencies = [
  "h3d-buildinfo",
  "h3d-core",
  "h3d-lh3d",
+ "h3d-print",
  "image",
  "js-sys",
  "proptest",

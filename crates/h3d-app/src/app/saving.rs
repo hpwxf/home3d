@@ -103,6 +103,8 @@ impl App {
                 } => self.assets_kept(&kept, directory, detailed),
                 // About our assets: no opening under way ends for it.
                 Delivery::AssetsNews(news) => self.saving.notice = Some(news),
+                // A drawing written (journal/D-new-drawings): said, the project's own state untouched.
+                Delivery::Exported(name) => self.saving.notice = Some(format!("Exported {name}")),
                 Delivery::Reading(name) => self.loading(&name, Stage::Reading),
                 Delivery::File(file, place) => match Opened::readable(&file.name) {
                     Ok(()) => {
