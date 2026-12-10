@@ -1,7 +1,8 @@
 //! Roofs made in the plan (lot 9l, journal/D-009, R29): the Roof tool puts a roof over a storey's walls (their
 //! outer faces) or over one of its rooms, tapped inside, its sides set from a shape, a pitch, an overhang and a
-//! thickness, standing on the storey's top; or, its third choice, places a window on the slope tapped. A roof selected
-//! shows its sides one at a time, each set in the side panel; a window on a slope, its size. The generator's refusal
+//! thickness, standing on the storey's top. Windows on a slope are placed by the Window tool (journal/D-009, R34),
+//! through [`App::place_roof_window`] here. A roof selected shows its sides one at a time, each set in the side panel;
+//! a window on a slope, its size. The generator's refusal
 //! is said in the status bar, the edit refused (journal/D-008, R12).
 
 use crate::app::typing::TypedFields as _;
@@ -16,7 +17,7 @@ use h3d_core::units::{Angle, Length};
 
 use super::App;
 
-/// What a tap with the Roof tool makes: one choice among three, a radio for a finger.
+/// What a tap with the Roof tool makes: one choice of two, a radio for a finger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Making {
     /// A roof over the walls' outer faces around the tap.

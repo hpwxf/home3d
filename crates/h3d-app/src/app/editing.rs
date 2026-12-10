@@ -148,7 +148,7 @@ pub(super) enum Tool {
     Underlay(Method),
     /// A tap where a stair starts, a second the way it climbs (lot 9m).
     Stair,
-    /// A tap puts a roof over the walls or the room around it, or a window on the roof's slope under it (lot 9l).
+    /// A tap puts a roof over the walls or the room around it (lot 9l); windows on a slope are the Window tool's.
     Roof,
     /// Two taps give a free measurement's ends, a third its offset (lot 9q).
     Measure,
