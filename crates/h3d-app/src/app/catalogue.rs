@@ -425,7 +425,11 @@ impl App {
                 .unwrap_or((level, object)),
             _ => (level, object),
         };
-        let elsewhere = self.laid_elsewhere(level, &asset.metadata.label);
+        // A panel laid on a roof of another level is said so; a tree or the car going to the site is the rule
+        // (journal/D-009, R14), not news.
+        let elsewhere = (asset.metadata.placement == Placement::Slope)
+            .then(|| self.laid_elsewhere(level, &asset.metadata.label))
+            .flatten();
         self.carry(&asset);
         // Said once put: the storey shown no longer draws it.
         if self.put_object(level, object, ctx) && elsewhere.is_some() {
