@@ -2,6 +2,7 @@
 //! shape, its risers and its sizes in the side panel; the stair then drawn in plan and built in 3D by the core, its
 //! void in the slab above derived (journal/D-003).
 
+use crate::app::typing::TypedFields as _;
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
 use h3d_core::edit::{Edit, Element, LevelRef};
@@ -190,7 +191,7 @@ impl App {
             let label = ui.label("Risers");
             let mut count = risers;
             if ui
-                .add(egui::DragValue::new(&mut count).range(2..=60))
+                .add_typed(egui::DragValue::new(&mut count).range(2..=60))
                 .labelled_by(label.id)
                 .changed()
             {
@@ -204,7 +205,7 @@ impl App {
             ] {
                 let label = ui.label(name);
                 let mut metres = value.in_metres();
-                ui.add_enabled(
+                ui.add_enabled_typed(
                     enabled,
                     egui::DragValue::new(&mut metres)
                         .speed(0.005)
@@ -422,7 +423,7 @@ fn count_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<(Stair, super::Touched
         let label = ui.label("Risers");
         let response = ui
             .push_id(("stair risers", stair.id), |ui| {
-                ui.add(
+                ui.add_typed(
                     egui::DragValue::new(&mut risers)
                         .range(2..=60)
                         .clamp_existing_to_range(false)
@@ -444,7 +445,7 @@ fn count_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<(Stair, super::Touched
         let label = ui.label("Way up (°)");
         let response = ui
             .push_id(("stair way up", stair.id), |ui| {
-                ui.add(
+                ui.add_typed(
                     egui::DragValue::new(&mut degrees)
                         .speed(1.0)
                         .range(-360.0..=360.0)

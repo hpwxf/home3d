@@ -4,6 +4,7 @@
 //! shows its sides one at a time, each set in the side panel; a window on a slope, its size. The generator's refusal
 //! is said in the status bar, the edit refused (journal/D-008, R12).
 
+use crate::app::typing::TypedFields as _;
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
 use h3d_core::Id;
@@ -85,7 +86,7 @@ fn side_fields(
             let label = ui.label(name);
             let mut value = values[index];
             let response = ui
-                .add_enabled(
+                .add_enabled_typed(
                     index != 0 || sloped,
                     egui::DragValue::new(&mut value)
                         .speed(speed)
@@ -458,7 +459,7 @@ impl App {
                 ("Thickness (m)", &mut roofs.thickness, 0.01..=2.0, 0.005),
             ] {
                 let label = ui.label(name);
-                ui.add(
+                ui.add_typed(
                     egui::DragValue::new(value)
                         .speed(speed)
                         .range(range)

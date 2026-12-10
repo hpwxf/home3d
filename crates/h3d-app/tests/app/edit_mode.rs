@@ -210,3 +210,63 @@ fn a_narrow_plan_keeps_the_tools_over_it() {
     harness.run();
     assert!(harness.query_by_label("Wall").is_none(), "folded");
 }
+
+#[test]
+fn a_finger_pressing_a_field_is_told_to_the_page_for_the_keyboard() {
+    // The user's check on the iPad (9w): the keyboard came only on a second tap. The page is told, while a finger
+    // presses a field the user types into, so that it focuses the hidden input as that finger lifts.
+    let disk = crate::Disk::default();
+    let mut harness = crate::harness_on(
+        h3d_app::platform::Capabilities::default(),
+        None,
+        disk.clone(),
+    );
+    crate::open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness.state_mut().select(Some(crate::ground_wall(0)));
+    harness.run();
+    let pressed = || *disk.field_pressed.lock().unwrap();
+    let field = harness
+        .get_all_by_label("Thickness (m)")
+        .find(|node| node.accesskit_node().role() == eframe::egui::accesskit::Role::SpinButton)
+        .expect("the thickness's field")
+        .rect()
+        .center();
+    harness.drag_at(field);
+    harness.run();
+    assert!(pressed(), "pressed on the field");
+    harness.drop_at(field);
+    harness.run();
+    harness.run();
+    assert!(!pressed(), "lifted");
+    // Tapped, a number field says it takes the keyboard in its click's very frame, a button still (the user's check
+    // on the iPad): else eframe blurs the input the page focused within the touch.
+    for pressed in [true, false] {
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(field));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: field,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+        harness.step();
+    }
+    assert!(
+        harness.output().platform_output.ime.is_some(),
+        "the keyboard kept in the click's frame"
+    );
+    harness.run();
+    // Pressing the plan is no field.
+    let plan = crate::plan_centre(&harness);
+    harness.drag_at(plan);
+    harness.run();
+    assert!(!pressed(), "the plan");
+    harness.drop_at(plan);
+    harness.run();
+}

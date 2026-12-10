@@ -2,6 +2,7 @@
 //! it was last saved, a tap opening it; and Manage…, a window removing several at once, asked first, or renaming one,
 //! a name taken refused, the project open following its new name.
 
+use crate::app::typing::TypedFields as _;
 use std::collections::BTreeSet;
 
 use eframe::egui;
@@ -364,7 +365,7 @@ fn rename_row(ui: &mut egui::Ui, renaming: &mut Renaming) -> (bool, bool) {
     ui.horizontal(|ui| {
         let label = ui.label("New name");
         let field = ui
-            .add(egui::TextEdit::singleline(&mut renaming.typed).desired_width(160.0))
+            .add_typed(egui::TextEdit::singleline(&mut renaming.typed).desired_width(160.0))
             .labelled_by(label.id);
         if field.changed() {
             renaming.refused = None;

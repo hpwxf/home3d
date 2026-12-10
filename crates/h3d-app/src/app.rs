@@ -23,11 +23,13 @@ mod splits;
 mod stairs;
 mod status;
 mod storeys;
+mod typing;
 mod underlays;
 mod views;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use typing::TypedFields as _;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind};
 use glam::Vec2;
@@ -2060,6 +2062,7 @@ fn drop_veil(ctx: &egui::Context) {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.time_frame();
+        typing::begin(ui.ctx());
         let settings = self.settings;
         let directory_read = (
             self.asset_directory_read.clone(),
@@ -2103,6 +2106,8 @@ impl eframe::App for App {
         if !ui.ctx().input(|input| input.pointer.any_down()) {
             self.taken.press = false;
         }
+        // The page told whether a finger presses a field, for the iPad's keyboard (9w).
+        self.platform.text_field_pressed(typing::pressed(ui.ctx()));
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -2145,7 +2150,7 @@ fn length_fields(
             // One field per value and element, whatever the line it is drawn on.
             let response = ui
                 .push_id((grid, index), |ui| {
-                    ui.add(
+                    ui.add_typed(
                         egui::DragValue::new(&mut value)
                             .speed(0.005)
                             .range(least..=100.0)

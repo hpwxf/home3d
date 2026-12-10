@@ -2,6 +2,7 @@
 //! axis; their length and angle typed, or their points' coordinates; snapped, squared by shift or Right angle; an undo
 //! taking back the last wall and going on from its start.
 
+use crate::app::typing::TypedFields as _;
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
 use h3d_core::edit::{Edit, Element, LevelRef};
@@ -131,7 +132,7 @@ impl App {
             ] {
                 let label = ui.label(name);
                 let mut metres = value.in_metres();
-                ui.add(
+                ui.add_typed(
                     egui::DragValue::new(&mut metres)
                         .speed(0.005)
                         .range(0.01..=5.0)
@@ -221,7 +222,7 @@ impl App {
                     *field = shown;
                 }
                 let response = ui
-                    .add_enabled(
+                    .add_enabled_typed(
                         chaining,
                         egui::TextEdit::singleline(field).id(id).desired_width(80.0),
                     )
@@ -242,7 +243,7 @@ impl App {
                     });
                 }
                 let response = ui
-                    .add(egui::TextEdit::singleline(field).id(id).desired_width(80.0))
+                    .add_typed(egui::TextEdit::singleline(field).id(id).desired_width(80.0))
                     .labelled_by(label.id);
                 if response.changed() {
                     self.editing.point_fields.typed = true;

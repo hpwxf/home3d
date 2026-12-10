@@ -303,6 +303,10 @@ pub trait Platform: Debug {
         ctx.copy_text(text.to_owned());
     }
 
+    /// Whether a finger presses a field the user types into this frame (`app/typing.rs`): in a browser, its touch
+    /// then brings up a tablet's keyboard (9w); nothing to do elsewhere.
+    fn text_field_pressed(&self, _pressed: bool) {}
+
     /// Writes `bytes`, a bundle named `name`, to `place` when given, else where the user chooses: natively through
     /// the system's dialog, on the web as a download (into Files on the iPad). What happened arrives in `inbox`
     /// ([`Delivery::Saved`] or [`Delivery::NotSaved`]); nothing when the user cancels.
@@ -732,6 +736,10 @@ impl Platform for Web {
         h3d_guard(on);
     }
 
+    fn text_field_pressed(&self, pressed: bool) {
+        h3d_text_field_pressed(pressed);
+    }
+
     /// egui's way, the asynchronous clipboard, exists only in a secure context (HTTPS, localhost); on the plain
     /// HTTP that serves the iPad on the local network, the older `execCommand("copy")` on a hidden text area,
     /// which browsers still allow right after a tap.
@@ -958,6 +966,37 @@ export function h3d_rename(from, to) {
     };
   });
 }
+// The iPad's keyboard (9w): Safari shows it only when an input takes the focus within the touch itself, while egui
+// focuses eframe's hidden input a frame after the touch ends. The app says each frame whether a finger presses a field;
+// when that finger lifts from what egui counts a click (within 6 points and 0.8 s), the hidden input (the canvas's
+// next sibling) is focused here, within the touch, before eframe's own `touchend`, which keeps it focused.
+let h3d_field_pressed = false;
+let h3d_touch_start = null;
+function h3d_keyboard_listen() {
+  document.addEventListener('touchstart', (event) => {
+    const touch = event.changedTouches[0];
+    h3d_touch_start = touch
+      ? { id: touch.identifier, x: touch.clientX, y: touch.clientY, at: event.timeStamp }
+      : null;
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', (event) => {
+    const start = h3d_touch_start;
+    const touch = start && Array.from(event.changedTouches).find((t) => t.identifier === start.id);
+    if (!h3d_field_pressed || !touch) return;
+    const moved = Math.hypot(touch.clientX - start.x, touch.clientY - start.y);
+    if (moved > 6 || event.timeStamp - start.at >= 800) return;
+    const input = document.getElementById('canvas')?.nextElementSibling;
+    if (input && input.tagName === 'INPUT') input.focus({ preventScroll: true });
+  }, { capture: true, passive: true });
+}
+let h3d_keyboard_listening = false;
+export function h3d_text_field_pressed(on) {
+  if (!h3d_keyboard_listening) {
+    h3d_keyboard_listening = true;
+    h3d_keyboard_listen();
+  }
+  h3d_field_pressed = on;
+}
 function h3d_ask_before_leaving(event) {
   event.preventDefault();
   event.returnValue = '';
@@ -988,6 +1027,7 @@ extern "C" {
     fn h3d_rename(from: &str, to: &str) -> js_sys::Promise;
     fn h3d_download(name: &str, bytes: &[u8]);
     fn h3d_guard(on: bool);
+    fn h3d_text_field_pressed(on: bool);
 }
 
 /// The projects the browser keeps, in `IndexedDB`: the one storage Safari gives a page over plain HTTP (journal/D-002).

@@ -79,6 +79,8 @@ struct Disk {
     assets: Arc<Mutex<Vec<PickedFile>>>,
     /// Directories of assets on the desktop, by their path: each file's path below it, and its bytes.
     directories: Arc<Mutex<BTreeMap<String, Vec<AssetFile>>>>,
+    /// Whether a finger pressed a field the user types into, as the app last told the page (9w).
+    field_pressed: Arc<Mutex<bool>>,
 }
 
 impl Disk {
@@ -292,6 +294,10 @@ impl Store for FakeStore {
 impl Platform for FakePlatform {
     fn name(&self) -> &'static str {
         "fake"
+    }
+
+    fn text_field_pressed(&self, pressed: bool) {
+        *self.disk.field_pressed.lock().unwrap() = pressed;
     }
 
     fn capabilities(&self) -> Capabilities {

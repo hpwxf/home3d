@@ -1,6 +1,7 @@
 //! Split levels (lot 9x, journal/D-009): a room's floor offset typed in its panel, one edit; what stands in the
 //! room follows its floor when the core derives it, unedited (journal/D-005).
 
+use crate::app::typing::TypedFields as _;
 use eframe::egui;
 use h3d_core::Id;
 use h3d_core::edit::{Edit, Element, LevelRef};
@@ -50,7 +51,7 @@ impl App {
             let mut value = shown;
             let response = ui
                 .push_id(("room floor offset", id), |ui| {
-                    ui.add(
+                    ui.add_typed(
                         egui::DragValue::new(&mut value)
                             .speed(0.005)
                             .range(LOWEST..=highest.max(LOWEST))

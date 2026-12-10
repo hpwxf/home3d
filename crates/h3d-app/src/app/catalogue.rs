@@ -3,6 +3,7 @@
 //! ceiling, on the site); Replace with… puts another in an object's place. Assets imported from the disk join the
 //! embedded ones for the session; a project carries a copy of those it uses that the app does not embed.
 
+use crate::app::typing::TypedFields as _;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
@@ -224,7 +225,7 @@ impl App {
         ui.horizontal(|ui| {
             let label = ui.label("Assets directory");
             let field = ui
-                .add(
+                .add_typed(
                     egui::TextEdit::singleline(&mut self.asset_directory)
                         .hint_text("a folder of .glb exports"),
                 )
@@ -234,7 +235,7 @@ impl App {
         ui.horizontal(|ui| {
             let label = ui.label("Detailed assets directory");
             let field = ui
-                .add(
+                .add_typed(
                     egui::TextEdit::singleline(&mut self.detailed_directory)
                         .hint_text("assets-hd, from cargo xtask assets --detail"),
                 )
@@ -270,7 +271,7 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     let label = ui.label("Search");
-                    ui.add(
+                    ui.add_typed(
                         egui::TextEdit::singleline(&mut self.catalogue.search)
                             .hint_text("a name, a category"),
                     )
