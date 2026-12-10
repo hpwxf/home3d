@@ -24,7 +24,7 @@ fn the_edit_mode_unfolds_its_tools_in_two_groups() {
         egui::accesskit::Role::DisclosureTriangle
     );
     assert_eq!(header.accesskit_node().data().is_expanded(), Some(false));
-    for tool in ["Select", "Split", "Merge with…", "Add", "Wall", "Floor"] {
+    for tool in ["Select", "Split", "Merge with…", "Add", "Wall", "Slab"] {
         assert!(harness.query_by_label(tool).is_none(), "{tool}");
     }
     // Unfolded, sideways, floating over the plan, which does not move, in two rows beside the header: Select, Split
@@ -62,16 +62,16 @@ fn the_edit_mode_unfolds_its_tools_in_two_groups() {
         "Opening",
         "Room",
         "Slab opening",
-        "Floor",
+        "Slab",
     ]);
     assert!(rect("Add").top() >= rect("Select").bottom() - 0.5);
     assert!((rect("Add").left() - rect("Select").left()).abs() < 1.0);
     // Two rows high: nothing under the header but the second row.
-    assert!(rect("Floor").bottom() - rect("Edit mode").top() < 3.0 * rect("Select").height());
+    assert!(rect("Slab").bottom() - rect("Edit mode").top() < 3.0 * rect("Select").height());
     assert!(chosen_tool(&harness, "Select"));
     // Fitted, the house clear of the panel.
     let north = harness.state().plan_to_screen([5.0, 7.0]).unwrap();
-    assert!(north.y > rect("Floor").bottom(), "{north:?}");
+    assert!(north.y > rect("Slab").bottom(), "{north:?}");
     // Two taps between its tools with the Wall tool draw nothing: the panel takes them.
     let between = |a: &str, b: &str| {
         egui::pos2(
@@ -175,7 +175,7 @@ fn a_narrow_plan_keeps_the_tools_over_it() {
         "Opening",
         "Room",
         "Slab opening",
-        "Floor",
+        "Slab",
     ] {
         assert!(
             plan.contains_rect(rect(tool)),
@@ -202,7 +202,7 @@ fn a_narrow_plan_keeps_the_tools_over_it() {
         harness.state().plan_to_screen([9.0, 7.0]).unwrap(),
     );
     assert!(east.x - west.x > 100.0, "{west:?} {east:?}");
-    assert!(west.y > rect("Floor").bottom(), "{west:?}");
+    assert!(west.y > rect("Slab").bottom(), "{west:?}");
     harness.get_by_label("Edit mode").click();
     harness.run();
     assert!(harness.query_by_label("Wall").is_none(), "folded");

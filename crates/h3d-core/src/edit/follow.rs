@@ -658,7 +658,7 @@ mod tests {
         // The first floor's east wall 2 cm out and its north end 4 cm farther, a third of a degree off, as walls drawn
         // over the storey below come; or 5 mm out only, its outer face within a centimetre of the face below. Then a
         // room filling the storey, on the walls' inner faces, and the floor slab on their outer faces, as the Room
-        // and Floor tools fill them.
+        // and Slab tools fill them.
         for (out, north) in [(0.02, Some(9.06)), (0.005, None)] {
             let mut house = sample::house();
             let upper = LevelRef::Storey(house.storeys[1].id);

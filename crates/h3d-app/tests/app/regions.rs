@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use h3d_app::App;
 use h3d_app::platform::{Capabilities, PickedFile};
 
@@ -139,7 +139,7 @@ fn a_room_s_corner_snaps_to_a_wall_corner() {
 #[test]
 fn the_floor_tool_fills_along_the_walls_and_moves_the_floor_s_corners() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Floor").click();
+    harness.get_by_label("Slab").click();
     harness.run();
     tap_model(&mut harness, [2.0, 2.0]);
     let outline = harness.state().project().unwrap().storeys[0]
@@ -283,7 +283,7 @@ fn a_floor_s_corner_snaps_to_a_wall_s_outer_corner_and_keeps_the_selection() {
     let mut harness = editing_the_sample();
     harness.state_mut().select(Some(sample_door()));
     harness.run();
-    harness.get_by_label("Floor").click();
+    harness.get_by_label("Slab").click();
     harness.run();
     // The sample's slab from (0, 0) to (9, 7): its corner near the walls' outer corner, at 0.125 m out.
     drag_in_plan(&mut harness, [9.0, 7.0], [9.12, 7.13]);
@@ -315,7 +315,7 @@ fn an_upper_floor_fills_over_the_walls_below_too() {
     harness.run();
     harness.get_by_label("Delete").click();
     harness.run();
-    harness.get_by_label("Floor").click();
+    harness.get_by_label("Slab").click();
     harness.run();
     tap_model(&mut harness, [2.0, 2.0]);
     let outline = harness.state().project().unwrap().storeys[1]
@@ -382,11 +382,11 @@ fn a_failed_fill_shows_its_gap() {
     tap_model(&mut harness, [7.0, 3.0]);
     assert_eq!(harness.state().gaps_shown().len(), 1);
     // Another tool: the marker and the news gone.
-    harness.get_by_label("Floor").click();
+    harness.get_by_label("Slab").click();
     harness.run();
     assert_eq!(harness.state().gaps_shown(), []);
     assert!(harness.query_by_label_contains("a gap of").is_none());
-    // The Floor tool fills from the walls too, and leaks there as well.
+    // The Slab tool fills from the walls too, and leaks there as well.
     let floor = harness.state().project().unwrap().storeys[0].floor.clone();
     tap_model(&mut harness, [7.0, 3.0]);
     assert_eq!(
@@ -412,7 +412,7 @@ fn the_floor_tool_says_it_follows_the_storey_below() {
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
     show_level(&mut harness, "First floor");
-    harness.get_by_label("Floor").click();
+    harness.get_by_label("Slab").click();
     harness.run();
     // In the status bar, and in the tool's panel, naming the storey.
     harness.get_by_label_contains("and of those below on Ground floor, on which it rests");
@@ -439,7 +439,7 @@ fn the_floor_tool_says_it_follows_the_storey_below() {
 #[test]
 fn a_floor_filled_says_it_is_the_slab_not_a_room_s_floor() {
     // The user's reproduction: on the sample's first floor the bedroom, the floor seen, covers part of the storey;
-    // deleted, the Floor tool lays the storey's slab, already there, and nothing seemed to happen.
+    // deleted, the Slab tool lays the storey's slab, already there, and nothing seemed to happen.
     let mut harness = editing_the_sample();
     show_level(&mut harness, "First floor");
     let bedroom = harness.state().project().unwrap().storeys[1].level.rooms[0].id;
@@ -447,7 +447,7 @@ fn a_floor_filled_says_it_is_the_slab_not_a_room_s_floor() {
     harness.run();
     harness.get_by_label("Delete").click();
     harness.run();
-    harness.get_by_label("Floor").click();
+    harness.get_by_label("Slab").click();
     harness.run();
     tap_model(&mut harness, [2.0, 2.0]);
     let floor = harness.state().project().unwrap().storeys[1]
@@ -461,6 +461,24 @@ fn a_floor_filled_says_it_is_the_slab_not_a_room_s_floor() {
     );
     harness.get_by_label_contains("Floor slab set");
     harness.get_by_label_contains("the Room tool");
+    // Filled again, the slab is there already: said as an error is, in colour, where a second "Floor slab set" went
+    // unseen with the plan unchanged (the user's check); one undo still goes back to the sample's slab.
+    tap_model(&mut harness, [2.0, 2.0]);
+    harness.get_by_label_contains("Slab already there");
+    assert!(harness.query_by_label_contains("Floor slab set").is_none());
+    harness.get_by_label("Undo").click();
+    harness.run();
+    let floor = harness.state().project().unwrap().storeys[1]
+        .floor
+        .clone()
+        .unwrap();
+    assert!(
+        !has_corner(&floor.outline, [9.125, 7.125]),
+        "{:?}",
+        floor.outline
+    );
+    harness.get_by_label("Redo").click();
+    harness.run();
     // The floor seen: a room, over the whole storey, its walls having no partition.
     harness.get_by_label("Room").click();
     harness.run();
@@ -476,7 +494,7 @@ fn a_floor_filled_says_it_is_the_slab_not_a_room_s_floor() {
 
 /// The sample, its storeys' walls replaced: the first floor a 4 m square from the origin, its east wall stopping 50
 /// cm short of the south wall, or gone; the ground floor a ring from -2 to 6 m whose north wall stops 15 cm short of
-/// the east wall's face. Open on the first floor in the edit mode, the Floor tool chosen.
+/// the east wall's face. Open on the first floor in the edit mode, the Slab tool chosen.
 fn over_a_leaking_storey(upper_east: bool) -> Harness<'static, App> {
     let wall = |n: u128, start: [f64; 2], end: [f64; 2]| {
         let mut wall = h3d_core::sample::house().storeys[0].level.walls[0].clone();
@@ -514,7 +532,7 @@ fn over_a_leaking_storey(upper_east: bool) -> Harness<'static, App> {
     harness.get_by_label("Edit mode").click();
     harness.run();
     show_level(&mut harness, "First floor");
-    harness.get_by_label("Floor").click();
+    harness.get_by_label("Slab").click();
     harness.run();
     harness
 }
@@ -546,4 +564,59 @@ fn an_upper_floor_names_its_own_gap_before_the_storey_below_s() {
     harness.get_by_label_contains("a gap of 15.0 cm at (");
     harness.get_by_label_contains("on Ground floor's walls");
     harness.get_by_label_contains("(Draw corners)");
+}
+
+#[test]
+fn the_slab_tool_removes_the_storey_s_slab() {
+    // The user's check: the slab, which no tap selects, could not be removed.
+    let mut harness = editing_the_sample();
+    show_level(&mut harness, "Ground floor");
+    harness.get_by_label("Slab").click();
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .floor
+            .is_some()
+    );
+    harness.get_by_label("Remove the slab").click();
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .floor
+            .is_none()
+    );
+    harness.get_by_label_contains("Floor slab removed");
+    // Nothing left to remove: the button stays in its place, greyed; on the site, which has no slab, too.
+    assert!(
+        harness
+            .get_by_label("Remove the slab")
+            .accesskit_node()
+            .is_disabled()
+    );
+    show_level(&mut harness, "Site");
+    assert!(
+        harness
+            .get_by_label("Remove the slab")
+            .accesskit_node()
+            .is_disabled()
+    );
+    show_level(&mut harness, "Ground floor");
+    // One edit, undone as one.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .floor
+            .is_some()
+    );
+    // Laid again by a fill once removed.
+    harness.get_by_label("Remove the slab").click();
+    harness.run();
+    tap_model(&mut harness, [2.0, 3.0]);
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .floor
+            .is_some()
+    );
+    harness.get_by_label_contains("Floor slab set");
 }

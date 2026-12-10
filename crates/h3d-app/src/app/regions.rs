@@ -1,6 +1,6 @@
-//! Rooms, slab openings and storeys' floor slabs made in the plan (lot 4i, journal/D-009): the Room and Floor
+//! Rooms, slab openings and storeys' floor slabs made in the plan (lot 4i, journal/D-009): the Room and Slab
 //! tools fill from the walls (a room along their inner faces, a floor along their outer ones) or draw corner by
-//! corner, as the Slab opening tool does; a floor's corners are dragged with the Floor tool.
+//! corner, as the Slab opening tool does; a floor's corners are dragged with the Slab tool.
 
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
@@ -29,7 +29,7 @@ pub(super) enum Region {
 pub(super) struct Regions {
     /// Whether the Room tool draws corner by corner rather than fill from the walls.
     room_by_corners: bool,
-    /// Whether the Floor tool does.
+    /// Whether the Slab tool does.
     floor_by_corners: bool,
     /// The corners drawn so far.
     outline: Option<Outline>,
@@ -49,7 +49,7 @@ struct Leak {
     news: String,
 }
 
-/// On which storey's walls a gap lies, as the Floor tool's news says it: its fill follows the storey below's walls
+/// On which storey's walls a gap lies, as the Slab tool's news says it: its fill follows the storey below's walls
 /// too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Lies {
@@ -123,9 +123,9 @@ impl App {
     }
 
     /// A tap at `point` with a region tool: the Room tool fills the region the walls enclose (a room there made again,
-    /// keeping its name), the Floor tool the walls' outline (a tap on one of the floor's corners, which a drag moves,
+    /// keeping its name), the Slab tool the walls' outline (a tap on one of the floor's corners, which a drag moves,
     /// does nothing); else, and always for a slab opening, a corner: the first starts the outline, a tap on its first
-    /// corner closes it from three corners on, on its last ends it. The site has no floor slab: the Floor tool says so
+    /// corner closes it from three corners on, on its last ends it. The site has no floor slab: the Slab tool says so
     /// at once.
     pub(super) fn region_tap(
         &mut self,
@@ -221,13 +221,13 @@ impl App {
         }
     }
 
-    /// The Room and Floor tools' choice in the side panel: filling from the walls, or drawing corner by corner.
+    /// The Room and Slab tools' choice in the side panel: filling from the walls, or drawing corner by corner.
     pub(super) fn region_panel(&mut self, ui: &mut egui::Ui, region: Region) {
         if region == Region::SlabOpening {
             return;
         }
         ui.separator();
-        // The Floor tool lays the storey's slab, the structure; the floor seen in a room is the Room tool's.
+        // The Slab tool lays the storey's slab, the structure; the floor seen in a room is the Room tool's.
         ui.heading(if region == Region::Room {
             "Room tool"
         } else {
@@ -245,7 +245,7 @@ impl App {
         if *by_corners != before {
             regions.end();
         }
-        // What the Floor tool follows, said beside its choice as the status bar says it (the bar cut short on a narrow
+        // What the Slab tool follows, said beside its choice as the status bar says it (the bar cut short on a narrow
         // screen): one row, always there while the tool is chosen, cut short and read whole on a tap or hover, so
         // that the rows under it stay put (journal/D-010).
         if region == Region::Floor {
@@ -255,10 +255,20 @@ impl App {
                 None => "Rests on these walls",
             };
             super::side::cut_short(ui, follows);
+            // The slab is no element a tap selects (a storey's, with no identifier): removed from its tool. Always
+            // there, greyed with no slab or on the site, so that the rows under it stay put (journal/D-010).
+            let removable = self.storey_floor().is_some();
+            if ui
+                .add_enabled(removable, egui::Button::new("Remove the slab"))
+                .on_disabled_hover_text("No floor slab on this level")
+                .clicked()
+            {
+                self.remove_floor(ui.ctx());
+            }
         }
     }
 
-    /// The region being drawn, its corners joined and the next one shown; with the Floor tool, the storey's floor
+    /// The region being drawn, its corners joined and the next one shown; with the Slab tool, the storey's floor
     /// slab with its corners, which a drag moves; where the walls leak, after a fill that found no region.
     pub(super) fn paint_regions(
         &self,
@@ -335,6 +345,25 @@ impl App {
                     .chain(below.map(|storey| &storey.level))
                     .collect();
                 if let Some(outline) = around(&levels, point) {
+                    if self
+                        .storey_floor()
+                        .is_some_and(|floor| same_outline(&floor.outline, &outline))
+                    {
+                        // Nothing to do, and nothing in the plan says so: said in colour, as a refusal is, so that
+                        // the news is not missed (the user's check), with the way to the floor seen.
+                        self.error = Some(match below {
+                            Some(below) => format!(
+                                "Slab already there under these walls and {}'s: for a room's floor, tap inside the \
+                                 walls with the Room tool",
+                                below.name
+                            ),
+                            None => "Slab already there under these walls: for a room's floor, tap inside the walls \
+                                with the Room tool"
+                                .to_owned(),
+                        });
+                        self.saving.notice = None;
+                        return;
+                    }
                     let news = match below {
                         Some(below) => format!(
                             "Floor slab set under the outer faces of these walls and of {}'s, on which it rests; \
@@ -433,6 +462,33 @@ impl App {
         }
     }
 
+    /// Removes the floor slab of the storey shown, one edit: the storey stands on nothing in 3D, and the one below
+    /// is open to the sky, as under a storey added until a slab is laid.
+    fn remove_floor(&mut self, ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let Some(storey) = opened
+            .level
+            .checked_sub(1)
+            .and_then(|index| opened.bundle.project.storeys.get(index))
+        else {
+            return;
+        };
+        let edit = Edit::SetFloor {
+            storey: storey.id,
+            floor: None,
+        };
+        match opened.apply(&edit) {
+            Ok(levels) => {
+                self.changed(ctx, &levels);
+                self.saving.notice =
+                    Some("Floor slab removed: lay it again with this tool".to_owned());
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
     /// The storey shown's floor slab given `outline`, keeping its thickness and materials, or a new one. Whether it
     /// was set.
     fn set_floor(&mut self, outline: Polygon, ctx: &egui::Context) -> bool {
@@ -472,7 +528,7 @@ impl App {
     }
 }
 
-/// Where the Floor tool's fill leaks around `point`: the storey shown's own gaps first, which closed make its fill
+/// Where the Slab tool's fill leaks around `point`: the storey shown's own gaps first, which closed make its fill
 /// succeed whatever lies below; else those of its walls and the storey below's together, each said to lie on one or
 /// the other. `levels` are the storey shown's then the storey below's.
 fn floor_gaps(shown: &Level, levels: &[&Level], point: DVec2) -> Vec<(Gap, Lies)> {
@@ -546,6 +602,26 @@ fn width_text(width: Length) -> String {
     }
 }
 
+/// Whether two outlines are the same to the eye: the same corners, each within a centimetre (the tolerance by which a
+/// slab follows its walls, `edit::follow`), from any first corner and either way round. A slab followed or imported
+/// is a few ulps or millimetres off the one a fill lays on the same walls: laid again, nothing would show.
+fn same_outline(a: &Polygon, b: &Polygon) -> bool {
+    /// A centimetre, metres.
+    const NEAR: f64 = 0.01;
+    let (a, b) = (a.points(), b.points());
+    if a.len() != b.len() || a.is_empty() {
+        return false;
+    }
+    let reversed: Vec<DVec2> = b.iter().rev().copied().collect();
+    [b, reversed.as_slice()].into_iter().any(|b| {
+        (0..b.len()).any(|shift| {
+            a.iter()
+                .enumerate()
+                .all(|(index, point)| point.distance(b[(index + shift) % b.len()]) < NEAR)
+        })
+    })
+}
+
 /// Each gap a red bar between its ends on the walls' faces, ringed so that a slit of micrometres shows at any
 /// scale, its width beside the ring.
 fn paint_gaps(painter: &egui::Painter, to_pos: &dyn Fn(DVec2) -> Pos2, gaps: &[Gap]) {
@@ -572,7 +648,32 @@ mod tests {
     use h3d_core::plan::regions::Gap;
     use h3d_core::units::Length;
 
-    use super::{Lies, leak_news, width_text};
+    use h3d_core::geometry::Polygon;
+
+    use super::{Lies, leak_news, same_outline, width_text};
+
+    #[test]
+    fn outlines_a_few_millimetres_apart_from_any_corner_are_the_same() {
+        let square = Polygon::new(vec![
+            DVec2::new(0.0, 0.0),
+            DVec2::new(4.0, 0.0),
+            DVec2::new(4.0, 3.0),
+            DVec2::new(0.0, 3.0),
+        ]);
+        let mut points = square.points().to_vec();
+        points.rotate_left(2);
+        points[0].x += 0.004;
+        assert!(same_outline(&square, &Polygon::new(points.clone())));
+        points.reverse();
+        assert!(same_outline(&square, &Polygon::new(points)));
+        // Two centimetres off a corner, or a corner more: another slab.
+        let mut moved = square.points().to_vec();
+        moved[1].x += 0.02;
+        assert!(!same_outline(&square, &Polygon::new(moved)));
+        let mut more = square.points().to_vec();
+        more.push(DVec2::new(0.0, 1.5));
+        assert!(!same_outline(&square, &Polygon::new(more)));
+    }
 
     #[test]
     fn a_gap_s_width_reads_in_its_unit() {

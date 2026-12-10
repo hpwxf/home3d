@@ -38,7 +38,7 @@ pub(super) fn handles(level: &Level, id: Id) -> Vec<DVec2> {
 }
 
 impl App {
-    /// The Select tool's drag (and the Floor tool's, on the floor's corners), as [`App::edit_drag`] says.
+    /// The Select tool's drag (and the Slab tool's, on the floor's corners), as [`App::edit_drag`] says.
     pub(super) fn select_drag(
         &mut self,
         ui: &egui::Ui,
@@ -58,7 +58,7 @@ impl App {
         } else if response.drag_started()
             && let Some(origin) = ui.input(|input| input.pointer.press_origin())
         {
-            // The Floor tool grabs the floor's corners alone; with shift, command or Select several, a drag draws a
+            // The Slab tool grabs the floor's corners alone; with shift, command or Select several, a drag draws a
             // rectangle.
             let rectangle = self.editing.tool == Tool::Select
                 && (self.editing.picking == Picking::Several
@@ -308,7 +308,7 @@ impl App {
         self.site_grab(point, reach)
     }
 
-    /// With the Floor tool, what a drag starting at `point` grabs: the storey's floor slab's corner within `reach`,
+    /// With the Slab tool, what a drag starting at `point` grabs: the storey's floor slab's corner within `reach`,
     /// else nothing, and the drag pans.
     fn floor_corner(&self, point: DVec2, reach: f64) -> Grab {
         let Some(opened) = &self.opened else {

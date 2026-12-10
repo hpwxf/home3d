@@ -182,7 +182,7 @@ impl App {
         let name = match region {
             Region::Room => "Room",
             Region::SlabOpening => "Slab opening",
-            Region::Floor => "Floor",
+            Region::Floor => "Slab",
         };
         let regions = &self.editing.regions;
         if regions.drawing() {
@@ -197,12 +197,12 @@ impl App {
             // The fill follows the storey below's walls too (journal/D-009): said, or the floor's outline surprises.
             Region::Floor | Region::SlabOpening => match self.storey_under() {
                 Some(below) => format!(
-                    "Floor: tap inside the walls to lay the storey's floor slab under the outer faces of its walls \
+                    "Slab: tap inside the walls to lay the storey's floor slab under the outer faces of its walls \
                      and of those below on {}, on which it rests (a room gives the floor seen); drag its corners to \
                      move them",
                     below.name
                 ),
-                None => "Floor: tap inside the walls to lay the storey's floor slab under their outer faces (a room \
+                None => "Slab: tap inside the walls to lay the storey's floor slab under their outer faces (a room \
                     gives the floor seen); drag its corners to move them"
                     .to_owned(),
             },

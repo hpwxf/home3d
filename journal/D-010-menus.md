@@ -6,7 +6,7 @@
 | **Date** | 2026-12-09 (last revision, [R9](#r9)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Floor tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -112,7 +112,8 @@ view gives it beside the side panel.
   each cut short where long and read whole on a tap (in a popup under it, a finger having no hover) or on hover, and
   stays in view over the rest, which scrolls; a tool's rows are the same while it is chosen (the Wall tool's Next
   length and Next angle greyed until a chain starts, named apart from a selected wall's Length and an object's Angle;
-  under the Floor tool's choice, one row saying what it follows, [R7](#r7)); the selection's
+  under the Slab tool's choice, one row saying what it follows, then Remove the slab, greyed with no slab or on
+  the site, [R7](#r7)); the selection's
   kind and id, then its actions on a row the same for every kind (Delete, Copy id, then Hide or Show), then its
   fields, then a door's or window's leaves (the flips, greyed where they do not apply; the count; Sliding, on a row of
   its own), and what the element says of itself last. Its fields and actions lie within a field column, the side
@@ -129,7 +130,7 @@ view gives it beside the side panel.
   triangle pointing the way the tools open, turns the mode on and unfolds the tools to its right, or off and folds
   them; the panel takes the taps between its tools. The tools in two rows beside the header: **Select**, Split and
   Merge with…, then Align with below, an action on the wall selected on a storey with one below, shown only then
-  ([R5](#r5)); under them **Add**, Wall, Door, Window, Opening, Room, Slab opening, Floor; each row going on to more
+  ([R5](#r5)); under them **Add**, Wall, Door, Window, Opening, Room, Slab opening, Slab; each row going on to more
   lines, a name never cut, where the plan is narrow, and the header over them in a plan narrower than about 390
   points. Where the plan is narrower than the tools on their narrowest lines (about 140 points) or shorter than the
   panel unfolded, the panel goes over what lies beside it, the side panel past its field column or the 3D view, within
@@ -203,10 +204,10 @@ view gives it beside the side panel.
   not, so that the plan never moves when the mode is turned on.
 * **A status bar rather than words beside controls** ([R1](#r1)). One place to look, whatever the tool, which the
   side panel's length or a window over it cannot push out of view; one line, cut short where the window is narrow.
-  A choice whose effect the plan does not show is also said under it ([R7](#r7)): the Floor
+  A choice whose effect the plan does not show is also said under it ([R7](#r7)): the Slab
   tool's fill follows the storey below's walls as well as its own, which the user had not guessed, and the bar's
   hint saying so is cut short first on a narrow screen. One row of a fixed height, there while the tool is chosen,
-  whatever it says, so that the rows under it stay put.
+  whatever it says, so that the rows under it stay put; Remove the slab under it, greyed rather than gone with no slab.
 * **The news in the status bar rather than the side panel** ([R2](#r2)). The user's request: the line the eye goes to
   for what to do next says what the last action did, or why it did nothing; the side panel's top was out of view once
   the selection's fields grew.
@@ -299,7 +300,8 @@ Floor slab tool's choice in the side panel, one row says what the slab rests on 
 "Rests on these walls", "Drawn corner by corner"), short enough for the field column, its hint in the status bar
 naming the storey below. The row is there whenever the tool
 is chosen, one line cut short and read whole on a tap or hover, so that the rows under it keep their places
-(R6).
+(R6). Under it, Remove the slab, there whenever the tool is chosen, greyed with no slab to remove; the tool named
+Slab among the tools (the user took Floor for the floor seen, a room's).
 
 <a id="r8"></a>
 ### R8 — 2026-12-09

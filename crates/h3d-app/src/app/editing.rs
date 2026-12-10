@@ -71,7 +71,7 @@ pub(super) struct Editing {
     /// Whether the change under way is a drawing tool's own: any other ends what it draws, its last point no longer
     /// sure.
     pub(super) drawing: bool,
-    /// The Room, Slab opening and Floor tools' state (lot 4i).
+    /// The Room, Slab opening and Slab tools' state (lot 4i).
     pub(super) regions: Regions,
     /// The Split tool's state (lot 4p).
     pub(super) splits: Splits,
@@ -518,7 +518,7 @@ impl App {
             Tool::Wall => return self.editing.chain.is_none(),
             // Placing openings or merging, nothing is drawn: a drag pans, a tap that slips moving no wall.
             Tool::Opening(_) | Tool::Merge | Tool::Object | Tool::Underlay(_) => return true,
-            // The Floor tool drags the floor's corners; drawing a region, a drag aims its next corner.
+            // The Slab tool drags the floor's corners; drawing a region, a drag aims its next corner.
             Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
             Tool::Region(_) => return !self.editing.regions.drawing(),
             // A cut being drawn, a drag aims its next point; else it pans.

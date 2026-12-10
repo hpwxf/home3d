@@ -51,7 +51,7 @@ const ADDING: &[(Tool, &str)] = &[
     (Tool::Opening(FillingKind::None), "Opening"),
     (Tool::Region(Region::Room), "Room"),
     (Tool::Region(Region::SlabOpening), "Slab opening"),
-    (Tool::Region(Region::Floor), "Floor"),
+    (Tool::Region(Region::Floor), "Slab"),
     (Tool::Object, "Object"),
 ];
 

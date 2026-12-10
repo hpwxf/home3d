@@ -201,9 +201,9 @@ impl App {
                 .and_then(|opened| opened.index_of(LevelRef::Storey(id)))
         {
             self.show_level(index);
-            // Its floor slab is drawn with the Floor tool: until then, the storey below is open in 3D.
+            // Its floor slab is drawn with the Slab tool: until then, the storey below is open in 3D.
             self.saving.notice = Some(
-                "Storey added, with no floor slab yet: draw one with the edit mode's Floor tool"
+                "Storey added, with no floor slab yet: draw one with the edit mode's Slab tool"
                     .to_owned(),
             );
         }
