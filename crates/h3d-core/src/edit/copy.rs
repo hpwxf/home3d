@@ -33,7 +33,8 @@ pub(super) fn copy_to(
         return Err(EditError::NoElement(missing));
     }
     let heights = Heights::between(project, from, to);
-    let copies = copies(source, ids, true, fresh, &heights);
+    let first = project.layers.first().map(|layer| layer.id);
+    let copies = copies((source, first), ids, true, fresh, &heights);
     let count = copies.count();
     if count == 0 {
         return Err(EditError::NothingToCopy);
@@ -79,7 +80,8 @@ pub(super) fn walls_from_below(
     let passed = outer.len() - ids.len();
     let (from, to) = (LevelRef::Storey(below.id), LevelRef::Storey(storey));
     let heights = Heights::between(project, from, to);
-    let copies = copies(&below.level, &ids, false, fresh, &heights);
+    let first = project.layers.first().map(|layer| layer.id);
+    let copies = copies((&below.level, first), &ids, false, fresh, &heights);
     let count = copies.count();
     copies.put_in(&mut project.storeys[index].level);
     let passed = if passed > 0 {
@@ -211,7 +213,9 @@ impl Copies {
             stairs,
             texts,
             hidden: _,
+            layer_of,
         } = self.0;
+        level.layer_of.extend(layer_of);
         level.walls.extend(walls);
         level.openings.extend(openings);
         level.rooms.extend(rooms);
@@ -229,8 +233,15 @@ impl Copies {
 /// The copies of the elements `ids` of `source`, in its order, with their identifiers from `fresh` on: a wall's
 /// openings with it when `openings`, a roof's windows with it; heights carried by `heights`; a measurement's ends
 /// bound to an element copied re-bound to its copy, the others unbound. The copies are shown: a hidden mark stays with
-/// the original.
-fn copies(source: &Level, ids: &[Id], openings: bool, fresh: Id, heights: &Heights) -> Copies {
+/// the original. Each copy is on its original's layer, named even when it is the first, `first` (journal/D-new-layers):
+/// an edit putting what it adds on the layer chosen leaves it there.
+fn copies(
+    (source, first): (&Level, Option<Id>),
+    ids: &[Id],
+    openings: bool,
+    fresh: Id,
+    heights: &Heights,
+) -> Copies {
     let given = |id: Id| ids.contains(&id);
     let mut next = fresh.as_u128();
     let mut renamed: HashMap<Id, Id> = HashMap::new();
@@ -291,6 +302,11 @@ fn copies(source: &Level, ids: &[Id], openings: bool, fresh: Id, heights: &Heigh
     copied!(panels);
     copied!(stairs);
     copied!(texts);
+    for (old, new) in &renamed {
+        if let Some(on) = source.layer_of.get(old).copied().or(first) {
+            level.layer_of.insert(*new, on);
+        }
+    }
     for binding in level.measurements.iter_mut().flat_map(|m| &mut m.bindings) {
         *binding = binding.and_then(|mut b| {
             b.element = *renamed.get(&b.element)?;

@@ -84,13 +84,15 @@ const PLACED_IN_3D: f64 = 0.3;
 
 /// What the plans were drawn for: the project opened and the versions of the level shown, the site, the other
 /// storeys the plan draws faded (each by its index) and the level under the one shown, whose stairs' voids it dashes
-/// (`None` for the site); the level; the symbols' convention; the hidden elements' look; the library's version.
+/// (`None` for the site); the level; the symbols' convention; the hidden elements' look; the library's version; the
+/// layers hidden in plan (journal/D-new-layers), in order.
 type PlansKey = (
     (u64, u64, u64, Vec<(usize, u64)>, Option<u64>),
     usize,
     Symbols,
     HiddenInPlan,
     u64,
+    Vec<Id>,
 );
 
 /// The drawings of the level shown, of the site and of the other storeys the plan draws faded, kept until one of them
@@ -493,8 +495,8 @@ impl App {
         self.refit();
         self.orbit = None;
         self.walk = None;
-        // The eyes chose among the levels of the project that was open.
-        self.shown.follow();
+        // The eyes chose among the levels and layers of the project that was open.
+        self.shown = shown::Shown::default();
     }
 
     /// The project in 3D: built when a project opens, its changed levels built again after an edit, kept as it was
@@ -509,8 +511,20 @@ impl App {
             // Built at the opening's own step, once it is shown (lot 4m), not by whichever view asks first.
             return None;
         }
+        // What a layer hidden in 3D leaves out, every level's (journal/D-new-layers).
+        let hidden: std::collections::HashSet<Id> = {
+            let layers = self.shown.layers_hidden(shown::View::ThreeD);
+            let project = &opened.bundle.project;
+            project
+                .levels()
+                .flat_map(|level| shown::on_hidden_layers(project, level, layers))
+                .collect()
+        };
         match &self.scene {
-            Some(scene) if fresh(scene) && (scene.versions == self.versions || dragging) => {}
+            Some(scene)
+                if fresh(scene)
+                    && scene.hidden == hidden
+                    && (scene.versions == self.versions || dragging) => {}
             Some(scene) if fresh(scene) && scene.versions.len() == self.versions.len() => {
                 let changed: Vec<usize> = (0..self.versions.len())
                     .filter(|&index| scene.versions[index] != self.versions[index])
@@ -519,7 +533,7 @@ impl App {
                     &opened.bundle,
                     (&self.library, self.library_version),
                     self.generation,
-                    &changed,
+                    (&changed, &hidden),
                     self.versions.clone(),
                 );
                 self.scene = Some(Arc::new(rebuilt));
@@ -533,6 +547,7 @@ impl App {
                     self.generation,
                     kept,
                     self.opened_at,
+                    &hidden,
                 );
                 scene.versions.clone_from(&self.versions);
                 self.scene = Some(Arc::new(scene));
@@ -670,19 +685,42 @@ impl App {
             self.settings.symbols,
             self.settings.hidden_in_plan,
             self.library_version,
+            {
+                let mut hidden: Vec<Id> = self
+                    .shown
+                    .layers_hidden(shown::View::Plan)
+                    .iter()
+                    .copied()
+                    .collect();
+                hidden.sort();
+                hidden
+            },
         );
         if self.plans.as_ref().is_none_or(|plans| plans.key != key) {
             let began = stats::since_start_ms();
             let symbols = self.settings.symbols;
             // Hidden elements gone from the plan, as set: not drawn, so not tapped either.
             let gone = self.settings.hidden_in_plan == HiddenInPlan::Gone;
+            let layers_hidden = self.shown.layers_hidden(shown::View::Plan);
+            let project = &opened.bundle.project;
             let drawing = |level: &h3d_core::model::Level| {
+                // A layer hidden in plan: its elements neither drawn nor tapped, nor in the walls' outline
+                // (journal/D-new-layers).
+                let off = shown::on_hidden_layers(project, level, layers_hidden);
+                let kept = (!off.is_empty()).then(|| shown::without(level, &off));
+                let level = kept.as_ref().unwrap_or(level);
                 let mut drawing = h3d_core::plan::drawing_in(level, symbols, &self.library);
                 if gone {
                     let hidden = level.hidden_ids();
                     drawing
                         .items
                         .retain(|item| item.element.is_none_or(|id| !hidden.contains(&id)));
+                }
+                // What a kept roof holds on a hidden layer (a window).
+                if !off.is_empty() {
+                    drawing
+                        .items
+                        .retain(|item| item.element.is_none_or(|id| !off.contains(&id)));
                 }
                 drawing
             };
@@ -1355,7 +1393,7 @@ impl App {
     }
 
     /// The plan's families, each shown or hidden: hidden, a family is neither drawn nor tapped, and what the plan
-    /// selected on it is forgotten. In the View menu's Families.
+    /// selected on it is forgotten. In the View menu's Plan content.
     pub(super) fn families_ui(&mut self, ui: &mut egui::Ui) {
         for family in Family::ALL {
             let mut shown = self.families.contains(&family);
@@ -1415,6 +1453,18 @@ impl App {
         let Some(plans) = &self.plans else {
             return false;
         };
+        // On a layer hidden in plan, of the level shown or of the site drawn under it (journal/D-new-layers).
+        if let Some(opened) = &self.opened {
+            let project = &opened.bundle.project;
+            let hidden = self.shown.layers_hidden(shown::View::Plan);
+            let off = |level: &h3d_core::model::Level| {
+                level.ids().any(|held| held == id)
+                    && shown::on_hidden_layers(project, level, hidden).contains(&id)
+            };
+            if off(opened.shown()) || (opened.level > 0 && off(&project.site)) {
+                return true;
+            }
+        }
         let site_object = plans.site.is_some()
             && self.opened.as_ref().is_some_and(|opened| {
                 opened.level > 0

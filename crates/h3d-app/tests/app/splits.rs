@@ -324,7 +324,7 @@ fn a_cut_under_way_goes_with_its_room_and_escape_ends_it_first() {
 #[test]
 fn split_stays_greyed_for_a_wall_the_plan_does_not_show() {
     let mut harness = editing_the_sample();
-    crate::toggle_layer(&mut harness, "Walls");
+    crate::toggle_family(&mut harness, "Walls");
     close_menus(&mut harness);
     // Selected as the 3D view selects, the Walls family off in the plan.
     harness.state_mut().select(Some(ground_wall(2)));

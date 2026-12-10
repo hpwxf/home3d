@@ -3,7 +3,8 @@
 //! themselves, the history keeping the whole project for it (journal/D-009, R22); then every level listed from the
 //! top, the site last, one tapped shown, each with its eyes in plan and in 3D, following the level shown until one is
 //! tapped, its underlays under it, each with its eye (its hidden mark) and selected by its name (lot 9z); Import
-//! underlay… for the level shown.
+//! underlay… for the level shown. Under them, the project's layers (lot 9za, journal/D-new-layers): each with its
+//! eyes, one chosen for what is added, renamed, added and removed.
 
 use crate::app::typing::TypedFields as _;
 use eframe::egui;
@@ -21,6 +22,8 @@ use h3d_core::Id;
 pub(super) struct State {
     /// The storey whose name is typed, and the text so far: applied on Enter or when the field is left.
     name: Option<(Id, String)>,
+    /// The layer whose name is typed, and the text so far, as the storey's (lot 9za).
+    layer_name: Option<(Id, String)>,
 }
 
 /// What an underlay's row asks for (lot 9z).
@@ -108,6 +111,118 @@ impl App {
         }
         ui.separator();
         self.levels_ui(ui, &names, shown);
+        ui.separator();
+        self.project_layers_ui(ui);
+    }
+
+    /// The project's layers (journal/D-new-layers), each with its eyes in plan and in 3D, under the levels' and in
+    /// line with them; its name tapped choosing it, what is added going on it. Then the layer chosen's name, typed;
+    /// Add a layer, and Remove this layer, greyed for the last one.
+    fn project_layers_ui(&mut self, ui: &mut egui::Ui) {
+        let Some(opened) = &self.opened else { return };
+        let layers = opened.bundle.project.layers.clone();
+        let chosen = opened.layer_chosen();
+        let (mut toggled, mut picked) = (None, None);
+        ui.label("Layers");
+        for layer in &layers {
+            ui.horizontal(|ui| {
+                for view in [View::Plan, View::ThreeD] {
+                    let on = !self.shown.layers_hidden(view).contains(&layer.id);
+                    let name = format!("Layer {} in {}", layer.name, view.name());
+                    if eye(ui, on, true, &name)
+                        .on_hover_text(format!("Show {name}, or hide it"))
+                        .clicked()
+                    {
+                        toggled = Some((view, layer.id));
+                    }
+                }
+                if ui
+                    .selectable_label(chosen == Some(layer.id), &layer.name)
+                    .on_hover_text("What is added goes on the layer chosen")
+                    .clicked()
+                {
+                    picked = Some(layer.id);
+                }
+            });
+        }
+        if let Some(layer) = layers.iter().find(|layer| Some(layer.id) == chosen) {
+            self.layer_name(ui, layer);
+        }
+        let add = ui.button("Add a layer").clicked();
+        let remove = ui
+            .add_enabled(layers.len() > 1, egui::Button::new("Remove this layer"))
+            .on_hover_text("Its elements go to the first layer. Undo brings it back.")
+            .on_disabled_hover_text("A project keeps one layer")
+            .clicked();
+        if let Some((view, layer)) = toggled {
+            self.shown.toggle_layer(view, layer);
+            self.forget_hidden_selection();
+            self.forget_unseen();
+        }
+        if let (Some(layer), Some(opened)) = (picked, &mut self.opened) {
+            opened.layer = Some(layer);
+        }
+        if add {
+            self.add_layer(ui.ctx());
+        }
+        if remove && let Some(layer) = chosen {
+            if self.storey_edit(&Edit::RemoveLayer { layer }, ui.ctx()) {
+                self.shown.forget_layer(layer);
+            }
+            if let Some(opened) = &mut self.opened {
+                opened.layer = None;
+            }
+        }
+    }
+
+    /// The layer's name, typed, applied as an edit on Enter or when the field is left, as a storey's.
+    fn layer_name(&mut self, ui: &mut egui::Ui, layer: &h3d_core::model::Layer) {
+        let mut text = match &self.storeys.layer_name {
+            Some((id, text)) if *id == layer.id => text.clone(),
+            _ => layer.name.clone(),
+        };
+        let response = ui
+            .horizontal(|ui| {
+                let label = ui.label("Layer name");
+                ui.add(egui::TextEdit::singleline(&mut text).desired_width(140.0))
+                    .labelled_by(label.id)
+            })
+            .inner;
+        if response.lost_focus() {
+            self.storeys.layer_name = None;
+            if text.trim().is_empty() {
+                self.error = Some("A layer needs a name: it keeps its own".to_owned());
+            } else if text != layer.name {
+                let edit = Edit::RenameLayer {
+                    layer: layer.id,
+                    name: text,
+                };
+                self.storey_edit(&edit, ui.ctx());
+            }
+        } else if response.has_focus() {
+            self.storeys.layer_name = Some((layer.id, text));
+        }
+    }
+
+    /// Adds a layer after the others, named `Layer N` as no layer is, and chooses it.
+    fn add_layer(&mut self, ctx: &egui::Context) {
+        let Some(opened) = &self.opened else { return };
+        let project = &opened.bundle.project;
+        let count = project.layers.len();
+        let name = (count + 1..=2 * count + 1)
+            .map(|n| format!("Layer {n}"))
+            .find(|name| project.layers.iter().all(|other| &other.name != name))
+            .expect("among more names than layers, one is free");
+        let layer = h3d_core::model::Layer {
+            id: project.fresh_id(),
+            name,
+        };
+        let id = layer.id;
+        if self.storey_edit(&Edit::AddLayer { layer }, ctx)
+            && let Some(opened) = &mut self.opened
+        {
+            opened.layer = Some(id);
+        }
     }
 
     /// The levels from the top down, as the building reads, the site last, under a row naming the eyes' columns (2D,
@@ -188,21 +303,30 @@ impl App {
         }
     }
 
-    /// Forgets what was picked in 3D on a level neither the level shown nor drawn in 3D any more: Delete would remove
-    /// what no view shows (the review of 9y).
+    /// Forgets what was picked in 3D on a level neither the level shown nor drawn in 3D any more, or on a layer hidden
+    /// in 3D: Delete would remove what no view shows (the reviews of 9y and 9za).
     fn forget_unseen(&mut self) {
         let Some(opened) = &self.opened else { return };
         let project = &opened.bundle.project;
         let drawn = self.shown_levels();
+        let layers = self.shown.layers_hidden(View::ThreeD);
         let gone: Vec<Id> = self
             .picked_in_3d
             .iter()
             .copied()
             .filter(|&id| {
-                LevelRef::holding(project, id)
+                let Some(index) = LevelRef::holding(project, id)
                     .or_else(|| opened.floor_slab(id).map(|_| LevelRef::Storey(id)))
                     .and_then(|level| opened.index_of(level))
-                    .is_some_and(|index| index != opened.level && !drawn.contains(&index))
+                else {
+                    return false;
+                };
+                // Its level no longer drawn, or its layer hidden in 3D (journal/D-new-layers).
+                let level_gone = index != opened.level && !drawn.contains(&index);
+                level_gone
+                    || project.levels().nth(index).is_some_and(|level| {
+                        super::shown::on_hidden_layers(project, level, layers).contains(&id)
+                    })
             })
             .collect();
         self.keep_selected(|id| !gone.contains(&id));

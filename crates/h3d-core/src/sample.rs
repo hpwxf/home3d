@@ -320,7 +320,9 @@ pub fn house() -> Project {
         site,
         storeys,
         materials: vec![render, paint, coping, oak, tiles],
+        layers: Vec::new(),
     }
+    .with_layers()
 }
 
 /// The sample's site plan: a 16 × 16 grey grid, a valid PNG small enough to keep in the source.

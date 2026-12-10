@@ -3,17 +3,17 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-10 (last revision, [R-new-plancontent](#r-new-plancontent)) |
+| **Date** | 2026-12-10 (last revision, [R-new-layerseyes](#r-new-layerseyes)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)); the Storeys window under View, each level's and layer's eyes, Add and Select on the edit mode's first row, at 9y ([R12](#r12)); each level's underlays in the Storeys window, at 9z ([R13](#r13)); View's Layers named Plan content, at 9za ([R-new-plancontent](#r-new-plancontent)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)); the Storeys window under View, each level's and layer's eyes, Add and Select on the edit mode's first row, at 9y ([R12](#r12)); each level's underlays in the Storeys window, at 9z ([R13](#r13)); View's Layers named Plan content, at 9za ([R-new-plancontent](#r-new-plancontent)); the project's layers in the Storeys window, an element's layer in the side panel, at 9za ([R-new-layerseyes](#r-new-layerseyes)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
 
 Until lot 4n the side panel held everything: the project's actions (open, the sample, save, export, the projects the
 browser keeps, the cleanup), undo and redo, the levels, the import's report, the tool's settings, the selection, the
-element list, the layers, the views' controls, the diagnostics and the settings. Each lot added to it. The user found
+element list, the plan's families (layers then), the views' controls, the diagnostics and the settings. Each lot added to it. The user found
 it held too much, and asked for a menu bar and for the settings, more of them to come, in a window of their own. The
 app is used by touch on the iPad as much as with a mouse.
 
@@ -35,7 +35,7 @@ view gives it beside the side panel.
   * the side panel, in collapsible sections, as before: everything in one place, but a long scroll that grows;
   * a menu bar over the views, by kind of action (File, Edit, View) and the level shown: two taps where there was
     one, the side panel left to what changes with each tap in the plan;
-  * a toolbar of icons: one tap, but icons for every action, and no room for the projects kept or the layers.
+  * a toolbar of icons: one tap, but icons for every action, and no room for the projects kept or the plan's families.
 * **Where the settings go**:
   * a section of the side panel;
   * a window of their own, modal: out of the way, and room for those to come.
@@ -126,6 +126,11 @@ view gives it beside the side panel.
   level when the site is shown. A tap on an eye makes the choice the user's, kept as levels change, until **Follow
   the level shown** brings the default back, as does another project opened. Walking, every level is drawn, as
   before. The fields and buttons come first, so that a storey more or less moves none of them.
+* **The project's layers** ([R-new-layerseyes](#r-new-layerseyes), D-new-layers) are under the levels in the
+  Storeys window, each with its eyes in 2D and in 3D, its name tapped choosing it for what is added next; the layer
+  chosen renamed there, a layer added (**Add a layer**) or removed (**Remove this layer**, greyed for the last one).
+  The side panel's selection has a **Layer** row, the same for every kind, after its actions. The Elements window
+  orders a level's elements **By layer** too.
 * **An eye** is every switch of what is shown in the Storeys and Elements windows: drawn by hand, open or shut,
   a tap turning it, named for accessibility (`Storey 1 in plan`, `Shown: walls of Ground floor`, `Shown: Wall 1a2b`),
   its state read as a checkbox's ([R12](#r12)). The drawing's families keep their boxes in View > Plan content.
@@ -171,10 +176,10 @@ view gives it beside the side panel.
 ## 4. Why
 
 * **A menu bar rather than the side panel.** The side panel grew with each lot; what is used once in a while (open,
-  export, the layers, the diagnostics) now waits in a menu, and what changes with each tap (the selection, the
+  export, the plan's families, the diagnostics) now waits in a menu, and what changes with each tap (the selection, the
   tool's settings) stays in view.
 * **A menu bar rather than a toolbar of icons.** Menus name their actions, hold lists (the projects kept, the levels,
-  the layers) and need no icons drawn.
+  the plan's families) and need no icons drawn.
 * **A modal window for the settings rather than a section.** The user's choice: settings are set once, and more are
   coming (the hidden elements' look in plan, 4o).
 * **Undo and Redo on the bar rather than in the Edit menu.** On the iPad there is no ⌘Z: one tap, not two, for the
@@ -388,3 +393,11 @@ shown, beside the Level menu's.
 
 Lot 9za: View > Layers, the drawing's families shown or hidden (D-007), is named **Plan content**, the word
 *layers* going to the project's own layers (D-005), handled in the Storeys window.
+
+<a id="r-new-layerseyes"></a>
+### R-new-layerseyes — 2026-12-10
+
+Lot 9za (D-new-layers): under the levels in the Storeys window, the project's layers, each with an eye in plan (2D)
+and in 3D, its name tapped making it the layer chosen, what is added going on it; the layer chosen renamed, a layer
+added or removed there. The side panel's selection gains a Layer row, the same for every kind, its layer chosen in a
+list. The Elements window orders a level's elements By layer too.

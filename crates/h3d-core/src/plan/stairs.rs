@@ -305,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stair_is_drawn_on_its_layer_and_picked_there() {
+    fn a_stair_is_drawn_on_its_family_and_picked_there() {
         let mut level = crate::model::Level::default();
         level
             .stairs

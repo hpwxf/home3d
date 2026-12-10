@@ -308,6 +308,9 @@ impl App {
             .open(&mut open)
             .pivot(egui::Align2::RIGHT_TOP)
             .default_pos(corner)
+            // The levels, their underlays and the layers, a score of rows: all in view where the screen allows, else
+            // scrolled.
+            .default_height(680.0)
             .vscroll(true)
             .show(ctx, |ui| self.storeys_ui(ui));
         self.windows.keep(Window::Storeys, open);

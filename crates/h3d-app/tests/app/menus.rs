@@ -47,7 +47,7 @@ fn the_menu_bar_holds_the_project_s_actions() {
     harness.get_by_label("Delete the selection").click();
     harness.run();
     assert!(ground_walls(&harness).iter().all(|wall| wall.id != south));
-    // Two families in a row: the Families submenu stays open.
+    // Two families in a row: the Plan content submenu stays open.
     open_menu(&mut harness, "View");
     harness.get_by_label("Plan content").click();
     harness.run();

@@ -616,7 +616,7 @@ fn an_opening_placed_cuts_into_no_other_wall() {
 #[test]
 fn hidden_walls_take_no_opening() {
     let mut harness = editing_the_sample();
-    crate::toggle_layer(&mut harness, "Walls");
+    crate::toggle_family(&mut harness, "Walls");
     crate::choose(&mut harness, "Door");
     harness.run();
     let count = harness.state().project().unwrap().storeys[0]

@@ -103,7 +103,7 @@ What the drawing must handle:
   Each primitive carries its **family** ([R-new-families](#r-new-families), a layer until then) (underlays, rooms,
   slab openings, stairs ([R11](#r11)), walls, openings, objects, roofs with their panels' and windows' solid outlines ([R8](#r8), [R9](#r9)), dimensions, free texts
   ([R13](#r13)), identifiers, bottom first) and the
-  `Id` of its element, for the families panel and for selection. Colours are chosen by the front end from the family;
+  `Id` of its element, for the families shown and for selection. Colours are chosen by the front end from the family;
   widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6
   start from it.
 * **Wall joins are derived** (D-005), in `plan::joins`, by the rules LH3D applies, as measured on the user's project

@@ -72,7 +72,7 @@ impl Family {
         Family::Identifiers,
     ];
 
-    /// The family's name, as the families panel shows it.
+    /// The family's name, as the View menu's Plan content shows it.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -373,8 +373,9 @@ impl Primitive {
         }
     }
 
-    /// The points that bound it.
-    fn points(&self) -> Vec<DVec2> {
+    /// The points that bound it, in plan (metres): a shape's contours, a line's points, an arc's box, a text's anchor.
+    #[must_use]
+    pub fn points(&self) -> Vec<DVec2> {
         match self {
             Primitive::Fill { shape, .. } => shape.outline.clone(),
             Primitive::Line { points, .. } => points.clone(),

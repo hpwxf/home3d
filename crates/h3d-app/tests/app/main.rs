@@ -25,6 +25,7 @@ mod catalogue;
 mod edit_mode;
 mod elements;
 mod kept;
+mod layers;
 mod levels;
 mod materials;
 mod menus;
@@ -665,7 +666,7 @@ fn choose(harness: &mut Harness<'_, App>, kind: &str) {
 }
 
 /// Shows or hides the plan's family `name` from View > Plan content, the menu closed after.
-fn toggle_layer(harness: &mut Harness<'_, App>, name: &str) {
+fn toggle_family(harness: &mut Harness<'_, App>, name: &str) {
     open_menu(harness, "View");
     harness.get_by_label("Plan content").click();
     harness.run();

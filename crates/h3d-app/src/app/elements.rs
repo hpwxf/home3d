@@ -25,6 +25,8 @@ use crate::project::{Element, ElementKind};
 pub(super) enum ElementOrder {
     ByCategory,
     ByStorey,
+    /// The level shown's, by the project's layers (journal/D-new-layers).
+    ByLayer,
     HiddenFirst,
 }
 
@@ -43,7 +45,7 @@ struct Group {
 pub(super) enum Confirming {
     /// An element's deletion, or the selection's it is one of.
     Element(Id),
-    /// A category's, all it lists, of the level of that index.
+    /// A category's, all it lists, of the section at that place.
     Category(usize, ElementKind),
 }
 
@@ -64,11 +66,11 @@ enum Ask {
     Select(Id, bool),
 }
 
-/// A level's part of the list.
+/// A level's part of the list, or of the level shown, a layer's.
 #[derive(Debug)]
 struct Section {
-    /// The level's index among the project's levels.
-    index: usize,
+    /// Its place in the list, which a category's confirmation names.
+    key: usize,
     /// Its name, as its heading says it; `None` for the level shown alone, which needs none.
     heading: Option<String>,
     groups: Vec<Group>,
@@ -109,6 +111,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.radio_value(order, ElementOrder::ByCategory, "By category");
             ui.radio_value(order, ElementOrder::ByStorey, "By storey");
+            ui.radio_value(order, ElementOrder::ByLayer, "By layer");
             ui.radio_value(order, ElementOrder::HiddenFirst, "Hidden first");
         });
         let order = *order;
@@ -273,7 +276,7 @@ impl Listing<'_> {
             let kind = group.head.kind;
             let first = heading.replace(kind) != Some(kind);
             if !self.tree && first && kind != ElementKind::FloorSlab {
-                let confirming = *self.confirm == Some(Confirming::Category(section.index, kind));
+                let confirming = *self.confirm == Some(Confirming::Category(section.key, kind));
                 self.seen.confirm |= confirming;
                 if let Some(ask) = category_heading(ui, section, kind, confirming) {
                     asked = Some(ask);
@@ -307,8 +310,8 @@ impl Listing<'_> {
     }
 }
 
-/// The list's sections in `order`: the level shown's alone, or every level's from the top by storey; each its groups
-/// `wanted` asks for, those the search `query` finds marked so.
+/// The list's sections in `order`: the level shown's alone; every level's from the top by storey; the level shown's
+/// by layer, a section a layer; each its groups `wanted` asks for, those the search `query` finds marked so.
 fn sections(
     opened: &crate::project::Opened,
     order: ElementOrder,
@@ -316,19 +319,40 @@ fn sections(
     query: &str,
 ) -> Vec<Section> {
     let names = opened.level_names();
-    let indices: Vec<usize> = if order == ElementOrder::ByStorey {
-        (0..names.len()).rev().collect()
-    } else {
-        vec![opened.level]
+    let project = &opened.bundle.project;
+    // Each section: its level, its heading, and the layer it keeps, if any.
+    let parts: Vec<(usize, Option<String>, Option<Id>)> = match order {
+        ElementOrder::ByStorey => (0..names.len())
+            .rev()
+            .map(|index| (index, Some(names[index].clone()), None))
+            .collect(),
+        ElementOrder::ByLayer => project
+            .layers
+            .iter()
+            .map(|layer| (opened.level, Some(layer.name.clone()), Some(layer.id)))
+            .collect(),
+        ElementOrder::ByCategory | ElementOrder::HiddenFirst => vec![(opened.level, None, None)],
     };
     let tree = order == ElementOrder::HiddenFirst;
-    indices
+    parts
         .into_iter()
-        .filter_map(|index| {
-            let level = opened.bundle.project.levels().nth(index)?;
+        .enumerate()
+        .filter_map(|(key, (index, heading, layer))| {
+            let level = project.levels().nth(index)?;
+            // A storey's floor slab is on no layer: listed by storey and by category, not by layer.
+            let on = |id: Id| {
+                layer.is_none_or(|layer| {
+                    level.ids().any(|held| held == id) && project.layer_of(level, id) == Some(layer)
+                })
+            };
             let hidden = level.hidden_ids();
+            let elements = opened
+                .elements_of_level(index)
+                .into_iter()
+                .filter(|element| on(element.id))
+                .collect();
             let mut groups = arranged(
-                groups(opened.elements_of_level(index), &hosts(level, tree)),
+                groups(elements, &hosts(level, tree)),
                 &wanted,
                 tree.then_some(&hidden),
             );
@@ -336,12 +360,12 @@ fn sections(
                 group.found = group.head.matches(query);
             }
             Some(Section {
-                index,
-                heading: (order == ElementOrder::ByStorey).then(|| names[index].clone()),
+                key,
+                heading,
                 groups,
                 hidden,
                 marked: level.hidden.clone(),
-                ids: level.ids().collect(),
+                ids: level.ids().filter(|&id| on(id)).collect(),
             })
         })
         .collect()
@@ -445,7 +469,7 @@ fn category_heading(
             )
             .clicked()
             {
-                asked = Some(Ask::Confirm(Confirming::Category(section.index, kind)));
+                asked = Some(Ask::Confirm(Confirming::Category(section.key, kind)));
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 // A roof window is hidden with its roof: no eye of its own.

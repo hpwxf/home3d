@@ -320,10 +320,16 @@ impl App {
             ..object
         };
         let new = copy.id;
-        match opened.apply(&Edit::Put {
+        // On its source's layer (journal/D-new-layers).
+        let edit = opened.copy_of(
             level,
-            element: Element::Object(copy),
-        }) {
+            id,
+            Edit::Put {
+                level,
+                element: Element::Object(copy),
+            },
+        );
+        match opened.apply(&edit) {
             Ok(levels) => {
                 self.changed(ctx, &levels);
                 self.select(Some(new));

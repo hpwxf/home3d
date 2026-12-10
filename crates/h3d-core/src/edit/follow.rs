@@ -439,7 +439,7 @@ pub(super) fn follow(
                 }
             }
             // An edit of the storeys themselves (lot 9i) moves no wall in the plan: nothing has to follow.
-            Snapshot::Storeys(_) => {}
+            Snapshot::Storeys(_) | Snapshot::Layers(_) => {}
         }
     }
     left.named(name)

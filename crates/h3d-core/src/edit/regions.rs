@@ -42,6 +42,10 @@ pub(super) fn split_room(
         floor_offset: kept.floor_offset,
     };
     level.rooms.insert(index + 1, part);
+    // The new part on its source's layer (journal/D-new-layers).
+    if let Some(&on) = level.layer_of.get(&room) {
+        level.layer_of.insert(new, on);
+    }
     Ok("cut a room".to_owned())
 }
 

@@ -23,6 +23,7 @@ mod copy;
 mod elements;
 mod follow;
 mod history;
+mod layers;
 mod materials;
 mod regions;
 mod storeys;
@@ -261,6 +262,39 @@ pub enum Edit {
         /// Whether they are hidden.
         hidden: bool,
     },
+    /// Adds `layer` after the project's layers (journal/D-new-layers); its name must not be empty.
+    AddLayer {
+        /// The layer, its identifier fresh.
+        layer: crate::model::Layer,
+    },
+    /// Renames the layer `layer`; a name left empty is refused.
+    RenameLayer {
+        /// The layer.
+        layer: Id,
+        /// Its new name.
+        name: String,
+    },
+    /// Removes the layer `layer`, its elements going to the first layer once it is gone; the last layer is refused.
+    RemoveLayer {
+        /// The layer.
+        layer: Id,
+    },
+    /// Puts several elements, each with its level, on the layer `layer`, as one edit; one its level does not hold
+    /// refuses the whole edit.
+    SetLayer {
+        /// The elements, each with its level.
+        elements: Vec<(LevelRef, Id)>,
+        /// The layer.
+        layer: Id,
+    },
+    /// Applies `edit`, then puts on `layer` what it added that its level puts on no layer yet, as one edit: what the
+    /// user draws lands on the layer chosen (journal/D-new-layers). A cut's new half keeps its source's layer.
+    OnLayer {
+        /// The layer.
+        layer: Id,
+        /// The edit.
+        edit: Box<Edit>,
+    },
     /// Cleans up the walls of `levels` (journal/D-009, [`crate::cleanup`]): walls drawn twice merged, jogs
     /// shorter than their thickness removed, ends a hair apart joined, runs nearly straight put in line; openings kept
     /// where they are in plan, or slid back within a wall shortened past them.
@@ -435,9 +469,29 @@ impl Edit {
     /// after it, the site and the project's name and materials left out (journal/D-009, R22).
     #[must_use]
     pub fn whole(&self) -> bool {
+        match self {
+            Self::OnLayer { edit, .. } => edit.whole(),
+            _ => matches!(
+                self,
+                Self::AddStorey { .. } | Self::RemoveStorey { .. } | Self::SetStorey { .. }
+            ),
+        }
+    }
+
+    /// The edit itself, or the one an [`Edit::OnLayer`] wraps: what its consequences follow.
+    #[must_use]
+    pub fn inner(&self) -> &Edit {
+        match self {
+            Self::OnLayer { edit, .. } => edit.inner(),
+            _ => self,
+        }
+    }
+
+    /// Whether it changes the project's layers themselves: their snapshot taken, every level's too for a removal.
+    fn of_layers(&self) -> bool {
         matches!(
             self,
-            Self::AddStorey { .. } | Self::RemoveStorey { .. } | Self::SetStorey { .. }
+            Self::AddLayer { .. } | Self::RenameLayer { .. } | Self::RemoveLayer { .. }
         )
     }
 
@@ -469,7 +523,13 @@ impl Edit {
             Self::AddStorey { storey } => vec![LevelRef::Storey(storey.id)],
             Self::UnderlayToLevel { from, to, .. } => vec![*from, *to],
             Self::CleanUpWalls { levels } => levels.clone(),
-            Self::RemoveSeveral { elements } | Self::SetHiddenSeveral { elements, .. } => {
+            Self::OnLayer { edit, .. } => edit.levels(),
+            Self::AddLayer { .. } | Self::RenameLayer { .. } | Self::RemoveLayer { .. } => {
+                Vec::new()
+            }
+            Self::RemoveSeveral { elements }
+            | Self::SetHiddenSeveral { elements, .. }
+            | Self::SetLayer { elements, .. } => {
                 let mut levels: Vec<LevelRef> = Vec::new();
                 for (level, _) in elements {
                     if !levels.contains(level) {
@@ -573,6 +633,15 @@ pub enum EditError {
     /// Applied, the edit would add these issues to [`Project::validate`]'s.
     #[error("the edit would break the model: {}", describe(.0))]
     Refused(Vec<Issue>),
+    /// A layer named with nothing (lot 9za).
+    #[error("a layer needs a name")]
+    EmptyName,
+    /// The project's last layer removed: a project keeps one at least (lot 9za).
+    #[error("a project keeps one layer at least")]
+    LastLayer,
+    /// A layer the project does not have.
+    #[error("no such layer in the project")]
+    NoLayer,
     /// The project's last storey removed: a project keeps one at least (lot 9i).
     #[error("a project keeps one storey at least")]
     LastStorey,
@@ -603,40 +672,17 @@ fn describe(issues: &[Issue]) -> String {
 pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     let before = snapshots_of(project, edit)?;
     let mut known = count(project.validate());
-    // Several removed at once span levels: theirs, apart from the edits of one; so do copies, read from another.
-    let changed = match edit {
-        Edit::RemoveSeveral { elements } => remove_several(project, elements),
-        Edit::SetHiddenSeveral { elements, hidden } => {
-            set_hidden_several(project, elements, *hidden)
-        }
-        // Two levels: apart from the edits of one.
-        Edit::UnderlayToLevel { underlay, from, to } => {
-            underlay_to_level(project, *underlay, *from, *to)
-        }
-        _ if edit.whole() => storeys::change(project, edit),
-        // A floor slab's surface is its storey's, not its level's: apart from the edits of one level's elements.
-        Edit::SetMaterial {
-            level,
-            slot,
-            material,
-        } => materials::set_material(project, *level, *slot, *material),
-        Edit::CopyToLevel {
-            from,
-            ids,
-            to,
-            fresh,
-        } => copy::copy_to(project, *from, ids, *to, *fresh),
-        Edit::WallsFromBelow { storey, fresh } => copy::walls_from_below(project, *storey, *fresh),
-        _ => change(project, edit),
-    };
+    let changed = dispatch(project, edit);
     let refused = match changed {
         Ok(name) => {
-            let name = follow::follow(project, &before, edit, name);
-            // A mark names an element: gone with it (a wall removed takes its openings', a merge the walls').
+            let name = follow::follow(project, &before, edit.inner(), name);
+            // A mark names an element: gone with it (a wall removed takes its openings', a merge the walls'); so does
+            // its layer's entry (journal/D-new-layers).
             for level in edit.levels() {
                 if let Some(level) = level_of_mut(project, level) {
                     let held: std::collections::BTreeSet<Id> = level.ids().collect();
                     level.hidden.retain(|id| held.contains(id));
+                    level.layer_of.retain(|id, _| held.contains(id));
                 }
             }
             let new: Vec<Issue> = project
@@ -662,6 +708,41 @@ pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     Err(refused)
 }
 
+/// Changes the project as `edit` says, its consequences but the follow and the marks left to [`apply`].
+fn dispatch(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
+    // Several removed at once span levels: theirs, apart from the edits of one; so do copies, read from another.
+    match edit {
+        Edit::OnLayer { layer, edit } => layers::on_layer(project, *layer, edit),
+        Edit::AddLayer { .. }
+        | Edit::RenameLayer { .. }
+        | Edit::RemoveLayer { .. }
+        | Edit::SetLayer { .. } => layers::change(project, edit),
+        Edit::RemoveSeveral { elements } => remove_several(project, elements),
+        Edit::SetHiddenSeveral { elements, hidden } => {
+            set_hidden_several(project, elements, *hidden)
+        }
+        // Two levels: apart from the edits of one.
+        Edit::UnderlayToLevel { underlay, from, to } => {
+            underlay_to_level(project, *underlay, *from, *to)
+        }
+        _ if edit.whole() => storeys::change(project, edit),
+        // A floor slab's surface is its storey's, not its level's: apart from the edits of one level's elements.
+        Edit::SetMaterial {
+            level,
+            slot,
+            material,
+        } => materials::set_material(project, *level, *slot, *material),
+        Edit::CopyToLevel {
+            from,
+            ids,
+            to,
+            fresh,
+        } => copy::copy_to(project, *from, ids, *to, *fresh),
+        Edit::WallsFromBelow { storey, fresh } => copy::walls_from_below(project, *storey, *fresh),
+        _ => change(project, edit),
+    }
+}
+
 /// The issues counted by element and problem.
 fn count(issues: Vec<Issue>) -> HashMap<(Id, String), usize> {
     let mut counts = HashMap::new();
@@ -669,6 +750,31 @@ fn count(issues: Vec<Issue>) -> HashMap<(Id, String), usize> {
         *counts.entry((issue.element, issue.problem)).or_insert(0) += 1;
     }
     counts
+}
+
+/// Lines the walls of the storey `storey` up on those below, or the wall `edit` names (journal/D-009, R13); names
+/// what it did.
+fn aligned(project: &mut Project, storey: Id, edit: &Edit) -> Result<String, EditError> {
+    let index = project
+        .storeys
+        .iter()
+        .position(|s| s.id == storey)
+        .ok_or(EditError::NoLevel)?;
+    let [.., below, upper] = &mut project.storeys[..=index] else {
+        return Err(EditError::NoStoreyBelow);
+    };
+    let Edit::AlignWallWithBelow { wall, .. } = edit else {
+        crate::align::with_below(&mut upper.level, &below.level);
+        return Ok("align the walls with the storey below".to_owned());
+    };
+    if upper.level.wall(*wall).is_none() {
+        return Err(EditError::NoElement(*wall));
+    }
+    match crate::align::wall_with_below(&mut upper.level, &below.level, *wall) {
+        crate::align::WallAligned::Moved(_) => Ok("align a wall with the storey below".to_owned()),
+        crate::align::WallAligned::NothingBelow => Err(EditError::NoWallBelow),
+        crate::align::WallAligned::Refused => Err(EditError::CannotAlign),
+    }
 }
 
 /// Changes the project as `edit` says, without checking what it leaves.
@@ -695,28 +801,7 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         return Ok("clean up the walls".to_owned());
     }
     if let Edit::AlignWithBelow { storey } | Edit::AlignWallWithBelow { storey, .. } = edit {
-        let index = project
-            .storeys
-            .iter()
-            .position(|s| s.id == *storey)
-            .ok_or(EditError::NoLevel)?;
-        let [.., below, upper] = &mut project.storeys[..=index] else {
-            return Err(EditError::NoStoreyBelow);
-        };
-        let Edit::AlignWallWithBelow { wall, .. } = edit else {
-            crate::align::with_below(&mut upper.level, &below.level);
-            return Ok("align the walls with the storey below".to_owned());
-        };
-        if upper.level.wall(*wall).is_none() {
-            return Err(EditError::NoElement(*wall));
-        }
-        return match crate::align::wall_with_below(&mut upper.level, &below.level, *wall) {
-            crate::align::WallAligned::Moved(_) => {
-                Ok("align a wall with the storey below".to_owned())
-            }
-            crate::align::WallAligned::NothingBelow => Err(EditError::NoWallBelow),
-            crate::align::WallAligned::Refused => Err(EditError::CannotAlign),
-        };
+        return aligned(project, *storey, edit);
     }
     let [level] = edit.levels()[..] else {
         unreachable!(
@@ -766,10 +851,15 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         | Edit::UnderlayToLevel { .. }
         | Edit::SetMaterial { .. }
         | Edit::CopyToLevel { .. }
-        | Edit::WallsFromBelow { .. } => {
+        | Edit::WallsFromBelow { .. }
+        | Edit::AddLayer { .. }
+        | Edit::RenameLayer { .. }
+        | Edit::RemoveLayer { .. }
+        | Edit::SetLayer { .. }
+        | Edit::OnLayer { .. } => {
             unreachable!(
-                "handled above, a removal of several, the storeys' edits, an underlay's level, a material and a copy \
-                 by `apply`"
+                "handled above, a removal of several, the storeys' edits, an underlay's level, a material, a copy and \
+                 the layers' edits by `dispatch`"
             )
         }
     }
@@ -847,6 +937,8 @@ enum Snapshot {
     Site(Level),
     Storey(Storey),
     Storeys(Vec<Storey>),
+    /// The project's layers (journal/D-new-layers), with no level.
+    Layers(Vec<crate::model::Layer>),
 }
 
 impl Snapshot {
@@ -868,6 +960,7 @@ impl Snapshot {
             Self::Site(_) => vec![LevelRef::Site],
             Self::Storey(storey) => vec![LevelRef::Storey(storey.id)],
             Self::Storeys(_) => every_level(project),
+            Self::Layers(_) => Vec::new(),
         }
     }
 
@@ -877,6 +970,7 @@ impl Snapshot {
             Self::Site(_) => Snapshot::take(project, LevelRef::Site),
             Self::Storey(storey) => Snapshot::take(project, LevelRef::Storey(storey.id)),
             Self::Storeys(_) => Some(Self::Storeys(project.storeys.clone())),
+            Self::Layers(_) => Some(Self::Layers(project.layers.clone())),
         }
     }
 
@@ -890,6 +984,7 @@ impl Snapshot {
                 }
             }
             Self::Storeys(storeys) => project.storeys = storeys,
+            Self::Layers(layers) => project.layers = layers,
         }
     }
 }
@@ -912,6 +1007,18 @@ fn snapshots(project: &Project, levels: &[LevelRef]) -> Result<Vec<Snapshot>, Ed
 /// What `edit` changes, as it stands before it: the levels it names, or every storey for an edit of the storeys
 /// themselves.
 fn snapshots_of(project: &Project, edit: &Edit) -> Result<Vec<Snapshot>, EditError> {
+    if let Edit::OnLayer { edit, .. } = edit {
+        return snapshots_of(project, edit);
+    }
+    if edit.of_layers() {
+        let mut snapshots = vec![Snapshot::Layers(project.layers.clone())];
+        // A removal takes its entries out of every level.
+        if matches!(edit, Edit::RemoveLayer { .. }) {
+            snapshots.push(Snapshot::Site(project.site.clone()));
+            snapshots.push(Snapshot::Storeys(project.storeys.clone()));
+        }
+        return Ok(snapshots);
+    }
     if edit.whole() {
         Ok(vec![Snapshot::Storeys(project.storeys.clone())])
     } else {
@@ -1076,6 +1183,220 @@ mod tests {
             Err(EditError::NoElement(nothing))
         );
         assert_eq!(house, original);
+    }
+
+    /// The sample with a layer Electricity added after Main, by an edit of `history`: its identifier.
+    fn electricity(house: &mut Project, history: &mut History) -> Id {
+        let layer = crate::model::Layer {
+            id: house.fresh_id(),
+            name: "Electricity".to_owned(),
+        };
+        let id = layer.id;
+        history.apply(house, &Edit::AddLayer { layer }).unwrap();
+        id
+    }
+
+    #[test]
+    fn a_layer_removed_gives_its_elements_to_the_first() {
+        // Lot 9za: two walls of the ground floor and the site's car put on Electricity, as one edit; the layer
+        // removed, they are on Main again; each edit undone at once; the last layer refused.
+        let mut house = sample::house();
+        let mut history = History::default();
+        let main = house.layers[0].id;
+        let electricity = electricity(&mut house, &mut history);
+        assert_eq!(history.undo_name(), Some("add a layer"));
+        let level = ground(&house);
+        let (walls, car) = (
+            [
+                house.storeys[0].level.walls[0].id,
+                house.storeys[0].level.walls[1].id,
+            ],
+            house.site.objects[0].id,
+        );
+        let elements = vec![(level, walls[0]), (level, walls[1]), (LevelRef::Site, car)];
+        history
+            .apply(
+                &mut house,
+                &Edit::SetLayer {
+                    elements,
+                    layer: electricity,
+                },
+            )
+            .unwrap();
+        let on = |house: &Project, level: &crate::model::Level, id| house.layer_of(level, id);
+        assert_eq!(
+            on(&house, &house.storeys[0].level, walls[0]),
+            Some(electricity)
+        );
+        assert_eq!(on(&house, &house.site, car), Some(electricity));
+        assert_eq!(
+            on(
+                &house,
+                &house.storeys[0].level,
+                house.storeys[0].level.walls[2].id
+            ),
+            Some(main)
+        );
+        let named = house.clone();
+        history
+            .apply(
+                &mut house,
+                &Edit::RenameLayer {
+                    layer: electricity,
+                    name: "Power".to_owned(),
+                },
+            )
+            .unwrap();
+        assert_eq!(house.layers[1].name, "Power");
+        assert_eq!(
+            history.apply(
+                &mut house,
+                &Edit::RenameLayer {
+                    layer: electricity,
+                    name: " ".to_owned()
+                }
+            ),
+            Err(EditError::EmptyName)
+        );
+        history.undo(&mut house);
+        assert_eq!(house, named);
+        history
+            .apply(&mut house, &Edit::RemoveLayer { layer: electricity })
+            .unwrap();
+        assert_eq!(house.layers.len(), 1);
+        assert_eq!(on(&house, &house.storeys[0].level, walls[1]), Some(main));
+        assert_eq!(on(&house, &house.site, car), Some(main));
+        assert_eq!(house.validate(), Vec::new());
+        // One undo: the layer back, its elements on it.
+        history.undo(&mut house);
+        assert_eq!(house, named);
+        // The last layer stays.
+        history
+            .apply(&mut house, &Edit::RemoveLayer { layer: electricity })
+            .unwrap();
+        assert_eq!(
+            history.apply(&mut house, &Edit::RemoveLayer { layer: main }),
+            Err(EditError::LastLayer)
+        );
+    }
+
+    #[test]
+    fn an_element_s_layer_goes_with_it() {
+        // The review of 9za: a wall on Electricity copied upstairs, its copy on Electricity; removed, its entry with
+        // it; the site's underlay on Electricity given to the ground floor, its entry with it.
+        let mut house = sample::house();
+        let mut history = History::default();
+        let electricity = electricity(&mut house, &mut history);
+        let (ground, upper) = (ground(&house), LevelRef::Storey(house.storeys[1].id));
+        let (wall, underlay) = (
+            house.storeys[0].level.walls[3].id,
+            house.site.underlays[0].id,
+        );
+        history
+            .apply(
+                &mut house,
+                &Edit::SetLayer {
+                    elements: vec![(ground, wall), (LevelRef::Site, underlay)],
+                    layer: electricity,
+                },
+            )
+            .unwrap();
+        let fresh = house.fresh_id();
+        history
+            .apply(
+                &mut house,
+                &Edit::CopyToLevel {
+                    from: ground,
+                    ids: vec![wall],
+                    to: upper,
+                    fresh,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            house.layer_of(&house.storeys[1].level, fresh),
+            Some(electricity)
+        );
+        history
+            .apply(
+                &mut house,
+                &Edit::Remove {
+                    level: ground,
+                    id: wall,
+                },
+            )
+            .unwrap();
+        assert!(!house.storeys[0].level.layer_of.contains_key(&wall));
+        history
+            .apply(
+                &mut house,
+                &Edit::UnderlayToLevel {
+                    underlay,
+                    from: LevelRef::Site,
+                    to: ground,
+                },
+            )
+            .unwrap();
+        assert!(house.site.layer_of.is_empty());
+        assert_eq!(
+            house.layer_of(&house.storeys[0].level, underlay),
+            Some(electricity)
+        );
+        assert_eq!(house.validate(), Vec::new());
+    }
+
+    #[test]
+    fn what_an_edit_adds_goes_on_the_layer_chosen() {
+        // Lot 9za: a wall put wrapped in `OnLayer` lands on Electricity, one edit; a wall cut, its new half on its
+        // source's layer, whatever the layer chosen.
+        let mut house = sample::house();
+        let mut history = History::default();
+        let main = house.layers[0].id;
+        let electricity = electricity(&mut house, &mut history);
+        let level = ground(&house);
+        let mut wall = house.storeys[0].level.walls[0].clone();
+        wall.id = house.fresh_id();
+        wall.start += DVec2::new(0.0, 1.0);
+        wall.end += DVec2::new(0.0, 1.0);
+        let id = wall.id;
+        history
+            .apply(
+                &mut house,
+                &Edit::OnLayer {
+                    layer: electricity,
+                    edit: Box::new(Edit::Put {
+                        level,
+                        element: Element::Wall(wall),
+                    }),
+                },
+            )
+            .unwrap();
+        assert_eq!(history.undo_name(), Some("add a wall"));
+        assert_eq!(
+            house.layer_of(&house.storeys[0].level, id),
+            Some(electricity)
+        );
+        let south = house.storeys[0].level.walls[0].id;
+        let new = house.fresh_id();
+        history
+            .apply(
+                &mut house,
+                &Edit::OnLayer {
+                    layer: electricity,
+                    edit: Box::new(Edit::SplitWall {
+                        level,
+                        wall: south,
+                        at: Length::metres(0.5),
+                        new,
+                    }),
+                },
+            )
+            .unwrap();
+        assert_eq!(house.layer_of(&house.storeys[0].level, new), Some(main));
+        assert_eq!(house.validate(), Vec::new());
+        history.undo(&mut house);
+        history.undo(&mut house);
+        assert!(house.storeys[0].level.layer_of.is_empty());
     }
 
     #[test]

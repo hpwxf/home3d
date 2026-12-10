@@ -289,7 +289,7 @@ impl App {
                 head.in_metres()
             ));
         }
-        if self.put_new(level, opening, ctx) && !fitting.is_empty() {
+        if self.put_new(level, (opening, None), ctx) && !fitting.is_empty() {
             self.saving.notice = Some(format!("{} {}", kind_title(kind), fitting.join(", ")));
         }
     }
@@ -558,22 +558,33 @@ impl App {
         let spans = free_spans(holding, opening.wall);
         match opening.beside(project.fresh_id(), &spans, &holding.openings) {
             Some(copy) => {
-                self.put_new(level, copy, ctx);
+                self.put_new(level, (copy, Some(id)), ctx);
             }
             None => self.error = Some("no room for a copy beside it on its wall".to_owned()),
         }
     }
 
     /// Puts the new `opening` in `level`, then selects it; or says why the edit was refused. Whether it was put.
-    fn put_new(&mut self, level: LevelRef, opening: Opening, ctx: &egui::Context) -> bool {
+    fn put_new(
+        &mut self,
+        level: LevelRef,
+        (opening, copied): (Opening, Option<Id>),
+        ctx: &egui::Context,
+    ) -> bool {
         let Some(opened) = &mut self.opened else {
             return false;
         };
         let id = opening.id;
-        match opened.apply(&Edit::Put {
+        let put = Edit::Put {
             level,
             element: Element::Opening(opening),
-        }) {
+        };
+        // A copy on its source's layer, else what is put on the layer chosen (journal/D-new-layers).
+        let edit = match copied {
+            Some(source) => opened.copy_of(level, source, put),
+            None => put,
+        };
+        match opened.apply(&edit) {
             Ok(levels) => {
                 self.changed(ctx, &levels);
                 self.select(Some(id));

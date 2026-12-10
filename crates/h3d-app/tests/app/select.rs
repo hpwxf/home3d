@@ -166,23 +166,23 @@ fn a_tap_on_the_plan_selects_and_describes() {
 }
 
 #[test]
-fn hidden_layers_are_not_selected() {
+fn hidden_families_are_not_selected() {
     let mut harness = harness(Capabilities::default());
     open_menu(&mut harness, "File");
     harness.get_by_label("Open the sample house").click();
     harness.run();
-    crate::toggle_layer(&mut harness, "Rooms");
+    crate::toggle_family(&mut harness, "Rooms");
     // The menu closed first: a tap that closes it selects nothing.
     close_menus(&mut harness);
     let centre = plan_centre(&harness);
     tap(&mut harness, centre);
     assert!(harness.query_by_label_contains("Area: ").is_none());
-    crate::toggle_layer(&mut harness, "Rooms");
+    crate::toggle_family(&mut harness, "Rooms");
     close_menus(&mut harness);
     tap(&mut harness, centre);
     harness.get_by_label_contains("Area: ");
     // Hidden again, the room is no longer drawn: neither selected nor described.
-    crate::toggle_layer(&mut harness, "Rooms");
+    crate::toggle_family(&mut harness, "Rooms");
     assert!(harness.query_by_label_contains("Area: ").is_none());
 }
 
@@ -224,7 +224,7 @@ fn the_keyboard_undoes_and_redoes_but_not_in_a_text_field() {
 }
 
 #[test]
-fn hiding_a_layer_keeps_a_selection_made_in_3d() {
+fn hiding_a_family_keeps_a_selection_made_in_3d() {
     // Made in 3D, the selection stays when its family is hidden in plan, the 3D view showing it still: on the storey
     // shown, or on another.
     let mut harness = harness(Capabilities::default());
@@ -236,16 +236,16 @@ fn hiding_a_layer_keeps_a_selection_made_in_3d() {
         show_level(&mut harness, storey);
         harness.state_mut().select_in_3d(Some(sample_door()));
         harness.run();
-        crate::toggle_layer(&mut harness, "Doors and windows");
+        crate::toggle_family(&mut harness, "Doors and windows");
         harness.get_by_label(&id);
-        crate::toggle_layer(&mut harness, "Doors and windows");
+        crate::toggle_family(&mut harness, "Doors and windows");
     }
     // Made in the plan, it goes with its family.
     show_level(&mut harness, "Ground floor");
     harness.run();
     harness.state_mut().select(Some(sample_door()));
     harness.run();
-    crate::toggle_layer(&mut harness, "Doors and windows");
+    crate::toggle_family(&mut harness, "Doors and windows");
     assert!(harness.query_by_label(&id).is_none());
 }
 

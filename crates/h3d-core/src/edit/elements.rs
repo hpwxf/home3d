@@ -288,10 +288,15 @@ pub(super) fn underlay_to_level(
         .ok_or(EditError::NoElement(id))?;
     let underlay = level.underlays.remove(index);
     let hidden = level.hidden.remove(&id);
+    // Its layer goes with it, as its mark does (journal/D-new-layers).
+    let on = level.layer_of.remove(&id);
     let level = level_of_mut(project, to).ok_or(EditError::NoLevel)?;
     level.underlays.push(underlay);
     if hidden {
         level.hidden.insert(id);
+    }
+    if let Some(on) = on {
+        level.layer_of.insert(id, on);
     }
     Ok("move an underlay to another level".to_owned())
 }

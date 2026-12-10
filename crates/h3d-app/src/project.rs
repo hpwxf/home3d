@@ -122,6 +122,8 @@ pub struct Opened {
     pub failed: bool,
     /// The files of the bundle last kept whole, by path: the bundle is kept again when they change.
     pub kept_files: Option<Vec<String>>,
+    /// The layer chosen in the Storeys window, what is added going on it (journal/D-new-layers); `None`, the first.
+    pub layer: Option<Id>,
 }
 
 impl Opened {
@@ -195,6 +197,7 @@ impl Opened {
             renaming: None,
             failed: false,
             kept_files: None,
+            layer: None,
         }
     }
 
@@ -689,8 +692,52 @@ impl Opened {
     ///
     /// The edit refused, the project left as it was (journal/D-009).
     pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
-        self.keeping_the_level(|history, project| history.apply(project, edit))
-            .map_err(|error| self.told(error, edit))
+        let edit = self.on_layer(edit);
+        self.keeping_the_level(|history, project| history.apply(project, &edit))
+            .map_err(|error| self.told(error, edit.inner()))
+    }
+
+    /// `edit`, which copies the element `source` of `level`, its copy going on `source`'s layer rather than on the
+    /// layer chosen (journal/D-new-layers): a Duplicate.
+    #[must_use]
+    pub fn copy_of(&self, level: LevelRef, source: Id, edit: Edit) -> Edit {
+        let project = &self.bundle.project;
+        let on = self
+            .index_of(level)
+            .and_then(|index| project.levels().nth(index))
+            .and_then(|level| project.layer_of(level, source));
+        match on {
+            Some(layer) => Edit::OnLayer {
+                layer,
+                edit: Box::new(edit),
+            },
+            None => edit,
+        }
+    }
+
+    /// The layer chosen, if the project still has it; else the first (journal/D-new-layers).
+    #[must_use]
+    pub fn layer_chosen(&self) -> Option<Id> {
+        let layers = &self.bundle.project.layers;
+        self.layer
+            .filter(|chosen| layers.iter().any(|layer| layer.id == *chosen))
+            .or_else(|| layers.first().map(|layer| layer.id))
+    }
+
+    /// `edit`, what it adds going on the layer chosen: wrapped in [`Edit::OnLayer`] while that is not the first, as
+    /// it is.
+    #[must_use]
+    pub fn on_layer(&self, edit: &Edit) -> Edit {
+        let first = self.bundle.project.layers.first().map(|layer| layer.id);
+        match self.layer_chosen() {
+            Some(layer) if Some(layer) != first && !matches!(edit, Edit::OnLayer { .. }) => {
+                Edit::OnLayer {
+                    layer,
+                    edit: Box::new(edit.clone()),
+                }
+            }
+            _ => edit.clone(),
+        }
     }
 
     /// `error` as the user reads it: each issue of a refusal naming its element by what it is, its name and its

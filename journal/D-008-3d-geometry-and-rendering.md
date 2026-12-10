@@ -221,7 +221,7 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
   (Lambert) plus a sky and ground ambient, in linear colour. A part's colour is its material's (the model's, D-005
   R4, or a mesh's own, see-through only when its `.glb` says it blends); see-through parts (glass) are drawn after
   every opaque one, blended, both their sides shown, the depth tested but not written ([R6](#r6)). The palette by
-  surface, where the model gives no colour, is the front end's, as the plan's colours by layer (D-007).
+  surface, where the model gives no colour, is the front end's, as the plan's colours by family (D-007).
 * **Textured where the material has a texture** ([R9](#r9)): a mesh's vertex also holds texture coordinates and the
   layer of the project's texture array it samples (none for an untextured part); its colour is then the texture's
   tint. The core gives every derived face its coordinates in metres, in the face's own frame (along a wall and up
