@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-10 (last revision, [R39](#r39)) |
+| **Date** | 2026-12-10 (last revision, [R-new-bound](#r-new-bound)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R39](#r39)) |
+| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R39](#r39)); measurements' ends following the walls they are bound to, at 6g ([R-new-bound](#r-new-bound)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); D-010 (where the tools and commands sit); D-013 (layers); `docs/ui.md` (the edit mode's tools as built); `docs/plan/avancement/etape-4.md`, `etape-9.md` (the steps) |
 
 ## 1. Context
@@ -61,7 +61,8 @@ Each axis lists its options, the one chosen in bold.
   projected onto the new axis. A wall shortened past an opening: the opening slid or removed; **the edit refused**.
 * **Rooms against the walls that bound them**: recomputed from the walls (LH3D's way); kept as drawn (until
   [R20](#r20)); **an outline's edges lying on a wall's face or axis following that wall** ([R20](#r20)).
-* **Measurements bound to elements**: a bound end following its element; **its points kept**, the binding stale.
+* **Measurements bound to elements**: **a bound end following its element** (a wall, [R-new-bound](#r-new-bound)); its
+  points kept, the binding stale (until R-new-bound).
 * **How the app follows an edit**: everything derived again; **the levels changed derived again**.
 * **Where editing happens** (the user's choice): anywhere, always; **an edit mode in the plan**.
 * **Where the selection lives**: in the model, saved and undone; **in the app**; one element, or **a set**
@@ -135,8 +136,12 @@ Each axis lists its options, the one chosen in bold.
     the edit lies on it after; edges on no wall keep their lines; an outline that would cross itself or turn over stays
     as drawn, the edit's name saying so. The floor slab follows the storey below's walls only when those moved (the
     cleanup); a storey's walls moved leave the slab of the storey above as drawn: an edit changes the levels it names;
-  * measurements keep their points, their bindings going stale when a bound element moves, unbound when it is removed
-    or when the measurement is moved whole ([R30](#r30)); dimensions that follow their elements are step 6's;
+  * a measurement's end bound to a wall follows it when an edit moves the wall, anchored to the end of its axis
+    nearer it and kept where it stood from that end, metres along and across (on its face, on that face whatever
+    its thickness now), a wall turned end for end anchoring it to the same end and side, its height as it was;
+    nothing follows a cut, a merge or the cleanup, which move no wall as a gesture; whatever LH3D's index of the
+    wall's point says ([R-new-bound](#r-new-bound)); an end bound to another kind of element, or free, keeps its
+    point; a binding is unbound when its element is removed or the measurement moved whole ([R30](#r30));
   * an element removed takes its hidden mark and its layer, a wall its openings, a roof its windows (and the walls
     closing its gables are given back as they were, [R39](#r39)); a roof window among several removed
     without its roof stays ([R18](#r18));
@@ -227,7 +232,9 @@ Each axis lists its options, the one chosen in bold.
   lagged its wall after every move; recomputed, it would lose what was drawn off the walls. The link is read from
   where the edge lies, needing none stored, which the import does not give; 1 cm keeps a room drawn a little off a
   wall as drawn. An outline that would turn over is kept and named: a wall dragged across a room is a gesture on walls.
-* **Measurements keeping their points**: their bindings are LH3D's point indices, not read; step 6 brings them back.
+* **A bound end following its wall rather than keeping its point**: a dimension measures the wall, the drawings print
+  it (D-new-drawings); where it stood says which point of the wall it is, so LH3D's index, of which the user's
+  project shows two values, need not be read.
 * **Levels derived again rather than everything**: an edit changes one level; textures depend on the materials only;
   the 3D view follows when a drag ends, solids taking about three times 1.9 ms on the iPad.
 * **An edit mode** (the user's choice): one finger keeps one meaning per mode; viewing cannot move a wall by mistake.
@@ -535,3 +542,15 @@ derived walls attached to their roof are step 11's. Lot 10d, the user's check: `
 ridge with those walls following, in one edit, the walls found by what they keep of the closing (D-005): those put
 removed with their openings, those raised given their top back and their parts merged again, the new gables closed;
 the same walls given back when the roof is removed (the user's check).
+
+<a id="r-new-bound"></a>
+### R-new-bound — 2026-12-10
+
+Lot 6g: a measurement's end bound to a wall follows it when an edit moves the wall, anchored to the end of its axis
+nearer it, kept metres along and across from it (on the wall's face, whatever its thickness), a wall turned end for
+end keeping it at the same end and side; nothing follows a cut, a merge or the cleanup (`edit/follow.rs`). Ends bound
+to other kinds of element keep their points. LH3D's `measurementPointIndex` for a wall, observed on the user's
+project (two ends: 1 at its start on its left face, 3 at its end on its right face), presumably names a corner of
+its footprint (`docs/lh3d-format.md`); not read, where the end stands saying it. After the lot's review, which found
+a first version, keeping an end's share of the wall's length, moving a corner when the other end moved, and the
+ends of walls cut or merged.

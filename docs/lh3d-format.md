@@ -94,7 +94,10 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   on every side seen, LH3D's Height, which it does not let the top or a sole segment set. `roofFaces` hold the faces
   LH3D computed: a `segment`, a `kind`, a `matrix4` and a `polyContour` each (below, "Roof faces").
 * **Measurement**: `measurementLimits` holds the two ends, each a `spatialPoint`, bound to an element
-  (`isBoundToElement`, `boundElementGUID`, `measurementPointIndex`) or free; `distanceToLine` offsets the line. Its
+  (`isBoundToElement`, `boundElementGUID`, `measurementPointIndex`) or free; `distanceToLine` offsets the line. For
+  a wall, the index names a corner of its footprint, as observed on the user's project (2026-12-10, two ends bound
+  to walls): 1 at its start on its left face, 3 at its end on its right face; 0 and 2 not seen (the other two
+  corners, presumably). home3d reads where the end stands rather than the index (D-009). Its
   label is RTF.
 * **Image**: the item of its plan representation names the file (`image2Dname`, in `Images/`) and its rectangle
   `rect="x,y,width,height"` in metres around `place`; `image2DOpacity` its opacity.
