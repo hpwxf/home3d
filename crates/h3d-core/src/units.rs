@@ -117,6 +117,12 @@ impl Angle {
     pub fn in_degrees(self) -> f64 {
         self.0.to_degrees()
     }
+
+    /// Whether it is exactly no angle: what a field left out of a file reads as (an object upright, lot 9t).
+    #[must_use]
+    pub fn is_zero(&self) -> bool {
+        self.0 == 0.0
+    }
 }
 
 impl Add for Angle {

@@ -93,7 +93,13 @@ pub(super) fn meshes(
     // Roof windows' meshes are in the level's frame already (journal/D-005, R5).
     let lift = DVec3::Z * floor;
     for window in level.roofs.iter().flat_map(|roof| &roof.windows) {
-        let Some(pieces) = pieces(bundled(window.asset.as_ref()), files, library) else {
+        // One of ours, dressed by the kit, assembled at its size (the user's check of 9t).
+        let pieces = if crate::roofing::is_ours(window) {
+            spatial_roof_window(window, library)
+        } else {
+            pieces(bundled(window.asset.as_ref()), files, library)
+        };
+        let Some(pieces) = pieces else {
             continue;
         };
         parts.extend(pieces.into_iter().map(|piece| Part {
@@ -121,8 +127,15 @@ fn objects(
     for object in &level.objects {
         let turn = DVec2::from_angle(object.rotation.in_radians());
         let origin = object.position + DVec3::Z * floor;
-        let place = |p: DVec3| (turn.rotate(p.truncate())).extend(p.z) + origin;
-        let normal = |n: DVec3| turn.rotate(n.truncate()).extend(n.z);
+        // Tilted about its own `x` first (lot 9t), then turned and moved.
+        let place = |p: DVec3| {
+            let p = object.tilted(p);
+            turn.rotate(p.truncate()).extend(p.z) + origin
+        };
+        let normal = |n: DVec3| {
+            let n = object.tilted(n);
+            turn.rotate(n.truncate()).extend(n.z)
+        };
         if let Some(mut pieces) = pieces(object.asset.as_ref(), files, library) {
             if matches!(object.asset, Some(AssetRef::Library(_))) {
                 onto_box(&mut pieces, object.size);
@@ -287,6 +300,12 @@ pub(super) fn slope_window_kit(
     if window.asset.is_some() {
         return None;
     }
+    roof_window_kit(window.size, library)
+}
+
+/// The roof window kit's pieces for a window of `size` (along, up the slope), in its frame: from its lower left
+/// corner, `x` along, `y` up the slope, `z` out of the roof.
+fn roof_window_kit(size: DVec2, library: &Library) -> Option<Vec<super::glb::Piece>> {
     let asset = library.get(ROOF_WINDOW_KIT)?;
     let sizes = asset.metadata.kit?;
     let kit = super::glb::read(
@@ -294,8 +313,34 @@ pub(super) fn slope_window_kit(
             .detailed_export(ROOF_WINDOW_KIT)
             .unwrap_or(&asset.export),
     )?;
-    let pieces = super::kit::on_slope(&kit, sizes, window.size);
+    let pieces = super::kit::on_slope(&kit, sizes, size);
     (!pieces.is_empty()).then_some(pieces)
+}
+
+/// The pieces of a roof window in space of ours (on a roof keeping LH3D's faces, the user's check of 9t), built from
+/// the roof window kit in the frame of its outline's first three corners; `None` for an outline of another shape, or
+/// without the kit.
+fn spatial_roof_window(
+    window: &crate::model::RoofWindow,
+    library: &Library,
+) -> Option<Vec<super::glb::Piece>> {
+    let [first, second, _, fourth] = window.outline[..] else {
+        return None;
+    };
+    let (along, up) = (second - first, fourth - first);
+    let size = DVec2::new(along.length(), up.length());
+    let (along, up) = (along.normalize_or_zero(), up.normalize_or_zero());
+    let out = along.cross(up);
+    let mut pieces = roof_window_kit(size, library)?;
+    for piece in &mut pieces {
+        for p in &mut piece.mesh.positions {
+            *p = first + along * p.x + up * p.y + out * p.z;
+        }
+        for n in &mut piece.mesh.normals {
+            *n = along * n.x + up * n.y + out * n.z;
+        }
+    }
+    Some(pieces)
 }
 
 /// Where a bundle keeps its copies of our assets (journal/D-011).
@@ -929,6 +974,7 @@ mod tests {
             position,
             rotation: Angle::degrees(rotation),
             size,
+            tilt: crate::units::Angle::ZERO,
         }
     }
 
@@ -1182,5 +1228,47 @@ mod tests {
         assert!(low.distance(DVec3::new(0.0, 1.0, 2.5)) < 1e-6, "{low}");
         assert!(high.distance(DVec3::new(1.0, 3.0, 3.5)) < 1e-6, "{high}");
         assert!(parts[0].mesh.normals_agree());
+    }
+
+    #[test]
+    fn an_object_tilted_turns_about_the_middle_of_its_bottom() {
+        // Lot 9t: a box 1 × 2 m, 0.1 m thick, its bottom's middle a metre up, tilted 30°: its back (`+y`) rises, its
+        // front goes down, about that middle; then turned and moved as any object.
+        let mut tilted = object(
+            None,
+            DVec3::new(0.0, 0.0, 1.0),
+            0.0,
+            DVec3::new(1.0, 2.0, 0.1),
+        );
+        tilted.tilt = Angle::degrees(30.0);
+        let level = Level {
+            objects: vec![tilted.clone()],
+            ..Level::default()
+        };
+        let solids = solid::level(
+            &level,
+            Length::ZERO,
+            None,
+            &BTreeMap::new(),
+            &[],
+            &Library::default(),
+        );
+        let (low, high) = solids
+            .of(Id::from_u128(7))
+            .filter_map(|part| part.mesh.bounds())
+            .reduce(|(l, h), (a, b)| (l.min(a), h.max(b)))
+            .expect("its box");
+        let (sin, cos) = 30f64.to_radians().sin_cos();
+        assert!(
+            low.distance(DVec3::new(-0.5, -cos - 0.1 * sin, 1.0 - sin)) < 1e-9,
+            "{low}"
+        );
+        assert!(
+            high.distance(DVec3::new(0.5, cos, 1.0 + sin + 0.1 * cos)) < 1e-9,
+            "{high}"
+        );
+        // What the plan draws across it: the same.
+        let (least, most) = tilted.across();
+        assert!((least - low.y).abs() < 1e-9 && (most - high.y).abs() < 1e-9);
     }
 }

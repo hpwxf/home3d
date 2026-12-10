@@ -616,7 +616,19 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
         .flat_map(|roof| &roof.windows)
         .find(|w| w.id == id)
     {
-        return Some(("Roof window".to_owned(), vec![window.name.clone()]));
+        // One of ours (the user's check of 9t): its size, as a window on a slope's.
+        let size = match (h3d_core::roofing::is_ours(window), &window.outline[..]) {
+            (true, [first, second, _, fourth]) => vec![format!(
+                "On its slope: {:.2} by {:.2} m",
+                first.distance(*second),
+                first.distance(*fourth)
+            )],
+            _ => Vec::new(),
+        };
+        return Some((
+            "Roof window".to_owned(),
+            [vec![window.name.clone()], size].concat(),
+        ));
     }
     let panel = level.panels.iter().find(|p| p.id == id)?;
     Some((

@@ -336,8 +336,15 @@ impl App {
     }
 
     /// A tap at `point` with the Object tool: the chosen asset placed there as it says it goes, then selected; where
-    /// it cannot go, a message says why.
-    pub(super) fn place_object(&mut self, point: DVec2, reach: f64, ctx: &egui::Context) {
+    /// it cannot go, a message says why. `met`, the height from the site's ground where a tap in the 3D view met the
+    /// model: an asset laid on slopes goes onto the roof met there, else the highest over `point`.
+    pub(super) fn place_object(
+        &mut self,
+        point: DVec2,
+        reach: f64,
+        met: Option<f64>,
+        ctx: &egui::Context,
+    ) {
         let Some(name) = self.catalogue.chosen.clone() else {
             self.catalogue.open = true;
             return;
@@ -357,7 +364,7 @@ impl App {
             .checked_sub(1)
             .and_then(|storey| project.storeys.get(storey));
         let (position, rotation) = match asset.metadata.placement {
-            Placement::Floor => (point.extend(0.0), Angle::ZERO),
+            Placement::Floor | Placement::Slope => (point.extend(0.0), Angle::ZERO),
             // On the site's ground, whatever the storey shown: a tree never floats at a storey's height.
             Placement::Site => {
                 level = LevelRef::Site;
@@ -408,9 +415,22 @@ impl App {
             position,
             rotation,
             size,
+            tilt: h3d_core::units::Angle::ZERO,
         };
+        // Over a roof's slope, laid on it, of the roof's level (lot 9t, a solar panel); elsewhere on the floor.
+        let roofs = met.map_or(super::objects::Roofs::Above, super::objects::Roofs::Met);
+        let (level, object) = match asset.metadata.placement {
+            Placement::Slope => self
+                .laid_on(level, &object, point, roofs)
+                .unwrap_or((level, object)),
+            _ => (level, object),
+        };
+        let elsewhere = self.laid_elsewhere(level, &asset.metadata.label);
         self.carry(&asset);
-        self.put_object(level, object, ctx);
+        // Said once put: the storey shown no longer draws it.
+        if self.put_object(level, object, ctx) && elsewhere.is_some() {
+            self.saving.notice = elsewhere;
+        }
     }
 
     /// The object `id` given the asset `name` in its place and turn, its box kept, or the asset's when Keep its size is
@@ -450,7 +470,16 @@ impl App {
             } else {
                 object.size
             },
+            // Upright unless the new asset is laid on slopes, which lays it where it stands (lot 9t).
+            tilt: h3d_core::units::Angle::ZERO,
             ..object
+        };
+        let replaced = if asset.metadata.placement == Placement::Slope {
+            let at = replaced.position.truncate();
+            self.laid_on(level, &replaced, at, super::objects::Roofs::Own)
+                .map_or(replaced, |(_, laid)| laid)
+        } else {
+            replaced
         };
         self.carry(&asset);
         self.put_object(level, replaced, ctx);
@@ -476,10 +505,10 @@ impl App {
         }
     }
 
-    /// Puts `object` in `level` as one edit, then selects it; or says why the edit was refused.
-    fn put_object(&mut self, level: LevelRef, object: Object, ctx: &egui::Context) {
+    /// Puts `object` in `level` as one edit, then selects it; or says why the edit was refused. Whether it was put.
+    fn put_object(&mut self, level: LevelRef, object: Object, ctx: &egui::Context) -> bool {
         let Some(opened) = &mut self.opened else {
-            return;
+            return false;
         };
         let id = object.id;
         match opened.apply(&Edit::Put {
@@ -489,8 +518,12 @@ impl App {
             Ok(levels) => {
                 self.changed(ctx, &levels);
                 self.select(Some(id));
+                true
             }
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => {
+                self.error = Some(error.to_string());
+                false
+            }
         }
     }
 }

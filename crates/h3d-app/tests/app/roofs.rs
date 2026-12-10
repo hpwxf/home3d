@@ -79,8 +79,10 @@ fn a_window_placed_on_a_slope_is_removed_alone() {
     let mut harness = roofing();
     tap_model(&mut harness, [3.0, 2.0]);
     let roof = first_floor(&harness).roofs.last().unwrap().id;
-    harness.get_by_label("A window on a slope").click();
+    // The Window tool, off any wall (the user's check of 9t: the Roof tool no longer places them).
+    harness.get_by_label("Window").click();
     harness.run();
+    harness.get_by_label_contains("tap a wall, or a roof's slope");
     // On the slope rising from y = -0.125, its middle where tapped.
     tap_model(&mut harness, [3.0, 1.5]);
     let level = first_floor(&harness);
@@ -90,9 +92,9 @@ fn a_window_placed_on_a_slope_is_removed_alone() {
     let window = windows[0].clone();
     assert_eq!(harness.state().selected(), Some(window.id));
     harness.get_by_label_contains("On its slope: 0.78 by 1.18 m");
-    // Over a gable's end, or off the roof: nothing.
+    // Off any wall and any roof: nothing, and why.
     tap_model(&mut harness, [10.0, 3.5]);
-    harness.get_by_label_contains("no roof's slope under the tap");
+    harness.get_by_label_contains("tap on a wall, or on a roof's slope");
     // Too wide for its slope: refused, the reason said with it.
     type_into(&mut harness, "Width (m)", "9");
     harness.get_by_label_contains("must lie within its side's slope");
@@ -339,15 +341,12 @@ fn the_roof_tool_s_fields_stay_within_the_field_column() {
     let labels = [
         "Over the walls",
         "Over a room",
-        "A window on a slope",
         "Gable",
         "Flat",
         "Turn the ridge",
         "Pitch (°)",
         "Overhang (m)",
         "Thickness (m)",
-        "Window width (m)",
-        "Window length (m)",
         "Previous side",
         "Next side",
         "Sloped side",
@@ -363,7 +362,7 @@ fn the_roof_tool_s_fields_stay_within_the_field_column() {
         }
     }
     // The fields beside their names too: the widest row's value.
-    for label in ["Pitch (°)", "Window length (m)", "Side thickness (m)"] {
+    for label in ["Pitch (°)", "Side thickness (m)"] {
         let row = harness.get_by_label(label).rect();
         let fields: Vec<egui::Rect> = harness
             .get_all_by_role(egui::accesskit::Role::SpinButton)
@@ -377,4 +376,400 @@ fn the_roof_tool_s_fields_stay_within_the_field_column() {
             fields[0]
         );
     }
+}
+
+#[test]
+fn a_solar_panel_placed_on_a_slope_lies_on_it() {
+    // Lot 9t, at the user's check of 2b: a solar panel is an object of the catalogue, laid on the roof's slope it is
+    // placed over, at its pitch, its front down the slope; dragged over another slope, laid on that one.
+    let mut harness = roofing();
+    harness.get_by_label("Gable").click();
+    harness.run();
+    tap_model(&mut harness, [3.0, 2.0]);
+    let roof = first_floor(&harness).roofs.last().unwrap().clone();
+    let south = h3d_core::solid::slope_at(&roof, DVec2::new(3.0, 1.0)).expect("the south slope");
+    harness.get_by_label("Object").click();
+    harness.run();
+    type_into(&mut harness, "Search", "Solar panel");
+    harness.get_by_label("Solar panel").click();
+    harness.run();
+    tap_model(&mut harness, [3.0, 1.0]);
+    let panel = |harness: &Harness<'static, App>| {
+        first_floor(harness)
+            .objects
+            .into_iter()
+            .find(|object| {
+                object.asset == Some(h3d_core::model::AssetRef::Library("solar-panel".to_owned()))
+            })
+            .expect("a panel placed")
+    };
+    let placed = panel(&harness);
+    assert!(
+        (placed.tilt.in_radians() - south.pitch.in_radians()).abs() < 1e-9,
+        "{placed:?}"
+    );
+    assert!(
+        placed.rotation.in_degrees().abs() < 1e-9,
+        "its front down the slope, -y: {placed:?}"
+    );
+    let over = placed.position.z - south.height.in_metres();
+    assert!(over > 0.0 && over < 0.02, "just over the top: {placed:?}");
+    assert_eq!(harness.state().selected(), Some(placed.id));
+    // Dragged along the slope, then over the north one: laid on each.
+    harness.get_by_label("Select").click();
+    harness.run();
+    crate::drag_in_plan(&mut harness, [3.0, 1.0], [5.0, 1.0]);
+    let along = panel(&harness);
+    assert!(
+        along.position.truncate().distance(DVec2::new(5.0, 1.0)) < 0.01,
+        "{along:?}"
+    );
+    assert!(
+        (along.position.z - placed.position.z).abs() < 0.01,
+        "{along:?}"
+    );
+    crate::drag_in_plan(&mut harness, [5.0, 1.0], [5.0, 6.0]);
+    let north = panel(&harness);
+    assert!(
+        (north.rotation.in_degrees().abs() - 180.0).abs() < 1e-6,
+        "its front down the north slope: {north:?}"
+    );
+    assert!((north.tilt.in_radians() - south.pitch.in_radians()).abs() < 1e-9);
+    // Its tilt typed in the side panel, as any object's.
+    type_into(&mut harness, "Tilt (°)", "10");
+    assert!((panel(&harness).tilt.in_degrees() - 10.0).abs() < 1e-9);
+    // Each its edit.
+    for _ in 0..3 {
+        harness.get_by_label("Undo").click();
+        harness.run();
+    }
+    assert_eq!(panel(&harness), placed);
+}
+
+#[test]
+fn a_solar_panel_is_laid_on_an_imported_roof_from_the_storey_below() {
+    // The user's check of 9t: a panel placed over their imported roof stood on the floor. The sample's roof keeps
+    // LH3D's faces, on the first floor; the panel is placed with the ground floor shown, and goes to the roof's level.
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let project = harness.state().project().unwrap().clone();
+    let roof = project.storeys[1].level.roofs[0].clone();
+    assert!(
+        !roof.imported_faces.is_empty(),
+        "the sample's roof keeps LH3D's faces"
+    );
+    let at = DVec2::new(3.0, 1.0);
+    let top = h3d_core::solid::slope_at(&roof, at).expect("the sample's roof over that point");
+    harness.get_by_label("Object").click();
+    harness.run();
+    type_into(&mut harness, "Search", "Solar panel");
+    harness.get_by_label("Solar panel").click();
+    harness.run();
+    tap_model(&mut harness, [at.x, at.y]);
+    // Of the roof's level, the first floor, which draws and hides it with its roof; said, the ground floor's plan
+    // no longer drawing it.
+    let project = harness.state().project().unwrap().clone();
+    let solar = |level: &h3d_core::model::Level| {
+        level
+            .objects
+            .iter()
+            .find(|object| {
+                object.asset == Some(h3d_core::model::AssetRef::Library("solar-panel".to_owned()))
+            })
+            .cloned()
+    };
+    assert_eq!(solar(&project.storeys[0].level), None);
+    let panel = solar(&project.storeys[1].level).expect("on the first floor, its roof's");
+    harness.get_by_label_contains("Solar panel placed on a roof of the First floor");
+    // Its height from the first floor's: the roof's top there.
+    let over = panel.position.z - top.height.in_metres();
+    assert!(over > 0.0 && over < 0.02, "{panel:?}");
+    assert!(
+        (panel.tilt.in_radians() - top.pitch.in_radians()).abs() < 1e-9,
+        "{panel:?}"
+    );
+}
+
+#[test]
+fn a_solar_panel_is_placed_by_a_tap_on_the_roof_in_3d() {
+    // The user's check of 9t: a tap on a slope in the 3D view selected the roof. With the Object tool, it places
+    // there, as a tap in the plan does: on the sample's imported roof, its first floor shown.
+    let mut harness = editing_the_sample();
+    show_level(&mut harness, "First floor");
+    let project = harness.state().project().unwrap().clone();
+    let roof = project.storeys[1].level.roofs[0].clone();
+    let at = DVec2::new(3.0, 1.5);
+    let top = h3d_core::solid::slope_at(&roof, at).expect("the sample's roof over that point");
+    harness.get_by_label("Object").click();
+    harness.run();
+    type_into(&mut harness, "Search", "Solar panel");
+    harness.get_by_label("Solar panel").click();
+    harness.run();
+    let z = top.height.in_metres() + project.storeys[1].elevation.in_metres();
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "metres of a house, well within f32"
+    )]
+    let point = glam::Vec3::new(at.x as f32, at.y as f32, z as f32);
+    let pos = crate::select::in_3d_view(&harness, point);
+    crate::tap(&mut harness, pos);
+    let panel = first_floor(&harness)
+        .objects
+        .into_iter()
+        .find(|object| {
+            object.asset == Some(h3d_core::model::AssetRef::Library("solar-panel".to_owned()))
+        })
+        .expect("placed by the tap in 3D");
+    // Where the tap meets the roof, within what a pointer's pixel and the view's fit leave; laid on the roof there.
+    assert!(panel.position.truncate().distance(at) < 0.5, "{panel:?}");
+    let under = h3d_core::solid::slope_at(&roof, panel.position.truncate()).expect("on the roof");
+    let over = panel.position.z - under.height.in_metres();
+    assert!(over > 0.0 && over < 0.02, "{panel:?}");
+    assert!(
+        (panel.tilt.in_radians() - top.pitch.in_radians()).abs() < 1e-6,
+        "{panel:?}"
+    );
+    assert_eq!(
+        harness.state().selected(),
+        Some(panel.id),
+        "the panel, not the roof"
+    );
+}
+
+/// The sample in the edit mode on its first floor, its imported roof removed and a gable roof put over its walls by
+/// the Roof tool; that roof.
+fn gable_roof_alone() -> (Harness<'static, App>, h3d_core::model::Roof) {
+    // The window's first size kept: the 3D view's fit, made at the first frame, is the one `in_3d_view` reckons.
+    let mut harness = editing_the_sample();
+    show_level(&mut harness, "First floor");
+    harness.get_by_label("Roof").click();
+    harness.run();
+    let imported = first_floor(&harness).roofs[0].id;
+    harness.state_mut().select(Some(imported));
+    harness.run();
+    harness.get_by_label("Delete").click();
+    harness.run();
+    harness.get_by_label("Gable").click();
+    harness.run();
+    tap_model(&mut harness, [3.0, 2.0]);
+    let roofs = first_floor(&harness).roofs;
+    assert_eq!(roofs.len(), 1, "the gable roof alone");
+    (harness, roofs[0].clone())
+}
+
+#[test]
+fn a_roof_window_is_placed_by_the_window_tool_from_the_storey_below() {
+    // The user's check of 9t: the Window tool places windows on a slope, as the Object tool lays panels, the roof's
+    // level taking it.
+    let (mut harness, roof) = gable_roof_alone();
+    show_level(&mut harness, "Ground floor");
+    harness.get_by_label("Window").click();
+    harness.run();
+    // Inside the house, off any wall of the ground floor.
+    tap_model(&mut harness, [3.0, 1.5]);
+    let placed = first_floor(&harness).roofs[0].clone();
+    assert_eq!(
+        placed.slope_windows().count(),
+        1,
+        "on the first floor's roof"
+    );
+    harness.get_by_label_contains("Roof window placed on a roof of the First floor");
+    assert_eq!(placed.id, roof.id);
+}
+
+#[test]
+fn a_roof_window_is_placed_by_a_tap_on_the_roof_in_3d() {
+    let (mut harness, roof) = gable_roof_alone();
+    harness.get_by_label("Window").click();
+    harness.run();
+    let at = DVec2::new(3.0, 1.5);
+    let top = h3d_core::solid::slope_at(&roof, at).expect("its south slope");
+    let project = harness.state().project().unwrap().clone();
+    let z = top.height.in_metres() + project.storeys[1].elevation.in_metres();
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "metres of a house, well within f32"
+    )]
+    let point = glam::Vec3::new(at.x as f32, at.y as f32, z as f32);
+    let pos = crate::select::in_3d_view(&harness, point);
+    crate::tap(&mut harness, pos);
+    let placed = first_floor(&harness).roofs[0].clone();
+    let windows: Vec<_> = placed.slope_windows().collect();
+    assert_eq!(windows.len(), 1, "placed on the roof the tap met");
+    assert_eq!(
+        harness.state().selected(),
+        Some(windows[0].id),
+        "the window, not the roof"
+    );
+}
+
+#[test]
+fn in_3d_the_window_tool_takes_a_wall_under_an_imported_roof_or_the_roof() {
+    // The review of the roof windows by the Window tool: in the 3D view, a tap on a wall under the sample's imported
+    // roof places a window in the wall. The user's check: a tap on that imported roof places one on it, in space in
+    // its face's plane as LH3D's own, dressed by the roof window kit, and removed alone.
+    let mut harness = editing_the_sample();
+    show_level(&mut harness, "First floor");
+    harness.get_by_label("Window").click();
+    harness.run();
+    let project = harness.state().project().unwrap().clone();
+    let elevation = project.storeys[1].elevation.in_metres();
+    let before = first_floor(&harness).openings.len();
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "metres of a house, well within f32"
+    )]
+    let on_the_wall = glam::Vec3::new(6.0, -0.13, (elevation + 1.3) as f32);
+    let pos = crate::select::in_3d_view(&harness, on_the_wall);
+    crate::tap(&mut harness, pos);
+    assert_eq!(
+        first_floor(&harness).openings.len(),
+        before + 1,
+        "a window in the wall"
+    );
+    let roof = first_floor(&harness).roofs[0].clone();
+    let at = DVec2::new(3.0, 1.5);
+    let top = h3d_core::solid::slope_at(&roof, at).expect("the sample's roof");
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "metres of a house, well within f32"
+    )]
+    let on_the_roof = glam::Vec3::new(3.0, 1.5, (top.height.in_metres() + elevation) as f32);
+    let pos = crate::select::in_3d_view(&harness, on_the_roof);
+    crate::tap(&mut harness, pos);
+    let placed = first_floor(&harness).roofs[0].clone();
+    assert_eq!(placed.windows.len(), roof.windows.len() + 1, "one more");
+    let window = placed.windows.last().unwrap().clone();
+    assert!(
+        h3d_core::roofing::is_ours(&window),
+        "dressed by the kit: {window:?}"
+    );
+    assert!(
+        !placed.imported_faces.is_empty(),
+        "the roof keeps LH3D's faces"
+    );
+    assert_eq!(harness.state().selected(), Some(window.id));
+    // Built from the kit in 3D.
+    let project = harness.state().project().unwrap().clone();
+    let solids = h3d_core::solid::project(
+        &project,
+        harness.state().files().unwrap(),
+        h3d_app::library::embedded(),
+    );
+    assert!(solids[2].of(window.id).count() > 0, "dressed by the kit");
+    // Its size set once selected, as a window on a generated roof's slope: where it is, in its face's plane.
+    harness.get_by_label_contains("On its slope: 0.78 by 1.18 m");
+    type_into(&mut harness, "Width (m)", "1");
+    let resized = first_floor(&harness).roofs[0]
+        .windows
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(resized.id, window.id);
+    assert!(
+        (resized.outline[0].distance(resized.outline[1]) - 1.0).abs() < 1e-9,
+        "{resized:?}"
+    );
+    let middle = |w: &h3d_core::model::RoofWindow| {
+        w.outline.iter().map(|p| p.truncate()).sum::<DVec2>() / 4.0
+    };
+    assert!(middle(&resized).distance(middle(&window)) < 1e-9);
+    // Too wide for its slope: refused, said.
+    type_into(&mut harness, "Width (m)", "20");
+    harness.get_by_label_contains("a roof window must lie within its slope");
+    assert_eq!(
+        first_floor(&harness).roofs[0].windows.last().unwrap(),
+        &resized
+    );
+    // Removed alone, the roof keeping LH3D's own window.
+    harness.get_by_label("Delete").click();
+    harness.run();
+    assert_eq!(first_floor(&harness).roofs[0], roof);
+}
+
+#[test]
+fn a_roof_window_is_dragged_along_its_slope_with_select() {
+    // The user's check of 9t: solar panels moved on the roof with Select, roof windows did not. On a generated roof's
+    // slope, then one of ours on the sample's imported roof, each by a drag, one edit.
+    let middle_on_slope = |roof: &h3d_core::model::Roof| {
+        let (side, window) = roof
+            .sides
+            .iter()
+            .enumerate()
+            .find_map(|(side, s)| Some((side, s.windows.first()?)))
+            .expect("a window on a slope");
+        let corners = h3d_core::roofing::window_outline(roof, side, window).unwrap();
+        corners.iter().map(|p| p.truncate()).sum::<DVec2>() / 4.0
+    };
+    let (mut harness, _) = gable_roof_alone();
+    harness.get_by_label("Window").click();
+    harness.run();
+    tap_model(&mut harness, [3.0, 1.5]);
+    let placed = first_floor(&harness).roofs[0].clone();
+    assert!(middle_on_slope(&placed).distance(DVec2::new(3.0, 1.5)) < 1e-6);
+    harness.get_by_label("Select").click();
+    harness.run();
+    crate::drag_in_plan(&mut harness, [3.0, 1.5], [5.0, 1.5]);
+    let moved = first_floor(&harness).roofs[0].clone();
+    assert!(
+        middle_on_slope(&moved).distance(DVec2::new(5.0, 1.5)) < 0.05,
+        "{:?}",
+        middle_on_slope(&moved)
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(first_floor(&harness).roofs[0], placed, "one edit");
+    // An object under the window keeps a drag starting on it: the window takes only what would pan.
+    harness.get_by_label("Object").click();
+    harness.run();
+    type_into(&mut harness, "Search", "Ceiling light");
+    harness.get_by_label("Ceiling light").click();
+    harness.run();
+    tap_model(&mut harness, [3.0, 1.5]);
+    let light = first_floor(&harness).objects.last().unwrap().clone();
+    harness.get_by_label("Select").click();
+    harness.run();
+    crate::drag_in_plan(&mut harness, [3.0, 1.5], [3.0, 2.5]);
+    let after = first_floor(&harness);
+    let moved = after.objects.iter().find(|o| o.id == light.id).unwrap();
+    assert!(
+        moved
+            .position
+            .truncate()
+            .distance(light.position.truncate())
+            > 0.5,
+        "{moved:?}"
+    );
+    assert_eq!(after.roofs[0], placed, "the window stays");
+
+    let mut harness = editing_the_sample();
+    show_level(&mut harness, "First floor");
+    harness.get_by_label("Window").click();
+    harness.run();
+    tap_model(&mut harness, [3.0, 1.5]);
+    let ours = |harness: &Harness<'static, App>| {
+        first_floor(harness).roofs[0]
+            .windows
+            .iter()
+            .find(|window| h3d_core::roofing::is_ours(window))
+            .cloned()
+            .expect("ours")
+    };
+    let middle = |window: &h3d_core::model::RoofWindow| {
+        window.outline.iter().map(|p| p.truncate()).sum::<DVec2>() / 4.0
+    };
+    let placed = ours(&harness);
+    harness.get_by_label("Select").click();
+    harness.run();
+    crate::drag_in_plan(&mut harness, [3.0, 1.5], [5.0, 1.5]);
+    let moved = ours(&harness);
+    assert_eq!(moved.id, placed.id);
+    assert!(
+        middle(&moved).distance(DVec2::new(5.0, 1.5)) < 0.05,
+        "{moved:?}"
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ours(&harness), placed, "one edit");
 }

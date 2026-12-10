@@ -393,6 +393,67 @@ pub fn window_at(
     })
 }
 
+/// A window `id` of `extent` (along the slope's level line, up the slope) centred, seen from above, on the point of
+/// the plan `centre`, on the top of a roof keeping LH3D's faces (journal/D-005): in space, as LH3D's own roof windows
+/// are, its outline in the plane of the face under `centre`, its corners counter-clockwise seen from above the
+/// slope, the first at its lower left; dressed by the roof window kit, its asset, which marks it ours ([`is_ours`],
+/// the user's check of 9t). `None` for a roof not keeping LH3D's faces, off them, or when a corner leaves the face's
+/// plane (past a ridge, a hip, an eave, over a window): as on a generated roof, a window lies within its slope.
+#[must_use]
+pub fn imported_window_at(
+    roof: &Roof,
+    centre: DVec2,
+    extent: DVec2,
+    id: Id,
+) -> Option<crate::model::RoofWindow> {
+    if roof.imported_faces.is_empty() {
+        return None;
+    }
+    let slope = crate::solid::slope_at(roof, centre)?;
+    let (sin, cos) = slope.pitch.in_radians().sin_cos();
+    let up_plan = -DVec2::from_angle(slope.down.in_radians());
+    let up = (up_plan * cos).extend(sin);
+    let along = DVec2::new(up_plan.y, -up_plan.x).extend(0.0);
+    let middle = centre.extend(slope.height.in_metres());
+    let first = middle - along * (extent.x / 2.0) - up * (extent.y / 2.0);
+    let outline = vec![
+        first,
+        first + along * extent.x,
+        first + along * extent.x + up * extent.y,
+        first + up * extent.y,
+    ];
+    // Each corner on the same face: the roof's top there at its height, in the same plane.
+    let within = outline.iter().all(|corner| {
+        crate::solid::slope_at(roof, corner.truncate()).is_some_and(|there| {
+            (there.height.in_metres() - corner.z).abs() < ON_ITS_FACE
+                && (there.pitch.in_radians() - slope.pitch.in_radians()).abs() < 1e-6
+        })
+    });
+    if !within {
+        return None;
+    }
+    Some(crate::model::RoofWindow {
+        id,
+        name: String::new(),
+        outline,
+        asset: Some(crate::model::AssetRef::Library(
+            crate::solid::ROOF_WINDOW_KIT.to_owned(),
+        )),
+    })
+}
+
+/// How far, metres, a window's corner may lie off the roof's top there and still be on its face: the rounding of
+/// LH3D's faces.
+const ON_ITS_FACE: f64 = 0.005;
+
+/// Whether an imported roof's `window` is one of ours, placed by the Window tool (its asset the roof window kit, which
+/// no import gives): not part of LH3D's imported shape, removed alone (journal/D-005). The asset's name is the mark:
+/// an import, or an edit replacing a roof window's asset, that ever gave LH3D's the kit would make them ours.
+#[must_use]
+pub fn is_ours(window: &crate::model::RoofWindow) -> bool {
+    matches!(&window.asset, Some(crate::model::AssetRef::Library(name)) if name == crate::solid::ROOF_WINDOW_KIT)
+}
+
 /// `roof` with its side `side`'s edge split at `at` metres from its first point (inside the edge): both halves
 /// keep the side's kind, overhang, thickness and materials; each window goes to the half holding its middle, and the
 /// panels' layout to the half holding its grid's first corner, measured again from that half's first point; the
@@ -875,5 +936,91 @@ mod tests {
         }
         assert!(split_side(&roof, 0, Length::metres(8.0)).is_none());
         assert!(split_side(&roof, 4, Length::metres(1.0)).is_none());
+    }
+
+    #[test]
+    fn a_window_on_an_imported_roof_lies_in_its_face_within_it() {
+        use super::{imported_window_at, is_ours};
+        use crate::model::RoofFace;
+        // An imported lean-to, 4 × 3 m, rising 0.5 m per metre towards `+y` from 2.5 m: one top face.
+        let top: Vec<DVec3> = [[0.0, 0.0], [4.0, 0.0], [4.0, 3.0], [0.0, 3.0]]
+            .map(|[x, y]| DVec3::new(x, y, 2.5 + 0.5 * y))
+            .to_vec();
+        let mut roof = over(
+            Id::from_u128(1),
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(4.0, 3.0)),
+            Length::metres(2.5),
+            &settings(RoofShape::Flat),
+        );
+        roof.imported_faces = vec![RoofFace {
+            points: top,
+            material: None,
+        }];
+        let extent = DVec2::new(0.8, 1.2);
+        let window = imported_window_at(&roof, DVec2::new(2.0, 1.5), extent, Id::from_u128(2))
+            .expect("in the face");
+        assert!(is_ours(&window));
+        let corners = &window.outline;
+        assert_eq!(corners.len(), 4);
+        // In the face's plane.
+        for corner in corners {
+            assert!((corner.z - (2.5 + 0.5 * corner.y)).abs() < 1e-9, "{corner}");
+        }
+        // Its edges the extent, along the level line then up the slope; counter-clockwise from above.
+        assert!((corners[0].distance(corners[1]) - 0.8).abs() < 1e-9);
+        assert!((corners[0].distance(corners[3]) - 1.2).abs() < 1e-9);
+        assert!(
+            (corners[1] - corners[0]).z.abs() < 1e-9,
+            "along the level line"
+        );
+        assert!((corners[3] - corners[0]).z > 0.0, "up the slope");
+        let plan: Vec<DVec2> = corners.iter().map(|c| c.truncate()).collect();
+        assert!(Polygon::new(plan.clone()).area() > 0.0, "counter-clockwise");
+        // Centred on the tap in plan.
+        let middle = plan.iter().sum::<DVec2>() / 4.0;
+        assert!(middle.distance(DVec2::new(2.0, 1.5)) < 1e-9, "{middle}");
+        // Off the face, past its edge, or over one of its windows: none.
+        assert_eq!(
+            imported_window_at(&roof, DVec2::new(5.0, 1.5), extent, Id::from_u128(3)),
+            None
+        );
+        assert_eq!(
+            imported_window_at(&roof, DVec2::new(3.8, 1.5), extent, Id::from_u128(3)),
+            None
+        );
+        roof.windows.push(window);
+        assert_eq!(
+            imported_window_at(&roof, DVec2::new(2.0, 1.5), extent, Id::from_u128(3)),
+            None
+        );
+        // Across a ridge: a gable's two faces meeting at `y` = 1.5 m, a window reaching past it.
+        let rising: Vec<DVec3> = [[0.0, 0.0], [4.0, 0.0], [4.0, 1.5], [0.0, 1.5]]
+            .map(|[x, y]| DVec3::new(x, y, 2.5 + 0.5 * y))
+            .to_vec();
+        let falling: Vec<DVec3> = [[0.0, 1.5], [4.0, 1.5], [4.0, 3.0], [0.0, 3.0]]
+            .map(|[x, y]| DVec3::new(x, y, 2.5 + 0.5 * (3.0 - y)))
+            .to_vec();
+        let mut gable = roof.clone();
+        gable.windows.clear();
+        gable.imported_faces = [rising, falling]
+            .into_iter()
+            .map(|points| RoofFace {
+                points,
+                material: None,
+            })
+            .collect();
+        assert!(
+            imported_window_at(&gable, DVec2::new(2.0, 0.7), extent, Id::from_u128(4)).is_some()
+        );
+        assert_eq!(
+            imported_window_at(&gable, DVec2::new(2.0, 1.2), extent, Id::from_u128(4)),
+            None
+        );
+        // A generated roof takes its windows by its sides.
+        roof.imported_faces.clear();
+        assert_eq!(
+            imported_window_at(&roof, DVec2::new(1.0, 1.0), extent, Id::from_u128(3)),
+            None
+        );
     }
 }

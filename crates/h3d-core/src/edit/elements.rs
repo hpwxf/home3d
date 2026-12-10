@@ -111,9 +111,12 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
         side.windows.retain(|window| window.id != id);
         "a roof window"
     } else if let Some(roof) = level.roofs.iter_mut().find(|roof| {
-        roof.imported_faces.is_empty() && roof.windows.iter().any(|window| window.id == id)
+        roof.windows.iter().any(|window| {
+            window.id == id && (roof.imported_faces.is_empty() || crate::roofing::is_ours(window))
+        })
     }) {
-        // LH3D's, on a roof no longer keeping LH3D's faces: no longer part of an imported shape (lot 9l).
+        // LH3D's, on a roof no longer keeping LH3D's faces: no longer part of an imported shape (lot 9l); or one of
+        // ours on a roof keeping them, dressed by the roof window kit, which never was (the user's check of 9t).
         roof.windows.retain(|window| window.id != id);
         "a roof window"
     } else if level.roofs.iter().any(|roof| holds_window(roof, id)) {
@@ -130,9 +133,14 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
 }
 
 /// Whether `id` is one of `roof`'s imported windows while the roof keeps LH3D's faces, which they belong to: they go
-/// only with their roof. One placed on a slope, or LH3D's once the roof's faces are dropped, goes alone (lot 9l).
+/// only with their roof. One placed on a slope, or LH3D's once the roof's faces are dropped, goes alone (lot 9l), as
+/// do ours placed by the Window tool on such a roof (journal/D-005).
 fn holds_window(roof: &crate::model::Roof, id: Id) -> bool {
-    !roof.imported_faces.is_empty() && roof.windows.iter().any(|window| window.id == id)
+    !roof.imported_faces.is_empty()
+        && roof
+            .windows
+            .iter()
+            .any(|window| window.id == id && !crate::roofing::is_ours(window))
 }
 
 /// Removes each of `elements` from its level, with what goes with it; names what it did. An element given twice
@@ -986,6 +994,7 @@ mod tests {
             position: glam::DVec3::new(3.0, 3.0, 0.0),
             rotation: crate::units::Angle::ZERO,
             size: glam::DVec3::new(6.2, 6.2, 7.7),
+            tilt: crate::units::Angle::ZERO,
         };
         let mut history = History::default();
         history

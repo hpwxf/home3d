@@ -277,8 +277,14 @@ impl App {
                 }
             }
         }
-        // An opening's gap first: what the plan draws over it (a slab opening) would take it (lot 9o).
-        let Some(id) = self.element_at(point, reach, scale) else {
+        // An opening's gap first: what the plan draws over it (a slab opening) would take it (lot 9o). A roof window
+        // over what the drag would only pan (a room's inside, a slab, its roof) takes it (the user's check of 9t); an
+        // object, a wall or a stair under it keeps it.
+        let found = self.element_at(point, reach, scale);
+        let Some(id) = self
+            .roof_window_taking(level, point, found, &hidden)
+            .or(found)
+        else {
             return self.site_grab(point, reach);
         };
         if let Some(wall) = level.wall(id) {
@@ -307,20 +313,34 @@ impl App {
                 start: point,
             };
         }
-        if let Some(stair) = level.stairs.iter().find(|s| s.id == id) {
-            return Grab::Stair {
-                level: level_ref,
-                stair: id,
-                at: stair.start,
-                start: point,
-                targets: targets(vec![id]),
-            };
-        }
-        if let Some(grab) = annotation_grab(level, level_ref, id, point, reach) {
+        if let Some(grab) = stair_grab(level, level_ref, id, point, || targets(vec![id]))
+            .or_else(|| roof_window_grab(level, level_ref, id, point))
+            .or_else(|| annotation_grab(level, level_ref, id, point, reach))
+        {
             return grab;
         }
         // A storey's element no drag moves (a room's inside, a roof): a site's object under it, else a pan.
         self.site_grab(point, reach)
+    }
+
+    /// The roof window of `level` a drag starting at `point` takes over `found`, what lies under it in plan: none
+    /// when the roofs' layer is hidden, the window or its roof hidden (`hidden`), or `found` is no element a drag only
+    /// pans (the user's check of 9t).
+    fn roof_window_taking(
+        &self,
+        level: &Level,
+        point: DVec2,
+        found: Option<Id>,
+        hidden: &[Id],
+    ) -> Option<Id> {
+        let opened = self.opened.as_ref()?;
+        if !self.layers.contains(&h3d_core::plan::Layer::Roofs)
+            || found.is_some_and(|under| !yields_to_a_roof_window(opened, level, under))
+        {
+            return None;
+        }
+        let roofs = level.roofs.iter().filter(|roof| !hidden.contains(&roof.id));
+        crate::app::roofs::roof_window_under(roofs, point).filter(|id| !hidden.contains(id))
     }
 
     /// With the Slab tool, what a drag starting at `point` grabs: the storey's floor slab's corner within `reach`,
@@ -391,7 +411,7 @@ impl App {
                 };
                 (edit, Some(snapped))
             }
-            Grab::Stair { .. } | Grab::MeasureEnd { .. } => {
+            Grab::Stair { .. } | Grab::MeasureEnd { .. } | Grab::RoofWindow { .. } => {
                 let Some(followed) = stair_or_measure_followed(grab, point, reach) else {
                     return;
                 };
@@ -482,9 +502,9 @@ impl App {
 /// zoomed out, the handle's reach covers part of the object, which a drag there moves.
 fn turn_grab(level: &Level, level_ref: LevelRef, id: Id, point: DVec2) -> Option<Grab> {
     let object = level.objects.iter().find(|object| object.id == id)?;
-    let local =
-        DVec2::from_angle(-object.rotation.in_radians()).rotate(point - object.position.truncate());
-    let half = object.size.truncate() / 2.0;
+    // Its box seen from above, a tilted one's (lot 9t).
+    let (centre, half) = object.footprint();
+    let local = DVec2::from_angle(-object.rotation.in_radians()).rotate(point - centre);
     if local.x.abs() <= half.x && local.y.abs() <= half.y {
         return None;
     }
@@ -526,7 +546,8 @@ fn annotation_grab(
 }
 
 /// The edit that follows a stair's or a measurement's end's grab to `point`, snapped within `reach`, and what it
-/// snapped to (the user's check of 2b); `None` for any other grab.
+/// snapped to (the user's check of 2b), or a roof window's along its slope (of 9t); `None` for any other grab, or a
+/// roof window off its slope.
 fn stair_or_measure_followed(
     grab: &Grab,
     point: DVec2,
@@ -557,8 +578,73 @@ fn stair_or_measure_followed(
             let edit = measure_end_moved(*level, measurement, *end, snapped.point);
             Some((edit, Some(snapped)))
         }
+        // Along its slope, by as much as the pointer (the user's check of 9t).
+        Grab::RoofWindow {
+            level,
+            roof,
+            window,
+            middle,
+            start,
+        } => {
+            let moved =
+                crate::app::roofs::roof_window_moved(roof, *window, *middle + (point - *start))?;
+            let edit = Edit::Put {
+                level: *level,
+                element: Element::Roof(moved),
+            };
+            Some((edit, None))
+        }
         _ => None,
     }
+}
+
+/// Whether `id`, under a roof window in plan, lets a drag starting there take the window: what a drag would only
+/// pan, a room's inside, a slab opening, a roof, the storey's floor slab (its storey's identifier).
+fn yields_to_a_roof_window(opened: &crate::project::Opened, level: &Level, id: Id) -> bool {
+    level.rooms.iter().any(|room| room.id == id)
+        || level.slab_openings.iter().any(|hole| hole.id == id)
+        || level.roofs.iter().any(|roof| roof.id == id)
+        || opened
+            .bundle
+            .project
+            .storeys
+            .iter()
+            .any(|storey| storey.id == id)
+}
+
+/// Grabbing the stair `id` of `level`, if it is one, from where the drag starts at `point`, its start snapped to
+/// `targets` (the user's check of 2b).
+fn stair_grab(
+    level: &Level,
+    level_ref: LevelRef,
+    id: Id,
+    point: DVec2,
+    targets: impl FnOnce() -> h3d_core::snap::Targets,
+) -> Option<Grab> {
+    let stair = level.stairs.iter().find(|s| s.id == id)?;
+    Some(Grab::Stair {
+        level: level_ref,
+        stair: id,
+        at: stair.start,
+        start: point,
+        targets: targets(),
+    })
+}
+
+/// Grabbing the window on a roof's slope `id` of `level`, if it is one a drag moves (on a generated roof's slope, or
+/// ours on a roof keeping LH3D's faces), from where the drag starts at `point` (the user's check of 9t).
+fn roof_window_grab(level: &Level, level_ref: LevelRef, id: Id, point: DVec2) -> Option<Grab> {
+    let (roof, middle) = level
+        .roofs
+        .iter()
+        .find_map(|roof| Some((roof, crate::app::roofs::roof_window_middle(roof, id)?)))?;
+    Some(Grab::RoofWindow {
+        level: level_ref,
+        roof: roof.clone(),
+        window: id,
+        middle,
+        start: point,
+    })
 }
 
 /// The edit that puts the end `end` (0 its start, 1 its end) of `measurement` at `to`, at its height, freed of what it
@@ -629,6 +715,7 @@ fn grab_element(grab: &Grab) -> Option<Id> {
     match grab {
         Grab::WallEnd { wall, .. } | Grab::Wall { wall, .. } => Some(*wall),
         Grab::Stair { stair, .. } => Some(*stair),
+        Grab::RoofWindow { window, .. } => Some(*window),
         Grab::Opening(dragged) => Some(dragged.opening.id),
         Grab::Element { object, .. } | Grab::Turn { object, .. } => Some(object.id),
         Grab::Text { text, .. } => Some(text.id),

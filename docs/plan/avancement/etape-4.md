@@ -1,6 +1,18 @@
-# Step 4 — editing
+# Step 4 — editing (2026-12-10)
 
-Plan: [etape-4-editing.md](../etape-4-editing.md), while the step is open.
+Plan, removed at the step's close: `git show f899643a81a2:docs/plan/etape-4-editing.md`.
+
+## Summary
+
+**4** — editing (2026-12-10): ✅ edits are values applied by the core with their consequences, refused when they
+add an issue, undone and redone by snapshots of the levels they change, a drag one edit (D-009); projects saved and
+opened, kept in the browser, every schema since 3 still read (D-003, R2); walls drawn tap by tap, moved, cut and
+merged, imported walls cleaned up; doors and windows placed and sized; rooms, floors and slab openings drawn, rooms
+cut and merged; furniture moved against walls, turned and copied; hidden elements; snapping; the element list as a
+tree; a menu bar, a settings window, an edit mode's panel and a status bar (D-010); the views chosen; LH3D's texture
+transforms read on walls and meshes. Each lot was reviewed by a fresh context. Closed by the user (2026-12-10), the
+modelling of step 9 built on it since; carried to the roadmap: the iPad's frame times view by view and an edit's
+redraw times, 4k's texture transforms checked by eye, and the reserves of the lots' reviews.
 
 ## Done
 

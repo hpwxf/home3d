@@ -21,8 +21,9 @@ use crate::model::{AssetRef, Project};
 /// elements marked hidden (journal/D-005, R11). 6: the hanging a door's or window's mesh shows (journal/D-005,
 /// R13); a bundle may carry copies of our assets (`library/`), which an older reader would refuse as an
 /// unexpected file rather than as a newer schema. 7: stairs and free texts, a roof side's materials and panels, a
-/// sectional leaf, a room's floor offset (journal/D-005, R15), which an older reader would drop.
-pub const SCHEMA_VERSION: u32 = 7;
+/// sectional leaf, a room's floor offset (journal/D-005, R15), which an older reader would drop. 8: an object's tilt
+/// (journal/D-005, R20), which an older reader would drop, standing a panel laid on a slope upright.
+pub const SCHEMA_VERSION: u32 = 8;
 
 /// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
 /// with defaults or migrating the one before (journal/D-003, R2). Older ones came before the user saved any
@@ -383,6 +384,7 @@ mod tests {
                 position: glam::DVec3::new(2.0, 2.0, 0.0),
                 rotation: crate::units::Angle::degrees(0.0),
                 size: glam::DVec3::splat(0.4),
+                tilt: crate::units::Angle::ZERO,
             });
         bundle
             .files

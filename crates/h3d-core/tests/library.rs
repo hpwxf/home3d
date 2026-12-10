@@ -94,6 +94,8 @@ fn the_repository_s_assets_form_a_library() {
         ("pergola", Placement::Site, PlanSymbol::Box),
         ("garden-table", Placement::Floor, PlanSymbol::Box),
         ("compact-car", Placement::Site, PlanSymbol::Box),
+        // Laid on a roof's slope (lot 9t).
+        ("solar-panel", Placement::Slope, PlanSymbol::Box),
     ] {
         let asset = library.get(name).unwrap_or_else(|| panic!("{name}"));
         assert_eq!(asset.metadata.placement, placement, "{name}");
@@ -206,6 +208,7 @@ fn every_catalogue_asset_draws() {
                 position: glam::DVec3::ZERO,
                 rotation: h3d_core::Angle::ZERO,
                 size,
+                tilt: h3d_core::units::Angle::ZERO,
             }],
             ..h3d_core::model::Level::default()
         };
@@ -249,6 +252,7 @@ fn drawn_alone(library: &Library, name: &str) -> (glam::DVec3, h3d_core::solid::
             position: glam::DVec3::ZERO,
             rotation: h3d_core::Angle::ZERO,
             size,
+            tilt: h3d_core::units::Angle::ZERO,
         }],
         ..h3d_core::model::Level::default()
     };
@@ -384,6 +388,7 @@ fn the_car_lies_along_y_facing_its_front() {
             position: glam::DVec3::ZERO,
             rotation: h3d_core::Angle::ZERO,
             size,
+            tilt: h3d_core::units::Angle::ZERO,
         }],
         ..h3d_core::model::Level::default()
     };

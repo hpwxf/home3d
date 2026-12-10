@@ -1088,6 +1088,51 @@ pub struct Object {
     pub rotation: Angle,
     /// The size of its bounding box, metres, once placed and scaled.
     pub size: DVec3,
+    /// Its tilt about its own `x` (lot 9t): turned about the middle of its box's bottom, its back (its own `+y`)
+    /// rising for a positive angle, its front going down; zero, as every object before, standing upright. A solar
+    /// panel laid on a roof's slope takes the slope's pitch.
+    #[serde(default, skip_serializing_if = "Angle::is_zero")]
+    pub tilt: Angle,
+}
+
+impl Object {
+    /// A point of the object's own frame (its box's bottom centred on the origin, before it is turned or moved)
+    /// tilted as the object is ([`Object::tilt`]); a direction, a normal, alike.
+    #[must_use]
+    pub fn tilted(&self, p: DVec3) -> DVec3 {
+        let (sin, cos) = self.tilt.in_radians().sin_cos();
+        DVec3::new(p.x, p.y * cos - p.z * sin, p.y * sin + p.z * cos)
+    }
+
+    /// The extent of its tilted box along its own `y`, from its back's or its front's lowest point to the other: what
+    /// the plan draws across it, `(least, most)`, metres from its origin. `(-size.y / 2, size.y / 2)` upright.
+    #[must_use]
+    pub fn across(&self) -> (f64, f64) {
+        let half = self.size.y / 2.0;
+        [
+            (-half, 0.0),
+            (half, 0.0),
+            (-half, self.size.z),
+            (half, self.size.z),
+        ]
+        .into_iter()
+        .map(|(y, z)| self.tilted(DVec3::new(0.0, y, z)).y)
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), y| {
+            (low.min(y), high.max(y))
+        })
+    }
+
+    /// Its box seen from above, tilted ([`Object::across`]): the middle in plan, and the half sizes along its own `x`
+    /// and `y`. What the plan draws, what stands against a wall's face, what a tap holds, where its handle and the
+    /// floor under it are read: its position and half its size upright.
+    #[must_use]
+    pub fn footprint(&self) -> (DVec2, DVec2) {
+        let (least, most) = self.across();
+        let turn = DVec2::from_angle(self.rotation.in_radians());
+        let centre =
+            self.position.truncate() + turn.rotate(DVec2::new(0.0, f64::midpoint(least, most)));
+        (centre, DVec2::new(self.size.x, most - least) / 2.0)
+    }
 }
 
 /// Something wrong in a project, found by [`Project::validate`].
@@ -1388,8 +1433,15 @@ impl Level {
         }
         self.validate_stairs_and_texts(issues);
         for object in &self.objects {
-            if !object.position.is_finite() || !object.rotation.in_radians().is_finite() {
+            if !object.position.is_finite()
+                || !object.rotation.in_radians().is_finite()
+                || !object.tilt.in_radians().is_finite()
+            {
                 issues.push(issue(object.id, NOT_A_NUMBER));
+            }
+            // Lot 9t: tilted short of lying on its back or its front, where its box seen from above would vanish.
+            if object.tilt.in_radians().abs() >= std::f64::consts::FRAC_PI_2 {
+                issues.push(issue(object.id, "an object's tilt must stay short of 90°"));
             }
             // Flat is allowed: a rug, a picture on a wall.
             if !(object.size.is_finite() && object.size.min_element() >= 0.0) {
@@ -1921,6 +1973,15 @@ mod tests {
         let issues = house.validate();
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!(issues[0].element, id);
+        // Lot 9t: a tilt not a number, or of 90° and more, refused.
+        for tilt in [f64::NAN, 90.0, -95.0] {
+            let object = house.site.objects.first_mut().expect("the sample's car");
+            object.size.x = 1.0;
+            object.tilt = crate::units::Angle::degrees(tilt);
+            let issues = house.validate();
+            assert_eq!(issues.len(), 1, "{tilt}: {issues:?}");
+            assert_eq!(issues[0].element, id);
+        }
     }
 
     #[test]

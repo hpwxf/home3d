@@ -339,8 +339,8 @@ const ROUND_SIDES: u32 = 32;
 /// Each object's box from above, or the ellipse it holds when `library` says the asset is round, and its name.
 fn objects(drawing: &mut Drawing, level: &Level, library: &Library) {
     for object in &level.objects {
-        let centre = object.position.truncate();
-        let half = object.size.truncate() / 2.0;
+        // A tilted object's box seen from above (lot 9t): as wide, its depth what its tilt leaves of it.
+        let (centre, half) = object.footprint();
         let turn = DVec2::from_angle(object.rotation.in_radians());
         let round = matches!(&object.asset, Some(AssetRef::Library(name))
             if library.get(name).is_some_and(|asset| asset.metadata.symbol == PlanSymbol::Round));
@@ -531,6 +531,7 @@ mod tests {
                 position: glam::DVec3::new(10.0, 10.0, 0.0),
                 rotation: crate::units::Angle::degrees(30.0),
                 size: glam::DVec3::new(4.0, 4.0, 6.0),
+                tilt: crate::units::Angle::ZERO,
             }],
             ..crate::model::Level::default()
         };

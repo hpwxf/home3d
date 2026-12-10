@@ -24,10 +24,23 @@ const NARROWEST: Length = Length::metres(0.4);
 /// The openings' tools' state (journal/D-009, R26): the sizes the Door, Window and Opening tools give the
 /// next opening of their kind, as their fields set them, at first those such an opening usually has
 /// ([`Opening::new`]); and what a drag changed to fit an opening to another wall, said when it ends.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(super) struct Openings {
     sizes: Sizes,
     fitted: Option<String>,
+    /// The size of the roof windows the Window tool places on a slope, metres: along the side's edge, up the slope.
+    roof_window: DVec2,
+}
+
+impl Default for Openings {
+    fn default() -> Self {
+        Self {
+            sizes: Sizes::default(),
+            fitted: None,
+            // The roof window kit's modelled size (journal/D-011, R2).
+            roof_window: DVec2::new(0.78, 1.18),
+        }
+    }
 }
 
 /// The next opening's size, by kind.
@@ -79,6 +92,11 @@ impl Openings {
     pub(super) fn take_fitted(&mut self) -> Option<String> {
         self.fitted.take()
     }
+
+    /// The size of the next roof window on a slope, metres: along the side's edge, up the slope.
+    pub(super) fn roof_window(&self) -> DVec2 {
+        self.roof_window
+    }
 }
 
 impl Sizes {
@@ -125,7 +143,8 @@ impl Size {
 
 impl App {
     /// The Door, Window or Opening tool's settings in the side panel: the next opening's width, height and sill
-    /// (metres), the same rows for every kind while the tool is chosen, named apart from a selected opening's.
+    /// (metres), the same rows for every kind while the tool is chosen, named apart from a selected opening's; and the
+    /// size of a window placed on a roof's slope, greyed but for the Window tool (the user's check of 9t).
     pub(super) fn opening_panel(&mut self, ui: &mut egui::Ui, kind: FillingKind) {
         let name = kind_title(kind);
         ui.separator();
@@ -157,10 +176,34 @@ impl App {
                 ui.end_row();
             }
         });
+        let roof_window = &mut self.editing.openings.roof_window;
+        ui.add_enabled_ui(kind == FillingKind::Window, |ui| {
+            egui::Grid::new("roof window tool").show(ui, |ui| {
+                for (field, value) in [
+                    ("Roof window width (m)", &mut roof_window.x),
+                    ("Roof window length (m)", &mut roof_window.y),
+                ] {
+                    let label = ui.label(field);
+                    ui.push_id(field, |ui| {
+                        ui.add(
+                            egui::DragValue::new(value)
+                                .speed(0.005)
+                                .range(0.2..=5.0)
+                                .update_while_editing(false)
+                                .max_decimals(2),
+                        )
+                    })
+                    .inner
+                    .labelled_by(label.id);
+                    ui.end_row();
+                }
+            });
+        });
     }
 
     /// A tap at `point` with the Door, Window or Opening tool: an opening of `kind` on the wall under it, shown, at the
-    /// tool's size, selected once placed (journal/D-009, R26). Its middle where tapped, in the stretch of the
+    /// tool's size, selected once placed (journal/D-009, R26); off any wall, a window on the roof's slope there
+    /// ([`App::place_roof_window`], `met` the height a tap in the 3D view met the model at). Its middle where tapped, in the stretch of the
     /// wall free of walls and openings that holds it, narrowed to that stretch; tapped where it cannot be, or on a
     /// stretch narrower than [`NARROWEST`], in the nearest stretch that wide; its head no higher than the wall. The
     /// status bar says what was changed to fit; a message why where it cannot go.
@@ -169,6 +212,7 @@ impl App {
         kind: FillingKind,
         point: DVec2,
         reach: f64,
+        met: Option<f64>,
         ctx: &egui::Context,
     ) {
         let Some(opened) = &self.opened else {
@@ -184,7 +228,15 @@ impl App {
             .then(|| wall_under(shown, point, reach))
             .flatten();
         let Some((wall, along)) = wall else {
-            self.error = Some("tap on a wall to place it there".to_owned());
+            // Off any wall, a window goes on the roof's slope under the tap (the user's check of 9t).
+            if kind == FillingKind::Window && self.place_roof_window(point, met, ctx) {
+                return;
+            }
+            self.error = Some(if kind == FillingKind::Window {
+                "tap on a wall, or on a roof's slope, to place it there".to_owned()
+            } else {
+                "tap on a wall to place it there".to_owned()
+            });
             return;
         };
         if shown.hidden_ids().contains(&wall.id) {

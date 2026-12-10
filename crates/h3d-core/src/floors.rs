@@ -270,12 +270,13 @@ impl Floors {
     /// reaches grown by [`BESIDE`] (a socket against a face or in its wall's thickness), else the storey's floor.
     #[must_use]
     pub fn under(&self, object: &Object) -> Length {
-        let at = object.position.truncate();
+        // Its box seen from above, a tilted one's what its tilt leaves (lot 9t).
+        let (at, half) = object.footprint();
         if let Some((floor, _)) = self.at(at) {
             return floor;
         }
         let turn = DVec2::from_angle(object.rotation.in_radians());
-        let half = object.size.truncate() / 2.0 + DVec2::splat(BESIDE);
+        let half = half + DVec2::splat(BESIDE);
         let reached: Vec<DVec2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
             .into_iter()
             .map(|(x, y)| at + turn.rotate(half * DVec2::new(x, y)))

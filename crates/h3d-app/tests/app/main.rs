@@ -663,6 +663,7 @@ fn table() -> h3d_core::model::Object {
         position: glam::DVec3::new(3.0, 3.0, 0.4),
         rotation: h3d_core::units::Angle::ZERO,
         size: glam::DVec3::new(1.6, 0.9, 0.75),
+        tilt: h3d_core::units::Angle::ZERO,
     }
 }
 

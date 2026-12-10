@@ -22,8 +22,6 @@ enum Making {
     OverWalls,
     /// A roof over the room the tap is in.
     OverRoom,
-    /// A window on the roof's slope under the tap.
-    Window,
 }
 
 /// The Roof tool's settings, and the side of the roof selected that the side panel shows.
@@ -41,8 +39,6 @@ pub(super) struct Roofs {
     thickness: f64,
     /// Whether a gable roof's ridge is turned square to the outline's longest edge.
     turned: bool,
-    /// The size of the windows the tool places, metres: along the edge, up the slope.
-    window: DVec2,
     /// The side of the roof selected shown in the side panel, by its index among the roof's sides.
     side: usize,
     /// The roof whose side that is: another roof selected shows its first side.
@@ -57,8 +53,6 @@ impl Default for Roofs {
             pitch: 35.0,
             overhang: 0.4,
             thickness: 0.25,
-            // The roof window kit's modelled size (journal/D-011, R2).
-            window: DVec2::new(0.78, 1.18),
             turned: false,
             side: 0,
             side_of: None,
@@ -160,14 +154,86 @@ pub(super) fn told(error: &dyn std::error::Error) -> String {
     text
 }
 
+/// The outline in plan of `roof`'s window `id` that a drag moves (the user's check of 9t): one on a generated roof's
+/// slope, or one of ours on a roof keeping LH3D's faces; `None` for LH3D's, which belong to its imported shape.
+pub(super) fn roof_window_outline(roof: &Roof, id: Id) -> Option<Vec<DVec2>> {
+    for (side, slope) in roof.sides.iter().enumerate() {
+        if let Some(window) = slope.windows.iter().find(|window| window.id == id) {
+            let corners = roofing::window_outline(roof, side, window)?;
+            return Some(corners.iter().map(|p| p.truncate()).collect());
+        }
+    }
+    let window = roof.windows.iter().find(|window| window.id == id)?;
+    (roofing::is_ours(window) && window.outline.len() == 4)
+        .then(|| window.outline.iter().map(|p| p.truncate()).collect())
+}
+
+/// The middle in plan of `roof`'s window `id` that a drag moves ([`roof_window_outline`]'s).
+pub(super) fn roof_window_middle(roof: &Roof, id: Id) -> Option<DVec2> {
+    let outline = roof_window_outline(roof, id)?;
+    Some(outline.iter().sum::<DVec2>() / 4.0)
+}
+
+/// The window of one of `roofs` a drag moves whose outline in plan holds `point`, if any: over the room it lies
+/// over, which would take the drag otherwise.
+pub(super) fn roof_window_under<'a>(
+    roofs: impl IntoIterator<Item = &'a Roof>,
+    point: DVec2,
+) -> Option<Id> {
+    roofs.into_iter().find_map(|roof| {
+        let ids = roof
+            .sides
+            .iter()
+            .flat_map(|side| side.windows.iter().map(|window| window.id))
+            .chain(roof.windows.iter().map(|window| window.id));
+        ids.into_iter().find(|&id| {
+            roof_window_outline(roof, id)
+                .is_some_and(|outline| h3d_core::geometry::Polygon::new(outline).contains(point))
+        })
+    })
+}
+
+/// `roof` with its window `id` ([`roof_window_middle`]'s) moved for its middle to lie at `centre` in plan, its size,
+/// name and side kept: on a generated roof's side, where `validate` refuses it off its slope; one of ours, in the
+/// face's plane there, `None` off it.
+pub(super) fn roof_window_moved(roof: &Roof, id: Id, centre: DVec2) -> Option<Roof> {
+    let mut moved = roof.clone();
+    for (side, slope) in roof.sides.iter().enumerate() {
+        if let Some(index) = slope.windows.iter().position(|window| window.id == id) {
+            let window = &slope.windows[index];
+            let placed = roofing::window_at(roof, side, centre, window.size, id)?;
+            moved.sides[side].windows[index] = h3d_core::model::SlopeWindow {
+                offset: placed.offset,
+                ..window.clone()
+            };
+            return Some(moved);
+        }
+    }
+    let index = roof.windows.iter().position(|window| window.id == id)?;
+    let window = &roof.windows[index];
+    let [first, second, _, fourth] = window.outline[..] else {
+        return None;
+    };
+    let size = DVec2::new(first.distance(second), first.distance(fourth));
+    let mut without = roof.clone();
+    without.windows.remove(index);
+    let placed = roofing::imported_window_at(&without, centre, size, id)?;
+    moved.windows[index] = h3d_core::model::RoofWindow {
+        name: window.name.clone(),
+        ..placed
+    };
+    Some(moved)
+}
+
+/// Why a window tapped on a roof went nowhere: it would leave its slope (past a ridge, a hip or an eave, over a
+/// window), whatever the roof.
+const OFF_ITS_SLOPE: &str =
+    "a roof window must lie within its slope: tap further from its edges, or make it smaller";
+
 impl App {
     /// A tap at `point` with the Roof tool: a roof over the walls' outer faces around it, or over the room it is in,
-    /// put on the storey shown at its height; or a window on the slope there; or why not.
+    /// put on the storey shown at its height; or why not.
     pub(super) fn roof_tap(&mut self, point: DVec2, ctx: &egui::Context) {
-        if self.editing.roofs.making == Making::Window {
-            self.roof_window_tap(point, ctx);
-            return;
-        }
         let Some(opened) = &self.opened else { return };
         let project = &opened.bundle.project;
         let Some(storey) = opened
@@ -248,40 +314,88 @@ impl App {
         }
     }
 
-    /// A tap at `point` placing a roof window: a window of the tool's size centred there, on the slope of the
-    /// shown level's roof under it; or why not.
-    fn roof_window_tap(&mut self, point: DVec2, ctx: &egui::Context) {
-        let Some(opened) = &self.opened else { return };
-        let project = &opened.bundle.project;
-        let Some(level) = LevelRef::at(project, opened.level) else {
-            return;
+    /// A tap at `point` with the Window tool off any wall: a window of the tool's roof size centred there, on the roof
+    /// of the level shown or of a level above, the highest over the point (or, `met`, the one of any level nearest
+    /// that height from the site's ground, where a tap in the 3D view met it): on a generated roof's side, or, on a
+    /// roof keeping LH3D's faces, in space in the face's plane, as LH3D's own (`roofing::imported_window_at`); put
+    /// with its roof on that roof's level and selected. Whether a roof lay under the point; `false` leaves the tap to
+    /// say there was neither wall nor roof.
+    pub(super) fn place_roof_window(
+        &mut self,
+        point: DVec2,
+        met: Option<f64>,
+        ctx: &egui::Context,
+    ) -> bool {
+        let Some(opened) = &self.opened else {
+            return false;
         };
-        let shown = opened.shown();
-        let found = shown
-            .roofs
-            .iter()
-            .filter(|roof| roof.imported_faces.is_empty())
-            .find_map(|roof| Some((roof, h3d_core::solid::roof_side_at(roof, point)?)));
-        let Some((roof, side)) = found else {
-            let imported = shown
-                .roofs
-                .iter()
-                .any(|roof| !roof.imported_faces.is_empty() && roof.outline.contains(point));
-            self.error = Some(if imported {
-                "this roof keeps Live Home 3D's shape: change one of its sides first".to_owned()
+        let project = &opened.bundle.project;
+        // A level's floor above the site: the site's at zero, a storey's its elevation.
+        let floor = |index: usize| {
+            index
+                .checked_sub(1)
+                .and_then(|storey| project.storeys.get(storey))
+                .map_or(0.0, |storey| storey.elevation.in_metres())
+        };
+        let roofed: Vec<(usize, &Roof)> = project
+            .levels()
+            .enumerate()
+            // From the plan, the storey shown's roofs and those above; from the 3D view, any the tap met.
+            .skip(if met.is_some() { 0 } else { opened.level })
+            .flat_map(|(index, level)| {
+                let hidden = level.hidden_ids();
+                level
+                    .roofs
+                    .iter()
+                    .filter(move |roof| !hidden.contains(&roof.id))
+                    .map(move |roof| (index, roof))
+            })
+            .collect();
+        // A generated roof's top a window of ours cuts by its side; one keeping LH3D's faces, by its place in space,
+        // as LH3D's own roof windows (the user's check of 9t).
+        let tops = roofed.iter().filter_map(|&(index, roof)| {
+            let side = if roof.imported_faces.is_empty() {
+                Some(h3d_core::solid::roof_side_at(roof, point)?)
             } else {
-                "no roof's slope under the tap".to_owned()
-            });
-            return;
+                None
+            };
+            let top = h3d_core::solid::slope_at(roof, point)?.height.in_metres() + floor(index);
+            Some((index, roof, side, top))
+        });
+        let found = match met {
+            // The roof the tap met, not one far above a wall it met.
+            Some(height) => tops
+                .filter(|top| (top.3 - height).abs() < super::ON_THE_ROOF)
+                .min_by(|a, b| (a.3 - height).abs().total_cmp(&(b.3 - height).abs())),
+            None => tops.max_by(|a, b| a.3.total_cmp(&b.3)),
+        };
+        let Some((index, roof, side, _)) = found else {
+            return false;
+        };
+        let Some(level) = LevelRef::at(project, index) else {
+            return false;
         };
         let id = project.fresh_id();
-        let Some(window) = roofing::window_at(roof, side, point, self.editing.roofs.window, id)
-        else {
-            return;
-        };
+        let window_size = self.editing.openings.roof_window();
         let mut roof = roof.clone();
-        roof.sides[side].windows.push(window);
-        self.put_roof(level, roof, Some(id), ctx);
+        if let Some(side) = side {
+            let Some(window) = roofing::window_at(&roof, side, point, window_size, id) else {
+                self.error = Some(OFF_ITS_SLOPE.to_owned());
+                return true;
+            };
+            roof.sides[side].windows.push(window);
+        } else {
+            let Some(window) = roofing::imported_window_at(&roof, point, window_size, id) else {
+                self.error = Some(OFF_ITS_SLOPE.to_owned());
+                return true;
+            };
+            roof.windows.push(window);
+        }
+        let elsewhere = self.laid_elsewhere(level, "Roof window");
+        if self.put_roof(level, roof, Some(id), ctx) && elsewhere.is_some() {
+            self.saving.notice = elsewhere;
+        }
+        true
     }
 
     /// Puts `roof` in `level`, then selects `selected` if any; or says why the edit was refused. Whether it was put.
@@ -314,74 +428,37 @@ impl App {
     }
 
     /// The Roof tool's settings in the side panel, in their places whatever is chosen (journal/D-010, R6):
-    /// a roof over the walls or a room, or a window on a slope; the shape, the pitch, overhang and thickness of the
-    /// roofs it makes, greyed while it places windows; the windows' size, greyed while it makes roofs.
+    /// a roof over the walls or a room; the shape, the pitch, overhang and thickness of the roofs it makes. Windows
+    /// on a slope are the Window tool's.
     pub(super) fn roof_panel(&mut self, ui: &mut egui::Ui) {
         ui.separator();
         ui.heading("Roof tool");
         let roofs = &mut self.editing.roofs;
         ui.radio_value(&mut roofs.making, Making::OverWalls, "Over the walls");
         ui.radio_value(&mut roofs.making, Making::OverRoom, "Over a room");
-        ui.radio_value(&mut roofs.making, Making::Window, "A window on a slope");
-        let windows = roofs.making == Making::Window;
-        ui.add_enabled_ui(!windows, |ui| {
-            super::side::in_column(ui, |ui| {
-                for (shape, name) in [
-                    (RoofShape::Gable, "Gable"),
-                    (RoofShape::Hip, "Hip"),
-                    (RoofShape::Shed, "Shed"),
-                    (RoofShape::Flat, "Flat"),
-                ] {
-                    ui.radio_value(&mut roofs.shape, shape, name);
-                }
-            });
+        super::side::in_column(ui, |ui| {
+            for (shape, name) in [
+                (RoofShape::Gable, "Gable"),
+                (RoofShape::Hip, "Hip"),
+                (RoofShape::Shed, "Shed"),
+                (RoofShape::Flat, "Flat"),
+            ] {
+                ui.radio_value(&mut roofs.shape, shape, name);
+            }
         });
         ui.add_enabled(
-            !windows && roofs.shape == RoofShape::Gable,
+            roofs.shape == RoofShape::Gable,
             egui::Checkbox::new(&mut roofs.turned, "Turn the ridge"),
         )
         .on_hover_text("Over a rectangle or a square, the ridge square to the longest side");
         egui::Grid::new("roof tool").show(ui, |ui| {
-            for (name, value, range, speed, enabled) in [
-                (
-                    "Pitch (°)",
-                    &mut roofs.pitch,
-                    0.0..=STEEPEST,
-                    0.25,
-                    !windows,
-                ),
-                (
-                    "Overhang (m)",
-                    &mut roofs.overhang,
-                    0.0..=5.0,
-                    0.005,
-                    !windows,
-                ),
-                (
-                    "Thickness (m)",
-                    &mut roofs.thickness,
-                    0.01..=2.0,
-                    0.005,
-                    !windows,
-                ),
-                (
-                    "Window width (m)",
-                    &mut roofs.window.x,
-                    0.2..=5.0,
-                    0.005,
-                    windows,
-                ),
-                (
-                    "Window length (m)",
-                    &mut roofs.window.y,
-                    0.2..=5.0,
-                    0.005,
-                    windows,
-                ),
+            for (name, value, range, speed) in [
+                ("Pitch (°)", &mut roofs.pitch, 0.0..=STEEPEST, 0.25),
+                ("Overhang (m)", &mut roofs.overhang, 0.0..=5.0, 0.005),
+                ("Thickness (m)", &mut roofs.thickness, 0.01..=2.0, 0.005),
             ] {
                 let label = ui.label(name);
-                ui.add_enabled(
-                    enabled,
+                ui.add(
                     egui::DragValue::new(value)
                         .speed(speed)
                         .range(range)
@@ -417,11 +494,82 @@ impl App {
                     Some((roof.clone(), side, index))
                 })
             });
+        // One of ours on a roof keeping LH3D's faces (the user's check of 9t).
+        let ours = project
+            .levels()
+            .flat_map(|level| &level.roofs)
+            .find_map(|roof| {
+                let index = roof
+                    .windows
+                    .iter()
+                    .position(|window| window.id == id && roofing::is_ours(window))?;
+                Some((roof.clone(), index))
+            });
         if let Some(roof) = roof {
             self.roof_sides(ui, level, &roof);
         } else if let Some((roof, side, index)) = found {
             self.slope_window_values(ui, level, &roof, (side, index));
+        } else if let Some((roof, index)) = ours {
+            self.spatial_window_values(ui, level, &roof, index);
         }
+    }
+
+    /// The size of our window `index` among `roof`'s in space, in `level` (a roof keeping LH3D's faces, the user's
+    /// check of 9t): the same fields as a window on a generated roof's slope; the window put again at its middle in
+    /// plan, in its face's plane, refused, said, when it would leave its slope.
+    fn spatial_window_values(
+        &mut self,
+        ui: &mut egui::Ui,
+        level: LevelRef,
+        roof: &Roof,
+        index: usize,
+    ) {
+        let window = &roof.windows[index];
+        let [first, second, _, fourth] = window.outline[..] else {
+            return;
+        };
+        let size = DVec2::new(first.distance(second), first.distance(fourth));
+        let Some(touched) = super::length_fields(
+            ui,
+            ("slope window", window.id),
+            &["Width (m)", "Length up the slope (m)"],
+            &[size.x, size.y],
+            0.05,
+        ) else {
+            return;
+        };
+        let mut extent = size;
+        if touched.index == 0 {
+            extent.x = touched.value;
+        } else {
+            extent.y = touched.value;
+        }
+        let middle = window.outline.iter().map(|p| p.truncate()).sum::<DVec2>() / 4.0;
+        // Put again where it is, its own hole left out of the faces it would otherwise lie over.
+        let mut without = roof.clone();
+        without.windows.remove(index);
+        let Some(resized) = roofing::imported_window_at(&without, middle, extent, window.id) else {
+            self.error = Some(OFF_ITS_SLOPE.to_owned());
+            // A drag released on a refused step ends all the same, the last step that held recorded, as
+            // `field_edit` ends one the core refuses.
+            if touched.stopped
+                && let Some(opened) = &mut self.opened
+                && let Some(levels) = opened.history.end_drag(&opened.bundle.project)
+            {
+                self.changed(ui.ctx(), &levels);
+            }
+            return;
+        };
+        let mut changed = roof.clone();
+        changed.windows[index] = h3d_core::model::RoofWindow {
+            name: window.name.clone(),
+            ..resized
+        };
+        let edit = Edit::Put {
+            level,
+            element: Element::Roof(changed),
+        };
+        self.field_edit(ui.ctx(), &edit, touched);
     }
 
     /// The fields of the side chosen of `roof`, in `level`: its first side when the roof was not the one shown. An
@@ -586,9 +734,7 @@ impl App {
     /// What the Roof tool does with a tap, for the status bar.
     pub(super) fn roof_status(&self) -> String {
         let making = self.editing.roofs.making;
-        if making == Making::Window {
-            "Roof: tap a roof's slope to place a window there, centred on the tap".to_owned()
-        } else if making == Making::OverRoom {
+        if making == Making::OverRoom {
             "Roof: tap inside a room to roof it, on the storey's top".to_owned()
         } else {
             "Roof: tap inside the walls to roof them, along their outer faces, on the storey's top"
