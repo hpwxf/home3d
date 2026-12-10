@@ -12,7 +12,7 @@ use h3d_core::units::{Angle, Length};
 use super::{App, Chain, Tool};
 use crate::app::side::in_column;
 
-/// Which line of a wall the Wall tool's points give (journal/D-009, R-new-faces): left and right looking along the
+/// Which line of a wall the Wall tool's points give (journal/D-009, R24): left and right looking along the
 /// wall, from its start to its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DrawnBy {
@@ -534,7 +534,7 @@ impl App {
     }
 
     /// What the Wall tool does now, for the status bar: the gesture, then where the next point would land and what
-    /// it snapped to, the storey below's said so (journal/D-009, R-new-faces).
+    /// it snapped to, the storey below's said so (journal/D-009, R24).
     pub(in crate::app) fn wall_status(&self) -> String {
         let base = if self.editing.chaining() {
             "Wall: tap where it ends, or type its length then Enter; tap the last point to stop, the first to close; \

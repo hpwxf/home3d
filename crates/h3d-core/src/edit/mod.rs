@@ -360,7 +360,7 @@ impl Edit {
 
     /// Whether the edit changes the project's storeys themselves (lot 9i): which there are, their order, their
     /// elevations, so that no level's snapshot holds what it changes, and the history keeps every storey before and
-    /// after it, the site and the project's name and materials left out (journal/D-009, R-new-whole).
+    /// after it, the site and the project's name and materials left out (journal/D-009, R22).
     #[must_use]
     pub fn whole(&self) -> bool {
         matches!(
@@ -692,7 +692,7 @@ fn level_of_mut(project: &mut Project, level: LevelRef) -> Option<&mut Level> {
 }
 
 /// What a level holds at one moment: the site's elements, or a whole storey, its floor slab with its elements; or,
-/// for an edit of the storeys themselves, every storey (journal/D-009, R-new-whole). Never the project's name, north
+/// for an edit of the storeys themselves, every storey (journal/D-009, R22). Never the project's name, north
 /// or materials, which change outside the history (a project kept under a new name, a material imported).
 #[derive(Debug, Clone, PartialEq)]
 enum Snapshot {

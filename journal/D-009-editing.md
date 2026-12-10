@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-09 (last revision, [R-new-faces](#r-new-faces)) |
+| **Date** | 2026-12-09 (last revision, [R24](#r24)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R-new-several](#r-new-several)); Select tapped again for several, at the user's check ([R-new-twice](#r-new-twice)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R-new-follow](#r-new-follow)); the gaps marked in the plan, the Floor tool saying it follows the storey below, at 9r ([R-new-marked](#r-new-marked)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R-new-whole](#r-new-whole)); underlays imported and placed by two points, given to another level, at 9j ([R-new-placing](#r-new-placing)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R-new-faces](#r-new-faces)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Floor tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -38,24 +38,24 @@ What editing must handle:
 * the user's project (lot 4a, natively, release build, progress file): its largest level 27 KB of model JSON (27
   walls, 12 openings), cloned in 3 µs; its plan drawn in 0.6 ms and its solids built in 1.9 ms;
 * the user's answers (2026-12-08): rooms stay as drawn when a wall moves (until step 9's plan had them follow,
-  [R-new-follow](#r-new-follow)); editing is a mode of its own; the cleanup of imported
+  [R20](#r20)); editing is a mode of its own; the cleanup of imported
   walls runs on demand;
 * the user's project reproduced by hand in the app (2026-12-09, [R16](#r16)): the snap took a storey below's outer
   corner or its axis without saying which, leaving walls 5 to 10 cm askew; a window tapped beside a door was refused,
   its default width wider than the stretch left between them; Fill from the walls failed on a closed room without
   showing where it leaked, and the Floor tool followed the storey below without saying so
-  ([R-new-marked](#r-new-marked)).
+  ([R21](#r21)).
 * walls drawn by hand over a storey below, a few centimetres askew, one end snapped to a corner below and the other
   to an axis: Align with the storey below left them askew, out of its reach at one end (step 9's reproduction,
   [R17](#r17)).
 * a project begun from scratch: storeys added, removed, renamed, raised or lowered, made taller or shorter, which
-  the reproduction could not do ([R-new-whole](#r-new-whole)). Such an edit changes which storeys there are, their
+  the reproduction could not do ([R22](#r22)). Such an edit changes which storeys there are, their
   order and their elevations: no level's snapshot holds that.
-* a project begun from its plans (step 9's reproduction, [R-new-placing](#r-new-placing)): each level's scanned plan
+* a project begun from its plans (step 9's reproduction, [R23](#r23)): each level's scanned plan
   imported as an underlay (D-005: a picture, its centre, size, turn and opacity), at a scale nobody knows, turned as
   the scanner left it; the plans of several levels brought to one scale and one place, a storey's over the one below,
   on the iPad, by touch. The model held underlays, the app could neither import nor place one.
-* drawing walls in that reproduction ([R-new-faces](#r-new-faces)): a wall drawn by its axis only, where a plan or an
+* drawing walls in that reproduction ([R24](#r24)): a wall drawn by its axis only, where a plan or an
   underlay gives its face; no right angle to ask for; the snap's target not shown before the tap; an undo ending the
   chain of walls; once, a length typed then Enter drawing nothing, without a message.
 
@@ -78,15 +78,15 @@ What editing must handle:
   get right, for every kind of edit (a wall removed with its openings must come back with them, in their order);
 * a snapshot of the whole project before and after each edit: exact by construction, a whole project per step;
 * **a snapshot of the levels an edit changes**, before and after: exact by construction, a level per step; **and of
-  every storey for an edit of the storeys themselves** ([R-new-whole](#r-new-whole)), whose list no level holds.
+  every storey for an edit of the storeys themselves** ([R22](#r22)), whose list no level holds.
 
-**What an edit of the storeys snapshots** ([R-new-whole](#r-new-whole)):
+**What an edit of the storeys snapshots** ([R22](#r22)):
 
 * the whole project: the simplest, but an undo puts back what changes outside the history (the project's name, kept
   in a browser under a new one; a material imported);
 * **every storey**: the list it changes, the site, the name, north and the materials left as they are.
 
-**What follows a storey's floor or top that moves** ([R-new-whole](#r-new-whole)):
+**What follows a storey's floor or top that moves** ([R22](#r22)):
 
 * the storey alone: the storeys above overlap it, or a gap opens under them;
 * **the storeys above, by as much as its top moves**; the storey below, when its top met this storey's floor or would
@@ -131,8 +131,8 @@ What editing must handle:
 **Rooms against the walls that bound them** (the user's choice):
 
 * rooms follow the walls, recomputed from their faces (LH3D's way);
-* rooms stay as drawn; a tap inside walls makes a room again (the choice until [R-new-follow](#r-new-follow));
-* **an outline's edges lying on a wall's face or axis follow that wall** ([R-new-follow](#r-new-follow)); the rest of
+* rooms stay as drawn; a tap inside walls makes a room again (the choice until [R20](#r20));
+* **an outline's edges lying on a wall's face or axis follow that wall** ([R20](#r20)); the rest of
   the outline as drawn.
 
 **Measurements bound to elements:**
@@ -157,17 +157,17 @@ What editing must handle:
 * in the model, saved with it and undone with it;
 * **in the app**, a matter of what the user looks at.
 
-**Several selected, without a keyboard** ([R-new-several](#r-new-several)): the iPad has no shift.
+**Several selected, without a keyboard** ([R18](#r18)): the iPad has no shift.
 
 * a long press adding to the selection: egui tells it from a drag that starts slowly badly, and nothing shows it;
 * a drag from empty space drawing a rectangle in the Select tool: one finger would no longer pan there, as it does
   everywhere else;
 * a toggle beside Select, Several: taps add, a drag draws a rectangle, as shift does on a keyboard; a button more,
-  which the user did not like ([R-new-twice](#r-new-twice));
+  which the user did not like ([R19](#r19));
 * **Select tapped again, chosen already: Select several**, its name saying so, tapped again back to one: the same,
-  with no button more ([R-new-twice](#r-new-twice)).
+  with no button more ([R19](#r19)).
 
-**Placing an underlay** ([R-new-placing](#r-new-placing)):
+**Placing an underlay** ([R23](#r23)):
 
 * its centre, size and turn typed: the scale of a scan is unknown, and found by trial;
 * handles dragged on the plan (move, scale, turn), as a picture editor has them: by eye, a finger's width off;
@@ -208,7 +208,7 @@ What editing must handle:
 * **shrunk to the stretch tapped**, free of walls and of the wall's other openings, unless narrower than a width the
   front end asks at least; then moved to the nearest stretch that wide.
 
-**Which line of a wall its points give** ([R-new-faces](#r-new-faces)):
+**Which line of a wall its points give** ([R24](#r24)):
 
 * its axis alone, as before: a wall meant flush with a face of a plan or the storey below drawn half its thickness off;
 * **its left face, its axis or its right face**, the user's choice in the Wall tool, kept while a chain goes on.
@@ -282,21 +282,21 @@ What editing must handle:
 ## 3. Decision
 
 * **An edit is a value** (`h3d_core::edit::Edit`) in the model's terms: put an element (added, or replacing the one
-  with its identifier), or several of one level at once ([R-new-faces](#r-new-faces)), remove an element, move a wall's end, move an element, set a storey's floor slab, clean up
+  with its identifier), or several of one level at once ([R24](#r24)), remove an element, move a wall's end, move an element, set a storey's floor slab, clean up
   the walls, align a storey's walls with the storey below's ([R13](#r13)), add, remove or set a storey (its name,
-  elevation and height, [R-new-whole](#r-new-whole)), give an underlay to another level
-  ([R-new-placing](#r-new-placing)). An edit names the levels
+  elevation and height, [R22](#r22)), give an underlay to another level
+  ([R23](#r23)). An edit names the levels
   it changes, each by `Site` or its storey's identifier: one level for all but the cleanup, which runs on every
   level. One function applies it with its consequences; the app builds edits from the user's gestures and never
   changes the model otherwise.
 * **What the edits act on:** walls, openings, rooms, slab openings, objects, roofs, measurements and underlays
-  (`Element`, the last three put whole, [R-new-several](#r-new-several)), storeys' floor slabs, and any
+  (`Element`, the last three put whole, [R18](#r18)), storeys' floor slabs, and any
   element's hidden mark ([R7](#r7)). A wall is cut in two, a room cut along a line or merged with a room it touches
   ([R8](#r8)). A removal also takes measurements, underlays, panels and whole roofs, and the
   marks of what it takes; several elements, of one level or more, are removed as one edit
   (`Edit::RemoveSeveral`), what one takes with it (a wall's openings, a roof's windows) passed over, one given
   twice counted once, an element not there refusing them all; a roof window among them without its roof stays, the
-  edit's name saying so, and alone is refused ([R-new-several](#r-new-several)). Roofs, their windows and panels are not otherwise edited in
+  edit's name saying so, and alone is refused ([R18](#r18)). Roofs, their windows and panels are not otherwise edited in
   this step; removing a roof window alone is refused, since it would change the roof's imported shape (D-005).
 * **What an edit keeps:**
   * a wall's end that moves carries what is joined to it: the other walls' ends at the same node (by the rule of
@@ -310,7 +310,7 @@ What editing must handle:
     duplicated keeps its mesh and its leaves, placed beside it where there is room;
   * a wall put in place of itself (its thickness, its heights) keeps its openings' distances from its start and
     carries nothing joined to it; a length typed moves an end, as a drag does ([R1](#r1));
-  * rooms, slab openings and the floor slab follow the walls that bound them ([R-new-follow](#r-new-follow),
+  * rooms, slab openings and the floor slab follow the walls that bound them ([R20](#r20),
     `edit/follow.rs`), whatever the edit that moved the walls (a wall's end or a wall moved, a wall put with another
     thickness, a storey or a wall aligned, walls merged, the cleanup): an edge of their outline whose two ends lay
     within 1 cm of a wall's face or axis, the edge overlapping the wall along it by 1 cm at least, lies on that face
@@ -341,11 +341,11 @@ What editing must handle:
 * **A history** (`h3d_core::edit::History`) records, for each edit applied, its name and the levels it changed,
   before and after; a level's snapshot is the site's level, or the storey with its floor slab and its level. An edit
   of the storeys themselves (`Edit::AddStorey`, `RemoveStorey`, `SetStorey`; `Edit::whole`) records every storey
-  instead, and names every level as changed ([R-new-whole](#r-new-whole)). Undo
+  instead, and names every level as changed ([R22](#r22)). Undo
   puts the levels before back, redo the levels after; a new edit drops what could be redone. It keeps the last 200
   edits: about 11 MB of the user's largest level, by its JSON's size, at most for edits of one level; an edit of the
   storeys keeps the user's four storeys, 70 KB of compact JSON, twice, so 28 MB were the 200 all of them
-  ([R-new-whole](#r-new-whole)); its memory is measured at 4b.
+  ([R22](#r22)); its memory is measured at 4b.
 * **A drag is one edit**: the history keeps the state before it; at each frame the edit is applied again from that
   state, and when it is refused the last state that held stays shown; the drag is recorded once when it ends, and
   not at all when every step was refused. An edit of another element, another wall's end or other levels ends the
@@ -353,7 +353,7 @@ What editing must handle:
   Escape, or a second finger landing (two fingers pan), cancels it and puts the state before back; an undo during a
   drag records it first, then takes it back. Only recorded states are saved (lot 4c).
 * **The app derives again only the levels an edit changed**: a counter per level, their plan and their solids built
-  again; every level after an edit of the storeys ([R-new-whole](#r-new-whole)), the level shown kept by its
+  again; every level after an edit of the storeys ([R22](#r22)), the level shown kept by its
   identifier, a storey shown that is removed giving way to the one below it. The textures are built when a project opens; no edit of this step changes the materials. While a drag
   moves, the plan follows each frame, the 3D view when the drag ends.
 * **An edit mode in the plan** (the user's choice). Outside it, one finger pans and a tap selects, as now. In it,
@@ -371,7 +371,7 @@ What editing must handle:
     first closes it from two walls on; a length typed on the keyboard with the pointer over the plan, or in the side
     panel with an angle, draws the next wall along the aim; any other edit, another level, tool or project, a redo
     or Escape ends the chain, and an undo of its last wall takes it back, the chain going on from that wall's start
-    ([R-new-faces](#r-new-faces)). Its points give the walls' left face, their axis or their right face, the user's
+    ([R24](#r24)). Its points give the walls' left face, their axis or their right face, the user's
     choice (Alignment: Left, Axis, Right), greyed while a chain goes on: each wall's axis lies half its thickness beside its points' line, and ends
     where it meets the next one's, each beside its points by its own thickness (changed mid-chain, the wall before
     keeps its own), the wall before put again in the same edit (`Edit::PutSeveral`), the first too when the chain
@@ -397,11 +397,11 @@ What editing must handle:
   left), a drag of a value one edit, a value shown never edited ([R2](#r2)), a door's leaves, Delete and Duplicate; so do the keys
   (Delete, Backspace, the usual Duplicate). Undo and Redo are buttons, with the usual shortcuts on a keyboard. The
   cleanup is a button of the project. The 3D view's gestures only select and look.
-* **The selection is the app's**, not the model's, and a set ([R-new-several](#r-new-several)): its elements in the
+* **The selection is the app's**, not the model's, and a set ([R18](#r18)): its elements in the
   order they were added, the last the one whose fields, handles and tools show. A tap selects one alone; a shift or
   command tap, in the plan, in 3D or in the Elements list, adds one or takes it out; in the edit mode, Select tapped
   again once chosen, named Select several then, does as much for a finger, in the plan, in 3D and in the list (tapped
-  again, or another tool chosen, back to one, [R-new-twice](#r-new-twice)), and with it or shift a drag in the plan
+  again, or another tool chosen, back to one, [R19](#r19)), and with it or shift a drag in the plan
   draws a rectangle adding what it holds whole (`Drawing::held`: every item of the element on a visible layer inside
   it), as a tap would take it: the level shown's elements and the site's objects drawn under the storey, not
   underlays, which no tap selects; a tap on nothing clears it. Selecting several, one finger draws the rectangle
@@ -435,7 +435,7 @@ What editing must handle:
   drawn upstairs joins its own storey's walls, a centimetre or two off those below, before it lines up on them. Its
   hidden elements are greyed, or gone and no targets, as the level's own are. The reach is the tap's tolerance (8
   points with a mouse, 12 under a finger), converted to metres by the plan's scale.
-* **An underlay is imported and placed** ([R-new-placing](#r-new-placing), `h3d_core::underlay`,
+* **An underlay is imported and placed** ([R23](#r23), `h3d_core::underlay`,
   `app/underlays.rs`):
   * Level > Import underlay… asks the platform's file picker (D-002) for a picture, a PNG or a JPEG (D-007's
     decoders); whatever file answers it is the picker's answer, never a project opened (Open…, Import assets… or a file dropped
@@ -478,12 +478,12 @@ What editing must handle:
   [R15](#r15)); the plan marks those gaps, each a red bar between the walls' faces, ringed so that a slit shows at any
   scale, its width beside it, and the status bar gives each one's width and middle, until the next fill, another tool,
   level or project, leaving the edit mode, hiding the plan, an undo or a redo, an edit or a drag's step, or the tool's
-  choice between filling and drawing corners ([R-new-marked](#r-new-marked)); the room overlapping the region most (by
+  choice between filling and drawing corners ([R21](#r21)); the room overlapping the region most (by
   at least half the smaller) is made again, keeping its identifier, its name and its floor's material. The Floor tool
   fills the storey's floor slab along the outer faces of its walls and of those of the storey below, on which it rests
   (the user's imported floors follow the walls below), keeping its thickness and materials, as its hint in the status
   bar says, naming that storey, and a row under its choice in the side panel ("Rests on the walls below too";
-  [R-new-marked](#r-new-marked), D-010); its panel is headed Floor slab tool, its hint says a room gives the floor
+  [R21](#r21), D-010); its panel is headed Floor slab tool, its hint says a room gives the floor
   seen, and a fill that sets the slab says so in the status bar, the floor seen in a room being the Room tool's; where
   its fill finds no region, the gaps of the storey shown are marked first, closing them alone making the fill succeed,
   else those of both levels' walls together (`regions::gaps_around`), the news saying which lie on the storey below's
@@ -605,7 +605,7 @@ What editing must handle:
     joint, over the same wall below, line up with it, and theirs in turn: a façade drawn in pieces lines up whole.
     Refused, saying why, when no wall below lies within reach, or when lined up the wall would leave a joint open or
     overlap another wall. Rooms, slab openings and the floor slab follow the walls that bound them (above,
-    [R-new-follow](#r-new-follow)).
+    [R20](#r20)).
 * **The cleanup of imported walls is an edit on demand** (`Edit::CleanUpWalls`, `h3d_core::cleanup`), on every
   level, one entry of the history, with a report of what changed ([R3](#r3)), its steps again until none changes
   anything:
@@ -636,7 +636,7 @@ What editing must handle:
   write and get wrong for each kind of edit, and cheap: the user's largest level is 27 KB of JSON, cloned in 3 µs.
 * **Snapshots of levels rather than of the whole project.** Every edit but the cleanup changes one level; a project
   per step would cost several times as much for nothing. **Every storey for an edit of the storeys rather than the
-  storeys it moves, or the whole project** ([R-new-whole](#r-new-whole)): a storey added or removed changes the list
+  storeys it moves, or the whole project** ([R22](#r22)): a storey added or removed changes the list
   itself, which a level's snapshot cannot put back; the whole project would also put back its name and materials,
   which change outside the history (a browser keeping it under a new name, a material imported), undoing them
   unasked. Such edits are rare: 140 KB of the user's project's JSON each, before and after.
@@ -685,11 +685,11 @@ What editing must handle:
 * **The selection in the app rather than the model.** What the user looks at is not the house; undoing a selection
   would be noise.
 * **Select tapped again, rather than a long press, a rectangle from empty space or a button of its own**
-  ([R-new-several](#r-new-several), [R-new-twice](#r-new-twice)): selecting one, one finger keeps panning where it
+  ([R18](#r18), [R19](#r19)): selecting one, one finger keeps panning where it
   panned, and Select's name shows what a tap will do; selecting several, it draws, which is why it goes back to one
   with the set deleted or the mode left. The user found a button more for it one too many. The rectangle holds elements
   whole rather than touching them: a room or a wall running past it is not taken by a box drawn round a cupboard.
-* **Two points rather than handles or values typed** ([R-new-placing](#r-new-placing)). A scan's scale is unknown and
+* **Two points rather than handles or values typed** ([R23](#r23)). A scan's scale is unknown and
   its turn the scanner's: two points whose distance is known (a dimension written on the plan), or two corners the
   plan shares with the walls drawn or with the storey below's plan, give both exactly, where handles give them by
   eye and a finger's width off. A tap per point, the status bar saying which, suits a finger; a drag would hide the
@@ -713,19 +713,19 @@ What editing must handle:
 * **15° and the centimetre** rather than finer steps: the angles a house uses (right angles, 45°) and the precision
   of a correction by hand; a typed value gives any other.
 * **No grid rather than a grid.** Corrections snap to the house's own geometry; a grid can come later.
-* **The gaps marked in the plan rather than named in words alone** ([R-new-marked](#r-new-marked)). A gap is a few
+* **The gaps marked in the plan rather than named in words alone** ([R21](#r21)). A gap is a few
   centimetres between two walls, or a slit of micrometres: the ring leads the eye there. The message gives its width
   and its middle in the plan's metres, which help little until the app shows the pointer's position (9n): the ring
   is what finds the gap. The marker is feedback of the edit mode, like a wall being drawn, painted by the app over
   the drawing rather than a primitive of the core's drawing (D-007), which a print would carry; it goes with its
   news, and both with anything that may have moved the walls or that leaves the plan they were found in.
-* **The storey shown's own gaps before those over both levels** ([R-new-marked](#r-new-marked)). Over both levels,
+* **The storey shown's own gaps before those over both levels** ([R21](#r21)). Over both levels,
   the gap named may lie on the storey below's walls alone, which the user cannot close on the storey shown, while a
   gap of its own goes unnamed; closing its own makes the fill succeed whatever lies below. Where it has none within
   reach, the gaps over both levels are all there is to show, said to lie below, with drawing the floor's corners as
   the other way.
 * **The Floor tool saying it follows the storey below rather than following it silently**
-  ([R-new-marked](#r-new-marked)). The outline it fills is not the one its own walls draw where those below stand out;
+  ([R21](#r21)). The outline it fills is not the one its own walls draw where those below stand out;
   said, the user knows why, and draws corners where it is not wanted. In the panel too: the status bar is cut short on
   a narrow screen. The slab named as such, and said when set: the user took the Floor tool for the floor seen, which
   is a room's, and a fill that set the slab already there looked like nothing done.
@@ -753,7 +753,7 @@ What editing must handle:
 * **The storey below's targets after the level's own rather than pooled with them.** Upstairs, a wall's own
   neighbours lie a centimetre or two off those below: pooled, a tap nearer a wall below would land there, beyond the
   joins' tolerance, and the wall drawn would not join its own storey's.
-* **A wall's line chosen rather than its axis always** ([R-new-faces](#r-new-faces)). A plan, an underlay or the
+* **A wall's line chosen rather than its axis always** ([R24](#r24)). A plan, an underlay or the
   storey below gives a wall's face, the outer one most often; drawn by its axis, every such wall lay half its thickness
   off. Kept while a chain goes on: its walls switching side at a corner would no longer meet there.
 * **The wall before put again rather than each wall beside its own points.** Their axes' ends would lie apart by more
@@ -1046,8 +1046,8 @@ up only (and squared once more from there) or left as it was, and `squared` says
 clusters across the storey or seeded, the longest wall's bearing below and ties by order or length were tried and
 dropped (field 4).
 
-<a id="r-new-several"></a>
-### R-new-several — 2026-12-09
+<a id="r18"></a>
+### R18 — 2026-12-09
 
 Lot 9g, from step 9's reproduction, where clearing a level took one tap and one Delete per element: the selection a
 set, in the order its elements were added, the last the one the panels show (field 3); a shift or command tap, Several
@@ -1057,16 +1057,16 @@ and underlays. Moving several at once is left to a later lot (field 5). After it
 roof stays rather than refusing the set; Several also in 3D, off once the set is deleted or the mode left, no
 handles while on; the rectangle takes what a tap takes (the site's objects under the storey, no underlay).
 
-<a id="r-new-twice"></a>
-### R-new-twice — 2026-12-09
+<a id="r19"></a>
+### R19 — 2026-12-09
 
 At the user's check of 9g in a web build ("I don't much like the Several button; a second click on Select, already
 chosen, could do the job"): the Several toggle removed; Select tapped again, chosen already, selects several, its
 name Select several and still chosen, tapped again back to one; another tool chosen, one. What selecting several does
 is unchanged (fields 2, 3, 4).
 
-<a id="r-new-follow"></a>
-### R-new-follow — 2026-12-09
+<a id="r20"></a>
+### R20 — 2026-12-09
 
 Lot 9s, the reserve from the alignment's review (rooms and floor slabs stayed as drawn when a wall lined up, lagging
 it): rooms, slab openings and the floor slab now follow the walls that bound them, in every edit's consequences
@@ -1078,8 +1078,8 @@ past a wall's end only where another wall joins it; a wall merged takes its edge
 floor slab and its openings follow the storey below's walls only when those moved. Undone with the walls, in the
 one edit.
 
-<a id="r-new-marked"></a>
-### R-new-marked — 2026-12-09
+<a id="r21"></a>
+### R21 — 2026-12-09
 
 Lot 9r, from the user's reproduction: a fill from the walls that finds no region marks the gaps `regions::gaps`
 names in the plan (a red bar between the walls' faces, ringed, its width beside it) and gives each one's width and
@@ -1092,8 +1092,8 @@ that storey) and in a row under its choice (D-010); its panel is headed Floor sl
 slab says so, the floor seen in a room being the Room tool's (the user's check: the Floor tool on the sample's first
 floor seemed to do nothing, the floor seen being a room's).
 
-<a id="r-new-whole"></a>
-### R-new-whole — 2026-12-09
+<a id="r22"></a>
+### R22 — 2026-12-09
 
 Lot 9i, from step 9's reproduction, where storeys could be neither added, removed, renamed nor set: `Edit::AddStorey`,
 `Edit::RemoveStorey` and `Edit::SetStorey`, edits of the storeys themselves (`Edit::whole`), the history snapshotting
@@ -1103,8 +1103,8 @@ following a storey's top, the storey below its floor when the two met or would o
 set at or under the storey below's refused. Stairs reaching a storey removed reach the next one up, derived
 (D-005); the next storey keeps its floor slab.
 
-<a id="r-new-placing"></a>
-### R-new-placing — 2026-12-09
+<a id="r23"></a>
+### R23 — 2026-12-09
 
 Lot 9j, from step 9's reproduction, where underlays were neither imported nor placed: Level > Import underlay…, a
 picture made an underlay of the level shown, its file in the bundle's `images/`; its angle, opacity, width and level in
@@ -1115,8 +1115,8 @@ the site's under the lowest storey; the picture turned as its EXIF says and redu
 file saved or exported leaving out the pictures no underlay names (fields 1 to 5, after its review). Images only, PNG
 and JPEG: a PDF is left to a later lot.
 
-<a id="r-new-faces"></a>
-### R-new-faces — 2026-12-09
+<a id="r24"></a>
+### R24 — 2026-12-09
 
 Lot 9n, from step 9's reproduction: the Wall tool's points give the walls' left face, their axis or their right
 face, the user's choice kept while a chain goes on; a wall's axis lies half its thickness beside its points, ending

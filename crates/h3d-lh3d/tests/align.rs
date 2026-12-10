@@ -62,7 +62,7 @@ fn the_user_s_storeys_line_up_on_those_below() {
             .apply(&mut project, &Edit::AlignWithBelow { storey })
             .unwrap();
         let after = &project.storeys[index].level;
-        // The rooms and slab openings follow the walls in the edit's consequences (journal/D-009, R-new-follow).
+        // The rooms and slab openings follow the walls in the edit's consequences (journal/D-009, R20).
         let expected = Level {
             rooms: after.rooms.clone(),
             slab_openings: after.slab_openings.clone(),
@@ -127,7 +127,7 @@ fn the_user_s_storeys_line_up_on_those_below() {
 
 /// The rooms of a storey after an edit, against `before`: the same, each simple where it moved, every edge that lay on
 /// a wall's face (within a millimetre, along the wall's axis) as near that face after it, or a piece of it, unless
-/// the room was left as drawn (journal/D-009, R-new-follow).
+/// the room was left as drawn (journal/D-009, R20).
 fn rooms_kept_on_their_walls(before: &Level, after: &Level) {
     let ids = |level: &Level| level.rooms.iter().map(|r| r.id).collect::<Vec<_>>();
     assert_eq!(ids(before), ids(after));

@@ -157,7 +157,7 @@ impl App {
         }
     }
 
-    /// Several elements selected (journal/D-009, R-new-several): their count and their kinds, then the actions' row
+    /// Several elements selected (journal/D-009, R18): their count and their kinds, then the actions' row
     /// in its places, Delete removing them all as one edit; Copy id and Hide greyed, one element's.
     fn several_panel(&mut self, ui: &mut egui::Ui) {
         let Some(opened) = &self.opened else {
@@ -217,7 +217,7 @@ impl App {
                 filling.leaf_kind,
             );
             // A sectional leaf has no hinges, count nor sliding; it runs up to the face it opens to (journal/D-005,
-            // R-new-garage).
+            // R16).
             let sectional = filling.leaf_kind == LeafKind::Sectional;
             in_column(ui, |ui| {
                 // Two leaves hang from both jambs, and sliding ones have no hinges: nothing to flip.
@@ -299,7 +299,7 @@ impl App {
     }
 }
 
-/// A door's or window's leaves sliding, or a door's one sectional leaf (journal/D-005, R-new-garage), side by side:
+/// A door's or window's leaves sliding, or a door's one sectional leaf (journal/D-005, R16), side by side:
 /// Sliding greyed for a sectional leaf, Sectional for a window.
 fn sliding_or_sectional(ui: &mut egui::Ui, filling: &mut h3d_core::model::Filling) {
     let sectional = filling.leaf_kind == LeafKind::Sectional;

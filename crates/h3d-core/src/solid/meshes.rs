@@ -244,9 +244,9 @@ fn bundled(asset: Option<&AssetRef>) -> Option<&AssetRef> {
 pub(crate) const DOOR_KIT: &str = "door-kit";
 /// The window's kit.
 pub(crate) const WINDOW_KIT: &str = "window-kit";
-/// A sectional door's kit (journal/D-011, R-new-sectional).
+/// A sectional door's kit (journal/D-011, R2).
 pub(crate) const SECTIONAL_DOOR_KIT: &str = "sectional-door-kit";
-/// A window on a roof's slope's kit (journal/D-011, R-new-sectional).
+/// A window on a roof's slope's kit (journal/D-011, R2).
 pub(crate) const ROOF_WINDOW_KIT: &str = "roof-window-kit";
 
 /// The parts of `opening`'s kit assembled for it, in its frame: the kit of its kind when it names no mesh, kits being
@@ -268,7 +268,7 @@ fn from_kit(opening: &Opening, half: f64, library: &Library) -> Option<Vec<super
 }
 
 /// The parts of a window on a roof's slope built from our roof window kit when it names no mesh, the kit implied as a
-/// door's is (journal/D-011, R-new-sectional), in the window's frame: `x` along the side's edge and `y` up the
+/// door's is (journal/D-011, R2), in the window's frame: `x` along the side's edge and `y` up the
 /// slope, both from the window's [`SlopeWindow::offset`] corner, `z` out of the roof's top face; a right-handed frame,
 /// which the roof tool carries onto the slope (`x` the edge's direction, `y` up the slope on it, `z` their cross
 /// product, out of the roof) and cuts the roof by the window's outline. `None` for a window naming a mesh or a

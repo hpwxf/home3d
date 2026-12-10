@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-003 |
-| **Date** | 2026-12-09 (last revision, [R-new-void](#r-new-void)) |
+| **Date** | 2026-12-09 (last revision, [R3](#r3)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the change recording the framing answers; bundles kept readable, at 4c ([R2](#r2)); stairs parametric, their void derived, at 9h ([R-new-void](#r-new-void)) |
+| **Changes** | the change recording the framing answers; bundles kept readable, at 4c ([R2](#r2)); stairs parametric, their void derived, at 9h ([R3](#r3)) |
 | **Relations** | D-002 (the stack that reads it, the storage on the tablet); `docs/lh3d-format.md` (the observed LH3D format) |
 
 ## 1. Context
@@ -23,7 +23,7 @@ From step 4 the user corrects and edits their house in `home3d` and saves it ([R
 bundles then hold work that no re-import gives back. Until then the model's schema changed freely, an older bundle
 refused with a request to import its LH3D project again (D-005, R4).
 
-From step 9 stairs are drawn in home3d ([R-new-void](#r-new-void)): a stair opens the slab of the storey it reaches, which LH3D's
+From step 9 stairs are drawn in home3d ([R3](#r3)): a stair opens the slab of the storey it reaches, which LH3D's
 projects hold as a slab opening drawn by hand.
 
 ## 2. Options considered
@@ -53,7 +53,7 @@ projects hold as a slab opening drawn by hand.
 
 * **An own bundle**: a zip holding a versioned JSON model with stable UUIDs, `.glb` meshes, images and photos.
   The model is parametric: walls, openings, slabs, roofs and stairs are stored as parameters, their geometry
-  computed; a stair's void in the slab above is part of that geometry, never stored ([R-new-void](#r-new-void)).
+  computed; a stair's void in the slab above is part of that geometry, never stored ([R3](#r3)).
 * **A one-way importer** from `.lhzd`, in its own crate, also available as a command-line converter; the model's
   structure first (storeys, walls, slabs, openings, roofs, furniture placements), then meshes (Ogre-Next → glTF) and
   materials ([R1](#r1)).
@@ -70,7 +70,7 @@ projects hold as a slab opening drawn by hand.
 * **A zip of JSON rather than SQLite** ([R1](#r1)). A few dozen photos rewrite in a fraction of a second; JSON diffs
   and reads in any tool, and stays light in wasm.
 * **A zip of JSON rather than IFC.** IFC's schema is far larger than what the editor needs, and nobody asked for it.
-* **A stair's void derived rather than stored** ([R-new-void](#r-new-void)). Stored, it would go stale when the stair moves or
+* **A stair's void derived rather than stored** ([R3](#r3)). Stored, it would go stale when the stair moves or
   turns, as every stored geometry would; a slab opening drawn by hand stays for the voids that are no stair's, and
   for LH3D's imported ones.
 * **Bundles kept readable rather than one schema at a time** ([R2](#r2)). Once the house lives in
@@ -107,8 +107,8 @@ desktop. Reading older bundles, not a goal while the house lived in LH3D (the fr
 R4), becomes one from schema 3, the schema in force when saving arrives: a later schema reads it, and a synthetic
 bundle per schema is read by a test.
 
-<a id="r-new-void"></a>
-### R-new-void — 2026-12-09
+<a id="r3"></a>
+### R3 — 2026-12-09
 
 Lot 9h, schema 7 (D-005): stairs join the parametric elements, and the void a stair opens in the slab of the storey
 it reaches is derived from it, never stored as a slab opening. The schema's synthetic bundle is committed and read by

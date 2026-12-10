@@ -91,7 +91,7 @@ pub(super) fn opening(drawing: &mut Drawing, wall: &Wall, opening: &Opening, sym
         }
         FillingKind::None => {}
         // A sectional door, in both conventions: its leaf closed on the face it runs up to, and, dashed, where it lies
-        // open under the ceiling, as deep into the room as it is high (journal/D-007, R-new-overhead).
+        // open under the ceiling, as deep into the room as it is high (journal/D-007, R10).
         FillingKind::Door if filling.leaf_kind == LeafKind::Sectional => {
             let tall = (extent.head - extent.sill).in_metres().max(0.0);
             sectional(

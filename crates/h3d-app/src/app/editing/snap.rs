@@ -49,7 +49,7 @@ impl App {
     }
 
     /// What `target` is, in words for the status bar ("a wall's face") and in one for the plan ("face"), and whether it
-    /// is the storey below's; `None` for nothing within reach (journal/D-009, R-new-faces).
+    /// is the storey below's; `None` for nothing within reach (journal/D-009, R24).
     pub(in crate::app) fn target_words(
         &self,
         target: &Target,

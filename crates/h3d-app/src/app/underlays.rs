@@ -1,4 +1,4 @@
-//! Underlays (lot 9j, journal/D-009, R-new-placing): a picture picked through the platform's file picker, made an
+//! Underlays (lot 9j, journal/D-009, R23): a picture picked through the platform's file picker, made an
 //! underlay of the level shown and stored in the bundle's `images/`; its turn, opacity, width and level in the side
 //! panel; placed in the edit mode by two of its points and the distance between them, or by two of its points matched
 //! to two points of the plan, tap by tap, the status bar saying each step and the storey below's underlays seen
@@ -35,7 +35,7 @@ const WIDTH_UNSEEN: f64 = 20.0;
 /// How opaque an imported picture is: the walls drawn and the storey below seen through it.
 const OPACITY: f64 = 0.5;
 
-/// How placing an underlay goes (journal/D-009, R-new-placing).
+/// How placing an underlay goes (journal/D-009, R23).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Method {
     /// Two points of its picture, then the distance between them typed: its scale, its first point staying.
@@ -428,7 +428,7 @@ impl App {
     }
 
     /// Whether the plan draws the underlays of the level under the one shown: while an underlay is being placed
-    /// (journal/D-009, R-new-placing), unless the underlays' layer is left out.
+    /// (journal/D-009, R23), unless the underlays' layer is left out.
     pub(super) fn underlays_beneath_shown(&self) -> bool {
         self.placing_underlay() && self.layers.contains(&h3d_core::plan::Layer::Underlays)
     }
@@ -699,7 +699,7 @@ impl App {
     }
 }
 
-/// The underlays of the level under the one `opened` shows, while one is placed (journal/D-009, R-new-placing): the
+/// The underlays of the level under the one `opened` shows, while one is placed (journal/D-009, R23): the
 /// storey below's, when the plans draw it, else the site's under the lowest storey, more strongly than the storey
 /// below's walls, their hidden ones faint, to pick a point on them through the one placed. Whether there were any.
 pub(super) fn paint_beneath(

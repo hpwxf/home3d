@@ -21,7 +21,7 @@ use crate::model::{AssetRef, Project};
 /// elements marked hidden (journal/D-005, R11). 6: the hanging a door's or window's mesh shows (journal/D-005,
 /// R13); a bundle may carry copies of our assets (`library/`), which an older reader would refuse as an
 /// unexpected file rather than as a newer schema. 7: stairs and free texts, a roof side's materials and panels, a
-/// sectional leaf, a room's floor offset (journal/D-005, R-new-schema), which an older reader would drop.
+/// sectional leaf, a room's floor offset (journal/D-005, R15), which an older reader would drop.
 pub const SCHEMA_VERSION: u32 = 7;
 
 /// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn a_window_on_a_slope_must_find_its_mesh_and_a_save_keeps_it() {
-        // Placed on a roof side's slope (journal/D-005, R-new-schema): its mesh in the bundle, or a copy of our asset.
+        // Placed on a roof side's slope (journal/D-005, R15): its mesh in the bundle, or a copy of our asset.
         let window = |asset: crate::model::AssetRef| crate::model::SlopeWindow {
             id: crate::Id::from_u128(0x5c2),
             name: String::new(),

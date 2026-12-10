@@ -1,4 +1,4 @@
-//! An underlay placed (lot 9j, journal/D-009, R-new-placing): a point of its picture found from a point of the plan
+//! An underlay placed (lot 9j, journal/D-009, R23): a point of its picture found from a point of the plan
 //! and back; the underlay scaled by two of its points and the distance between them, or set by two of its points
 //! matched to two points of the plan, which gives its scale, its turn and its place at once.
 

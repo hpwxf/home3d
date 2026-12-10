@@ -4,7 +4,7 @@ use super::{Edit, EditError, LevelRef, Snapshot, apply, levels_of, snapshots_aga
 use crate::model::Project;
 
 /// An edit recorded: its name and the levels it changed, before and after; for an edit of the storeys themselves,
-/// every storey (journal/D-009, R-new-whole).
+/// every storey (journal/D-009, R22).
 #[derive(Debug, Clone)]
 struct Entry {
     name: String,

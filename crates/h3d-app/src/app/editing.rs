@@ -45,7 +45,7 @@ pub(super) struct Editing {
     /// The tool a tap or a drag in the plan uses.
     tool: Tool,
     /// What a tap with Select does to the selection: several, Select tapped again, for a finger (journal/D-009,
-    /// R-new-several).
+    /// R18).
     pub(super) picking: Picking,
     /// What the drag under way moves, if any.
     grab: Option<Grab>,
@@ -138,12 +138,12 @@ pub(super) enum Tool {
     Underlay(Method),
 }
 
-/// What a tap with Select does to the selection (journal/D-009, R-new-several).
+/// What a tap with Select does to the selection (journal/D-009, R18).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Picking {
     /// Selects the element tapped alone; shift or command adds it.
     One,
-    /// Select several, Select tapped again once chosen (journal/D-009, R-new-twice): a tap adds to the selection or
+    /// Select several, Select tapped again once chosen (journal/D-009, R19): a tap adds to the selection or
     /// takes out, a drag draws a rectangle selecting what it holds, as shift does on a keyboard; for a finger, which
     /// has no shift.
     Several,

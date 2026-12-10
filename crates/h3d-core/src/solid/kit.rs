@@ -1,7 +1,7 @@
 //! Doors and windows built from a kit (journal/D-011): the parts of one export, each node's role the
 //! prefix of its name, assembled for an opening's outline, its count of leaves, sliding or swinging, its hinges and the
 //! face it opens to; a sectional door's leaf as sections stacked to its height; a window on a roof's slope to its size
-//! (journal/D-011, R-new-sectional). Derived, as walls are (journal/D-003).
+//! (journal/D-011, R2). Derived, as walls are (journal/D-003).
 //!
 //! Kits are boxes: a part's normals are carried by the mirrors only, not by the stretches. A detailed kit's rounded
 //! edges (journal/D-011, R1) are a few millimetres wide: their normals tilt a little when a part is
@@ -365,8 +365,8 @@ fn leaf_parts(
 /// stretched, cut into the count of sections nearest to the kit's section's height, each the section's parts scaled
 /// onto it; its handles at their size, at their height above the leaf's foot, as far from its middle as in the kit.
 /// The leaf lies behind the wall's face it runs up to, `half` metres from the wall's axis, its outer face (the
-/// kit's `-y`) on it, as the plan draws it (journal/D-007, R-new-overhead): so it runs up past the lintel. Leaves,
-/// sliding and hinges are not read (journal/D-005, R-new-garage). Empty for a kit without a frame or a section.
+/// kit's `-y`) on it, as the plan draws it (journal/D-007, R10): so it runs up past the lintel. Leaves,
+/// sliding and hinges are not read (journal/D-005, R16). Empty for a kit without a frame or a section.
 fn sectional(
     kit: &[Piece],
     sizes: KitSizes,
@@ -449,7 +449,7 @@ fn sectional(
 
 /// A window on a roof's slope built from the roof window kit, `size` its outline's (`x` along the side's edge, `y` up
 /// the slope, metres), in the window's frame: `x` and `y` from its lowest corner nearest the edge's first point, `z`
-/// out of the roof's top face, the kit's `+y` (journal/D-011, R-new-sectional). The kit is modelled as a window is, in
+/// out of the roof's top face, the kit's `+y` (journal/D-011, R2). The kit is modelled as a window is, in
 /// its `x`-`z` plane, its `z` up the slope, its `y` out of the roof (`0` the top face), one sash; its frame stretched
 /// onto the size, its widths kept. Empty for a kit without a frame.
 pub(super) fn on_slope(kit: &[Piece], sizes: KitSizes, size: DVec2) -> Vec<Piece> {

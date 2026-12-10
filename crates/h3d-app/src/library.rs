@@ -26,7 +26,7 @@ const EMBEDDED: &[(&str, &[u8])] = &[
         "openings/window-kit.png",
         include_bytes!("../../../assets/openings/window-kit.png"),
     ),
-    // A garage door's kit, which a sectional door implies (journal/D-011, R-new-sectional). The roof window's is
+    // A garage door's kit, which a sectional door implies (journal/D-011, R2). The roof window's is
     // embedded by the lot that places windows on a slope (9l).
     (
         "openings/sectional-door-kit.glb",

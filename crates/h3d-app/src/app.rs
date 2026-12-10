@@ -60,7 +60,7 @@ const SITE_UNDER: f32 = 0.35;
 /// R13): fainter than the site, its walls a grey the storey's own dark walls stand out from.
 const STOREY_BELOW: f32 = 0.3;
 
-/// How strongly the storey below's underlays show while an underlay is being placed (journal/D-009, R-new-placing),
+/// How strongly the storey below's underlays show while an underlay is being placed (journal/D-009, R23),
 /// times their own opacity: enough to pick a point on them through the one placed.
 const STOREY_BELOW_UNDERLAYS: f32 = 0.7;
 
@@ -154,7 +154,7 @@ pub struct App {
     site_under: bool,
     /// The element tapped last: the selection's last, whose fields, handles and tools the panels show.
     selected: Option<Id>,
-    /// The rest of the selection, in the order added, before `selected` (journal/D-009, R-new-several): empty but
+    /// The rest of the selection, in the order added, before `selected` (journal/D-009, R18): empty but
     /// for a shift or command tap, Select several in the edit mode, a rectangle, or several picked in the element list.
     also_selected: Vec<Id>,
     /// The elements of the selection tapped in the 3D view: hiding a plan layer leaves them, as the 3D view still
@@ -684,7 +684,7 @@ impl App {
         if self.settings.autosave {
             self.keep(ctx);
         }
-        // What the edit or the undo took is no longer selected; the rest stays (journal/D-009, R-new-several).
+        // What the edit or the undo took is no longer selected; the rest stays (journal/D-009, R18).
         if let Some(opened) = &self.opened {
             let held: Vec<Id> = self
                 .selection()
@@ -1116,7 +1116,7 @@ impl App {
     }
 
     /// The elements selected, in the order they were added, the last [`App::selected`]; one at most but for
-    /// several picked at once (journal/D-009, R-new-several).
+    /// several picked at once (journal/D-009, R18).
     #[must_use]
     pub fn selection(&self) -> Vec<Id> {
         self.also_selected
@@ -1140,7 +1140,7 @@ impl App {
     }
 
     /// Adds the element `id` to the selection, last, or takes it out if it is in it already, as a shift or command
-    /// tap does (journal/D-009, R-new-several).
+    /// tap does (journal/D-009, R18).
     pub fn toggle_selected(&mut self, id: Id) {
         if self.selected == Some(id) {
             self.selected = self.also_selected.pop();
@@ -1627,7 +1627,7 @@ fn paint_storey_below(
 }
 
 /// Whether a tap adds to the selection rather than replacing it: shift or command held (journal/D-009,
-/// R-new-several).
+/// R18).
 fn adding(ui: &egui::Ui) -> bool {
     ui.input(|input| input.modifiers.shift || input.modifiers.command)
 }

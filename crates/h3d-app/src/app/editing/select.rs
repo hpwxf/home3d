@@ -116,7 +116,7 @@ impl App {
     }
 
     /// Adds to the selection what the rectangle from `from` to `to` holds whole, as a tap would take it
-    /// (journal/D-009, R-new-several): the level shown's elements on a visible layer, then the site's objects drawn
+    /// (journal/D-009, R18): the level shown's elements on a visible layer, then the site's objects drawn
     /// under the storey; not underlays, which no tap selects.
     fn select_held(&mut self, from: DVec2, to: DVec2) {
         let Some(plans) = &self.plans else {

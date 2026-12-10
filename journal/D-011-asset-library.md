@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-011 |
-| **Date** | 2026-12-09 (last revision, [R-new-sectional](#r-new-sectional)) |
+| **Date** | 2026-12-09 (last revision, [R2](#r2)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)); a sectional door's kit and a roof window's, at step 9's G2 ([R-new-sectional](#r-new-sectional)) |
+| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)); a sectional door's kit and a roof window's, at step 9's G2 ([R2](#r2)) |
 | **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5k for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/avancement/etape-5.md` (the step) |
 
 ## 1. Context
@@ -141,7 +141,7 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   alias, each its metadata and its bytes, built from `(path, bytes)` pairs and searched by label and category; the
   core reads no directory. The app holds three sources:
   * **embedded**: a few basic assets in the binary and the wasm (the door and window kits, the sectional door's
-    ([R-new-sectional](#r-new-sectional)), a socket, a switch, a
+    ([R2](#r2)), a socket, a switch, a
     ceiling light, a broadleaf tree for imported sprites), within a budget of **1 MiB** of exports and pictures
     together, a test failing past it;
   * **imported**: `.glb` files or a `.zip` of a tree, picked by the user, kept by the app (in a browser in
@@ -160,7 +160,7 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   holds every file, an undo there naming one again.
 * **Doors and windows are assembled by the core** (`solid`) from a kit, one per kind (`door-kit`, `window-kit`,
   embedded): the nodes of one export, each node's role the prefix of its name before its first `_` or `.` (`jamb`,
-  `head`, `sill`, `rail`, `leaf`, `sash`, `glass`, `handle`, and a sectional door's `section`, [R-new-sectional](#r-new-sectional)), a part under an unnamed node taking its nearest named
+  `head`, `sill`, `rail`, `leaf`, `sash`, `glass`, `handle`, and a sectional door's `section`, [R2](#r2)), a part under an unnamed node taking its nearest named
   ancestor's, the rest of the name free. Frames are stretched to the opening's outline, their width and the sill's
   height kept; leaves and sashes share its width (one to three), their profile kept; a handle keeps its size on its
   leaf's latch side, at its height above a door leaf's foot, at a sash's middle; sliding sashes overlap by their
@@ -169,7 +169,7 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   wait for a kit that needs them.
   * A door or window **with no asset** is built from the kit of its kind: the kit is implied, never named in a
     bundle, so that one placed under schema 5 gets it too, and a later kit replaces it.
-  * **A sectional door** (D-005), with no asset, is built from `sectional-door-kit` ([R-new-sectional](#r-new-sectional)): its frame stretched as
+  * **A sectional door** (D-005), with no asset, is built from `sectional-door-kit` ([R2](#r2)): its frame stretched as
     a door's; one `section` modelled at the leaf's foot, the leaf from it to under the head cut into the count of
     sections nearest to the modelled one's height, each the section's parts scaled onto it, across the frame's
     inside; its handles at their size, at their height above the leaf's foot (the outline's bottom, a sill's top
@@ -177,7 +177,7 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
     face lies on the wall's face it runs up to, where the plan draws it (D-007), behind it to run up past the lintel;
     the frame in the wall, mirrored to that face. Its leaves, sliding and hinges are not read.
   * **A window on a roof's slope** (D-005's `SlopeWindow`) with no asset is built from `roof-window-kit`,
-    implied as a door's kit is ([R-new-sectional](#r-new-sectional)): modelled as a window, its `z` up the slope and its `+y` out of the
+    implied as a door's kit is ([R2](#r2)): modelled as a window, its `z` up the slope and its `+y` out of the
     roof, `0` on the roof's top face; assembled as a window of one sash to the window's size on the slope, its
     frame's widths kept, then given in the window's frame (`x` along the side's edge, `y` up the slope, `z` out of
     the roof), which the roof tool carries onto the slope, cutting the roof by the window's outline. One kit, a
@@ -296,8 +296,8 @@ a directory the settings name, a detailed export standing in for the asset of it
 the embedded asset, its picture shown in the catalogue, the low one's metadata kept for the catalogue and the
 plan.
 
-<a id="r-new-sectional"></a>
-### R-new-sectional — 2026-12-09
+<a id="r2"></a>
+### R2 — 2026-12-09
 
 Step 9's G2: two kits more, embedded and implied as the door's and the window's. A sectional garage door, the kind
 of leaf 9h reserved (D-005), is assembled from `sectional-door-kit`: a role more, `section`, one section modelled and

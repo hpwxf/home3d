@@ -1,4 +1,4 @@
-//! A project's storeys edited (lot 9i, journal/D-009, R-new-whole): added, removed, renamed, raised or lowered, made
+//! A project's storeys edited (lot 9i, journal/D-009, R22): added, removed, renamed, raised or lowered, made
 //! taller or shorter, the storeys above following so that the stack stays as it was built. These edits change the
 //! project's list of storeys, which no level's snapshot holds: the history keeps every storey for them.
 

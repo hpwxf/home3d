@@ -38,7 +38,7 @@ reviews, under the step that will treat them (`AGENTS.md`). A step gets its own 
 * **LH3D**: which imported objects matter most (furniture, materials and textures, terrain, cars, lights)? To ask at
   step 1.
 * **Step 9**: underlays from a PDF now, or later (a PDF renderer in the wasm build)? Images at 9j, PNG and JPEG
-  (journal/D-009, R-new-placing), a PDF turned into a picture outside the app meanwhile; a PDF a later lot's.
+  (journal/D-009, R23), a PDF turned into a picture outside the app meanwhile; a PDF a later lot's.
 * **A level is not one floor** (asked by the user, 2026-12-09, to brainstorm with them when the time comes): partial
   floors within a level (split levels of several steps, mezzanines, landings) joined by stairs, even of one step. 9x's
   floor offset per room covers one riser between rooms; the general model (several floors per level, each with its

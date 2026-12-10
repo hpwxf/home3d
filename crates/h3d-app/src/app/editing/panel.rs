@@ -33,7 +33,7 @@ fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 const SELECTING: [&str; 3] = [SELECT_SEVERAL, "Split", "Merge with…"];
 
 /// Select's name tapped again, chosen already: taps add to the selection, a drag draws a rectangle (journal/D-009,
-/// R-new-twice).
+/// R19).
 const SELECT_SEVERAL: &str = "Select several";
 
 /// The action after them, shown when the selection is a wall of a storey with one below (journal/D-009, R13):

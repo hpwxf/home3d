@@ -185,10 +185,10 @@ pub struct Level {
     /// written before them.
     #[serde(default)]
     pub panels: Vec<Panel>,
-    /// The stairs standing on this level (journal/D-005, R-new-schema); absent from bundles before schema 7.
+    /// The stairs standing on this level (journal/D-005, R15); absent from bundles before schema 7.
     #[serde(default)]
     pub stairs: Vec<Stair>,
-    /// The free texts written on its plan (journal/D-005, R-new-schema); absent from bundles before schema 7.
+    /// The free texts written on its plan (journal/D-005, R15); absent from bundles before schema 7.
     #[serde(default)]
     pub texts: Vec<Text>,
     /// The elements the user marked hidden (journal/D-005, R11): drawn in no 3D view, and in the plan as
@@ -471,9 +471,9 @@ pub struct Filling {
     /// drawn as it is; absent from bundles before schema 6.
     #[serde(default)]
     pub mesh_hanging: Option<Leaf>,
-    /// What its leaves are made of (journal/D-005, R-new-schema): rigid leaves, which swing or slide, or one
+    /// What its leaves are made of (journal/D-005, R15): rigid leaves, which swing or slide, or one
     /// sectional leaf, for which `leaves`, `sliding` and the hinges are not read, and the face it opens to is the one
-    /// it runs up to, the room's (journal/D-005, R-new-garage). Rigid in bundles before schema 7.
+    /// it runs up to, the room's (journal/D-005, R16). Rigid in bundles before schema 7.
     #[serde(default)]
     pub leaf_kind: LeafKind,
 }
@@ -486,7 +486,7 @@ pub enum LeafKind {
     #[default]
     Rigid,
     /// One leaf of horizontal sections hinged together, running up its side rails to lie under the ceiling on the
-    /// face it opens to: a sectional garage door, built from its kit (journal/D-011, R-new-sectional).
+    /// face it opens to: a sectional garage door, built from its kit (journal/D-011, R2).
     Sectional,
 }
 
@@ -610,7 +610,7 @@ pub struct Room {
     #[serde(default)]
     pub floor: Option<Id>,
     /// How far its floor lies above its storey's floor, below where negative: a split level (journal/D-005,
-    /// R-new-schema). The objects and the stairs standing in it are measured from this floor, and an opening in a
+    /// R15). The objects and the stairs standing in it are measured from this floor, and an opening in a
     /// wall it touches from the lower of the floors on the wall's two sides, once split levels are built (lot 9x);
     /// nothing reads it before. Zero in bundles before schema 7.
     #[serde(default)]
@@ -626,7 +626,7 @@ impl Room {
 }
 
 /// A hole in a floor slab, drawn by hand or imported (LH3D's stair voids); a [`Stair`]'s void is derived, not one
-/// of these (journal/D-003, R-new-void).
+/// of these (journal/D-003, R3).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SlabOpening {
     /// The opening's identifier.
@@ -694,22 +694,22 @@ pub struct RoofSide {
     pub overhang: Length,
     /// The roof's thickness on this side.
     pub thickness: Length,
-    /// The materials of the generated roof's faces on this side (journal/D-005, R-new-schema); an imported roof's
+    /// The materials of the generated roof's faces on this side (journal/D-005, R15); an imported roof's
     /// faces keep their own while it keeps them. None in bundles before schema 7.
     #[serde(default)]
     pub materials: RoofSideMaterials,
-    /// The solar panels laid out on this side's slope, if any (journal/D-005, R-new-schema); none in bundles
+    /// The solar panels laid out on this side's slope, if any (journal/D-005, R15); none in bundles
     /// before schema 7.
     #[serde(default)]
     pub panels: Option<PanelLayout>,
-    /// The windows placed on this side's slope (journal/D-005, R-new-schema), apart from an imported roof's
+    /// The windows placed on this side's slope (journal/D-005, R15), apart from an imported roof's
     /// [`Roof::windows`]; none in bundles before schema 7.
     #[serde(default)]
     pub windows: Vec<SlopeWindow>,
 }
 
 /// A window placed on a roof side's slope by its parameters, its outline in space derived from the slope
-/// (journal/D-005, R-new-schema). Its frame is the slope's, as a [`PanelLayout`]'s.
+/// (journal/D-005, R15). Its frame is the slope's, as a [`PanelLayout`]'s.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SlopeWindow {
     /// Its identifier.
@@ -737,7 +737,7 @@ pub struct RoofSideMaterials {
 }
 
 /// A grid of flat panels (solar panels) laid on a roof side's slope, from which the panels are derived (journal/D-005,
-/// R-new-schema). Its frame is the slope's: its origin on the roof's top face over the edge's first point (at the
+/// R15). Its frame is the slope's: its origin on the roof's top face over the edge's first point (at the
 /// roof's base height, where the top face meets the outline), `x` along the side's edge of the roof's outline,
 /// from the edge's first point towards its second, and `y` up the slope from that edge, both measured on the slope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -800,10 +800,10 @@ impl PanelLayout {
 }
 
 /// A stair: straight, L or U, standing on the level that holds it and reaching the floor of the next storey up
-/// (journal/D-005, R-new-schema): from the site, the lowest storey's; from the top storey, which has none above,
+/// (journal/D-005, R15): from the site, the lowest storey's; from the top storey, which has none above,
 /// its own height above its floor; from the site of a project with no storey, nothing (no rise). Its risers share
 /// its rise, from the floor it stands on to the floor it reaches; its void in the slab above is derived from it,
-/// never stored (journal/D-003, R-new-void).
+/// never stored (journal/D-003, R3).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stair {
     /// Its identifier.
@@ -889,7 +889,7 @@ pub struct StairMaterials {
     pub sides: Option<Id>,
 }
 
-/// A free text written on a level's plan (journal/D-005, R-new-schema).
+/// A free text written on a level's plan (journal/D-005, R15).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Text {
     /// Its identifier.

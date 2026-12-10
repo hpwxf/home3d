@@ -1,7 +1,7 @@
-//! The Storeys window (lot 9i, journal/D-010, R-new-storeys): the project's storeys listed from the top, one chosen to
+//! The Storeys window (lot 9i, journal/D-010, R8): the project's storeys listed from the top, one chosen to
 //! show; the storey shown renamed, raised or lowered, made taller or shorter, a storey added above or under it, or it
 //! removed. Each is an edit of the storeys themselves, the history keeping the whole project for it (journal/D-009,
-//! R-new-whole).
+//! R22).
 
 use eframe::egui;
 use h3d_core::edit::{Edit, LevelRef};
