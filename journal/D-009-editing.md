@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-10 (last revision, [R31](#r31)) |
+| **Date** | 2026-12-10 (last revision, [R-new-check2b](#r-new-check2b)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R25](#r25)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R26](#r26)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R27](#r27)); a room's floor offset, at 9x ([R28](#r28)); the Roof tool, a roof's sides set, windows placed on a slope, at 9l ([R29](#r29)); free measurements, free texts and a room's name, at 9q ([R30](#r30)); elements copied to another level, a storey's walls from the outer walls below, at 9p ([R31](#r31)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R25](#r25)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R26](#r26)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R27](#r27)); a room's floor offset, at 9x ([R28](#r28)); the Roof tool, a roof's sides set, windows placed on a slope, at 9l ([R29](#r29)); free measurements, free texts and a room's name, at 9q ([R30](#r30)); elements copied to another level, a storey's walls from the outer walls below, at 9p ([R31](#r31)); stairs moved and set once placed, a measurement's ends moved, a material from a colour, a slab's thickness set, at the user's check of 2b ([R-new-check2b](#r-new-check2b)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -349,7 +349,9 @@ no identifier.
   and its shape as they were. A material added to the table (a picture imported as a new material's texture, stored
   in the bundle's `textures/`) is not an edit: the table only grows by it, an undo of the surface it was set on leaves
   it there unused, saved with the project; a picture the project holds already, byte for byte, gives its material
-  again, and one longer than 1024 pixels is kept made that long. The picker (Edit > Materials…, a window, D-010)
+  again, and one longer than 1024 pixels is kept made that long. So is a plain colour, picked in the window (the
+  surface's own colour offered first) and made a material without a texture, the table's material of that colour
+  given again ([R-new-check2b](#r-new-check2b)). The picker (Edit > Materials…, a window, D-010)
   lists the selection's surfaces (a generated roof's those its sides draw: a gable its edge alone, a side whose slope
   lies in an earlier side's plane its edge alone, said so) and the floor slab's of the storey the selection stands
   on, or of the storey shown; it sets one of them: the one tapped last on the selection's last element, in 3D the
@@ -454,7 +456,8 @@ no identifier.
     what the plan draws there, a slab opening over it say, and within the tap's reach of its gap after it, an object
     against the wall under a window staying the object's ([R26](#r26)); a
     drag moves what it starts on: a handle of the selection (a wall's end, a polygon's corner, an
-    object's turning handle), else a wall, an opening or an object under the finger, which it selects; a room's,
+    object's turning handle, a measurement's end), else a wall, an opening, an object or a stair under the finger,
+    which it selects, a stair's start snapped as the Stair tool's first tap ([R-new-check2b](#r-new-check2b)); a room's,
     a slab opening's or the floor's inside is no handle, and a drag there pans. Split and Merge with…, under it, act
     on the selection (below, [R9](#r9)). A storey's plan draws the site under it: the site's objects there (trees,
     a car, the garden's structures, which go on the site whatever the storey shown) are tapped, dragged, turned and
@@ -509,7 +512,9 @@ no identifier.
     again or Escape drops it. Text's tap places a free text there, centred on the point, not snapped, saying "Text"
     at the tool's letter size, selected for the side panel to change it. With Select, a drag on a text moves it, a
     drag starting on a measurement's dimension line (not an extension line, which runs over what it measures, where
-    a drag pans) moves the line by as much as the pointer moves across it, its ends staying;
+    a drag pans) moves the line by as much as the pointer moves across it, its ends staying; a drag on an end of the
+    measurement selected moves that end, snapped as a wall's end is (by steps from the other), and frees it of what
+    it was bound to ([R-new-check2b](#r-new-check2b));
   * two fingers pan and zoom, in every tool.
 
   The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not: a roof one side at a
@@ -520,7 +525,11 @@ no identifier.
   a window on a slope its size; values typed
   (lengths in metres, angles in degrees, converted once), applied once when typed (on Enter or when the field is
   left), a drag of a value one edit, a value shown never edited ([R2](#r2)), a door's leaves, a room's name, a free
-  text's content, letter size and angle, a measurement's offset ([R30](#r30)), Delete
+  text's content, letter size and angle, a measurement's offset ([R30](#r30)), a stair's shape and turn, its
+  risers (shared between its flights as the Stair tool shares them), the way it climbs, its width, going and a U's
+  well, while the Stair tool, whose own rows set the next stair, is not chosen (its shape and sizes then said), a
+  floor slab's thickness, its top
+  staying at the storey's floor ([R-new-check2b](#r-new-check2b)), Delete
   and Duplicate; so do the keys
   (Delete, Backspace, the usual Duplicate). Undo and Redo are buttons, with the usual shortcuts on a keyboard. The
   cleanup is a button of the project. The 3D view's gestures only select and look.
@@ -1411,3 +1420,16 @@ kept; nothing joined to the walls already there. `Edit::WallsFromBelow` copies t
 After its review: the top taken from the elevations (from the height less the slab above, no imported wall was
 ever carried), walls overlapping in line passed over (not only those of the same ends). The Edit menu: Copy to the storey above, below, or a level from a list; Copy the
 walls of the storey below (fields 3, 4, 5).
+
+<a id="r-new-check2b"></a>
+### R-new-check2b — 2026-12-10
+
+The user's check of the lots of step 9's second landing (9k, 9o, 9m, 9u, 9x, 9l, 9q, 9p): a stair placed could be
+neither moved nor changed, the Stair tool's rows, shown beside the stair it had just placed, setting only the next
+one; a measurement's ends stayed where they were made; a surface could take a picture but not a colour; the floor
+slab's thickness was said, not set; and Escape left a stair's start tapped. The principle the user stated: with
+Select, the side panel's fields set what is selected. So a stair is now dragged whole with Select (`Edit::Move`
+moves one) and set in the selection panel; a measurement selected shows its ends as handles; the Materials window
+makes a plain material of a colour picked; a slab selected has its thickness as a field; and Escape drops a stair's
+start, the tool staying chosen.
+

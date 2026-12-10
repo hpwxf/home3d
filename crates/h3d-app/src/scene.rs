@@ -322,9 +322,10 @@ pub(crate) struct Scene {
     pub(crate) levels: Vec<LevelMesh>,
     /// The core's solids of every level, which a tap searches (journal/D-008).
     pub(crate) solids: Vec<Solids>,
-    /// Each level's stairs as built: the level above a level whose stairs changed is built again, its floor opened
-    /// where they reach it (lot 9m).
-    stairs: Vec<Vec<h3d_core::model::Stair>>,
+    /// What of each level, as built, the level above it is built from: the level above a level whose stairs
+    /// changed is built again, its floor opened where they reach it (lot 9m), and so is one whose walls or hidden
+    /// marks changed, its slab cut by the walls it rests on (D-008, R-new-bearing).
+    under: Vec<Under>,
     /// The textures, shared by the scenes of one project opened.
     pub(crate) textures: Arc<SceneTextures>,
     /// The corners of the box around every level, metres, or `None` for a project with nothing to show.
@@ -433,16 +434,16 @@ impl Scene {
         let begun = crate::stats::since_start_ms();
         let project = &bundle.project;
         let count = project.levels().count();
-        let stairs: Vec<Vec<h3d_core::model::Stair>> =
-            project.levels().map(|level| level.stairs.clone()).collect();
+        let under: Vec<Under> = project.levels().map(Under::of).collect();
         let reused = |index: usize| {
             previous
-                // A level whose stairs changed changes the one above, whose floor they open (lot 9m).
+                // A level whose stairs, walls or hidden marks changed changes the one above, whose floor its stairs
+                // open (lot 9m) and its walls cut (D-008, R-new-bearing).
                 .filter(|(scene, changed)| {
                     scene.solids.len() == count
                         && !changed.contains(&index)
                         && !index.checked_sub(1).is_some_and(|below| {
-                            changed.contains(&below) && scene.stairs.get(below) != stairs.get(below)
+                            changed.contains(&below) && scene.under.get(below) != under.get(below)
                         })
                 })
                 .map(|(scene, _)| scene)
@@ -516,7 +517,7 @@ impl Scene {
             library: library_version,
             levels,
             solids: all,
-            stairs,
+            under,
             textures,
             bounds,
             report,
@@ -577,6 +578,25 @@ impl Scene {
             .filter_map(|&level| self.levels.get(level))
             .map(LevelMesh::triangles)
             .sum()
+    }
+}
+
+/// What of a level the level above it is built from (`solid::level_at`): its stairs, which open the floor above,
+/// and its walls with its hidden marks, which cut the slab above where they rise into it.
+#[derive(Debug, Clone, PartialEq)]
+struct Under {
+    stairs: Vec<h3d_core::model::Stair>,
+    walls: Vec<h3d_core::model::Wall>,
+    hidden: std::collections::BTreeSet<h3d_core::Id>,
+}
+
+impl Under {
+    fn of(level: &h3d_core::model::Level) -> Self {
+        Self {
+            stairs: level.stairs.clone(),
+            walls: level.walls.clone(),
+            hidden: level.hidden_ids(),
+        }
     }
 }
 
@@ -706,6 +726,32 @@ mod tests {
             "its triangles packed"
         );
         assert!(!floor_over(&stairs), "the first floor opened over it");
+    }
+
+    #[test]
+    fn walls_raised_into_the_slab_above_cut_it_in_the_scene() {
+        // The review of the user's check of 2b: the slab above follows the walls under it (D-008, R-new-bearing),
+        // though the edit names the level below alone.
+        use h3d_core::solid::Surface;
+        let mut bundle = h3d_core::sample::bundle();
+        let library = (crate::library::embedded(), 0);
+        let scene = Scene::of(&bundle, 1);
+        let slab = |scene: &Scene| -> f64 {
+            scene.solids[2]
+                .parts
+                .iter()
+                .filter(|part| part.surface == Surface::Slab)
+                .map(|part| part.mesh.volume())
+                .sum()
+        };
+        let whole = slab(&scene);
+        let high = bundle.project.storeys[1].elevation + h3d_core::Length::metres(0.5);
+        for wall in &mut bundle.project.storeys[0].level.walls {
+            wall.height_start = high;
+            wall.height_end = high;
+        }
+        let raised = scene.rebuilt(&bundle, library, 2, &[1], vec![0; 3]);
+        assert!(slab(&raised) < whole - 1e-3, "{} of {whole}", slab(&raised));
     }
 
     #[test]

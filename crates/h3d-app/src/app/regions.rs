@@ -308,6 +308,35 @@ impl App {
         }
     }
 
+    /// The selected floor slab's thickness, typed or dragged (metres), its top staying at the storey's floor and its
+    /// underside going down (the user's check of 2b: the side panel's fields set what is selected).
+    pub(super) fn slab_values(&mut self, ui: &mut egui::Ui, id: h3d_core::Id) {
+        let Some(opened) = &self.opened else { return };
+        let Some(storey) = opened.floor_slab(id) else {
+            return;
+        };
+        let Some(floor) = storey.floor.clone() else {
+            return;
+        };
+        let storey = storey.id;
+        if let Some(touched) = super::length_fields(
+            ui,
+            ("slab values", id),
+            &["Thickness (m)"],
+            &[floor.thickness.in_metres()],
+            0.01,
+        ) {
+            let edit = Edit::SetFloor {
+                storey,
+                floor: Some(FloorSlab {
+                    thickness: Length::metres(touched.value),
+                    ..floor
+                }),
+            };
+            self.field_edit(ui.ctx(), &edit, touched);
+        }
+    }
+
     /// The floor slab of the storey shown, if it has one.
     pub(super) fn storey_floor(&self) -> Option<&FloorSlab> {
         let opened = self.opened.as_ref()?;

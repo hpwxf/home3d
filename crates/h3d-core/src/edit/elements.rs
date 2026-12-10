@@ -241,6 +241,11 @@ pub(super) fn moved(level: &mut Level, id: Id, by: DVec2) -> Result<String, Edit
         object.position += by.extend(0.0);
         return Ok("move an object".to_owned());
     }
+    // The user's check of 2b: a stair whole, the void it opens above following it (journal/D-003, R3).
+    if let Some(stair) = level.stairs.iter_mut().find(|s| s.id == id) {
+        stair.start += by;
+        return Ok("move a stair".to_owned());
+    }
     // Lot 9q: a free text; a measurement whole, its ends no longer an element's points once moved, so unbound.
     if let Some(text) = level.texts.iter_mut().find(|t| t.id == id) {
         text.position += by;

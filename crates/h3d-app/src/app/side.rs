@@ -159,6 +159,8 @@ impl App {
         self.leaf_values(ui, id);
         self.room_values(ui, id);
         self.roof_values(ui, id);
+        self.stair_values(ui, id);
+        self.slab_values(ui, id);
         for line in lines {
             ui.label(line);
         }

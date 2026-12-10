@@ -236,3 +236,31 @@ fn the_floor_slab_selected_offers_its_surfaces() {
         Some(material("Sample/Oak floor"))
     );
 }
+
+#[test]
+fn a_colour_picked_is_made_a_plain_material() {
+    // The user's check of 2b: with the palette's colour chosen, no way to give a surface a colour of its own.
+    let mut harness = sample_picking(None);
+    tap_model(&mut harness, [0.6, -0.08]);
+    assert_eq!(harness.state().selected(), Some(ground_wall(0)));
+    open_materials(&mut harness);
+    harness.get_by_label("The palette's colour").click();
+    harness.run();
+    assert_eq!(ground_level(&harness).walls[0].materials.right, None);
+    let before = harness.state().project().unwrap().materials.len();
+    harness.get_by_label("New from this colour").click();
+    harness.run();
+    let project = harness.state().project().unwrap().clone();
+    assert_eq!(project.materials.len(), before + 1);
+    let made = project.materials.last().unwrap();
+    assert!(made.texture.is_none(), "{made:?}");
+    assert!(made.name.starts_with("Colour #"), "{made:?}");
+    let right = project.storeys[0].level.walls[0].materials.right;
+    assert_eq!(right, Some(made.id));
+    // Asked again, the colour offered the surface's: the same material, none added.
+    harness.get_by_label("New from this colour").click();
+    harness.run();
+    let project = harness.state().project().unwrap();
+    assert_eq!(project.materials.len(), before + 1);
+    assert_eq!(project.storeys[0].level.walls[0].materials.right, right);
+}

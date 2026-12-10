@@ -253,15 +253,14 @@ impl Opened {
             .collect()
     }
 
-    /// What the selection panel says of the floor slab `id` names (its storey's identifier); `None` for any other.
+    /// What the selection panel says of the floor slab `id` names (its storey's identifier), its area; `None` for any
+    /// other.
     fn describe_slab(&self, id: Id) -> Option<(String, Vec<String>)> {
         let floor = self.floor_slab(id)?.floor.as_ref()?;
         Some((
             "Floor slab".to_owned(),
-            vec![
-                format!("Thickness: {:.2} m", floor.thickness.in_metres()),
-                format!("Area: {:.2} m²", floor.outline.area()),
-            ],
+            // Its thickness is its field's (the user's check of 2b).
+            vec![format!("Area: {:.2} m²", floor.outline.area())],
         ))
     }
 
@@ -546,31 +545,17 @@ fn put_kind(element: &Edited) -> &'static str {
     }
 }
 
-/// What the selection panel says of a stair `id` of `project` (lot 9m): its shape, its risers and how high each
-/// climbs to the floor it reaches, its width and going; `None` for any other element.
+/// What the selection panel says of a stair `id` of `project` (lot 9m): its risers flight by flight and how high
+/// each climbs to the floor it reaches, which its fields do not say; `None` for any other element. Its shape, way up
+/// and sizes are its fields' (the user's check of 2b).
 fn describe_stair(project: &h3d_core::model::Project, id: Id) -> Option<(String, Vec<String>)> {
-    use h3d_core::model::{StairShape, Turn};
     let (index, stair) = project.levels().enumerate().find_map(|(index, level)| {
         Some((index, level.stairs.iter().find(|stair| stair.id == id)?))
     })?;
-    let turning = |turn: Turn| match turn {
-        Turn::Left => "left",
-        Turn::Right => "right",
-    };
     let mut lines = Vec::new();
     if !stair.name.is_empty() {
         lines.push(stair.name.clone());
     }
-    // Named apart from the Stair tool's rows, shown beside them while the tool is chosen.
-    lines.push(match stair.shape {
-        StairShape::Straight => "Shape: straight".to_owned(),
-        StairShape::L { turn } => format!("Shape: L, turning {}", turning(turn)),
-        StairShape::U { turn, gap } => format!(
-            "Shape: U, turning {}, a well of {:.2} m",
-            turning(turn),
-            gap.in_metres()
-        ),
-    });
     let flights: Vec<String> = stair.flights.iter().map(|f| f.risers.to_string()).collect();
     lines.push(format!("Risers: {}", flights.join(" + ")));
     if let Some(rise) = project.stair_rise(index).filter(|_| stair.risers() > 0) {
@@ -583,11 +568,6 @@ fn describe_stair(project: &h3d_core::model::Project, id: Id) -> Option<(String,
             rise.in_metres()
         ));
     }
-    lines.push(format!(
-        "Width: {:.2} m, going: {:.2} m",
-        stair.width.in_metres(),
-        stair.going.in_metres()
-    ));
     Some(("Stair".to_owned(), lines))
 }
 

@@ -20,6 +20,9 @@ use h3d_core::solid::{SideSurfaces, roof_side_at, roof_sides};
 use super::{App, Asked};
 use crate::platform::{PickedFile, is_picture};
 
+/// The colour offered for a new plain material while the surface has the palette's, linear.
+const LIGHT_GREY: [f32; 4] = [0.6, 0.6, 0.6, 1.0];
+
 /// The size one copy of an imported picture covers on a surface, metres: a square metre, as LH3D's default tile.
 const TILE: f64 = 1.0;
 
@@ -33,6 +36,8 @@ const KEPT_SIDE: u32 = 1024;
 pub(super) struct Picker {
     /// The surface chosen, and the selection it was chosen for: kept while the window lists it.
     chosen: Option<(Option<Id>, LevelRef, MaterialSlot)>,
+    /// The colour a new plain material would take, linear, as last picked; `None` until picked, the surface's then.
+    colour: Option<egui::Rgba>,
 }
 
 /// What the window lists: the selection's element's surfaces, then the floor slab's.
@@ -242,6 +247,33 @@ impl App {
                 }
             });
         ui.separator();
+        // A plain colour (the user's check of 2b): picked, then made a material of the project.
+        let shown = now
+            .and_then(|id| project.material(id))
+            .map(|material| material.colour.to_array());
+        let mut colour = self.picker.colour.unwrap_or_else(|| {
+            let [r, g, b, _] = shown.unwrap_or(LIGHT_GREY);
+            egui::Rgba::from_rgb(r, g, b)
+        });
+        let mut coloured = None;
+        ui.horizontal(|ui| {
+            if egui::color_picker::color_edit_button_rgba(
+                ui,
+                &mut colour,
+                egui::color_picker::Alpha::Opaque,
+            )
+            .changed()
+            {
+                self.picker.colour = Some(colour);
+            }
+            if ui
+                .button("New from this colour")
+                .on_hover_text("A plain material of the colour beside, set on the surface")
+                .clicked()
+            {
+                coloured = Some(colour);
+            }
+        });
         let new = ui
             .button("New from a picture…")
             .on_hover_text("A PNG or JPEG picture, repeated every metre over the surface");
@@ -252,9 +284,42 @@ impl App {
             self.asked = Some(Asked::Material);
             self.platform.pick_picture(&self.inbox, ui.ctx());
         }
-        if let Some(material) = set {
+        if let Some(colour) = coloured {
+            let id = self.plain_material(colour);
+            self.set_material(level, slot, id, ui.ctx());
+        } else if let Some(material) = set {
             self.set_material(level, slot, material, ui.ctx());
         }
+    }
+
+    /// The project's plain material of `colour` (linear): one already there without a texture, else a new one,
+    /// named after its sRGB hex code. As a picture's (journal/D-009, R25), the table grows outside the history.
+    fn plain_material(&mut self, colour: egui::Rgba) -> Option<Id> {
+        let opened = self.opened.as_mut()?;
+        let project = &mut opened.bundle.project;
+        let wanted = [colour.r(), colour.g(), colour.b(), 1.0];
+        let again = project.materials.iter().find(|material| {
+            material.texture.is_none()
+                && material
+                    .colour
+                    .to_array()
+                    .iter()
+                    .zip(wanted)
+                    .all(|(a, b)| (a - b).abs() < 1e-4)
+        });
+        if let Some(material) = again {
+            return Some(material.id);
+        }
+        let id = project.fresh_id();
+        project.materials.push(Material {
+            id,
+            name: colour_name(colour),
+            colour: Colour::linear(wanted),
+            texture: None,
+        });
+        opened.unsaved = true;
+        opened.revision += 1;
+        Some(id)
     }
 
     /// Sets the material of the surface `slot` of `level`, as an edit.
@@ -560,6 +625,12 @@ fn swatch(ui: &mut egui::Ui, material: &Material) {
     ui.painter().rect_filled(rect, 2.0, colour);
 }
 
+/// A plain material's name: its colour's sRGB hex code, as colour pickers show it, from `colour`, linear.
+fn colour_name(colour: egui::Rgba) -> String {
+    let [r, g, b, _] = egui::Color32::from(colour).to_array();
+    format!("Colour #{r:02X}{g:02X}{b:02X}")
+}
+
 /// A material's name from a picture's `stem`, the file's name less its extension: "Picture" for none, numbered
 /// ("Red bricks 2") where the project names a material so already.
 fn material_name(project: &Project, stem: &str) -> String {
@@ -677,5 +748,14 @@ mod tests {
         assert_eq!(kept, bytes);
         assert_eq!((colour.r, colour.g), (1.0, 0.0));
         assert!(kept_picture(b"not a picture").is_err());
+    }
+
+    #[test]
+    fn a_plain_material_is_named_after_its_srgb_code() {
+        // Linear one half is sRGB 188: the code a picker shows, not the linear value.
+        assert_eq!(
+            super::colour_name(eframe::egui::Rgba::from_rgb(0.5, 0.0, 1.0)),
+            "Colour #BC00FF"
+        );
     }
 }

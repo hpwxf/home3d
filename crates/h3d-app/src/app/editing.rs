@@ -320,14 +320,16 @@ impl Editing {
 
     /// Whether the keyboard's keys are a drawing tool's: the Wall tool's length being typed in the plan (Backspace its
     /// own, Escape clearing it) or chain under way (Escape ending it); a region being drawn (Backspace taking back a
-    /// corner, Escape ending it). Delete and Backspace then delete no selection.
+    /// corner, Escape ending it); a measurement or a stair begun (Escape dropping it). Delete and Backspace then
+    /// delete no selection.
     pub(super) fn has_the_keys(&self) -> bool {
         self.on
             && (self.tool == Tool::Wall && self.chain.is_some()
                 || self.regions.drawing()
                 || self.splits.cutting()
                 || matches!(self.tool, Tool::Underlay(_))
-                || self.tool == Tool::Measure && self.annotations.measuring())
+                || self.tool == Tool::Measure && self.annotations.measuring()
+                || self.tool == Tool::Stair && self.stairs.started())
     }
 
     /// After an edit: one not a drawing tool's own ends the chain of walls and the region being drawn, what they would
@@ -382,6 +384,14 @@ enum Grab {
         index: usize,
         targets: Targets,
     },
+    /// A stair whole, its start `at` as it was, from where the drag started (the user's check of 2b).
+    Stair {
+        level: LevelRef,
+        stair: Id,
+        at: DVec2,
+        start: DVec2,
+        targets: Targets,
+    },
     /// A free text, as it was when the drag started at `start` (lot 9q).
     Text {
         level: LevelRef,
@@ -394,6 +404,13 @@ enum Grab {
         level: LevelRef,
         measurement: h3d_core::model::Measurement,
         start: DVec2,
+    },
+    /// A measurement's end, `end` 0 its start, 1 its end, as it was when the drag started (the user's check of 2b).
+    MeasureEnd {
+        level: LevelRef,
+        measurement: h3d_core::model::Measurement,
+        end: usize,
+        targets: Targets,
     },
     /// A rectangle drawn from `from` to `to`, selecting what it holds when the drag ends (lot 9g).
     Rectangle { from: DVec2, to: DVec2 },
@@ -551,7 +568,7 @@ impl App {
             }
             Tool::Stair => {
                 if self.editing.on {
-                    self.stair_hover(point, reach);
+                    self.stair_hover(ui, point, reach);
                 }
                 return;
             }

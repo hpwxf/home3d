@@ -620,3 +620,23 @@ fn the_slab_tool_removes_the_storey_s_slab() {
     );
     harness.get_by_label_contains("Floor slab set");
 }
+
+#[test]
+fn a_selected_slab_s_thickness_is_set_in_the_side_panel() {
+    // The user's check of 2b: the side panel's fields set what is selected; the slab's thickness was only said.
+    let mut harness = crate::editing_the_sample();
+    let storey = harness.state().project().unwrap().storeys[0].id;
+    harness.state_mut().select(Some(storey));
+    harness.run();
+    crate::type_into(&mut harness, "Thickness (m)", "0.3");
+    let floor = |harness: &egui_kittest::Harness<'static, h3d_app::App>| {
+        harness.state().project().unwrap().storeys[0]
+            .floor
+            .clone()
+            .unwrap()
+    };
+    assert!((floor(&harness).thickness.in_metres() - 0.3).abs() < 1e-9);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!((floor(&harness).thickness.in_metres() - 0.2).abs() < 1e-9);
+}

@@ -592,7 +592,7 @@ fn the_floor_slab_is_listed() {
     harness.run();
     assert_eq!(harness.state().selected(), Some(ground.id));
     harness.get_by_label("Floor slab");
-    harness.get_by_label("Thickness: 0.20 m");
+    harness.get_by_label("Thickness (m)");
     // The side panel's Hide greyed: no element of the level, it has no hidden mark (the window's own Hide folds it).
     let side = harness
         .query_all_by_label("Hide")

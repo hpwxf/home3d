@@ -70,10 +70,11 @@ const STOREY_BELOW: f32 = 0.3;
 /// times their own opacity: enough to pick a point on them through the one placed.
 const STOREY_BELOW_UNDERLAYS: f32 = 0.7;
 
-/// What the plans were drawn for: the project opened and the versions of the level shown, the site and the storey
-/// below (`None` when not drawn); the level; the symbols' convention; the hidden elements' look; the library's version.
+/// What the plans were drawn for: the project opened and the versions of the level shown, the site, the storey
+/// below (`None` when not drawn) and the level under the one shown, whose stairs' voids it dashes (`None` for the
+/// site); the level; the symbols' convention; the hidden elements' look; the library's version.
 type PlansKey = (
-    (u64, u64, u64, Option<u64>),
+    (u64, u64, u64, Option<u64>, Option<u64>),
     usize,
     Symbols,
     HiddenInPlan,
@@ -617,12 +618,15 @@ impl App {
         let opened = self.opened.as_ref()?;
         let version = |index: usize| self.versions.get(index).copied().unwrap_or_default();
         let below = (opened.level > 1 && self.editing.below_shown()).then(|| opened.level - 1);
+        // The level under the one shown: its stairs open voids the plan dashes.
+        let under = opened.level.checked_sub(1);
         let key = (
             (
                 self.opened_at,
                 version(opened.level),
                 version(0),
                 below.map(version),
+                under.map(version),
             ),
             opened.level,
             self.settings.symbols,
@@ -644,7 +648,10 @@ impl App {
                 }
                 drawing
             };
-            let level = drawing(opened.shown());
+            let mut level = drawing(opened.shown());
+            if let Some(under) = under.and_then(|index| opened.bundle.project.levels().nth(index)) {
+                h3d_core::plan::stair_voids(&mut level, under);
+            }
             let site = (opened.level > 0).then(|| drawing(&opened.bundle.project.site));
             // The level's redraw measured alone: the storey below's is drawn once per edit mode.
             let drawn_ms = stats::since_start_ms() - began;

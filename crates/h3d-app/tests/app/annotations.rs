@@ -230,3 +230,27 @@ fn a_measurement_s_line_follows_a_drag_by_as_much_and_elsewhere_the_drag_pans() 
     let bound = ground_level(&harness).measurements[0].bindings;
     assert!(bound.iter().all(Option::is_some), "its ends stay bound");
 }
+
+#[test]
+fn a_measurement_s_end_follows_a_drag_and_is_freed() {
+    // The user's check of 2b: a measurement's points could not be moved once made. Selected, its ends are handles.
+    let mut harness = editing_the_sample();
+    let measurement = ground_level(&harness).measurements[0].clone();
+    harness.state_mut().select(Some(measurement.id));
+    harness.run();
+    drag_in_plan(&mut harness, [9.0, 0.0], [6.0, 0.0]);
+    let moved = ground_level(&harness).measurements[0].clone();
+    assert!(
+        (moved.end.x - 6.0).abs() < 0.05 && moved.end.y.abs() <= 0.15,
+        "{moved:?}"
+    );
+    assert_eq!(moved.start, measurement.start, "the other end stays");
+    assert_eq!(moved.offset, measurement.offset);
+    assert_eq!(moved.bindings[0], measurement.bindings[0]);
+    assert_eq!(moved.bindings[1], None, "no longer the wall's corner: free");
+    assert_eq!(harness.state().selected(), Some(measurement.id));
+    // One edit, undone at once.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_level(&harness).measurements[0], measurement);
+}

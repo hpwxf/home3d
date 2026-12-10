@@ -13,7 +13,7 @@ mod symbols;
 pub use drawing::{Anchor, CAP_HEIGHT, Drawing, Item, LEAST_TEXT, Layer, Primitive, Size};
 pub use joins::{Footprint, WallEnd, footprints, untangle};
 pub(crate) use level::{cut, flush};
-pub use level::{drawing, drawing_in};
+pub use level::{drawing, drawing_in, stair_voids};
 pub use shapes::{Shape, Triangles};
 pub use stairs::footprint as stair_footprint;
 pub(crate) use stairs::{FlightPlan, layout as stair_layout};

@@ -1,6 +1,6 @@
 //! Stairs: placed by two taps, their shape and risers in the side panel (lot 9m).
 
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use crate::{editing_the_sample, ground_level, tap_model};
 
@@ -36,6 +36,9 @@ fn the_stair_tool_places_a_straight_stair() {
     assert_eq!(stair.risers(), 15);
     assert_eq!(harness.state().selected(), Some(stair.id));
     harness.get_by_label("Risers: 15");
+    // The Stair tool still chosen, whose rows set the next stair: the one placed says its shape and sizes.
+    harness.get_by_label("Shape: straight");
+    harness.get_by_label("Width: 0.90 m, going: 0.25 m");
     // Built in 3D to the first floor, whose slab it opens; no slab opening stored.
     let project = harness.state().project().unwrap().clone();
     assert_eq!(
@@ -164,4 +167,145 @@ fn a_stair_started_in_a_raised_room_climbs_from_its_floor() {
     let stairs = ground_level(&harness).stairs;
     assert_eq!(stairs.len(), 1, "placed, not refused");
     assert_eq!(stairs[0].risers(), 10);
+}
+
+#[test]
+fn escape_drops_a_stair_s_start() {
+    // The user's check of 2b: Escape left the start tapped, the next tap placing a stair from it.
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Stair").click();
+    harness.run();
+    tap_model(&mut harness, [1.0, 3.0]);
+    harness.get_by_label_contains("tap the way it climbs");
+    harness.key_press(eframe::egui::Key::Escape);
+    harness.run();
+    harness.get_by_label_contains("tap where it starts");
+    // The tool still chosen: the next tap starts afresh, and nothing is placed.
+    tap_model(&mut harness, [1.0, 1.5]);
+    assert_eq!(
+        ground_level(&harness).stairs.len(),
+        0,
+        "a start alone places nothing"
+    );
+    tap_model(&mut harness, [3.0, 1.5]);
+    let stairs = ground_level(&harness).stairs;
+    assert_eq!(stairs.len(), 1);
+    assert!(
+        stairs[0].start.distance(glam::DVec2::new(1.0, 1.5)) < 0.05,
+        "{stairs:?}"
+    );
+}
+
+/// The sample in the edit mode, a straight stair placed from (1, 3) up the plan's `x`, then Select chosen.
+fn a_stair_placed() -> (
+    egui_kittest::Harness<'static, h3d_app::App>,
+    h3d_core::model::Stair,
+) {
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Stair").click();
+    harness.run();
+    tap_model(&mut harness, [1.0, 3.0]);
+    tap_model(&mut harness, [3.0, 3.1]);
+    harness.get_by_label("Select").click();
+    harness.run();
+    let stair = ground_level(&harness).stairs[0].clone();
+    assert_eq!(harness.state().selected(), Some(stair.id));
+    (harness, stair)
+}
+
+#[test]
+fn a_stair_placed_is_moved_by_a_drag_with_select() {
+    // The user's check of 2b: a stair placed could not be moved.
+    let (mut harness, stair) = a_stair_placed();
+    crate::drag_in_plan(&mut harness, [2.0, 3.0], [2.0, 2.0]);
+    let moved = ground_level(&harness).stairs[0].clone();
+    assert!(
+        moved
+            .start
+            .distance(stair.start - glam::DVec2::new(0.0, 1.0))
+            < 0.05,
+        "{moved:?}"
+    );
+    assert_eq!(Some(moved.id), harness.state().selected(), "still selected");
+    // One edit, undone at once.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_level(&harness).stairs[0], stair);
+}
+
+#[test]
+fn a_selected_stair_s_fields_set_it() {
+    // The user's check of 2b: the side panel's fields set the stair selected, with Select chosen.
+    let (mut harness, stair) = a_stair_placed();
+    crate::type_into(&mut harness, "Stair width (m)", "1.1");
+    let set = |harness: &egui_kittest::Harness<'static, h3d_app::App>| {
+        ground_level(harness).stairs[0].clone()
+    };
+    assert!(
+        (set(&harness).width.in_metres() - 1.1).abs() < 1e-9,
+        "{:?}",
+        set(&harness)
+    );
+    crate::type_into(&mut harness, "Way up (°)", "90");
+    assert!(
+        (set(&harness).direction.in_degrees() - 90.0).abs() < 1e-6,
+        "{:?}",
+        set(&harness)
+    );
+    // An L, its risers shared between its two flights.
+    harness.get_by_label("L").click();
+    harness.run();
+    let flights: Vec<u32> = set(&harness).flights.iter().map(|f| f.risers).collect();
+    assert_eq!(flights, [7, 8]);
+    assert!(matches!(
+        set(&harness).shape,
+        h3d_core::model::StairShape::L { .. }
+    ));
+    harness.get_by_label("Risers: 7 + 8");
+    // Typed, one edit; too few for the storey's rise, refused and said why, the stair as it was.
+    crate::type_into(&mut harness, "Risers", "16");
+    let flights: Vec<u32> = set(&harness).flights.iter().map(|f| f.risers).collect();
+    assert_eq!(flights, [8, 8]);
+    crate::type_into(&mut harness, "Risers", "3");
+    assert_eq!(set(&harness).risers(), 16);
+    harness.get_by_label_contains("risers are too high or too low");
+    // The well greyed but for a U.
+    assert!(
+        harness
+            .query_all_by_label("Well (m)")
+            .any(|node| node.accesskit_node().is_disabled())
+    );
+    // Each its edit.
+    for _ in 0..4 {
+        harness.get_by_label("Undo").click();
+        harness.run();
+    }
+    assert_eq!(ground_level(&harness).stairs[0], stair);
+}
+
+#[test]
+fn the_void_a_stair_opens_is_dashed_in_the_plan_above() {
+    // The user's check of 2b: built in 3D, the void was missing from the first floor's plan.
+    let (mut harness, stair) = a_stair_placed();
+    crate::show_level(&mut harness, "First floor");
+    let voids = |harness: &mut egui_kittest::Harness<'static, h3d_app::App>| {
+        harness
+            .state_mut()
+            .plan()
+            .unwrap()
+            .on(h3d_core::plan::Layer::SlabOpenings)
+            .filter(|item| item.element.is_none())
+            .count()
+    };
+    assert_eq!(voids(&mut harness), 1);
+    // Taken back from the first floor: its plan drawn again, though its own level did not change.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!(
+        ground_level(&harness)
+            .stairs
+            .iter()
+            .all(|s| s.id != stair.id)
+    );
+    assert_eq!(voids(&mut harness), 0);
 }

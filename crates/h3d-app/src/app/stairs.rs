@@ -150,27 +150,13 @@ impl App {
             return None;
         }
         let risers = self.stair_risers(self.stair_foot_here(Some(to)));
-        let (shape, flights) = match tool.kind {
-            Kind::Straight => (StairShape::Straight, vec![risers]),
-            Kind::L => (StairShape::L { turn: tool.turn }, halves(risers)),
-            Kind::U => (
-                StairShape::U {
-                    turn: tool.turn,
-                    gap: tool.gap,
-                },
-                halves(risers),
-            ),
-        };
         Some(Stair {
             id,
             name: String::new(),
             start,
             direction: Angle::radians(way.y.atan2(way.x)),
-            shape,
-            flights: flights
-                .into_iter()
-                .map(|risers| Flight { risers })
-                .collect(),
+            shape: shape_of(tool.kind, tool.turn, tool.gap),
+            flights: flights_of(tool.kind, risers),
             width: tool.width,
             going: tool.going,
             materials: StairMaterials::default(),
@@ -289,12 +275,20 @@ impl App {
         }
     }
 
-    /// The Stair tool's hover at `point`: where the stair would climb towards, snapped, once its start is tapped.
-    pub(super) fn stair_hover(&mut self, point: Option<DVec2>, reach: f64) {
+    /// The Stair tool's hover at `point`: where the stair would climb towards, snapped, once its start is tapped;
+    /// Escape drops the start tapped, the tool still chosen (the user's check of 2b).
+    pub(super) fn stair_hover(&mut self, ui: &egui::Ui, point: Option<DVec2>, reach: f64) {
         let start = self.editing.stairs.start.map(|(_, start)| start);
         self.editing.stairs.preview = start
             .zip(point)
             .map(|(start, point)| self.snap_from(point, reach, Some(start)));
+        if start.is_some()
+            && !ui.ctx().text_edit_focused()
+            && !self.taken.keys
+            && ui.input(|input| input.key_pressed(egui::Key::Escape))
+        {
+            self.editing.stairs.end();
+        }
     }
 
     /// The stair being placed: a dot at its start, and what it would cover towards the pointer.
@@ -316,6 +310,236 @@ impl App {
             let points: Vec<Pos2> = shape.outline.iter().map(|p| to_pos(*p)).collect();
             painter.add(egui::Shape::closed_line(points, Stroke::new(1.5, orange)));
         }
+    }
+}
+
+impl App {
+    /// The selected stair's shape, turn, risers, way up and sizes, each set as an edit (the user's check of 2b: the
+    /// side panel's fields set what is selected); its flights shared again as the tool shares them. Shown while the
+    /// Stair tool is not chosen, whose own rows set the next stair: its shape and sizes then only said.
+    pub(super) fn stair_values(&mut self, ui: &mut egui::Ui, id: h3d_core::Id) {
+        let Some(opened) = &self.opened else { return };
+        let project = &opened.bundle.project;
+        let Some(level) = LevelRef::holding(project, id) else {
+            return;
+        };
+        let Some(stair) = project
+            .levels()
+            .flat_map(|level| &level.stairs)
+            .find(|stair| stair.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        if self.editing.on && self.editing.tool() == super::editing::Tool::Stair {
+            said(ui, &stair);
+            return;
+        }
+        // Each row drawn, whichever changed: the last one touched wins. A radio is set at once, as a value typed.
+        let typed = super::Touched {
+            index: 0,
+            value: 0.0,
+            dragging: false,
+            stopped: false,
+        };
+        let shaped = shape_rows(ui, &stair).map(|stair| (stair, typed));
+        let counted = count_rows(ui, &stair);
+        let sized = size_rows(ui, &stair);
+        let Some((stair, touched)) = sized.or(counted).or(shaped) else {
+            return;
+        };
+        let edit = Edit::Put {
+            level,
+            element: Element::Stair(stair),
+        };
+        self.field_edit(ui.ctx(), &edit, touched);
+    }
+}
+
+/// The selected `stair`'s shape and sizes, said, not set: named apart from the Stair tool's rows shown beside them.
+fn said(ui: &mut egui::Ui, stair: &Stair) {
+    let turning = |turn: Turn| match turn {
+        Turn::Left => "left",
+        Turn::Right => "right",
+    };
+    ui.label(match stair.shape {
+        StairShape::Straight => "Shape: straight".to_owned(),
+        StairShape::L { turn } => format!("Shape: L, turning {}", turning(turn)),
+        StairShape::U { turn, gap } => format!(
+            "Shape: U, turning {}, a well of {:.2} m",
+            turning(turn),
+            gap.in_metres()
+        ),
+    });
+    ui.label(format!(
+        "Width: {:.2} m, going: {:.2} m",
+        stair.width.in_metres(),
+        stair.going.in_metres()
+    ));
+}
+
+/// A stair's shape, as the tool offers it, its turn and a U's well (the tool's for the others, should it become one).
+fn shape_parts(stair: &Stair) -> (Kind, Turn, Length) {
+    let well = Stairs::default().gap;
+    match stair.shape {
+        StairShape::Straight => (Kind::Straight, Turn::Left, well),
+        StairShape::L { turn } => (Kind::L, turn, well),
+        StairShape::U { turn, gap } => (Kind::U, turn, gap),
+    }
+}
+
+/// The selected `stair`'s shape and turn, as radio buttons: the stair changed, if either was, its risers shared again.
+fn shape_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<Stair> {
+    let (kind, turn, gap) = shape_parts(stair);
+    let (mut new_kind, mut new_turn) = (kind, turn);
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut new_kind, Kind::Straight, "Straight");
+        ui.radio_value(&mut new_kind, Kind::L, "L");
+        ui.radio_value(&mut new_kind, Kind::U, "U");
+    });
+    ui.add_enabled_ui(kind != Kind::Straight, |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Turns");
+            ui.radio_value(&mut new_turn, Turn::Left, "Left");
+            ui.radio_value(&mut new_turn, Turn::Right, "Right");
+        });
+    });
+    (new_kind != kind || new_turn != turn).then(|| Stair {
+        shape: shape_of(new_kind, new_turn, gap),
+        flights: flights_of(new_kind, stair.risers()),
+        ..stair.clone()
+    })
+}
+
+/// The selected `stair`'s risers and the way it climbs (degrees), typed or dragged: the stair changed and how, if
+/// either was; typed, applied once on Enter, dragged, one edit (journal/D-009).
+fn count_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<(Stair, super::Touched)> {
+    let (kind, ..) = shape_parts(stair);
+    let mut risers = stair.risers();
+    let mut degrees = stair.direction.in_degrees();
+    let mut changed = None;
+    egui::Grid::new(("stair values", stair.id)).show(ui, |ui| {
+        let label = ui.label("Risers");
+        let response = ui
+            .push_id(("stair risers", stair.id), |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut risers)
+                        .range(2..=60)
+                        .clamp_existing_to_range(false)
+                        .update_while_editing(false),
+                )
+            })
+            .inner
+            .labelled_by(label.id);
+        if risers != stair.risers() || response.drag_stopped() {
+            changed = Some((
+                Stair {
+                    flights: flights_of(kind, risers),
+                    ..stair.clone()
+                },
+                touched(&response),
+            ));
+        }
+        ui.end_row();
+        let label = ui.label("Way up (°)");
+        let response = ui
+            .push_id(("stair way up", stair.id), |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut degrees)
+                        .speed(1.0)
+                        .range(-360.0..=360.0)
+                        .clamp_existing_to_range(false)
+                        .update_while_editing(false)
+                        .max_decimals(1),
+                )
+            })
+            .inner
+            .labelled_by(label.id);
+        if (degrees - stair.direction.in_degrees()).abs() > 1e-9 || response.drag_stopped() {
+            changed = Some((
+                Stair {
+                    direction: Angle::degrees(degrees),
+                    ..stair.clone()
+                },
+                touched(&response),
+            ));
+        }
+        ui.end_row();
+    });
+    changed
+}
+
+/// How a field of [`count_rows`] was touched, for [`App::field_edit`]: its drag, under way or ended.
+fn touched(response: &egui::Response) -> super::Touched {
+    super::Touched {
+        index: 0,
+        value: 0.0,
+        dragging: response.dragged(),
+        stopped: response.drag_stopped(),
+    }
+}
+
+/// The selected `stair`'s width, going and a U's well (greyed for the others), metres: the stair changed and how, if
+/// one was.
+fn size_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<(Stair, super::Touched)> {
+    let (kind, turn, gap) = shape_parts(stair);
+    let names = ["Stair width (m)", "Going (m)"];
+    let values = [stair.width, stair.going].map(Length::in_metres);
+    let mut changed = super::length_fields(ui, ("stair sizes", stair.id), &names, &values, 0.05)
+        .map(|touched| {
+            let value = Length::metres(touched.value);
+            let sized = if touched.index == 0 {
+                Stair {
+                    width: value,
+                    ..stair.clone()
+                }
+            } else {
+                Stair {
+                    going: value,
+                    ..stair.clone()
+                }
+            };
+            (sized, touched)
+        });
+    ui.add_enabled_ui(kind == Kind::U, |ui| {
+        let well = super::length_fields(
+            ui,
+            ("stair well", stair.id),
+            &["Well (m)"],
+            &[gap.in_metres()],
+            0.0,
+        );
+        if let Some(touched) = well {
+            let shape = shape_of(kind, turn, Length::metres(touched.value));
+            changed = Some((
+                Stair {
+                    shape,
+                    ..stair.clone()
+                },
+                touched,
+            ));
+        }
+    });
+    changed
+}
+
+/// The shape a stair of `kind` takes, turning `turn`, a U's well `gap`.
+fn shape_of(kind: Kind, turn: Turn, gap: Length) -> StairShape {
+    match kind {
+        Kind::Straight => StairShape::Straight,
+        Kind::L => StairShape::L { turn },
+        Kind::U => StairShape::U { turn, gap },
+    }
+}
+
+/// The flights of a stair of `kind` climbing `risers`: one, or two sharing them ([`halves`]).
+fn flights_of(kind: Kind, risers: u32) -> Vec<Flight> {
+    match kind {
+        Kind::Straight => vec![Flight { risers }],
+        Kind::L | Kind::U => halves(risers)
+            .into_iter()
+            .map(|risers| Flight { risers })
+            .collect(),
     }
 }
 

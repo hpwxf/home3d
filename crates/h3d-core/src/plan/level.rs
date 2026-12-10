@@ -42,6 +42,17 @@ const TICK: f64 = 0.07;
 /// How precisely a room's label is placed, metres.
 const LABEL_PRECISION: f64 = 0.01;
 
+/// The voids the stairs of `below`, the level under the one drawn, open in that level's floor (journal/D-003, R3),
+/// dashed with its slab openings: derived from the stairs, never stored, so of no element of the level drawn, which
+/// a tap does not select. The 3D view cuts the same voids (`solid::slab`).
+pub fn stair_voids(drawing: &mut Drawing, below: &Level) {
+    for stair in &below.stairs {
+        for shape in super::stair_footprint(stair) {
+            drawing.push(Layer::SlabOpenings, None, dashed(shape.outline));
+        }
+    }
+}
+
 /// The drawing of `level`, its doors and windows in the convention `symbols`, its objects as their boxes.
 #[must_use]
 pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {

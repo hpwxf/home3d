@@ -322,4 +322,33 @@ mod tests {
         assert_eq!(drawing.hit(DVec2::new(0.6, 0.1), 0.01, |_| true), Some(id));
         assert_eq!(drawing.hit(DVec2::new(0.6, 2.0), 0.01, |_| true), None);
     }
+
+    #[test]
+    fn the_void_a_stair_opens_is_dashed_in_the_plan_of_the_level_above() {
+        // The user's check of 2b: the slab above opened in 3D, its plan showed nothing of it.
+        let mut below = crate::model::Level::default();
+        below.stairs.push(stair(StairShape::Straight, &[15]));
+        let mut drawing = crate::plan::drawing(
+            &crate::model::Level::default(),
+            crate::plan::Symbols::default(),
+        );
+        assert_eq!(drawing.items.len(), 0);
+        crate::plan::stair_voids(&mut drawing, &below);
+        assert_eq!(drawing.items.len(), 1);
+        let item = &drawing.items[0];
+        assert_eq!(item.layer, crate::plan::Layer::SlabOpenings);
+        assert_eq!(
+            item.element, None,
+            "derived: no element of the level above to select"
+        );
+        assert!(matches!(
+            item.primitive,
+            crate::plan::Primitive::Line {
+                dashed: true,
+                closed: true,
+                ..
+            }
+        ));
+        assert_eq!(drawing.hit(DVec2::new(1.0, 0.5), 0.01, |_| true), None);
+    }
 }

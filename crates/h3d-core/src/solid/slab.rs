@@ -31,6 +31,34 @@ pub(super) fn voids(level: &Level, below: Option<&Level>) -> Vec<Vec<DVec2>> {
         .collect()
 }
 
+/// The footprints of the walls of `below`, whose floor stands at `elevation`, that rise through the slab above them
+/// to its top, the storey's floor at `top`, at both their ends (journal/D-008, R-new-bearing): cut from that slab, so
+/// that a wall's faces and top and the slab's edge and top never lie in one plane, which the depth buffer cannot
+/// order (the user's check of 2b, a slab laid under the walls' outer faces). A wall stopping under the slab, within
+/// it, or sloping down into it at one end cuts nothing: the slab stays whole over it, no slot nor hole left above
+/// its top. The walls the user hid are left out: no hole where nothing is drawn.
+pub(super) fn bearing(below: &Level, elevation: Length, top: Length) -> Vec<Vec<DVec2>> {
+    let hidden = below.hidden_ids();
+    let reach = top.in_metres() - elevation.in_metres() - BEARING_TOLERANCE;
+    crate::plan::footprints(&below.walls)
+        .into_iter()
+        .filter(|footprint| !hidden.contains(&footprint.wall))
+        .filter(|footprint| {
+            below.wall(footprint.wall).is_some_and(|wall| {
+                wall.height_start
+                    .in_metres()
+                    .min(wall.height_end.in_metres())
+                    >= reach
+            })
+        })
+        .map(|footprint| footprint.outline().points().to_vec())
+        .collect()
+}
+
+/// How far, metres, a wall's top may stop under the slab's top and still go through it: the rounding of heights
+/// typed or imported.
+const BEARING_TOLERANCE: f64 = 1e-3;
+
 /// The floor slab under a level whose floor stands at `elevation`, as its top, its edge and its underside, each in
 /// its material; nothing when nothing is left of it. `cuts`, the level's [`voids`], go through it. Its parts carry
 /// `element`: its storey's identifier, which selects it (journal/D-009, R27), or none. Its top follows the
