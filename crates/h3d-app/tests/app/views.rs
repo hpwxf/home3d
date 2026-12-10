@@ -16,7 +16,12 @@ use crate::{
 fn the_top_bar_names_the_version_and_the_platform() {
     let harness = harness(Capabilities::default());
     harness.get_by_label("home3d");
-    harness.get_by_label(&format!("v{}", h3d_core::version()));
+    harness.get_by_label(&format!("v{}", h3d_app::VERSION));
+    assert_eq!(
+        h3d_app::VERSION,
+        format!("{} {}", h3d_core::version(), env!("H3D_BUILD_ID")).trim_end(),
+        "the version, then the build identifier when built from a checkout"
+    );
     harness.get_by_label("fake");
 }
 

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/h3d-core", "crates/h3d-app", "crates/h3d-lh3d", "crates/h3d-cli", "xtask"]
+members = ["crates/h3d-core", "crates/h3d-app", "crates/h3d-lh3d", "crates/h3d-cli", "crates/h3d-buildinfo", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ authors = ["Pascal Havé"]
 [workspace.dependencies]
 h3d-core = { path = "crates/h3d-core" }
 h3d-lh3d = { path = "crates/h3d-lh3d" }
+h3d-buildinfo = { path = "crates/h3d-buildinfo" }
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
@@ -24,6 +25,8 @@ roxmltree = "0.21"
 thiserror = "2"
 toml = "1"
 unicode-normalization = "0.1"
+# The build identifier (journal/D-new-build-id): the repository read by gitoxide, no `git` binary needed.
+vergen-gix = { version = "10.0.3", features = ["emit_and_set"] }
 # `clipboard`: the system clipboard on the desktop (without it, egui keeps copies to itself).
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "clipboard", "persistence"] }
 egui_kittest = { version = "0.38", features = ["eframe"] }

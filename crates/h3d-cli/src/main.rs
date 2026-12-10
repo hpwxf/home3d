@@ -11,7 +11,7 @@ use h3d_lh3d::{Import, Lh3dFile, debug_svg, joins};
 
 /// home3d on the command line: import Live Home 3D projects, inspect bundles.
 #[derive(Debug, Parser)]
-#[command(name = "home3d", version)]
+#[command(name = "home3d", version = env!("H3D_VERSION"))]
 struct Cli {
     #[command(subcommand)]
     command: Command,

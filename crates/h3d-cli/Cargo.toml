@@ -18,6 +18,10 @@ h3d-core.workspace = true
 h3d-lh3d.workspace = true
 clap.workspace = true
 
+# The build identifier beside the version (journal/D-new-build-id).
+[build-dependencies]
+h3d-buildinfo.workspace = true
+
 [dev-dependencies]
 insta.workspace = true
 zip.workspace = true
