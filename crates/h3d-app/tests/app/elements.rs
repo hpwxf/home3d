@@ -163,7 +163,12 @@ fn the_elements_list_sorts_by_category_or_by_the_mark() {
         harness.get_by_label(&shown).accesskit_node().toggled(),
         Some(Toggled::False)
     );
-    harness.get_by_label_contains(&format!("{north} (hidden)"));
+    // The eye says it: no word more on the row (the user's check of 9za).
+    assert!(
+        harness
+            .query_by_label_contains(&format!("{north} (hidden)"))
+            .is_none()
+    );
     // The south wall hidden: its door with it, its box not to tick.
     harness
         .get_by_label(&format!("Shown: Wall {}", ground_wall(0).short()))
@@ -174,7 +179,11 @@ fn the_elements_list_sorts_by_category_or_by_the_mark() {
     let row = harness.get_by_label(&door_box);
     assert!(row.accesskit_node().is_disabled());
     assert_eq!(row.accesskit_node().toggled(), Some(Toggled::False));
-    harness.get_by_label_contains(&format!("{door} (hidden with its host)"));
+    assert!(
+        harness
+            .query_by_label_contains("(hidden with its host)")
+            .is_none()
+    );
     harness
         .get_by_label(&format!("Shown: Wall {}", ground_wall(0).short()))
         .click();
@@ -319,12 +328,19 @@ fn the_selected_element_is_shown_in_the_list() {
     harness.run();
     harness.run();
     assert!(row_in_view(&harness, last));
-    // Rows left out, said before the selection's and after it.
-    assert_eq!(
-        harness
-            .query_all_by_label_contains("more: narrow the search")
-            .count(),
-        2
+    // Rows left out, said before the selection's and after it, and in each category past the room, under its own
+    // heading (the tree, at the user's check of 9za).
+    let row = harness
+        .query_all_by_label_contains(&last.short())
+        .map(|node| node.rect().center().y)
+        .fold(f32::NAN, f32::max);
+    let more: Vec<f32> = harness
+        .query_all_by_label_contains("more: narrow the search")
+        .map(|node| node.rect().center().y)
+        .collect();
+    assert!(
+        more.iter().any(|&y| y < row) && more.iter().any(|&y| y > row),
+        "{more:?} around {row}"
     );
     // Scrolled away by hand, then the window opened again: back to it.
     let (top, _) = list_area(&harness);
@@ -953,4 +969,94 @@ fn a_storey_s_elements_hidden_at_once_from_elements() {
     harness.run();
     harness.get_by_label("Level: First floor");
     assert_eq!(harness.state().selected(), Some(roof));
+}
+
+#[test]
+fn the_elements_list_folds_as_a_tree() {
+    // The user's check of 9za, a tree "à la Menu Tree": by storey, a level's triangle folds what it holds; a
+    // category's folds its rows; the selection newly in a folded node opens it.
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    crate::close_menus(&mut harness);
+    let wall = format!("Shown: Wall {}", ground_wall(0).short());
+    harness.get_by_label(&wall);
+    let walls = harness.get_by_label("Fold walls");
+    assert_eq!(walls.accesskit_node().data().is_expanded(), Some(true));
+    walls.click();
+    harness.run();
+    assert!(harness.query_by_label(&wall).is_none(), "folded");
+    assert_eq!(
+        harness
+            .get_by_label("Fold walls")
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(false)
+    );
+    // The wall selected from the plan: its category opens again, its row in view.
+    harness.state_mut().select(Some(ground_wall(0)));
+    harness.run();
+    harness.get_by_label(&wall);
+    // By storey: the first floor folded, its rows gone, the ground floor's still there.
+    harness.get_by_label("By storey").click();
+    harness.run();
+    harness.get_by_label("Fold First floor").click();
+    harness.run();
+    let roof = h3d_core::sample::house().storeys[1].level.roofs[0]
+        .id
+        .short();
+    assert!(
+        harness
+            .query_by_label(&format!("Shown: Roof {roof}"))
+            .is_none()
+    );
+    harness.get_by_label(&wall);
+}
+
+#[test]
+fn a_node_holding_the_selection_stays_folded() {
+    // The review of the tree: a wall selected, its category folded, it stays folded; a roof's windows fold under it.
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    harness.state_mut().select(Some(ground_wall(0)));
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    crate::close_menus(&mut harness);
+    harness.get_by_label("Fold walls").click();
+    harness.run();
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_label("Fold walls")
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(false)
+    );
+    let wall = format!("Shown: Wall {}", ground_wall(0).short());
+    assert!(harness.query_by_label(&wall).is_none());
+    // By storey, each category's triangle names its storey; a roof's row folds its windows.
+    harness.get_by_label("By storey").click();
+    harness.run();
+    harness.get_by_label("Fold walls of First floor");
+    let house = h3d_core::sample::house();
+    let roof = &house.storeys[1].level.roofs[0];
+    if let Some(window) = roof.windows.first() {
+        let row = format!("Shown: Roof window {}", window.id.short());
+        harness.get_by_label(&row);
+        harness
+            .get_by_label(&format!("Fold Roof {}", roof.id.short()))
+            .click();
+        harness.run();
+        assert!(harness.query_by_label(&row).is_none());
+    }
 }

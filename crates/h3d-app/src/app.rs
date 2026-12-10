@@ -197,6 +197,9 @@ pub struct App {
     element_order: elements::ElementOrder,
     /// The element the list last scrolled to, to scroll again only when the selection changes.
     elements_scrolled: Option<Id>,
+    /// The selection the element list's folded nodes last opened for: they open once for a selection, and stay
+    /// folded when folded over it (the review of its tree).
+    elements_reached: Option<Id>,
     /// The element or the category whose deletion the list asks to confirm, its bin tapped once.
     elements_confirm: Option<elements::Confirming>,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
@@ -344,6 +347,7 @@ impl App {
             element_query: String::new(),
             element_order: elements::ElementOrder::ByCategory,
             elements_scrolled: None,
+            elements_reached: None,
             elements_confirm: None,
             backend,
             orbit: None,
