@@ -52,7 +52,7 @@ translation always gives the same word. A new term goes here when an entry first
 | roof window | fenêtre de toit | a window or a glazed bay laid in a roof's slope, or upright in a gable: imported in space (`RoofWindow`), or placed on a side's slope (`SlopeWindow`) |
 | plan (view) | plan, vue en plan | a horizontal cut seen from above |
 | section | coupe | a vertical cut |
-| elevation | élévation, façade | an exterior vertical view, uncut |
+| elevation | élévation, façade | an exterior vertical view, uncut; a storey's: its floor's height above the site; a roof's (LH3D's Elevation, the side panel's field): its base above its level's floor |
 | technical network | réseau technique | electricity, water, telecom, drainage, heating, ventilation… as a graph of runs |
 | run | tronçon | a segment of a technical network between two nodes |
 | fixture | appareil, terminal | a network's end point (socket, switch, tap, drain) |

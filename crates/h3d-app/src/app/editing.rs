@@ -252,6 +252,7 @@ impl Editing {
         self.snapped = None;
         self.end_chain();
         self.regions.end();
+        self.roofs.end();
         self.splits.end();
         self.underlays.end();
         self.stairs.end();
@@ -350,13 +351,14 @@ impl Editing {
     }
 
     /// Whether the keyboard's keys are a drawing tool's: the Wall tool's length being typed in the plan (Backspace its
-    /// own, Escape clearing it) or chain under way (Escape ending it); a region being drawn (Backspace taking back a
-    /// corner, Escape ending it); a measurement or a stair begun (Escape dropping it). Delete and Backspace then
-    /// delete no selection.
+    /// own, Escape clearing it) or chain under way (Escape ending it); a region or a roof's outline being drawn
+    /// (Backspace taking back a corner, Escape ending it); a measurement or a stair begun (Escape dropping it). Delete
+    /// and Backspace then delete no selection.
     pub(super) fn has_the_keys(&self) -> bool {
         self.on
             && (self.tool == Tool::Wall && self.chain.is_some()
                 || self.regions.drawing()
+                || self.tool == Tool::Roof && self.roofs.drawing()
                 || self.splits.cutting()
                 || matches!(self.tool, Tool::Underlay(_))
                 || self.tool == Tool::Measure && self.annotations.measuring()
@@ -369,6 +371,7 @@ impl Editing {
         if !self.drawing {
             self.end_chain();
             self.regions.end();
+            self.roofs.end();
             self.splits.end();
             self.annotations.end();
         }
@@ -582,7 +585,7 @@ impl App {
                 return true;
             }
             Tool::Roof => {
-                self.roof_tap(point, ctx);
+                self.roof_tap(point, reach, ctx);
                 return true;
             }
             Tool::Measure => {
@@ -631,6 +634,12 @@ impl App {
                 }
                 return;
             }
+            Tool::Roof => {
+                if self.editing.on {
+                    self.roof_hover(ui, point, reach);
+                }
+                return;
+            }
             Tool::Text | Tool::Add => return,
             _ => {}
         }
@@ -659,11 +668,12 @@ impl App {
             | Tool::Object
             | Tool::Underlay(_)
             | Tool::Stair
-            | Tool::Roof
             | Tool::Measure
             | Tool::Text => {
                 return true;
             }
+            // Drawing a roof's outline, a drag aims its next corner; else it pans.
+            Tool::Roof => return !self.editing.roofs.drawing(),
             // The Slab tool drags the floor's corners; drawing a region, a drag aims its next corner.
             Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
             Tool::Region(_) => return !self.editing.regions.drawing(),
@@ -743,12 +753,14 @@ impl App {
         self.paint_placing(painter, &to_pos);
         self.paint_stair(painter, &to_pos);
         self.paint_roof_side(painter, &to_pos);
+        self.paint_roof_outline(painter, &to_pos);
         self.paint_measuring(painter, &to_pos);
         let Some(snapped) = self
             .editing
             .snapped
             .or(self.editing.preview)
             .or(self.editing.regions.preview)
+            .or(self.editing.roofs.preview)
             .or(self.editing.splits.preview)
         else {
             return;

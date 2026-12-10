@@ -246,20 +246,27 @@ tool says so and places nothing. Escape drops a stair's start, the tool staying 
 
 ### Roof
 
-The Roof tool (D-009, R29; `app/roofs.rs`) has two choices in the side panel, each a tap, on the storey shown, never
-the site:
+The Roof tool (D-009, R29; `app/roofs.rs`) has four choices in the side panel, on the storey shown, never the site:
 
-* **Over the walls**: a roof along the outer faces of the walls around the tap (the largest outline of the storey's
+* **Over the walls**: a tap; a roof along the outer faces of the walls around it (the largest outline of the storey's
   walls holding it, as the Slab tool's), provided they close round something: walls that leak are not roofed, the
-  narrowest gap named;
-* **Over a room**: along the outline of the smallest room holding the tap.
+  narrowest gap named. On a storey without walls, the storey below's walls, the roof on the storey's floor (lot 10a);
+* **Over a room**: a tap; along the outline of the smallest room holding it, standing as a roof drawn does (below);
+* **A rectangle** (lot 10a): two taps, opposite corners, the rectangle along the plan's axes; the first snapped as the
+  Wall tool's points, the second on what is there only (not by steps from the first, which would turn the diagonal);
+* **By its corners** (lot 10a): a tap per corner, snapped as the Wall tool's points; a tap on the first corner, or
+  **Done** (greyed but from three corners on, in its place whatever the choice, D-010), closes it, one on the last
+  ends it keeping nothing; Backspace takes back a corner, Escape drops it; an outline crossing itself is refused,
+  kept to be corrected. While it is drawn, a drag aims the next corner.
 
 Its rows set the roof to make: a shape (gable: over a convex outline the sides along its longest edge slope, or those
 square to it with the ridge turned, the others are gables; over another outline the wings' ends are gables; hip: all
 slope; shed: the longest edge's side alone; flat: all at 0°), a pitch up to the generator's 75°, an overhang and a
-thickness. The roof stands on its storey's top (D-005). An outline neither convex nor of right angles is squared
-(`roofing::squared`) when every edge runs within 2° of square, said in the status bar; else the corner farthest from
-square is named. What the generator refuses, or a tap off the walls or a room, is said in the status bar.
+thickness. The roof stands on its storey's top (D-005), but on its floor where none of the storey's walls stands under
+it (an end, the middle or the axis of one within or across the outline; D-005, R-new-roofbase). An outline neither
+convex nor of right angles is squared (`roofing::squared`) when every edge runs within 2° of square, said in the status
+bar; else the corner farthest from square is named. What the generator refuses, or a tap off the walls or a room, is
+said in the status bar.
 
 ### Measure and Text
 
@@ -339,10 +346,11 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   height (D-009, R28).
 * **Floor slab**: its thickness, its top staying at the storey's floor (D-009, R32); Remove the slab is the Slab
   tool's.
-* **Roof** (D-009, R29): one side at a time, Previous side and Next side (the side drawn along its edge in the plan
-  from its first point; another roof selected shows its first); Sloped side or Gable side (an imported side of another
-  kind shown as neither); its pitch, overhang and thickness, a drag one edit; Same for every side copies them to the
-  others. The first such edit of an imported roof drops LH3D's faces, its sides of another kind made gables, said so.
+* **Roof** (D-009, R29): its **Elevation (m)**, its base above its level's floor (lot 10a); one side at a time, Previous
+  side and Next side (the side drawn along its edge in the plan from its first point; another roof selected shows its
+  first); Sloped side or Gable side (an imported side of another kind shown as neither); its pitch, overhang and
+  thickness, a drag one edit; Same for every side copies them to the others. The first such edit of an imported roof
+  drops LH3D's faces, its sides of another kind made gables, said so.
 * **Object**: Angle (°), Tilt (°, short of 90° either way, D-009, R33), height above the floor (m); Duplicate puts its
   copy beside it along its width, 10 cm apart, with its mesh, size, angle, tilt and height; Replace with….
 * **Stair** (D-009, R32): its shape and turn, its risers (shared between its flights as the Stair tool shares them),

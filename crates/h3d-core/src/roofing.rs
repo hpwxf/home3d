@@ -1,5 +1,6 @@
-//! Roofs made in home3d (journal/D-009, R29): a roof over a storey's walls or one of its rooms, its sides set
-//! from a shape (gable, hip, shed, flat), a pitch, an overhang and a thickness, standing on the storey's top; the
+//! Roofs made in home3d (journal/D-009, R29): a roof over a storey's walls or one of its rooms, or drawn over an
+//! outline, its sides set from a shape (gable, hip, shed, flat), a pitch, an overhang and a thickness, standing on the
+//! storey's top, or on its floor where none of its walls stands under it (journal/D-005, R-new-roofbase); the
 //! slope's frame of each sloped side, in which the windows placed on it are measured (journal/D-005, R15);
 //! a side's edge split in two, saying which half keeps the side's windows and panels.
 //!
@@ -152,6 +153,70 @@ pub fn over_walls(level: &Level, point: DVec2) -> Result<Polygon, NotRoofed> {
         }
         None => Err(NotRoofed::Leaks(crate::plan::regions::gaps(level, point))),
     }
+}
+
+/// The outline a roof over the walls of `storey` takes, tapped at `point` ([`over_walls`]), and its base above the
+/// storey's floor: on the storey's top (journal/D-005). A storey without walls of its own takes those of `below`, the
+/// storey under it: its roof stands on its own floor, as a roof on a storey of its own does in LH3D (lot 10a). A
+/// storey with walls never looks below, even where they do not close round the point.
+///
+/// # Errors
+///
+/// The walls taken do not close round the point, or there are none: where they leak ([`NotRoofed`]).
+pub fn over_walls_of(
+    storey: &crate::model::Storey,
+    below: Option<&crate::model::Storey>,
+    point: DVec2,
+) -> Result<(Polygon, Length), NotRoofed> {
+    match below {
+        Some(below) if storey.level.walls.is_empty() => {
+            Ok((over_walls(&below.level, point)?, Length::ZERO))
+        }
+        _ => Ok((over_walls(&storey.level, point)?, storey.height)),
+    }
+}
+
+/// The base above `storey`'s floor of a roof made over `outline`: the storey's top when one of its walls stands under
+/// the outline (its footprint within or across it, or along its edge: its axis no further from the outline than half
+/// its thickness), else its floor, as on a storey of its own (journal/D-005, R-new-roofbase). An outline on the walls'
+/// faces, inner or outer, stands on them.
+#[must_use]
+pub fn base_over(storey: &crate::model::Storey, outline: &Polygon) -> Length {
+    /// Beyond half a wall's thickness, metres, a wall beside the outline is not under it.
+    const TOUCHING: f64 = 1e-6;
+    let under = storey.level.walls.iter().any(|wall| {
+        let axis = (wall.start, wall.end);
+        outline.contains(wall.start)
+            || outline.edges().any(|edge| {
+                segments_apart(axis, edge) <= wall.thickness.in_metres() / 2.0 + TOUCHING
+            })
+    });
+    if under { storey.height } else { Length::ZERO }
+}
+
+/// How far apart two segments are, metres: zero where they cross or touch.
+fn segments_apart((a, b): (DVec2, DVec2), (c, d): (DVec2, DVec2)) -> f64 {
+    let side = |p: DVec2, q: DVec2, r: DVec2| (q - p).perp_dot(r - p);
+    if side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0 {
+        return 0.0;
+    }
+    let to_segment = |p: DVec2, (q, r): (DVec2, DVec2)| {
+        let along = r - q;
+        let share = if along.length_squared() > 0.0 {
+            ((p - q).dot(along) / along.length_squared()).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        p.distance(q + along * share)
+    };
+    [
+        to_segment(a, (c, d)),
+        to_segment(b, (c, d)),
+        to_segment(c, (a, b)),
+        to_segment(d, (a, b)),
+    ]
+    .into_iter()
+    .fold(f64::INFINITY, f64::min)
 }
 
 /// Why a tap gives no outline over a storey's walls.
@@ -1022,5 +1087,84 @@ mod tests {
             imported_window_at(&roof, DVec2::new(1.0, 1.0), extent, Id::from_u128(3)),
             None
         );
+    }
+
+    /// A storey `elevation` above the site, `height` high, holding `level`.
+    fn storey(id: u128, elevation: f64, height: f64, level: Level) -> crate::model::Storey {
+        crate::model::Storey {
+            id: Id::from_u128(id),
+            name: String::new(),
+            elevation: Length::metres(elevation),
+            height: Length::metres(height),
+            floor: None,
+            level,
+        }
+    }
+
+    #[test]
+    fn a_roof_over_the_walls_below_stands_on_the_floor_of_a_level_without_walls() {
+        let walled = storey(1, 0.0, 2.5, four_walls());
+        let empty = storey(2, 2.5, 2.0, Level::default());
+        let tap = DVec2::new(3.0, 2.0);
+        // On the storey with the walls: their outer faces, on its top.
+        let (outline, base) = super::over_walls_of(&walled, None, tap).expect("walls round it");
+        assert_eq!(outline, super::over_walls(&walled.level, tap).unwrap());
+        assert_eq!(base, Length::metres(2.5));
+        // On the storey above, without walls: the same outline, from the walls below, on its own floor.
+        let (above, base) =
+            super::over_walls_of(&empty, Some(&walled), tap).expect("the walls below");
+        assert_eq!(above, outline);
+        assert_eq!(base, Length::ZERO);
+        // Without walls and nothing below: why not, as on walls that leak.
+        assert!(super::over_walls_of(&empty, None, tap).is_err());
+        // A storey with walls of its own that do not close round the tap does not look below.
+        let mut open = four_walls();
+        open.walls.remove(0);
+        let open = storey(3, 2.5, 2.0, open);
+        assert!(super::over_walls_of(&open, Some(&walled), tap).is_err());
+    }
+
+    #[test]
+    fn a_roof_drawn_over_walls_stands_on_their_top_and_elsewhere_on_the_floor() {
+        let walled = storey(1, 0.0, 2.5, four_walls());
+        let empty = storey(2, 2.5, 2.0, Level::default());
+        let over_them = Polygon::rectangle(DVec2::new(-0.5, -0.5), DVec2::new(9.0, 7.0));
+        let within = Polygon::rectangle(DVec2::new(1.0, 1.0), DVec2::new(2.0, 2.0));
+        let across = Polygon::rectangle(DVec2::new(7.0, 1.0), DVec2::new(3.0, 2.0));
+        let beside = Polygon::rectangle(DVec2::new(10.0, 1.0), DVec2::new(2.0, 2.0));
+        // Corner to corner on the walls' axes, on their inner faces, or a lean-to along one wall: on them, whichever
+        // side of the outline the wall lies on.
+        let on_axes = Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0));
+        let inner_faces = Polygon::rectangle(DVec2::splat(0.1), DVec2::new(7.8, 5.8));
+        let north = Polygon::rectangle(DVec2::new(1.0, 6.0), DVec2::new(3.0, 2.0));
+        let east = Polygon::rectangle(DVec2::new(8.0, 1.0), DVec2::new(2.0, 3.0));
+        for (name, outline) in [
+            ("axes", &on_axes),
+            ("inner faces", &inner_faces),
+            ("north", &north),
+            ("east", &east),
+        ] {
+            assert_eq!(
+                super::base_over(&walled, outline),
+                Length::metres(2.5),
+                "{name}"
+            );
+        }
+        // Clear of the east wall's outer face by a centimetre: beside it, on the floor.
+        let clear = Polygon::rectangle(DVec2::new(8.11, 1.0), DVec2::new(2.0, 3.0));
+        assert_eq!(super::base_over(&walled, &clear), Length::ZERO);
+        assert_eq!(super::base_over(&walled, &over_them), Length::metres(2.5));
+        assert_eq!(
+            super::base_over(&walled, &across),
+            Length::metres(2.5),
+            "a wall crosses it"
+        );
+        assert_eq!(
+            super::base_over(&walled, &within),
+            Length::ZERO,
+            "no wall under it"
+        );
+        assert_eq!(super::base_over(&walled, &beside), Length::ZERO);
+        assert_eq!(super::base_over(&empty, &over_them), Length::ZERO);
     }
 }

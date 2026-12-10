@@ -798,3 +798,133 @@ fn an_object_going_to_the_site_is_not_said_placed_on_a_roof() {
         "no solar panel's notice"
     );
 }
+
+/// The sample with a storey of its own above its first floor, without walls (as LH3D's custom roofs stand on one), in
+/// the edit mode, that storey shown, the Roof tool chosen, a tall window.
+fn roofing_a_level_without_walls() -> Harness<'static, App> {
+    let mut bundle = h3d_core::sample::bundle();
+    let first = bundle.project.storeys[1].clone();
+    bundle.project.storeys.push(h3d_core::model::Storey {
+        id: h3d_core::Id::from_u128(0xA771C),
+        name: "Attic".to_owned(),
+        elevation: first.elevation + first.height,
+        height: h3d_core::Length::metres(2.0),
+        floor: None,
+        level: Level::default(),
+    });
+    let mut harness = roofing_bundle(&bundle);
+    show_level(&mut harness, "Attic");
+    crate::choose(&mut harness, "Roof");
+    harness.run();
+    harness
+}
+
+/// The attic of [`roofing_a_level_without_walls`].
+fn attic(harness: &Harness<'static, App>) -> Level {
+    harness.state().project().unwrap().storeys[2].level.clone()
+}
+
+#[test]
+fn a_roof_drawn_by_two_corners_on_a_level_without_walls() {
+    let mut harness = roofing_a_level_without_walls();
+    harness.get_by_label("A rectangle").click();
+    harness.run();
+    // Away from the walls below, which the corners would snap to.
+    tap_model(&mut harness, [1.5, 1.5]);
+    assert!(attic(&harness).roofs.is_empty(), "one corner makes no roof");
+    tap_model(&mut harness, [4.5, 5.0]);
+    let level = attic(&harness);
+    assert_eq!(level.roofs.len(), 1);
+    let roof = &level.roofs[0];
+    let (low, high) = roof.outline.bounds().unwrap();
+    assert!(low.abs_diff_eq(DVec2::new(1.5, 1.5), 1e-6), "{low}");
+    assert!(high.abs_diff_eq(DVec2::new(4.5, 5.0), 1e-6), "{high}");
+    assert_eq!(roof.outline.points().len(), 4);
+    assert_eq!(
+        roof.base,
+        h3d_core::Length::ZERO,
+        "on the floor: no wall under it"
+    );
+    assert_eq!(h3d_core::solid::generates(roof), Ok(()));
+    assert_eq!(harness.state().selected(), Some(roof.id));
+}
+
+#[test]
+fn a_roof_drawn_corner_by_corner_closes_on_its_first_corner() {
+    let mut harness = roofing_a_level_without_walls();
+    harness.get_by_label("By its corners").click();
+    harness.run();
+    for corner in [[1.5, 1.5], [4.5, 1.5], [4.5, 5.0], [1.5, 5.0]] {
+        tap_model(&mut harness, corner);
+    }
+    assert!(attic(&harness).roofs.is_empty(), "not closed yet");
+    // A tap on its first corner closes it.
+    tap_model(&mut harness, [1.5, 1.5]);
+    let level = attic(&harness);
+    assert_eq!(level.roofs.len(), 1);
+    let (low, high) = level.roofs[0].outline.bounds().unwrap();
+    assert!(low.abs_diff_eq(DVec2::new(1.5, 1.5), 1e-6), "{low}");
+    assert!(high.abs_diff_eq(DVec2::new(4.5, 5.0), 1e-6), "{high}");
+    assert_eq!(level.roofs[0].base, h3d_core::Length::ZERO);
+    // Done closes it too, for a finger: a triangle, a shed roof over it.
+    harness.get_by_label("Shed").click();
+    harness.run();
+    for corner in [[6.5, 1.5], [8.0, 1.5], [8.0, 5.0]] {
+        tap_model(&mut harness, corner);
+    }
+    harness.get_by_label("Done").click();
+    harness.run();
+    let level = attic(&harness);
+    assert_eq!(level.roofs.len(), 2);
+    assert_eq!(level.roofs[1].outline.points().len(), 3);
+}
+
+#[test]
+fn a_roof_s_elevation_typed_raises_it() {
+    let mut harness = roofing_a_level_without_walls();
+    // Over the walls on a level without walls: those below, the roof on the attic's floor.
+    tap_model(&mut harness, [3.0, 2.0]);
+    let level = attic(&harness);
+    assert_eq!(level.roofs.len(), 1);
+    let roof = level.roofs[0].clone();
+    assert_eq!(roof.base, h3d_core::Length::ZERO);
+    let (low, high) = roof.outline.bounds().unwrap();
+    assert!(low.abs_diff_eq(DVec2::splat(-0.125), 1e-9), "{low}");
+    assert!(high.abs_diff_eq(DVec2::new(9.125, 7.125), 1e-9), "{high}");
+    // Its elevation typed: its base above the attic's floor.
+    type_into(&mut harness, "Elevation (m)", "0.5");
+    let raised = attic(&harness).roofs[0].clone();
+    assert_eq!(raised.base, h3d_core::Length::metres(0.5));
+    assert_eq!(raised.outline, roof.outline);
+}
+
+#[test]
+fn a_roof_s_corners_snap_as_the_wall_tool_s_points() {
+    // On the first floor, its walls' outer corners at (-0.125, -0.125) and (9.125, 7.125): taps a few centimetres off
+    // them land on them, and the roof over the walls stands on the storey's top.
+    let mut harness = roofing();
+    harness.get_by_label("A rectangle").click();
+    harness.run();
+    tap_model(&mut harness, [-0.1, -0.1]);
+    tap_model(&mut harness, [9.1, 7.1]);
+    let level = first_floor(&harness);
+    assert_eq!(level.roofs.len(), 2, "the sample's and the new one");
+    let roof = level.roofs.last().unwrap();
+    let (low, high) = roof.outline.bounds().unwrap();
+    assert!(low.abs_diff_eq(DVec2::splat(-0.125), 1e-9), "{low}");
+    assert!(high.abs_diff_eq(DVec2::new(9.125, 7.125), 1e-9), "{high}");
+    assert_eq!(
+        roof.base,
+        h3d_core::Length::metres(2.5),
+        "on the walls' top"
+    );
+    // A second corner in line with the first: no roof, the first corner kept for the next tap.
+    tap_model(&mut harness, [1.5, 1.5]);
+    tap_model(&mut harness, [4.5, 1.5]);
+    harness.get_by_label_contains("a rectangle needs a width and a length");
+    tap_model(&mut harness, [4.5, 5.0]);
+    let level = first_floor(&harness);
+    assert_eq!(level.roofs.len(), 3, "made from the first corner kept");
+    let (low, _) = level.roofs[2].outline.bounds().unwrap();
+    assert!(low.abs_diff_eq(DVec2::splat(1.5), 1e-6), "{low}");
+}

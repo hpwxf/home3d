@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-10 (last revision, [R22](#r22)) |
+| **Date** | 2026-12-10 (last revision, [R-new-roofbase](#r-new-roofbase)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)); the project's layers, each element on one, schema 9, at 9za ([R22](#r22)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)); the project's layers, each element on one, schema 9, at 9za ([R22](#r22)); a roof made on a storey's floor where none of its walls stands under it, at 10a ([R-new-roofbase](#r-new-roofbase)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -174,7 +174,11 @@ GUIDs.
     at the roof's base; `x` along that edge from its first point to its second, whichever way the outline turns; `y`
     up the slope, square to the edge, inwards; `z` out of the roof: right-handed over a counter-clockwise outline, a
     mirror over a clockwise one. A roof made in home3d **stands on its storey's top**: its base at the storey's
-    height above its floor (the storey's elevation plus its height, absolute), whatever its walls' heights. A side's
+    height above its floor (the storey's elevation plus its height, absolute), whatever its walls' heights; but **on its
+    storey's floor** (its base zero) where none of the storey's walls stands under it: made over the walls of the
+    storey below by a storey without walls, or drawn over an outline under which no wall of the storey stands, as
+    LH3D's roofs on a storey of their own ([R-new-roofbase](#r-new-roofbase)). Its base is then the user's to set, as
+    LH3D's Elevation. A side's
     layout and windows are stored by the side's index: an edge split in two (`roofing::split_side`) keeps the side's
     kind, overhang, thickness and materials on both halves, each window going to the half holding its middle, the
     layout to the half holding its grid's first corner, each measured again from its half's first point
@@ -557,3 +561,11 @@ Lot 9za (D-013): the project holds its layers (`Project::layers`, at least one, 
 made or read without any), each level a map from an element to its layer (`Level::layer_of`), the first layer
 for an element absent from it; its entry goes with the element when it is removed. Schema 9, a bundle of each
 schema before still read.
+
+<a id="r-new-roofbase"></a>
+### R-new-roofbase — 2026-12-10
+
+Lot 10a: a roof made in home3d stands on its storey's floor where none of the storey's walls stands under it (over
+the walls of the storey below, the storey having none; or drawn over an outline clear of its walls), on its top
+otherwise; its base set afterwards as LH3D's Elevation. LH3D's main roof stands on a storey of its own, without
+walls, which the reproduction of 9v could not make.
