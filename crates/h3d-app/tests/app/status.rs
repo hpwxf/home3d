@@ -62,7 +62,10 @@ fn the_status_bar_says_what_the_tool_does() {
     harness.key_press(egui::Key::Escape);
     harness.run();
     for (tool, says) in [
-        ("Window", "Window: tap a wall to place a window there"),
+        (
+            "Window",
+            "Window: tap a wall, or a roof's slope, to place a window there",
+        ),
         ("Opening", "Opening: tap a wall to place an opening there"),
         (
             "Slab",

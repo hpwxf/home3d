@@ -151,7 +151,12 @@ impl App {
                     FillingKind::Window => ("Window", "a window"),
                     FillingKind::None => ("Opening", "an opening"),
                 };
-                format!("{name}: tap a wall to place {one} there")
+                // A window off any wall goes on the roof's slope under the tap (the user's check of 9t).
+                if kind == FillingKind::Window {
+                    format!("{name}: tap a wall, or a roof's slope, to place {one} there")
+                } else {
+                    format!("{name}: tap a wall to place {one} there")
+                }
             }
             Tool::Region(region) => self.region_status(region),
             Tool::Roof => self.roof_status(),

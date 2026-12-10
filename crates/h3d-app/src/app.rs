@@ -70,6 +70,10 @@ const STOREY_BELOW: f32 = 0.3;
 /// times their own opacity: enough to pick a point on them through the one placed.
 const STOREY_BELOW_UNDERLAYS: f32 = 0.7;
 
+/// How far, metres, a tap in the 3D view may meet the model from a roof's top and still be on that roof: its
+/// thickness, the tap meeting an eaves' underside or edge.
+const ON_THE_ROOF: f64 = 0.5;
+
 /// How far, metres, a tap in the 3D view reaches for the wall an object placed against a wall goes on: the point met
 /// lies on the wall's face, a few centimetres from its axis.
 const PLACED_IN_3D: f64 = 0.3;
@@ -1058,6 +1062,20 @@ impl App {
         }
     }
 
+    /// A tap in the 3D view with the Object or Window tool, meeting the model at `point` (metres, its height from the
+    /// site's ground): the object chosen placed there, laid on the roof met; a window on the roof met, else on the
+    /// wall there (the user's check of 9t).
+    fn place_in_3d(&mut self, point: glam::DVec3, ctx: &egui::Context) {
+        if self.editing.tool() == editing::Tool::Object {
+            self.place_object(point.truncate(), PLACED_IN_3D, Some(point.z), ctx);
+        // The roof first: under its eaves, the point met may lie within a wall's reach in plan. A wall met falls
+        // to `place_opening`, which asks the roof again only to say why none takes it.
+        } else if !self.place_roof_window(point.truncate(), Some(point.z), ctx) {
+            let window = h3d_core::model::FillingKind::Window;
+            self.place_opening(window, point.truncate(), PLACED_IN_3D, Some(point.z), ctx);
+        }
+    }
+
     /// Takes back the last edit, if any: a drag under way is recorded first, and so taken back.
     fn undo(&mut self, ctx: &egui::Context) {
         // The last wall of a chain taken back, the chain goes on from its start (lot 9n).
@@ -1486,17 +1504,22 @@ impl App {
             );
             let (origin, direction) = crate::camera::ray(view_projection, ndc);
             let shown = self.shown_levels();
-            // The Object tool places where the tap meets the model, in plan (lot 9t: a solar panel on a roof's
-            // slope, laid on it), as a tap in the plan does; nothing selected.
-            let placing = (self.editing.on && self.editing.tool() == editing::Tool::Object)
-                .then(|| {
-                    self.scene().and_then(|scene| {
-                        scene.pick_point(&shown, origin.as_dvec3(), direction.as_dvec3())
-                    })
+            // The Object and Window tools place where the tap meets the model, in plan (lot 9t: a solar panel or a
+            // window on a roof's slope, on the roof met), as a tap in the plan does; nothing selected.
+            let placing = (self.editing.on
+                && matches!(
+                    self.editing.tool(),
+                    editing::Tool::Object
+                        | editing::Tool::Opening(h3d_core::model::FillingKind::Window)
+                ))
+            .then(|| {
+                self.scene().and_then(|scene| {
+                    scene.pick_point(&shown, origin.as_dvec3(), direction.as_dvec3())
                 })
-                .flatten();
+            })
+            .flatten();
             let met = if let Some(point) = placing {
-                self.place_object(point.truncate(), PLACED_IN_3D, Some(point.z), ui.ctx());
+                self.place_in_3d(point, ui.ctx());
                 None
             } else {
                 self.scene().and_then(|scene| {

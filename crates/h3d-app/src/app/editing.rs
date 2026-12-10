@@ -392,6 +392,15 @@ enum Grab {
         start: DVec2,
         targets: Targets,
     },
+    /// A window on a roof's slope, its roof as it was, its middle in plan `middle`, from where the drag started (the
+    /// user's check of 9t).
+    RoofWindow {
+        level: LevelRef,
+        roof: h3d_core::model::Roof,
+        window: Id,
+        middle: DVec2,
+        start: DVec2,
+    },
     /// A free text, as it was when the drag started at `start` (lot 9q).
     Text {
         level: LevelRef,
@@ -512,7 +521,7 @@ impl App {
         match self.editing.tool {
             Tool::Select => return false,
             Tool::Opening(kind) => {
-                self.place_opening(kind, point, reach, ctx);
+                self.place_opening(kind, point, reach, None, ctx);
                 return true;
             }
             Tool::Region(region) => {

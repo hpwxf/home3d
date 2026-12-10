@@ -171,7 +171,9 @@ impl App {
         };
         let levels = match roofs {
             Roofs::Own => own..=own,
-            Roofs::Above | Roofs::Met(_) => own..=project.storeys.len(),
+            Roofs::Above => own..=project.storeys.len(),
+            // Any the 3D view's tap met, a lower storey's roof shown under the storey shown.
+            Roofs::Met(_) => 0..=project.storeys.len(),
         };
         // Each roof's top there, its height from the site's ground.
         let tops = project
@@ -189,9 +191,9 @@ impl App {
             });
         let (index, _, slope) = match roofs {
             // The one the 3D view's tap met.
-            Roofs::Met(height) => {
-                tops.min_by(|a, b| (a.1 - height).abs().total_cmp(&(b.1 - height).abs()))?
-            }
+            Roofs::Met(height) => tops
+                .filter(|top| (top.1 - height).abs() < super::ON_THE_ROOF)
+                .min_by(|a, b| (a.1 - height).abs().total_cmp(&(b.1 - height).abs()))?,
             Roofs::Own | Roofs::Above => tops.max_by(|a, b| a.1.total_cmp(&b.1))?,
         };
         let held = project.levels().nth(index)?;
@@ -218,7 +220,7 @@ impl App {
             .find(|storey| LevelRef::Storey(storey.id) == level)
             .map_or_else(|| "site".to_owned(), |storey| storey.name.clone());
         Some(format!(
-            "{label} laid on a roof of the {name}, and kept there"
+            "{label} placed on a roof of the {name}, and kept there"
         ))
     }
 

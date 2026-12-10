@@ -93,7 +93,13 @@ pub(super) fn meshes(
     // Roof windows' meshes are in the level's frame already (journal/D-005, R5).
     let lift = DVec3::Z * floor;
     for window in level.roofs.iter().flat_map(|roof| &roof.windows) {
-        let Some(pieces) = pieces(bundled(window.asset.as_ref()), files, library) else {
+        // One of ours, dressed by the kit, assembled at its size (the user's check of 9t).
+        let pieces = if crate::roofing::is_ours(window) {
+            spatial_roof_window(window, library)
+        } else {
+            pieces(bundled(window.asset.as_ref()), files, library)
+        };
+        let Some(pieces) = pieces else {
             continue;
         };
         parts.extend(pieces.into_iter().map(|piece| Part {
@@ -294,6 +300,12 @@ pub(super) fn slope_window_kit(
     if window.asset.is_some() {
         return None;
     }
+    roof_window_kit(window.size, library)
+}
+
+/// The roof window kit's pieces for a window of `size` (along, up the slope), in its frame: from its lower left
+/// corner, `x` along, `y` up the slope, `z` out of the roof.
+fn roof_window_kit(size: DVec2, library: &Library) -> Option<Vec<super::glb::Piece>> {
     let asset = library.get(ROOF_WINDOW_KIT)?;
     let sizes = asset.metadata.kit?;
     let kit = super::glb::read(
@@ -301,8 +313,34 @@ pub(super) fn slope_window_kit(
             .detailed_export(ROOF_WINDOW_KIT)
             .unwrap_or(&asset.export),
     )?;
-    let pieces = super::kit::on_slope(&kit, sizes, window.size);
+    let pieces = super::kit::on_slope(&kit, sizes, size);
     (!pieces.is_empty()).then_some(pieces)
+}
+
+/// The pieces of a roof window in space of ours (on a roof keeping LH3D's faces, the user's check of 9t), built from
+/// the roof window kit in the frame of its outline's first three corners; `None` for an outline of another shape, or
+/// without the kit.
+fn spatial_roof_window(
+    window: &crate::model::RoofWindow,
+    library: &Library,
+) -> Option<Vec<super::glb::Piece>> {
+    let [first, second, _, fourth] = window.outline[..] else {
+        return None;
+    };
+    let (along, up) = (second - first, fourth - first);
+    let size = DVec2::new(along.length(), up.length());
+    let (along, up) = (along.normalize_or_zero(), up.normalize_or_zero());
+    let out = along.cross(up);
+    let mut pieces = roof_window_kit(size, library)?;
+    for piece in &mut pieces {
+        for p in &mut piece.mesh.positions {
+            *p = first + along * p.x + up * p.y + out * p.z;
+        }
+        for n in &mut piece.mesh.normals {
+            *n = along * n.x + up * n.y + out * n.z;
+        }
+    }
+    Some(pieces)
 }
 
 /// Where a bundle keeps its copies of our assets (journal/D-011).
