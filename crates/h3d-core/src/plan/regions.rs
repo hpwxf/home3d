@@ -50,6 +50,146 @@ pub fn around(levels: &[&Level], point: DVec2) -> Option<Polygon> {
         .max_by(|a, b| a.area().total_cmp(&b.area()))
 }
 
+/// What lies across a wall from a region's side: the outside, a region chosen, or one left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Beyond {
+    Outside,
+    Chosen,
+    LeftOut,
+}
+
+/// How often, metres, a region's side is sampled to tell what lies across the wall along it.
+const SAMPLED: f64 = 0.05;
+
+/// The outline a roof over the regions the walls of `level` enclose around `points` takes (lot 10e): those regions
+/// (each the smallest closed one holding a point, [`enclosed`]) taken together, each side of each moved out across the
+/// walls along it, whole and straight: where a region left out lies beyond any stretch of it, not at all (the roof
+/// stops at the face of the wall they share: a garage's at the house's wall); else by the thickness of the thickest
+/// wall along it (out to the outer face; the walls between regions chosen taken in). Each corner where two such lines
+/// cross: the outline keeps its region's shape, a convex one convex. Counter-clockwise; `None` when a point lies in no
+/// closed region, or the regions are not joined.
+#[must_use]
+pub fn over_regions(level: &Level, points: &[DVec2]) -> Option<Polygon> {
+    let shapes = walls(&[level]);
+    let holes: Vec<Polygon> = shapes
+        .iter()
+        .flat_map(|shape| &shape.holes)
+        .map(|hole| Polygon::new(hole.clone()).counter_clockwise())
+        .collect();
+    let mut chosen: Vec<usize> = Vec::new();
+    for &point in points {
+        let index = (0..holes.len())
+            .filter(|&k| holes[k].contains(point))
+            .min_by(|&a, &b| holes[a].area().total_cmp(&holes[b].area()))?;
+        if !chosen.contains(&index) {
+            chosen.push(index);
+        }
+    }
+    let first = points.first().copied()?;
+    let footprints: Vec<(Polygon, f64)> = footprints(&level.walls)
+        .iter()
+        .filter_map(|footprint| {
+            let thickness = level.wall(footprint.wall)?.thickness.in_metres();
+            Some((footprint.outline().counter_clockwise(), thickness))
+        })
+        .collect();
+    let beyond = |point: DVec2| -> Option<Beyond> {
+        if chosen.iter().any(|&k| holes[k].contains(point)) {
+            Some(Beyond::Chosen)
+        } else if holes.iter().any(|hole| hole.contains(point)) {
+            Some(Beyond::LeftOut)
+        } else if footprints
+            .iter()
+            .any(|(footprint, _)| footprint.contains(point))
+        {
+            // Within a wall still (where walls cross): told by the samples around it.
+            None
+        } else {
+            Some(Beyond::Outside)
+        }
+    };
+    let pieces: Vec<Vec<DVec2>> = chosen
+        .iter()
+        .map(|&k| moved_out(&holes[k], &footprints, &beyond))
+        .collect();
+    let union = exact_union(&pieces);
+    let shape = union
+        .iter()
+        .find(|shape| Polygon::new(shape.outline.clone()).contains(first))?;
+    let outline = Polygon::new(shape.outline.clone()).counter_clockwise();
+    // Every region chosen within it: else they are apart, no one roof's.
+    points
+        .iter()
+        .all(|&point| outline.contains(point))
+        .then(|| outline.simplified())
+}
+
+/// `region`'s outline with each side moved out across the walls along it as [`over_regions`] says: `footprints` the
+/// walls' joined footprints and thicknesses, `beyond` what lies at a point.
+fn moved_out(
+    region: &Polygon,
+    footprints: &[(Polygon, f64)],
+    beyond: &dyn Fn(DVec2) -> Option<Beyond>,
+) -> Vec<DVec2> {
+    let points = region.points();
+    let count = points.len();
+    // Each side: from, to, and how far out.
+    let mut sides: Vec<(DVec2, DVec2, f64)> = Vec::new();
+    for side in 0..count {
+        let (from, to) = (points[side], points[(side + 1) % count]);
+        let length = from.distance(to);
+        if length < SAME {
+            continue;
+        }
+        // Counter-clockwise, the region's outside is on the right of its sides.
+        let out = -(to - from).perp() / length;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a side of a few metres, sampled every few centimetres"
+        )]
+        let steps = (length / SAMPLED).ceil().max(1.0) as usize;
+        let (mut left_out, mut thickest) = (false, 0.0_f64);
+        for step in 0..steps {
+            #[expect(clippy::cast_precision_loss, reason = "a few hundred samples")]
+            let at = from + (to - from) * ((step as f64 + 0.5) / steps as f64);
+            let Some(thickness) = footprints
+                .iter()
+                .find(|(footprint, _)| footprint.contains(at + out * 1e-4))
+                .map(|(_, thickness)| *thickness)
+            else {
+                continue;
+            };
+            match beyond(at + out * (thickness + 1e-3)) {
+                Some(Beyond::LeftOut) => left_out = true,
+                Some(Beyond::Outside | Beyond::Chosen) => thickest = thickest.max(thickness),
+                // Within crossing walls: told by the other samples.
+                None => {}
+            }
+        }
+        sides.push((from, to, if left_out { 0.0 } else { thickest }));
+    }
+    let total = sides.len();
+    let line = |&(start, end, by): &(DVec2, DVec2, f64)| {
+        let along = (end - start).normalize_or_zero();
+        (start - along.perp() * by, along)
+    };
+    let mut outline = Vec::with_capacity(total + 2);
+    for index in 0..total {
+        let (here, next) = (sides[index], sides[(index + 1) % total]);
+        let ((point, along), (other, onward)) = (line(&here), line(&next));
+        let cross = along.perp_dot(onward);
+        if cross.abs() < 1e-9 {
+            // Sides in line moved apart: a step where they meet.
+            outline.push(here.1 - along.perp() * here.2);
+            outline.push(next.0 - onward.perp() * next.2);
+        } else {
+            outline.push(point + along * ((other - point).perp_dot(onward) / cross));
+        }
+    }
+    outline
+}
+
 /// The room a tap at `point` makes in `level`: the region the walls enclose there ([`enclosed`]). The room that
 /// overlaps that region most, by at least half the smaller of the two, is made again, keeping its identifier, its
 /// name and its floor's material: a room drawn loosely is found even where the tap is not in it, and one drawn
@@ -312,7 +452,12 @@ const NEAR: f64 = CROSSING + SAME;
 /// them, openings no gaps. The union is of the footprints grown by [`GROWN`]; each of its points is put back where the
 /// footprints themselves have it: a grown corner on its corner, a crossing of grown sides where those sides cross.
 pub(crate) fn walls(levels: &[&Level]) -> Vec<Shape> {
-    let exact = footprint_outlines(levels);
+    exact_union(&footprint_outlines(levels))
+}
+
+/// The union of the outlines `exact` (counter-clockwise) that touch or overlap, its points where the outlines have
+/// them: each grown by [`GROWN`] for the union, then put back ([`walls`]).
+fn exact_union(exact: &[Vec<DVec2>]) -> Vec<Shape> {
     let grown: Vec<Vec<DVec2>> = exact.iter().map(|outline| grown(outline)).collect();
     // Each footprint's bounds, grown, so that a point is put back among those near it only.
     let bounds: Vec<(DVec2, DVec2)> = grown
@@ -479,6 +624,280 @@ mod tests {
 
     fn near(a: DVec2, b: DVec2) -> bool {
         a.distance(b) < 1e-12
+    }
+
+    /// A house of 8 by 6 m on its walls' axes, a garage of 8 by 4 m north of it against its north wall, a utility room
+    /// of 2 by 2 m in the garage's east corner: walls 20 cm thick.
+    fn house_and_garage() -> crate::model::Level {
+        let segments: [([f64; 2], [f64; 2]); 9] = [
+            ([0.0, 0.0], [8.0, 0.0]),
+            ([8.0, 0.0], [8.0, 6.0]),
+            ([8.0, 6.0], [8.0, 10.0]),
+            ([8.0, 10.0], [0.0, 10.0]),
+            ([0.0, 10.0], [0.0, 6.0]),
+            ([0.0, 6.0], [0.0, 0.0]),
+            ([0.0, 6.0], [8.0, 6.0]),
+            ([6.0, 6.0], [6.0, 8.0]),
+            ([6.0, 8.0], [8.0, 8.0]),
+        ];
+        crate::model::Level {
+            walls: segments
+                .iter()
+                .enumerate()
+                .map(|(k, &(start, end))| crate::model::Wall {
+                    id: Id::from_u128(u128::try_from(k).unwrap() + 1),
+                    start: start.into(),
+                    end: end.into(),
+                    thickness: crate::units::Length::metres(0.2),
+                    height_start: crate::units::Length::metres(2.5),
+                    height_end: crate::units::Length::metres(2.5),
+                    materials: crate::model::WallMaterials::default(),
+                    apex: None,
+                    closes: None,
+                })
+                .collect(),
+            ..crate::model::Level::default()
+        }
+    }
+
+    #[test]
+    fn a_roof_over_regions_goes_out_to_the_outer_faces_and_stops_at_a_wall_shared() {
+        let level = house_and_garage();
+        let (garage, utility, house) = (
+            DVec2::new(2.0, 8.0),
+            DVec2::new(7.0, 7.0),
+            DVec2::new(3.0, 3.0),
+        );
+        // The garage with its utility room: a rectangle out to the outer faces, stopping at the house's wall's face.
+        let both = super::over_regions(&level, &[garage, utility]).expect("closed regions");
+        assert_eq!(both.points().len(), 4, "{both:?}");
+        let (low, high, _) = bounds_and_area(&both);
+        assert!(low.abs_diff_eq(DVec2::new(-0.1, 6.1), 1e-6), "{low}");
+        assert!(high.abs_diff_eq(DVec2::new(8.1, 10.1), 1e-6), "{high}");
+        // The house alone: up to the face of the wall it shares with the garage.
+        let alone = super::over_regions(&level, &[house]).expect("a closed region");
+        let (low, high, _) = bounds_and_area(&alone);
+        assert!(low.abs_diff_eq(DVec2::new(-0.1, -0.1), 1e-6), "{low}");
+        assert!(high.abs_diff_eq(DVec2::new(8.1, 5.9), 1e-6), "{high}");
+        // The garage alone: an L round the utility room, the walls they share left out.
+        let l = super::over_regions(&level, &[garage]).expect("a closed region");
+        assert_eq!(l.points().len(), 6, "{l:?}");
+        // Everything: the walls' whole outline. Outside the walls: none.
+        let all = super::over_regions(&level, &[garage, utility, house]).expect("closed regions");
+        let (low, high, _) = bounds_and_area(&all);
+        assert!(
+            low.abs_diff_eq(DVec2::new(-0.1, -0.1), 1e-6)
+                && high.abs_diff_eq(DVec2::new(8.1, 10.1), 1e-6)
+        );
+        assert_eq!(super::over_regions(&level, &[DVec2::new(20.0, 20.0)]), None);
+    }
+
+    /// A level of the walls `segments`, each with its thickness.
+    fn walls_of(segments: &[([f64; 2], [f64; 2], f64)]) -> crate::model::Level {
+        crate::model::Level {
+            walls: segments
+                .iter()
+                .enumerate()
+                .map(|(k, &(start, end, thickness))| crate::model::Wall {
+                    id: Id::from_u128(u128::try_from(k).unwrap() + 1),
+                    start: start.into(),
+                    end: end.into(),
+                    thickness: crate::units::Length::metres(thickness),
+                    height_start: crate::units::Length::metres(2.5),
+                    height_end: crate::units::Length::metres(2.5),
+                    materials: crate::model::WallMaterials::default(),
+                    apex: None,
+                    closes: None,
+                })
+                .collect(),
+            ..crate::model::Level::default()
+        }
+    }
+
+    #[test]
+    fn a_roof_over_regions_takes_each_side_as_its_wall_lies() {
+        let (garage, utility, house) = (
+            DVec2::new(2.0, 8.0),
+            DVec2::new(7.0, 7.0),
+            DVec2::new(3.0, 3.0),
+        );
+        let bounds = |level: &crate::model::Level, taps: &[DVec2]| {
+            let outline = super::over_regions(level, taps).expect("closed regions");
+            let (low, high, _) = bounds_and_area(&outline);
+            (outline, low, high)
+        };
+        // Outer walls 30 cm, the shared wall 20 cm, partitions 10 cm: each side out by its own wall.
+        let mixed = walls_of(&[
+            ([0.0, 0.0], [8.0, 0.0], 0.3),
+            ([8.0, 0.0], [8.0, 6.0], 0.3),
+            ([8.0, 6.0], [8.0, 10.0], 0.3),
+            ([8.0, 10.0], [0.0, 10.0], 0.3),
+            ([0.0, 10.0], [0.0, 6.0], 0.3),
+            ([0.0, 6.0], [0.0, 0.0], 0.3),
+            ([0.0, 6.0], [8.0, 6.0], 0.2),
+            ([6.0, 6.0], [6.0, 8.0], 0.1),
+            ([6.0, 8.0], [8.0, 8.0], 0.1),
+        ]);
+        let (outline, low, high) = bounds(&mixed, &[garage, utility]);
+        assert_eq!(outline.points().len(), 4, "{outline:?}");
+        assert!(low.abs_diff_eq(DVec2::new(-0.15, 6.1), 1e-6), "{low}");
+        assert!(high.abs_diff_eq(DVec2::new(8.15, 10.15), 1e-6), "{high}");
+        let (outline, ..) = bounds(&mixed, &[house]);
+        assert_eq!(outline.points().len(), 4, "{outline:?}");
+        // Façade walls running along the house and the garage, one wall each: out to their outer faces still.
+        let long = walls_of(&[
+            ([0.0, 0.0], [8.0, 0.0], 0.2),
+            ([8.0, 0.0], [8.0, 10.0], 0.2),
+            ([8.0, 10.0], [0.0, 10.0], 0.2),
+            ([0.0, 10.0], [0.0, 0.0], 0.2),
+            ([0.0, 6.0], [8.0, 6.0], 0.2),
+            ([6.0, 6.0], [6.0, 8.0], 0.2),
+            ([6.0, 8.0], [8.0, 8.0], 0.2),
+        ]);
+        let (_, low, high) = bounds(&long, &[garage, utility]);
+        assert!(low.abs_diff_eq(DVec2::new(-0.1, 6.1), 1e-6), "{low}");
+        assert!(high.abs_diff_eq(DVec2::new(8.1, 10.1), 1e-6), "{high}");
+        // A partition across the house and the garage, both halves of the garage chosen: taken in, one rectangle.
+        let across = walls_of(&[
+            ([0.0, 0.0], [8.0, 0.0], 0.2),
+            ([8.0, 0.0], [8.0, 10.0], 0.2),
+            ([8.0, 10.0], [0.0, 10.0], 0.2),
+            ([0.0, 10.0], [0.0, 0.0], 0.2),
+            ([0.0, 6.0], [8.0, 6.0], 0.2),
+            ([4.0, 0.0], [4.0, 10.0], 0.1),
+        ]);
+        let (outline, low, high) = bounds(&across, &[DVec2::new(2.0, 8.0), DVec2::new(6.0, 8.0)]);
+        assert_eq!(outline.points().len(), 4, "{outline:?}");
+        assert!(
+            low.abs_diff_eq(DVec2::new(-0.1, 6.1), 1e-6)
+                && high.abs_diff_eq(DVec2::new(8.1, 10.1), 1e-6)
+        );
+        // The house narrower than the garage: the wall between them shared over the house only, outer beyond it.
+        let narrow = walls_of(&[
+            ([0.0, 0.0], [5.0, 0.0], 0.2),
+            ([5.0, 0.0], [5.0, 6.0], 0.2),
+            ([0.0, 6.0], [0.0, 0.0], 0.2),
+            ([0.0, 6.0], [5.0, 6.0], 0.2),
+            ([5.0, 6.0], [8.0, 6.0], 0.2),
+            ([8.0, 6.0], [8.0, 10.0], 0.2),
+            ([8.0, 10.0], [0.0, 10.0], 0.2),
+            ([0.0, 10.0], [0.0, 6.0], 0.2),
+        ]);
+        // A side stays straight: at the house's wall's face all along, beyond the house too.
+        let (outline, low, high) = bounds(&narrow, &[garage]);
+        assert_eq!(outline.points().len(), 4, "{outline:?}");
+        assert!(
+            low.abs_diff_eq(DVec2::new(-0.1, 6.1), 1e-6)
+                && high.abs_diff_eq(DVec2::new(8.1, 10.1), 1e-6)
+        );
+    }
+
+    #[test]
+    fn a_garage_s_roof_over_regions_stays_convex_and_is_built() {
+        // A garage of 6 by 4 m, its north wall skewed, a utility room in its south-west corner, an extension south of
+        // its west part (enclosed, left out), its south wall outside beyond that: the roof's south side at the
+        // extension's wall's face all along, the outline convex, a shed roof built over it.
+        let level = walls_of(&[
+            ([0.0, 0.0], [6.0, 0.0], 0.2),
+            ([6.0, 0.0], [6.0, 4.5], 0.2),
+            ([6.0, 4.5], [0.0, 4.0], 0.2),
+            ([0.0, 4.0], [0.0, 0.0], 0.2),
+            ([0.0, 1.0], [2.5, 1.0], 0.2),
+            ([2.5, 1.0], [2.5, 0.0], 0.2),
+            ([0.0, 0.0], [0.0, -3.0], 0.2),
+            ([0.0, -3.0], [5.5, -3.0], 0.2),
+            ([5.5, -3.0], [5.5, 0.0], 0.2),
+        ]);
+        let outline = super::over_regions(&level, &[DVec2::new(4.0, 2.0), DVec2::new(1.0, 0.5)])
+            .expect("closed regions");
+        assert_eq!(outline.points().len(), 4, "{outline:?}");
+        let (low, _, _) = bounds_and_area(&outline);
+        assert!(
+            (low.y - 0.1).abs() < 1e-6,
+            "at the extension's wall's face: {outline:?}"
+        );
+        let roof = crate::roofing::over(
+            Id::from_u128(0x500),
+            outline,
+            crate::units::Length::metres(2.5),
+            &crate::roofing::RoofSettings {
+                shape: crate::roofing::RoofShape::Shed,
+                pitch: crate::units::Angle::degrees(10.0),
+                overhang: crate::units::Length::metres(0.3),
+                thickness: crate::units::Length::metres(0.15),
+                turned: false,
+            },
+        );
+        assert_eq!(crate::solid::generates(&roof), Ok(()));
+    }
+
+    #[test]
+    fn a_roof_over_regions_lies_on_a_skewed_wall_s_face_and_its_gables_close() {
+        // The garage's east wall skewed, from (8, 6) to (8.5, 10).
+        let mut level = walls_of(&[
+            ([0.0, 0.0], [8.0, 0.0], 0.2),
+            ([8.0, 0.0], [8.0, 6.0], 0.2),
+            ([8.0, 6.0], [8.5, 10.0], 0.2),
+            ([8.5, 10.0], [0.0, 10.0], 0.2),
+            ([0.0, 10.0], [0.0, 6.0], 0.2),
+            ([0.0, 6.0], [0.0, 0.0], 0.2),
+            ([0.0, 6.0], [8.0, 6.0], 0.2),
+        ]);
+        let outline =
+            super::over_regions(&level, &[DVec2::new(3.0, 8.0)]).expect("a closed region");
+        let skewed = &level.walls[2];
+        let axis_distance = |p: DVec2| skewed.direction().perp_dot(p - skewed.start).abs();
+        let east: Vec<DVec2> = outline
+            .points()
+            .iter()
+            .copied()
+            .filter(|p| p.x > 7.0)
+            .collect();
+        assert_eq!(east.len(), 2, "{outline:?}");
+        for corner in east {
+            assert!(
+                (axis_distance(corner) - 0.1).abs() < 1e-6,
+                "on its outer face: {corner}"
+            );
+        }
+        // A shed roof over it, its low side along the house: its gables closed by the walls there, raised.
+        let roof = crate::roofing::over(
+            Id::from_u128(0x500),
+            outline,
+            crate::units::Length::metres(2.5),
+            &crate::roofing::RoofSettings {
+                shape: crate::roofing::RoofShape::Shed,
+                pitch: crate::units::Angle::degrees(10.0),
+                overhang: crate::units::Length::metres(0.3),
+                thickness: crate::units::Length::metres(0.15),
+                turned: false,
+            },
+        );
+        assert_eq!(crate::solid::generates(&roof), Ok(()));
+        level.roofs.push(roof.clone());
+        let mut project = crate::sample::bundle().project;
+        project.storeys[0].level = level;
+        let at = crate::edit::LevelRef::Storey(project.storeys[0].id);
+        crate::edit::apply(
+            &mut project,
+            &crate::edit::Edit::CloseGables {
+                level: at,
+                roof: roof.id,
+                fresh: Id::from_u128(0x900),
+            },
+        )
+        .expect("its gables closed");
+        let walls = &project.storeys[0].level.walls;
+        assert!(
+            walls.iter().filter(|w| w.closes.is_some()).count() >= 2,
+            "{walls:#?}"
+        );
+        assert!(
+            walls
+                .iter()
+                .all(|w| w.thickness == crate::units::Length::metres(0.2)),
+            "none put beside"
+        );
     }
 
     #[test]

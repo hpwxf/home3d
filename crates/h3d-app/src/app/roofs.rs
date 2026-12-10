@@ -21,13 +21,16 @@ use h3d_core::units::{Angle, Length};
 
 use super::App;
 
-/// What a tap with the Roof tool makes: one choice of four, a radio for a finger.
+/// What a tap with the Roof tool makes: one choice of five, a radio for a finger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Making {
     /// A roof over the walls' outer faces around the tap.
     OverWalls,
     /// A roof over the room the tap is in.
     OverRoom,
+    /// A roof over the regions the walls enclose, tapped one by one, then Done (lot 10e): out to the walls' outer
+    /// faces, stopping at the face of a wall shared with a region left out.
+    OverRegions,
     /// A roof over a rectangle along the plan's axes, by two opposite corners tapped (lot 10a).
     Rectangle,
     /// A roof over a polygon tapped corner by corner, closed by a tap on its first corner or by Done (lot 10a).
@@ -51,8 +54,10 @@ pub(super) struct Roofs {
     side: usize,
     /// The roof whose side that is: another roof selected shows its first side.
     side_of: Option<Id>,
-    /// The corners of the outline being drawn.
+    /// The corners of the outline being drawn; with Over regions, a point in each region chosen.
     corners: Vec<DVec2>,
+    /// With Over regions, the outline of each region chosen, as `corners` holds a point of it, for the plan to draw.
+    regions: Vec<Polygon>,
     /// Where the next corner would go, snapped, as the pointer hovers or a finger aims.
     pub(super) preview: Option<Snapped>,
 }
@@ -66,7 +71,14 @@ impl Roofs {
     /// Ends the outline being drawn, keeping nothing.
     pub(super) fn end(&mut self) {
         self.corners.clear();
+        self.regions.clear();
         self.preview = None;
+    }
+
+    /// Whether a drag aims the next corner of an outline being drawn, rather than panning: not while regions are
+    /// chosen, which a finger must pan between.
+    pub(super) fn aiming(&self) -> bool {
+        self.drawing() && self.by_corners()
     }
 
     /// Whether a tap draws a corner rather than roofing what it falls in.
@@ -86,6 +98,7 @@ impl Default for Roofs {
             side: 0,
             side_of: None,
             corners: Vec::new(),
+            regions: Vec::new(),
             preview: None,
         }
     }
@@ -276,6 +289,10 @@ impl App {
             self.roof_corner(point, reach, ctx);
             return;
         }
+        if self.editing.roofs.making == Making::OverRegions {
+            self.roof_region(point);
+            return;
+        }
         let Some(storey) = project.storeys.get(index) else {
             return;
         };
@@ -451,6 +468,90 @@ impl App {
         put
     }
 
+    /// The level whose walls enclose the regions a roof goes over, on the storey shown `index`: its own, or on a storey
+    /// without walls the storey below's; and whether they are the storey below's.
+    fn regions_level(&self, index: usize) -> Option<(&h3d_core::model::Level, bool)> {
+        let storeys = &self.opened.as_ref()?.bundle.project.storeys;
+        let storey = storeys.get(index)?;
+        if storey.level.walls.is_empty() {
+            let below = storeys.get(index.checked_sub(1)?)?;
+            Some((&below.level, true))
+        } else {
+            Some((&storey.level, false))
+        }
+    }
+
+    /// A tap at `point` with Over regions (lot 10e): the region the walls enclose there chosen, or let go when chosen
+    /// already; why not where it is in no closed region.
+    fn roof_region(&mut self, point: DVec2) {
+        let Some(index) = self
+            .opened
+            .as_ref()
+            .and_then(|opened| opened.level.checked_sub(1))
+        else {
+            return;
+        };
+        let Some((level, _)) = self.regions_level(index) else {
+            self.error = Some("no walls here nor below: draw the roof by its corners".to_owned());
+            return;
+        };
+        let Some(region) = h3d_core::plan::regions::enclosed(level, point) else {
+            self.error = Some("tap inside walls that close all round".to_owned());
+            return;
+        };
+        let roofs = &mut self.editing.roofs;
+        if let Some(at) = roofs
+            .corners
+            .iter()
+            .position(|chosen| region.contains(*chosen))
+        {
+            roofs.corners.remove(at);
+            roofs.regions.remove(at);
+        } else {
+            roofs.corners.push(point);
+            roofs.regions.push(region);
+        }
+    }
+
+    /// The regions chosen with Over regions roofed: their union out to the walls' faces
+    /// ([`h3d_core::plan::regions::over_regions`]), on the storey's top where its walls stand under it, on its floor
+    /// over the walls of the storey below.
+    fn roof_over_regions(&mut self, ctx: &egui::Context) {
+        let Some(index) = self
+            .opened
+            .as_ref()
+            .and_then(|opened| opened.level.checked_sub(1))
+        else {
+            return;
+        };
+        let Some((level, below)) = self.regions_level(index) else {
+            return;
+        };
+        let taps = self.editing.roofs.corners.clone();
+        let Some(outline) = h3d_core::plan::regions::over_regions(level, &taps) else {
+            self.error = Some(
+                "the regions chosen are not joined, or the walls changed: choose regions side by side again"
+                    .to_owned(),
+            );
+            return;
+        };
+        let Some(storey) = self
+            .opened
+            .as_ref()
+            .and_then(|opened| opened.bundle.project.storeys.get(index))
+        else {
+            return;
+        };
+        let base = if below {
+            Length::ZERO
+        } else {
+            roofing::base_over(storey, &outline)
+        };
+        if self.roof_over(index, &outline, base, ctx) {
+            self.editing.roofs.end();
+        }
+    }
+
     /// With an outline being drawn, where its next corner would go as the pointer hovers or a finger aims at `point`;
     /// Backspace takes back the last corner, Escape ends it, keeping nothing. The keys a text field has are its own.
     pub(super) fn roof_hover(&mut self, ui: &egui::Ui, point: Option<DVec2>, reach: f64) {
@@ -458,12 +559,15 @@ impl App {
         if !roofs.drawing() {
             return;
         }
-        let from = if roofs.making == Making::Rectangle {
+        // A rectangle's second corner snaps on what is there only; regions are chosen, not drawn.
+        let from = if matches!(roofs.making, Making::OverRegions | Making::Rectangle) {
             None
         } else {
             roofs.corners.last().copied()
         };
-        if let Some(point) = point {
+        if let Some(point) = point
+            && self.editing.roofs.making != Making::OverRegions
+        {
             self.editing.roofs.preview = Some(self.snap_from(point, reach, from));
         }
         if ui.ctx().text_edit_focused() || self.taken.keys {
@@ -480,6 +584,9 @@ impl App {
             roofs.end();
         } else if backspace {
             roofs.corners.pop();
+            if roofs.making == Making::OverRegions {
+                roofs.regions.pop();
+            }
             if roofs.corners.is_empty() {
                 roofs.end();
             }
@@ -498,6 +605,13 @@ impl App {
             return;
         }
         let orange = Color32::from_rgb(230, 120, 20);
+        if roofs.making == Making::OverRegions {
+            for region in &roofs.regions {
+                let points: Vec<Pos2> = region.points().iter().map(|p| to_pos(*p)).collect();
+                painter.add(egui::Shape::closed_line(points, Stroke::new(3.0, orange)));
+            }
+            return;
+        }
         let next = roofs.preview.map(|preview| preview.point);
         let points: Vec<DVec2> = match (roofs.making, &roofs.corners[..], next) {
             (Making::Rectangle, [first], Some(next)) => vec![
@@ -639,6 +753,7 @@ impl App {
         let before = roofs.making;
         ui.radio_value(&mut roofs.making, Making::OverWalls, "Over the walls");
         ui.radio_value(&mut roofs.making, Making::OverRoom, "Over a room");
+        ui.radio_value(&mut roofs.making, Making::OverRegions, "Over regions");
         ui.radio_value(&mut roofs.making, Making::Rectangle, "A rectangle");
         ui.radio_value(&mut roofs.making, Making::Corners, "By its corners");
         if roofs.making != before {
@@ -646,14 +761,20 @@ impl App {
         }
         // Always there, greyed but while a polygon of three corners or more is drawn, so that the rows under it stay
         // put (journal/D-010): a finger's way to close it.
-        let closable = roofs.making == Making::Corners && roofs.corners.len() >= 3;
+        let closable = roofs.making == Making::Corners && roofs.corners.len() >= 3
+            || roofs.making == Making::OverRegions && !roofs.corners.is_empty();
+        let regions = roofs.making == Making::OverRegions;
         if ui
             .add_enabled(closable, egui::Button::new("Done"))
-            .on_hover_text("Close the outline drawn and roof it")
-            .on_disabled_hover_text("Tap three corners or more first")
+            .on_hover_text("Roof the outline drawn, or the regions chosen")
+            .on_disabled_hover_text("Tap three corners or more first, or a region")
             .clicked()
         {
-            self.close_roof_outline(ui.ctx());
+            if regions {
+                self.roof_over_regions(ui.ctx());
+            } else {
+                self.close_roof_outline(ui.ctx());
+            }
         }
         let roofs = &mut self.editing.roofs;
         super::side::in_column(ui, |ui| {
@@ -1083,6 +1204,13 @@ impl App {
             Making::OverWalls => "Roof: tap inside the walls to roof them, along their outer faces, on the storey's \
                                   top; on a storey without walls, those below, on its floor"
                 .to_owned(),
+            Making::OverRegions if roofs.drawing() => {
+                "Roof: tap more regions to add them, one chosen to let it go; Done roofs them".to_owned()
+            }
+            Making::OverRegions => {
+                "Roof: tap the regions the walls enclose to roof together (a garage and its utility room), then Done"
+                    .to_owned()
+            }
             Making::Rectangle if roofs.drawing() => {
                 "Roof: tap the opposite corner; Escape drops the first".to_owned()
             }

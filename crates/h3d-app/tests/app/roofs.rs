@@ -1072,3 +1072,68 @@ fn a_roof_s_ridge_is_turned_from_its_panel() {
     harness.run();
     assert_eq!(first_floor(&harness), closed);
 }
+
+#[test]
+fn a_roof_over_regions_covers_a_garage_and_its_utility_room() {
+    // The sample's first floor walls replaced by a house of 8 by 6 m, a garage of 8 by 4 m north of it and a utility
+    // room of 2 by 2 m in the garage's east corner, 20 cm thick, the garage an L round it.
+    let mut bundle = h3d_core::sample::bundle();
+    let level = &mut bundle.project.storeys[1].level;
+    let model = level.walls[0].clone();
+    let segments: [([f64; 2], [f64; 2]); 9] = [
+        ([0.0, 0.0], [8.0, 0.0]),
+        ([8.0, 0.0], [8.0, 6.0]),
+        ([8.0, 6.0], [8.0, 10.0]),
+        ([8.0, 10.0], [0.0, 10.0]),
+        ([0.0, 10.0], [0.0, 6.0]),
+        ([0.0, 6.0], [0.0, 0.0]),
+        ([0.0, 6.0], [8.0, 6.0]),
+        ([6.0, 6.0], [6.0, 8.0]),
+        ([6.0, 8.0], [8.0, 8.0]),
+    ];
+    level.walls = segments
+        .iter()
+        .enumerate()
+        .map(|(k, &(start, end))| h3d_core::model::Wall {
+            id: h3d_core::Id::from_u128(0x9_2000 + u128::try_from(k).unwrap()),
+            start: start.into(),
+            end: end.into(),
+            thickness: h3d_core::Length::metres(0.2),
+            ..model.clone()
+        })
+        .collect();
+    level.openings.clear();
+    level.roofs.clear();
+    let mut harness = roofing_bundle(&bundle);
+    harness.get_by_label("Over regions").click();
+    harness.run();
+    // The garage tapped twice: chosen, then let go.
+    tap_model(&mut harness, [2.0, 8.0]);
+    tap_model(&mut harness, [2.0, 8.0]);
+    harness.get_by_label("Done").click();
+    harness.run();
+    assert!(first_floor(&harness).roofs.is_empty(), "nothing chosen");
+    // The garage and the utility room, then Done: one roof stopping at the house's wall. A drag between the taps
+    // pans the plan, as a finger reaches the next region.
+    tap_model(&mut harness, [2.0, 8.0]);
+    let before = harness.state().plan_to_screen([7.0, 7.0]).unwrap();
+    crate::drag_in_plan(&mut harness, [4.0, 4.0], [4.5, 4.0]);
+    let after = harness.state().plan_to_screen([7.0, 7.0]).unwrap();
+    assert!(
+        (after.x - before.x).abs() > 1.0,
+        "the plan panned: {before:?} then {after:?}"
+    );
+    tap_model(&mut harness, [7.0, 7.0]);
+    harness.get_by_label("Done").click();
+    harness.run();
+    let level = first_floor(&harness);
+    assert_eq!(level.roofs.len(), 1);
+    let (low, high) = level.roofs[0].outline.bounds().unwrap();
+    assert!(low.abs_diff_eq(DVec2::new(-0.1, 6.1), 1e-6), "{low}");
+    assert!(high.abs_diff_eq(DVec2::new(8.1, 10.1), 1e-6), "{high}");
+    assert_eq!(
+        level.roofs[0].base,
+        h3d_core::Length::metres(2.5),
+        "on the walls' top"
+    );
+}

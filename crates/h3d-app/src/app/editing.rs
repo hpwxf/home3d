@@ -672,8 +672,8 @@ impl App {
             | Tool::Text => {
                 return true;
             }
-            // Drawing a roof's outline, a drag aims its next corner; else it pans.
-            Tool::Roof => return !self.editing.roofs.drawing(),
+            // Drawing a roof's outline, a drag aims its next corner; else, regions being chosen too, it pans.
+            Tool::Roof => return !self.editing.roofs.aiming(),
             // The Slab tool drags the floor's corners; drawing a region, a drag aims its next corner.
             Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
             Tool::Region(_) => return !self.editing.regions.drawing(),

@@ -246,18 +246,24 @@ tool says so and places nothing. Escape drops a stair's start, the tool staying 
 
 ### Roof
 
-The Roof tool (D-009, R29; `app/roofs.rs`) has four choices in the side panel, on the storey shown, never the site:
+The Roof tool (D-009, R29; `app/roofs.rs`) has five choices in the side panel, on the storey shown, never the site:
 
 * **Over the walls**: a tap; a roof along the outer faces of the walls around it (the largest outline of the storey's
   walls holding it, as the Slab tool's), provided they close round something: walls that leak are not roofed, the
   narrowest gap named. On a storey without walls, the storey below's walls, the roof on the storey's floor (lot 10a);
 * **Over a room**: a tap; along the outline of the smallest room holding it, standing as a roof drawn does (below);
+* **Over regions** (lot 10e): taps choosing the regions the walls enclose (a tap on one chosen lets it go), shown
+  outlined, then **Done** (Backspace lets the last go, Escape drops them; a drag pans meanwhile): one roof over them
+  together (`plan::regions::over_regions`), each side kept straight: at the face of the wall along it where a region
+  left out lies beyond any stretch of it (a garage's roof at the house's wall), else out to the outer face of the
+  thickest wall along it (the walls between them taken in), so that a convex region stays convex (a garage's roof at the
+  house's wall); on a storey without walls, the storey below's regions, the roof on its floor;
 * **A rectangle** (lot 10a): two taps, opposite corners, the rectangle along the plan's axes; the first snapped as the
   Wall tool's points, the second on what is there only (not by steps from the first, which would turn the diagonal);
 * **By its corners** (lot 10a): a tap per corner, snapped as the Wall tool's points; a tap on the first corner, or
-  **Done** (greyed but from three corners on, in its place whatever the choice, D-010), closes it, one on the last
-  ends it keeping nothing; Backspace takes back a corner, Escape drops it; an outline crossing itself is refused,
-  kept to be corrected. While it is drawn, a drag aims the next corner.
+  **Done** (greyed but from three corners on, or a region chosen, in its place whatever the choice, D-010), closes it,
+  one on the last ends it keeping nothing; Backspace takes back a corner, Escape drops it; an outline crossing itself is
+  refused, kept to be corrected. While it is drawn, a drag aims the next corner.
 
 Its rows set the roof to make: a shape (gable: over a convex outline the sides along its longest edge slope, the others
 are gables, the ridge turned afterwards on the roof selected; over another outline the wings' ends are gables; hip: all
