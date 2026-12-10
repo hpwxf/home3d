@@ -460,7 +460,7 @@ pub(crate) fn ems(line: &str) -> f64 {
 /// The box the letters of `text` take, `height` metres a line, turned by `rotation` about `at` and sitting on it as
 /// `anchor` says: its centre, its half width along the text and half height across it, and the unit vector along
 /// the text; estimated from its letters ([`ems`]). `None` for a text with no letter.
-fn text_box(
+pub(crate) fn text_box(
     at: DVec2,
     text: &str,
     height: f64,

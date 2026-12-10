@@ -14,6 +14,7 @@ pub mod model;
 pub mod plan;
 pub mod roofing;
 pub mod sample;
+pub mod sheet;
 pub mod snap;
 pub mod solid;
 pub mod underlay;

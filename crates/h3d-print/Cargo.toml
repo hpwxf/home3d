@@ -1,0 +1,19 @@
+[package]
+name = "h3d-print"
+description = "home3d's drawings for print: a sheet written as SVG (journal/D-new-drawings)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+glam.workspace = true
+h3d-core.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+
+[lints]
+workspace = true

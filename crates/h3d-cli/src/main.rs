@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context as _, Result, bail};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use h3d_core::Bundle;
 use h3d_lh3d::{Import, Lh3dFile, debug_svg, joins};
 
-/// home3d on the command line: import Live Home 3D projects, inspect bundles.
+/// home3d on the command line: import Live Home 3D projects, inspect bundles, print drawings.
 #[derive(Debug, Parser)]
 #[command(name = "home3d", version = env!("H3D_VERSION"))]
 struct Cli {
@@ -27,6 +27,41 @@ enum Command {
         /// The bundle to describe.
         bundle: PathBuf,
     },
+    /// Draws a level's plan to scale on a sheet, with its frame and its title block, as SVG.
+    Drawing(DrawingArgs),
+}
+
+#[derive(Debug, Args)]
+struct DrawingArgs {
+    /// The project: a home3d bundle (.h3d) or a Live Home 3D project (.lhzd).
+    project: PathBuf,
+    /// The level drawn, by its name, or `site` [default: the first storey].
+    #[arg(long)]
+    level: Option<String>,
+    /// The scale's denominator: 100 for 1:100.
+    #[arg(long, default_value_t = 100)]
+    scale: u32,
+    /// The paper.
+    #[arg(long, value_enum, default_value_t = PaperArg::A3)]
+    paper: PaperArg,
+    /// Upright rather than on its side.
+    #[arg(long)]
+    portrait: bool,
+    /// The date in the title block [default: today's, in UTC].
+    #[arg(long)]
+    date: Option<String>,
+    /// The file to write; its extension says the format: .svg.
+    #[arg(short, long, value_name = "FILE")]
+    output: PathBuf,
+}
+
+/// A paper of the A series.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum PaperArg {
+    A4,
+    A3,
+    A2,
+    A1,
 }
 
 #[derive(Debug, Args)]
@@ -49,6 +84,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Import(args) => import(&args),
         Command::Info { bundle } => info(&bundle),
+        Command::Drawing(args) => drawing(&args),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -157,6 +193,118 @@ fn draw(bundle: &Bundle, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn drawing(args: &DrawingArgs) -> Result<()> {
+    use h3d_core::sheet::{self, Layout, Orientation, Paper, Scale, Title};
+
+    let output = &args.output;
+    let extension = output
+        .extension()
+        .map(|extension| extension.to_string_lossy().to_ascii_lowercase());
+    if extension.as_deref() != Some("svg") {
+        bail!(
+            "cannot write {}: a drawing is written as .svg",
+            output.display()
+        );
+    }
+    let bundle = open(&args.project)?;
+    let project = &bundle.project;
+    let (name, level) = match &args.level {
+        None => project
+            .storeys
+            .first()
+            .map(|storey| (storey.name.clone(), &storey.level))
+            .context("the project has no storey; name the level, or `site`")?,
+        // A storey of that name first, so that one named `site` can be drawn too.
+        Some(wanted) => project
+            .storeys
+            .iter()
+            .find(|storey| &storey.name == wanted)
+            .map(|storey| (storey.name.clone(), &storey.level))
+            .or_else(|| (wanted == "site").then(|| ("Site".to_owned(), &project.site)))
+            .with_context(|| {
+                let names: Vec<&str> = project.storeys.iter().map(|s| s.name.as_str()).collect();
+                format!(
+                    "no level {wanted:?}; the project has: site, {}",
+                    names.join(", ")
+                )
+            })?,
+    };
+    let layout = Layout {
+        paper: match args.paper {
+            PaperArg::A4 => Paper::A4,
+            PaperArg::A3 => Paper::A3,
+            PaperArg::A2 => Paper::A2,
+            PaperArg::A1 => Paper::A1,
+        },
+        orientation: if args.portrait {
+            Orientation::Portrait
+        } else {
+            Orientation::Landscape
+        },
+        scale: Scale::new(args.scale).context("the scale's denominator must be above 0")?,
+    };
+    let title = Title {
+        project: project.name.clone(),
+        view: "Plan".to_owned(),
+        level: name.clone(),
+        date: args.date.clone().unwrap_or_else(today),
+        build: env!("H3D_VERSION").to_owned(),
+    };
+    let drawing = h3d_core::plan::drawing(level, h3d_core::plan::Symbols::French);
+    let sheet = sheet::plan(&drawing, layout, project.north, &title)
+        .with_context(|| format!("cannot draw {name}"))?;
+    std::fs::write(output, h3d_print::svg::write(&sheet))
+        .with_context(|| format!("cannot write {}", output.display()))?;
+    println!("drawn: {}", output.display());
+    Ok(())
+}
+
+/// A bundle, or a Live Home 3D project imported, named after its file when it has no name.
+fn open(path: &Path) -> Result<Bundle> {
+    let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let lh3d = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("lhzd"));
+    let mut bundle = if lh3d {
+        let file = Lh3dFile::read(&bytes).with_context(|| path.display().to_string())?;
+        h3d_lh3d::import(&file)
+            .with_context(|| path.display().to_string())?
+            .bundle
+    } else {
+        Bundle::read(&bytes).with_context(|| path.display().to_string())?
+    };
+    if bundle.project.name.is_empty() {
+        bundle.project.name = path
+            .file_stem()
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    }
+    Ok(bundle)
+}
+
+/// Today's date in UTC, `YYYY-MM-DD` (the proleptic Gregorian calendar, from the days since 1970-01-01).
+fn today() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let days = i64::try_from(seconds / 86_400).unwrap_or(0);
+    let (year, month, day) = civil(days);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// The year, month and day of `days` since 1970-01-01 (Howard Hinnant's `civil_from_days`).
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
 fn info(path: &Path) -> Result<()> {
     let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
     let bundle = Bundle::read(&bytes).with_context(|| path.display().to_string())?;
@@ -217,5 +365,14 @@ mod tests {
     #[test]
     fn the_command_line_is_consistent() {
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn days_since_1970_are_dates() {
+        assert_eq!(super::civil(0), (1970, 1, 1));
+        assert_eq!(super::civil(59), (1970, 3, 1));
+        assert_eq!(super::civil(11_016), (2000, 2, 29));
+        assert_eq!(super::civil(20_797), (2026, 12, 10));
+        assert_eq!(super::civil(-1), (1969, 12, 31));
     }
 }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/h3d-core", "crates/h3d-app", "crates/h3d-lh3d", "crates/h3d-cli", "crates/h3d-buildinfo", "xtask"]
+members = ["crates/h3d-core", "crates/h3d-app", "crates/h3d-lh3d", "crates/h3d-cli", "crates/h3d-buildinfo", "crates/h3d-print", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ authors = ["Pascal Havé"]
 h3d-core = { path = "crates/h3d-core" }
 h3d-lh3d = { path = "crates/h3d-lh3d" }
 h3d-buildinfo = { path = "crates/h3d-buildinfo" }
+h3d-print = { path = "crates/h3d-print" }
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }

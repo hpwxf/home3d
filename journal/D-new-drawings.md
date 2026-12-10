@@ -80,14 +80,20 @@ What exists:
 
 Proposed; settled by step 6's lots (`docs/plan/etape-6-drawings.md`), the open points below.
 
-* **Sheets are made at export, never stored** (D-003): `h3d_core::sheet` makes a `Sheet` from a view, a scale (1:20,
-  1:50, 1:100, 1:200), a paper (A4 to A1, portrait or landscape), as a `plan::Drawing` in paper space: the frame, the
-  view placed to scale, the title block (the project, the view's title, its level, the scale, the date, north for a
-  plan, the build identifier, D-012). A view too large for its paper at its scale is refused, saying by how much.
-* **A print style by family and cut surface**, ISO 128's pens: cut walls 0.5 mm and filled black, cut slabs and roofs
-  filled grey, openings 0.25 mm, what lies beyond 0.18 mm, objects and dimensions 0.13 mm (to tune at the user's
-  check). The screen's style is untouched; a `plan::Primitive` gains no field unless a hatch is wanted (then D-007 is
-  revised).
+* **Sheets are made at export, never stored** (D-003): `h3d_core::sheet` makes a `Sheet` from a view and a `Layout`
+  (a scale, 1:20 to 1:200 usually, any 1:n; a paper, A4 to A1, portrait or landscape), in paper space (metres on
+  paper, `y` up, from its bottom-left corner): the view as a `plan::Drawing` moved there to scale, its families kept
+  and its widths the print style's; the frame as primitives in black: a border inside margins of 20 mm on the left
+  (ISO 5457) and 10 mm elsewhere, the title block in its bottom right corner (the project, the view's title, its level,
+  the scale, the date the caller gives, the build, D-012), a north arrow beside it. The view is centred in the room
+  the frame and the title block leave, a free text counted by the box its letters take; a view too large for it at
+  its scale is refused, saying by how much. The
+  underlays and the identifiers are not printed.
+* **A print style by family and cut surface** (`sheet::pen`), ISO 128's pens, for what the screen draws a point wide
+  (a line twice as wide prints twice as wide): walls 0.5 mm and filled black (poché); doors and windows, stairs, slab
+  openings and roofs 0.18 mm; rooms, objects, dimensions and texts 0.13 mm; nothing else filled; everything in black
+  (to tune at the user's check). Cut slabs and roofs, in a section, filled grey. The screen's style is untouched; a
+  `plan::Primitive` gains no field unless a hatch is wanted (then D-007 is revised).
 * **Views**:
   * a level's plan: its drawing (D-007), the stairs cut at a height the step's lots fix;
   * a **section**: a vertical plane (two points in plan and the side looked at) cutting the solids of every level

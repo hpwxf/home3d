@@ -205,6 +205,78 @@ fn info_counts_roof_windows_and_panels() {
 }
 
 #[test]
+fn drawing_writes_an_svg() {
+    let dir = workspace("drawing");
+    let out = home3d(
+        &dir,
+        &[
+            "drawing",
+            "house.lhzd",
+            "--level",
+            "Ground floor",
+            "--scale",
+            "100",
+            "--paper",
+            "a3",
+            "--date",
+            "2026-12-10",
+            "-o",
+            "plan.svg",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("plan.svg")).unwrap();
+    assert!(
+        svg.starts_with("<svg") && svg.contains("width=\"420mm\""),
+        "{svg}"
+    );
+    for text in [
+        "Level: Ground floor",
+        "Scale 1:100",
+        "2026-12-10",
+        ">house<",
+    ] {
+        assert!(svg.contains(text), "{text}");
+    }
+    // A bundle too, the first storey by default, portrait.
+    assert!(home3d(&dir, &["import", "house.lhzd"]).status.success());
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--portrait", "-o", "first.svg"],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("first.svg")).unwrap();
+    assert!(svg.contains("width=\"297mm\""), "A3 by default, upright");
+
+    // A level that is not there names those that are; a view too large says by how much; no other format yet.
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--level", "Attic", "-o", "x.svg"],
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Ground floor"));
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--scale", "1", "-o", "x.svg"],
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("at 1:1 the view needs"));
+    let out = home3d(&dir, &["drawing", "house.h3d", "-o", "x.dwg"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains(".svg"));
+    assert!(!dir.join("x.svg").exists() && !dir.join("x.dwg").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn mistakes_are_errors() {
     let dir = workspace("errors");
     assert!(!home3d(&dir, &[]).status.success());

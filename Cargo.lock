@@ -1629,6 +1629,7 @@ dependencies = [
  "h3d-buildinfo",
  "h3d-core",
  "h3d-lh3d",
+ "h3d-print",
  "insta",
  "zip",
 ]
@@ -1664,6 +1665,15 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "zip",
+]
+
+[[package]]
+name = "h3d-print"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "h3d-core",
+ "insta",
 ]
 
 [[package]]
