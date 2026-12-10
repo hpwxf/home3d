@@ -43,9 +43,9 @@ fn files(dir: &Path) -> Vec<String> {
 }
 
 /// The version, then the build identifier (journal/D-new-build-id), which this test builds from the very tree it
-/// checks out: inside a checkout, a short hash, `-dirty` or not, so a repository gitoxide fails to read (a worktree,
-/// a `jj` workspace) fails here rather than showing the version alone; outside a checkout, nothing. An identifier
-/// imposed through the environment is taken as is.
+/// checks out: inside a checkout with `git` at hand, a short hash, `-dirty` or not, so a build script that cannot read
+/// this checkout fails here rather than showing the version alone; outside a checkout, or without `git`, nothing. An
+/// identifier imposed through the environment is taken as is.
 #[test]
 fn version_names_the_build() {
     let dir = workspace("version");
@@ -61,9 +61,14 @@ fn version_names_the_build() {
     if std::env::var_os("H3D_BUILD_ID").is_some() {
         return;
     }
-    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.git")
-        .exists();
+    let git = Command::new("git")
+        .arg("--version")
+        .output()
+        .is_ok_and(|out| out.status.success());
+    let checkout = git
+        && Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.git")
+            .exists();
     let id = line
         .strip_prefix(version)
         .and_then(|rest| rest.strip_prefix(' '));

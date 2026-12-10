@@ -4,20 +4,18 @@
 //! Used only from the build scripts of the end crates (`h3d-app`, `h3d-cli`): each calls [`emit`], which sets two
 //! compile-time environment variables, `H3D_BUILD_ID` (the short commit hash, suffixed `-dirty` when a tracked file
 //! differs from that commit) and `H3D_VERSION` (the package's version, then that identifier). Outside a git
-//! checkout the identifier is empty and the version stands alone.
+//! checkout, or without `git` on the `PATH`, the identifier is empty and the version stands alone.
 //!
-//! The repository is read by [`vergen_gix`] (gitoxide, pure Rust): no `git` binary is needed. vergen only reruns
-//! the build script when `HEAD` or the current ref moves, so an edit would leave the identifier clean until the next
-//! commit; `watch_sources` (edits not staged, as most edits under `jj` are) and `watch_index` (anything staged)
-//! close that gap.
+//! The repository is read by the `git` binary, which every checkout of it has at hand: no dependency. Cargo reruns
+//! the build script only when a path it was given changes: `watch_sources` (an edit to what goes into the binaries)
+//! and `watch_git` (a commit, a checkout, a `jj` operation moving `HEAD`) name them.
 //!
 //! `h3d-core` deliberately does not use this: its tests never depend on the commit being built.
 
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-use vergen_gix::{Emitter, Gix};
+use std::process::Command;
 
 /// Read from the environment too: a value set there (a CI job, a reproducible build) is taken as is.
 const BUILD_ID_VAR: &str = "H3D_BUILD_ID";
@@ -27,9 +25,6 @@ const VERSION_VAR: &str = "H3D_VERSION";
 
 /// As `git describe --dirty` writes it.
 const DIRTY_SUFFIX: &str = "-dirty";
-
-/// What vergen reports in place of a value it could not compute (outside a git checkout, for instance).
-const VERGEN_DEFAULT: &str = "VERGEN_IDEMPOTENT_OUTPUT";
 
 /// Sets `H3D_BUILD_ID` and `H3D_VERSION` for the calling crate and tells Cargo when to rerun.
 ///
@@ -50,31 +45,65 @@ pub fn emit() {
 /// The identifier of the repository around the calling crate, or an empty string if it cannot be read. Also emits
 /// the `rerun-if-changed` lines.
 fn compute() -> String {
-    // Short SHA, and dirty on tracked files only (untracked build outputs must not count), as `git describe --dirty`
-    // does.
-    let gix = Gix::builder().sha(true).dirty(false).build();
-    let emitted = Emitter::default()
-        .quiet()
-        .add_instructions(&gix)
-        .and_then(|emitter| emitter.emit_and_set());
-    if emitted.is_err() {
-        return String::new();
-    }
-
-    let (Ok(sha), Ok(dirty)) = (env::var("VERGEN_GIT_SHA"), env::var("VERGEN_GIT_DIRTY")) else {
+    // Only the workspace's own checkout: an archive unpacked inside another repository must not take its commit.
+    let Some(root) = workspace_root().filter(|root| root.join(".git").exists()) else {
         return String::new();
     };
-    if sha.is_empty() || sha == VERGEN_DEFAULT {
-        // Outside a checkout vergen still succeeds, with its placeholder; watching the sources would then only
-        // recompile the end crates for nothing.
+    watch_sources(&root);
+    let hash = git(&root, &["rev-parse", "--verify", "-q", "--short", "HEAD"])
+        .filter(|hash| !hash.is_empty());
+    let Some(hash) = hash else {
+        // No commit yet, or no `git`: the first commit, or `git` installed, must still rerun the script.
+        println!("cargo:rerun-if-changed={}", root.join(".git").display());
         return String::new();
-    }
+    };
+    // Tracked files only (untracked build outputs must not count), as `git describe --dirty` does.
+    let dirty = git(&root, &["status", "--porcelain", "--untracked-files=no"])
+        .is_some_and(|changes| !changes.is_empty());
 
-    if let Some(root) = workspace_root() {
-        watch_sources(&root);
-        watch_index(&root);
+    watch_git(&root);
+    format_id(&hash, dirty)
+}
+
+/// The variables git reads to locate a repository other than the one around the working directory (`git rev-parse
+/// --local-env-vars`). Git sets several for its hooks, so a `cargo build` from a hook would inherit them and read the
+/// hook's repository, or its temporary index.
+const GIT_LOCAL_VARS: &[&str] = &[
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+];
+
+/// What `git args` prints in `root`, trimmed, or `None` when it cannot run or fails.
+///
+/// `--no-optional-locks` keeps `git status` from refreshing the index: a build reads the repository, never writes it.
+fn git(root: &Path, args: &[&str]) -> Option<String> {
+    let mut command = Command::new("git");
+    for var in GIT_LOCAL_VARS {
+        command.env_remove(var);
     }
-    format_id(&sha, dirty == "true")
+    let output = command
+        .arg("--no-optional-locks")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(String::from_utf8(output.stdout).ok()?.trim().to_owned())
 }
 
 /// `hash`, or `hash-dirty`.
@@ -138,30 +167,30 @@ fn watch_sources(root: &Path) {
     }
 }
 
-/// Reruns the build script when the git index changes, so a staged change (`git add`, documentation included) turns
-/// the identifier `-dirty`; vergen itself only watches `HEAD` and the current ref.
+/// Reruns the build script when the commit changes: `HEAD` (a checkout, a `jj` operation, which moves it to the
+/// working copy's parent), its log (appended at every commit, reset or checkout, even when a packed branch moves),
+/// and the current branch's ref when it is loose.
 ///
-/// Found without the `git` binary: `.git` is a directory in a plain clone, and a file holding `gitdir: <path>` in a
-/// worktree (a `jj` workspace) or a submodule.
-fn watch_index(root: &Path) {
-    let dot_git = root.join(".git");
-    let git_dir = if dot_git.is_dir() {
-        Some(dot_git)
-    } else {
-        fs::read_to_string(&dot_git).ok().and_then(|text| {
-            let path = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
-            Some(if path.is_absolute() {
-                path
-            } else {
-                root.join(path)
-            })
-        })
+/// The index is not watched: under `jj` nearly every command rewrites it, which would recompile the end crates after
+/// any edit, tests' and documentation's included. A change only staged shows as `-dirty` from the next rerun.
+///
+/// Their paths are asked of git (`--git-path`), which knows where a worktree (a `jj` workspace) keeps its `HEAD` and
+/// its log apart from the refs it shares.
+fn watch_git(root: &Path) {
+    let mut names = vec!["HEAD".to_owned(), "logs/HEAD".to_owned()];
+    // Detached, as under `jj`, `HEAD` names no ref.
+    names.extend(git(root, &["symbolic-ref", "-q", "HEAD"]));
+    let mut args = vec!["rev-parse"];
+    for name in &names {
+        args.extend(["--git-path", name.as_str()]);
+    }
+    let Some(paths) = git(root, &args) else {
+        return;
     };
-    if let Some(index) = git_dir
-        .map(|dir| dir.join("index"))
-        .filter(|index| index.exists())
-    {
-        println!("cargo:rerun-if-changed={}", index.display());
+    for path in paths.lines().map(|path| root.join(path)) {
+        if path.exists() {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
     }
 }
 
