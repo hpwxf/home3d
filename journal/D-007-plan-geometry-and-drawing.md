@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-10 (last revision, [R-new-sheet](#r-new-sheet)) |
+| **Date** | 2026-12-10 (last revision, [R15](#r15)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)); the drawing's layers named families, at 9za ([R14](#r14)); the desktop's dialogs as sheets on macOS, after a crash ([R-new-sheet](#r-new-sheet)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)); the drawing's layers named families, at 9za ([R14](#r14)); the desktop's dialogs as sheets on macOS, after a crash ([R15](#r15)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -169,7 +169,7 @@ What the drawing must handle:
   web, and dropped files (egui's `dropped_files`) deliver a file's name and bytes, or why it could not be read, into
   an inbox the app reads at each frame ([R3](#r3)): the browser answers later; on macOS the desktop's dialog is a
   sheet on the app's window, which keeps it from input, its answer awaited on a thread of its own; elsewhere the
-  desktop's dialog is modal and holds the frame while it is open ([R-new-sheet](#r-new-sheet)). A `.lhzd` is
+  desktop's dialog is modal and holds the frame while it is open ([R15](#r15)). A `.lhzd` is
   imported in the app, on bytes (D-005), and its report is shown.
 * **Selection** is a query on the drawing (`Drawing::hit`): the topmost item tied to an element whose fill holds
   the tapped point, or whose fill or line passes within a tolerance of it (metres, from a few points at the current
@@ -361,8 +361,8 @@ Lot 9za: the drawing's layers (`plan::Layer`, an item's `layer`) are named famil
 `family`), the user having given the word *layer* to the layers of the project's own that they name and put elements
 on (D-005); what a family holds and how it is drawn are unchanged.
 
-<a id="r-new-sheet"></a>
-### R-new-sheet — 2026-12-10
+<a id="r15"></a>
+### R15 — 2026-12-10
 
 After a crash on macOS. The desktop's dialogs (`rfd::FileDialog`, to open, to pick a picture, to save) ran modally
 from the frame: their nested event loop dispatched an event to winit while it was still handling the frame's, and
