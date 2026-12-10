@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-new-drawings |
-| **Date** | 2026-12-10 ([R0](#r0)) |
+| **Date** | 2026-12-11 (last revision, [R1](#r1)) |
 | **Author** | Pascal Havé |
-| **Status** | proposed |
-| **Changes** | step 6's plan (`docs/plan/etape-6-drawings.md`) |
+| **Status** | adopted, revised |
+| **Changes** | step 6's plan ([R0](#r0)); lots 6a to 6g; adopted at the user's check, 6h ([R1](#r1)) |
 | **Relations** | D-002 (the core knows no UI; the `Platform` trait; wasm32 first); D-003 (geometry derived, never stored); D-005 (measurements and their bindings); D-006 (the architecture rules, the definition of done); D-007 (the plan's drawing of primitives, sized in metres or output points); D-008 (the solids, tagged by element and surface) |
 
 ## 1. Context
@@ -81,7 +81,7 @@ What exists:
 
 ## 3. Decision
 
-Proposed; settled by step 6's lots (`docs/plan/etape-6-drawings.md`), the open points below.
+Settled by step 6's lots and adopted at the user's check (6h, 2026-12-11).
 
 * **Sheets are made at export, never stored** (D-003): `h3d_core::sheet` makes a `Sheet` from a view and a `Layout`
   (a scale, 1:20 to 1:200 usually, any 1:n; a paper, A4 to A1, portrait or landscape), in paper space (metres on
@@ -137,11 +137,6 @@ Proposed; settled by step 6's lots (`docs/plan/etape-6-drawings.md`), the open p
   `Platform::write_pdf`, natively: `h3d-print`'s feature `pdf` on the native target only), dated by its clock
   (`Platform::now`); SVG everywhere (D-002: a native-only feature adds, never is required).
 
-Left to settle:
-
-* the user's check of the sheets on paper (6h). (6d settled the cut's loops: every wall and slab of the user's project
-  a section crosses closes; an imported roof's faces, which LH3D gives open, are drawn as lines.)
-
 ## 4. Why
 
 * **Sheets made at export rather than stored**: a first draft prints today's model without deciding what a sheet
@@ -182,3 +177,11 @@ Proposed with step 6's plan: sheets made at export from a view, a scale and a pa
 a print style of ISO 128's pens; plans, sections cut from the solids and elevations, beyond the cut in the painter's
 order; the façades' chained dimensions generated; SVG and PDF (`krilla`) written by a crate of their own,
 `h3d-print`; an export window in the app.
+
+<a id="r1"></a>
+### R1 — 2026-12-11
+
+Adopted at the user's check (6h), as built by lots 6a to 6g: PDF natively only, after 6b measured its writer's weight
+in the web build; sections cut element by element, their holes kept, a solid touching the plane not cut (6d's
+review); elevations titled by the compass; the painter's order by each face's nearest corner (6e's review); the app's
+export window (6f). What the check left to look at is in the roadmap's "after 6" row.

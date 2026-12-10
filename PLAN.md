@@ -46,10 +46,8 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ## Pending lots
 
-Step 6, on the line `step-6` (`docs/plan/etape-6-drawings.md`):
-
-* **6h** — the user's check
-
-Done: 6a, a plan's sheet in SVG; 6b, PDF natively; 6c, the façades' chained dimensions; 6d, sections; 6e, elevations; 6f, File > Export drawing… (the iPad's check pending); 6g, measurements following their walls ([progress](docs/plan/avancement/etape-6.md)).
+Step 6, on the line `step-6` (`docs/plan/etape-6-drawings.md`): every lot done, 6a to 6h, the user's check approving
+the step as a whole (2026-12-11), what it left in the roadmap's "after 6" row
+([progress](docs/plan/avancement/etape-6.md)). Its close (the step's plan removed, the line landed) when the user asks.
 
 Step 11, roofs, to design with the user (`docs/plan/roadmap.md`).
