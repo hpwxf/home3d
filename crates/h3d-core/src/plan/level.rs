@@ -1,5 +1,7 @@
-//! A level's drawing (journal/D-007): underlays, rooms, slab openings, walls joined and cut by their openings,
-//! objects, roofs and dimension lines.
+//! A level's drawing (journal/D-007): underlays, rooms, slab openings, stairs, walls joined and cut by their openings,
+//! objects, roofs, dimension lines and free texts.
+
+use std::fmt::Write as _;
 
 use glam::DVec2;
 
@@ -17,6 +19,8 @@ use super::symbols::Symbols;
 
 /// Thin lines: outlines and hairlines.
 const HAIRLINE: Size = Size::Points(1.0);
+/// A riser between two floors of a split level: heavier than a room's outline, which it runs along.
+const RISER: Size = Size::Points(2.0);
 /// A room's name and area.
 const ROOM_TEXT: Size = Size::Points(12.0);
 /// An object's name.
@@ -38,6 +42,17 @@ const TICK: f64 = 0.07;
 /// How precisely a room's label is placed, metres.
 const LABEL_PRECISION: f64 = 0.01;
 
+/// The voids the stairs of `below`, the level under the one drawn, open in that level's floor (journal/D-003, R3),
+/// dashed with its slab openings: derived from the stairs, never stored, so of no element of the level drawn, which
+/// a tap does not select. The 3D view cuts the same voids (`solid::slab`).
+pub fn stair_voids(drawing: &mut Drawing, below: &Level) {
+    for stair in &below.stairs {
+        for shape in super::stair_footprint(stair) {
+            drawing.push(Layer::SlabOpenings, None, dashed(shape.outline));
+        }
+    }
+}
+
 /// The drawing of `level`, its doors and windows in the convention `symbols`, its objects as their boxes.
 #[must_use]
 pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {
@@ -57,6 +72,9 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
             Some(hole.id),
             dashed(hole.outline.points().to_vec()),
         );
+    }
+    for stair in &level.stairs {
+        super::stairs::symbol(&mut drawing, stair);
     }
     walls(&mut drawing, level);
     for opening in &level.openings {
@@ -86,6 +104,28 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
             },
         );
     }
+    // Windows placed on a slope likewise, their outline from the slope's frame (lot 9l).
+    for roof in &level.roofs {
+        for (side, window) in roof
+            .sides
+            .iter()
+            .enumerate()
+            .flat_map(|(k, side)| side.windows.iter().map(move |window| (k, window)))
+        {
+            if let Some(corners) = crate::roofing::window_outline(roof, side, window) {
+                drawing.push(
+                    Layer::Roofs,
+                    Some(window.id),
+                    Primitive::Line {
+                        points: corners.iter().map(|p| p.truncate()).collect(),
+                        closed: true,
+                        width: HAIRLINE,
+                        dashed: false,
+                    },
+                );
+            }
+        }
+    }
     // Panels (solar panels) by their face's outline seen from above, solid, over the roofs' dashed lines (journal/
     // D-007, R8).
     for panel in &level.panels {
@@ -103,6 +143,7 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
     for measurement in &level.measurements {
         dimension(&mut drawing, measurement);
     }
+    texts(&mut drawing, level);
     identifiers(&mut drawing, level);
     drawing
 }
@@ -169,7 +210,8 @@ fn underlays(drawing: &mut Drawing, level: &Level) {
     }
 }
 
-/// Each room's floor, then its name and area at its pole of inaccessibility.
+/// Each room's floor, then its name and area at its pole of inaccessibility, its floor offset beside the area; then
+/// the risers of a split level, each with its room (journal/D-007, R12).
 fn rooms(drawing: &mut Drawing, level: &Level) {
     for room in &level.rooms {
         let outline = room.outline.points().to_vec();
@@ -184,7 +226,11 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
         let Some(at) = pole(&[&outline], LABEL_PRECISION) else {
             continue;
         };
-        let area = format!("{:.1} m²", room.area());
+        let mut area = format!("{:.1} m²", room.area());
+        // A split level's floor, on the area's line so that the label keeps its two (lot 9x).
+        if room.floor_offset != crate::units::Length::ZERO {
+            let _ = write!(area, ", {:+.2} m", room.floor_offset.in_metres());
+        }
         let text = if room.name.is_empty() {
             area
         } else {
@@ -200,6 +246,13 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
                 rotation: Angle::radians(0.0),
                 anchor: Anchor::Centre,
             },
+        );
+    }
+    for riser in crate::floors::risers(level) {
+        drawing.push(
+            Layer::Rooms,
+            Some(riser.room),
+            Primitive::line(vec![riser.from, riser.to], false, RISER),
         );
     }
 }
@@ -386,6 +439,27 @@ fn dimension(drawing: &mut Drawing, measurement: &Measurement) {
             anchor: Anchor::Bottom,
         },
     );
+}
+
+/// Each free text (lot 9q), centred on its point, its capitals as high as it says in the plan's metres, so that it
+/// keeps its size beside what it names at every zoom and print scale; turned as it says, kept upright.
+fn texts(drawing: &mut Drawing, level: &Level) {
+    for text in &level.texts {
+        // Within a turn of zero first, as `upright` wants it.
+        let turn = DVec2::from_angle(text.rotation.in_radians()).to_angle();
+        drawing.push(
+            Layer::Texts,
+            Some(text.id),
+            Primitive::Text {
+                at: text.position,
+                text: text.content.clone(),
+                // The model gives its letters' height, the drawing a line's: the font's em, a capital 0.7 of it.
+                height: Size::Metres(text.size.in_metres() / super::drawing::CAP_HEIGHT),
+                rotation: upright(turn),
+                anchor: Anchor::Centre,
+            },
+        );
+    }
 }
 
 /// The angle turned by half a turn when needed so that text along it reads left to right; `angle` within a turn
@@ -606,6 +680,54 @@ mod tests {
     }
 
     #[test]
+    fn a_window_on_a_slope_is_drawn_in_the_plan_and_selected_by_it() {
+        // A roof over 8 by 6 m, its side along y = 0 sloped at 35°, a window 2 m along it and 1 m up the slope.
+        let mut roof = crate::roofing::over(
+            Id::from_u128(9),
+            crate::Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)),
+            crate::Length::metres(2.5),
+            &crate::roofing::RoofSettings {
+                shape: crate::roofing::RoofShape::Gable,
+                pitch: crate::Angle::degrees(35.0),
+                overhang: crate::Length::metres(0.4),
+                thickness: crate::Length::metres(0.25),
+                turned: false,
+            },
+        );
+        let id = Id::from_u128(0x5c2);
+        roof.sides[0].windows.push(crate::model::SlopeWindow {
+            id,
+            name: String::new(),
+            offset: DVec2::new(2.0, 1.0),
+            size: DVec2::new(1.0, 1.0),
+            asset: None,
+        });
+        let level = Level {
+            roofs: vec![roof],
+            ..Level::default()
+        };
+        let drawing = drawing(&level, Symbols::French);
+        let lines: Vec<_> = drawing
+            .items
+            .iter()
+            .filter(|item| item.element == Some(id) && item.layer == Layer::Roofs)
+            .collect();
+        assert_eq!(lines.len(), 1);
+        let Primitive::Line { points, closed, .. } = &lines[0].primitive else {
+            panic!("a line");
+        };
+        assert!(*closed);
+        // Seen from above, a metre up the slope covers its cosine of the plan.
+        let cos = 35f64.to_radians().cos();
+        assert!(
+            points[2].abs_diff_eq(DVec2::new(3.0, 2.0 * cos), 1e-12),
+            "{}",
+            points[2]
+        );
+        assert_eq!(drawing.hit(DVec2::new(2.5, cos), 0.02, |_| true), Some(id));
+    }
+
+    #[test]
     fn rooms_are_labelled_inside_with_their_area() {
         let project = crate::sample::house();
         let ground = &project.storeys[0].level;
@@ -708,6 +830,57 @@ mod tests {
         assert!((upright(-FRAC_PI_2).in_radians() - FRAC_PI_2).abs() < 1e-12);
         assert!((upright(FRAC_PI_2).in_radians() - FRAC_PI_2).abs() < 1e-12);
         assert!((upright(0.3).in_radians() - 0.3).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_free_text_is_drawn_at_its_size_and_selected_by_it() {
+        // Lot 9q: on its layer, centred on its point, its letters as high as it says in the plan's metres, turned as
+        // it says but upright; a tap on its letters selects it, a tap beside them does not.
+        use crate::plan::drawing::Size;
+        let mut level = Level::default();
+        let id = Id::from_u128(91);
+        level.texts.push(crate::model::Text {
+            id,
+            content: "Boiler\nroom".to_owned(),
+            position: DVec2::new(2.0, 1.0),
+            size: Length::metres(0.3),
+            rotation: crate::units::Angle::degrees(270.0),
+        });
+        let drawing = drawing(&level, Symbols::French);
+        let items: Vec<_> = drawing.on(Layer::Texts).collect();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].element, Some(id));
+        let Primitive::Text {
+            at,
+            text,
+            height,
+            rotation,
+            anchor,
+        } = &items[0].primitive
+        else {
+            panic!("a text");
+        };
+        assert_eq!((*at, text.as_str()), (DVec2::new(2.0, 1.0), "Boiler\nroom"));
+        // Its capitals 0.3 m high: a line (the font's em) a cap height's ratio taller.
+        assert_eq!(
+            (*height, *anchor),
+            (Size::Metres(0.3 / crate::plan::CAP_HEIGHT), Anchor::Centre)
+        );
+        // 270°, a quarter turn clockwise, reads top to bottom: upright, a quarter turn counter-clockwise.
+        assert!(
+            (rotation.in_radians() - std::f64::consts::FRAC_PI_2).abs() < 1e-12,
+            "{rotation:?}"
+        );
+        // Turned upright, its six letters run up the plan from its centre (about 0.6 of a line each, 0.77 m for
+        // half of them), its two lines across it (0.43 m either side).
+        assert_eq!(drawing.hit(DVec2::new(2.0, 1.7), 0.01, |_| true), Some(id));
+        assert_eq!(drawing.hit(DVec2::new(2.4, 1.0), 0.01, |_| true), Some(id));
+        assert_eq!(drawing.hit(DVec2::new(3.0, 1.0), 0.01, |_| true), None);
+        assert_eq!(drawing.hit(DVec2::new(2.0, 1.85), 0.01, |_| true), None);
+        assert_eq!(
+            drawing.hit(DVec2::new(2.0, 1.7), 0.01, |layer| layer != Layer::Texts),
+            None
+        );
     }
 
     #[test]

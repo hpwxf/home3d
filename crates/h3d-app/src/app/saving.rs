@@ -90,6 +90,12 @@ impl App {
                 Delivery::File(file, _) if super::catalogue::is_asset(&file.name) => {
                     self.import_assets(&file, ctx);
                 }
+                // A picture the materials' picker asked for: a new material, not a project (lot 9k).
+                Delivery::Reading(name) if self.picture_awaited(&name) => {}
+                Delivery::Cancelled => self.picture_not_awaited(),
+                Delivery::File(file, _) if self.picture_awaited(&file.name) => {
+                    self.picture_arrived(&file, ctx);
+                }
                 Delivery::Assets {
                     kept,
                     directory,

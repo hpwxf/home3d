@@ -1,4 +1,4 @@
-//! The Elements window and hidden elements.
+//! The Elements window and hidden elements; the walls see-through in the edit mode.
 
 use eframe::egui;
 use eframe::egui::accesskit::Toggled;
@@ -7,9 +7,11 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use h3d_app::App;
 use h3d_app::platform::{Capabilities, PickedFile};
 
+use crate::select::in_3d_view;
 use crate::{
-    editing_the_sample, ground_wall, ground_walls, harness, harness_picking, open_menu,
-    sample_door, sample_window, show_level, tap_model, toggle_hidden,
+    Disk, FakePlatform, MemoryStorage, editing_the_sample, ground_level, ground_wall, ground_walls,
+    harness, harness_picking, open_menu, sample_door, sample_window, show_level, tap, tap_model,
+    toggle_hidden,
 };
 
 #[test]
@@ -28,10 +30,16 @@ fn the_element_list_finds_an_identifier_and_selects_it() {
     harness.get_by_label("Find").focus();
     harness.get_by_label("Find").type_text(&wall);
     harness.run();
-    // The rows' labels, not their boxes'.
+    // The rows' labels, not their boxes' nor the category's heading.
     let found: Vec<_> = harness
         .query_all_by_label_contains("Wall ")
-        .filter(|node| node.accesskit_node().role() != egui::accesskit::Role::CheckBox)
+        .filter(|node| {
+            ![
+                egui::accesskit::Role::CheckBox,
+                egui::accesskit::Role::Label,
+            ]
+            .contains(&node.accesskit_node().role())
+        })
         .filter(|node| {
             !node
                 .accesskit_node()
@@ -171,10 +179,17 @@ fn the_elements_list_sorts_by_category_or_by_the_mark() {
         .get_by_label(&format!("Shown: Wall {}", ground_wall(0).short()))
         .click();
     harness.run();
-    // By category, walls first, in their order; hidden first, the north wall above the others.
+    // By category, walls first (after the floor slab, never hidden), in their order; hidden first, the north wall
+    // above the others.
     let top = |harness: &Harness<'_, App>| {
         harness
             .query_all_by_label_contains("Shown: ")
+            .filter(|node| {
+                !node
+                    .accesskit_node()
+                    .label()
+                    .is_some_and(|label| label.starts_with("Shown: Floor slab"))
+            })
             .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
             .and_then(|node| node.accesskit_node().label())
             .unwrap()
@@ -230,6 +245,9 @@ fn the_elements_list_shows_openings_under_their_wall() {
     harness.run();
     open_menu(&mut harness, "View");
     harness.get_by_label("Elements…").click();
+    harness.run();
+    // The tree, the hidden first: an opening goes with its wall (by category, doors have a heading of their own).
+    harness.get_by_label("Hidden first").click();
     harness.run();
     let rows = element_rows(&harness);
     let at = |short: String| {
@@ -353,7 +371,9 @@ fn the_list_finds_a_child_under_its_host_and_deletes_once_sure() {
     open_menu(&mut harness, "View");
     harness.get_by_label("Elements…").click();
     harness.run();
-    // A door looked for: listed under its wall, the window not; the selection listed all the same.
+    // A door looked for, the hidden first: listed under its wall, the window not; the selection listed all the same.
+    harness.get_by_label("Hidden first").click();
+    harness.run();
     harness.state_mut().select(Some(ground_wall(2)));
     harness.run();
     harness.get_by_label("Find").focus();
@@ -546,4 +566,321 @@ fn element_rows_with(harness: &Harness<'_, App>, kinds: &[&str]) -> Vec<(String,
         .collect();
     rows.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
     rows
+}
+
+#[test]
+fn the_floor_slab_is_listed() {
+    let mut harness = editing_the_sample();
+    let ground = &h3d_core::sample::house().storeys[0];
+    // A tap in 3D on its edge, under the south wall, selects it, as the view first fits the house.
+    let edge = in_3d_view(&harness, glam::Vec3::new(4.5, 0.0, -0.1));
+    tap(&mut harness, edge);
+    assert_eq!(harness.state().selected(), Some(ground.id));
+    harness.state_mut().select(None);
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    // The storey's floor slab, first, named after its storey; selected by its storey's identifier.
+    let rows = element_rows_with(&harness, &["Floor slab ", "Wall "]);
+    assert!(
+        rows[0].0.starts_with("Floor slab Ground floor") && rows[0].0.contains(&ground.id.short()),
+        "{rows:#?}"
+    );
+    harness.get_by_label(&rows[0].0).click();
+    harness.run();
+    assert_eq!(harness.state().selected(), Some(ground.id));
+    harness.get_by_label("Floor slab");
+    harness.get_by_label("Thickness (m)");
+    // The side panel's Hide greyed: no element of the level, it has no hidden mark (the window's own Hide folds it).
+    let side = harness
+        .query_all_by_label("Hide")
+        .min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+        .unwrap();
+    assert!(side.accesskit_node().is_disabled());
+    // Deleted alone, the storey left without a slab; undone as any edit.
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .floor
+            .is_none()
+    );
+    assert_eq!(element_rows_with(&harness, &["Floor slab "]).len(), 0);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .floor
+            .is_some()
+    );
+}
+
+#[test]
+fn a_category_is_deleted_at_once() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    let (walls, openings) = (
+        ground_walls(&harness).len(),
+        ground_level(&harness).openings.len(),
+    );
+    assert!(walls > 1 && openings > 0);
+    // Each category under a heading of its own, its bin asking first, as a row's does.
+    harness.get_by_label(&format!("Walls ({walls})"));
+    let bin = format!("Delete the {walls} walls");
+    harness.get_by_label(&bin).click();
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), walls);
+    harness.get_by_label("Sure ?").click();
+    harness.run();
+    // Every wall gone with its openings, in one edit: one undo gives them all back.
+    assert_eq!(ground_walls(&harness).len(), 0);
+    assert_eq!(ground_level(&harness).openings.len(), 0);
+    assert!(harness.query_by_label(&bin).is_none());
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(ground_walls(&harness).len(), walls);
+    assert_eq!(ground_level(&harness).openings.len(), openings);
+    // The search narrows the category to what it lists.
+    harness.get_by_label("Find").focus();
+    harness.get_by_label("Find").type_text("Room");
+    harness.run();
+    harness.get_by_label("Delete the 2 rooms").click();
+    harness.run();
+    harness.get_by_label("Sure ?").click();
+    harness.run();
+    let level = ground_level(&harness);
+    assert_eq!(level.rooms.len(), 0);
+    assert_eq!(level.walls.len(), walls);
+    // Doors under a heading of their own: the search's door alone, its wall neither listed nor deleted. A heading of
+    // one says so as its bin does.
+    harness.get_by_label("Find").focus();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label("Find").type_text("Door");
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("Delete the 1 wall")
+            .is_none()
+    );
+    assert_eq!(element_rows_with(&harness, &["Wall "]).len(), 0);
+    harness.get_by_label("Door (1)");
+    harness.get_by_label("Delete the 1 door").click();
+    harness.run();
+    harness.get_by_label("Sure ?").click();
+    harness.run();
+    let level = ground_level(&harness);
+    assert_eq!(level.walls.len(), walls);
+    assert!(
+        level
+            .openings
+            .iter()
+            .all(|opening| opening.id != sample_door())
+    );
+    assert_eq!(level.openings.len(), openings - 1);
+    // Hidden first, no categories: no heading to delete.
+    harness.get_by_label("Hidden first").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label(&format!("Walls ({walls})"))
+            .is_none()
+    );
+}
+
+#[test]
+fn floor_slabs_selected_with_others_are_deleted_in_one_edit() {
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let house = h3d_core::sample::house();
+    let (ground, upper) = (house.storeys[0].id, house.storeys[1].id);
+    let floors = |harness: &Harness<'_, App>| {
+        harness
+            .state()
+            .project()
+            .unwrap()
+            .storeys
+            .iter()
+            .filter(|storey| storey.floor.is_some())
+            .count()
+    };
+    // Both storeys' slabs, as two taps in 3D with shift give them: one Delete, one edit.
+    harness.state_mut().select(Some(ground));
+    harness.state_mut().toggle_selected(upper);
+    harness.run();
+    harness.key_press(egui::Key::Delete);
+    harness.run();
+    assert_eq!(floors(&harness), 0);
+    assert_eq!(harness.state().selection(), []);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(floors(&harness), 2);
+    // A slab and a wall, the slab's bin in the list deleting both.
+    harness.state_mut().select(Some(ground));
+    harness.state_mut().toggle_selected(ground_wall(1));
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    // The floor slab's row comes first.
+    harness
+        .query_all_by_label("Delete the 2 selected")
+        .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+        .unwrap()
+        .click();
+    harness.run();
+    harness.get_by_label("Sure ?").click();
+    harness.run();
+    assert_eq!(floors(&harness), 1);
+    assert!(
+        ground_walls(&harness)
+            .iter()
+            .all(|wall| wall.id != ground_wall(1))
+    );
+}
+
+#[test]
+fn the_elements_window_is_resized_by_its_corner() {
+    let mut harness = harness_picking(Capabilities::default(), Some(many_walls(60)));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    let window = |harness: &Harness<'_, App>| {
+        harness
+            .ctx
+            .memory(|memory| memory.area_rect(egui::Id::unique("elements")))
+            .unwrap()
+    };
+    // The rows shown whole within the window.
+    let shown = |harness: &Harness<'_, App>| {
+        let rect = window(harness);
+        element_rows(harness)
+            .into_iter()
+            .filter(|(_, row)| row.top() >= rect.top() && row.bottom() <= rect.bottom())
+            .count()
+    };
+    let (before, rows) = (window(&harness), shown(&harness));
+    // Its corner dragged down and right: taller, wider, more rows shown.
+    let corner = before.right_bottom() - egui::vec2(3.0, 3.0);
+    harness.hover_at(corner);
+    harness.run();
+    harness.drag_at(corner);
+    harness.run();
+    for step in 1..=4 {
+        #[expect(clippy::cast_precision_loss, reason = "a few steps")]
+        let by = egui::vec2(40.0, 60.0) * step as f32;
+        harness.hover_at(corner + by);
+        harness.run();
+    }
+    harness.drop_at(corner + egui::vec2(160.0, 240.0));
+    harness.run();
+    let after = window(&harness);
+    assert!(
+        after.height() > before.height() + 200.0 && after.width() > before.width() + 120.0,
+        "{before:?} then {after:?}"
+    );
+    assert!(
+        shown(&harness) > rows + 5,
+        "{rows} then {}",
+        shown(&harness)
+    );
+}
+
+#[test]
+fn walls_see_through_in_the_edit_mode() {
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    // Outside the edit mode, the walls' fill as ever: opaque, the site's under the storey faded.
+    let (walls, faded, outlines) = wall_paint(&harness);
+    assert!(walls > 0 && outlines > 0, "{walls} {outlines}");
+    // In the edit mode, translucent: the underlay under them shows. Their outline stays.
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    let (opaque, see_through, kept) = wall_paint(&harness);
+    assert_eq!((opaque, see_through), (0, walls + faded));
+    assert_eq!(kept, outlines);
+    // A setting: off, opaque in the edit mode too.
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Settings…").click();
+    harness.run();
+    let setting = "Walls see-through in the edit mode";
+    assert_eq!(
+        harness.get_by_label(setting).accesskit_node().toggled(),
+        Some(Toggled::True)
+    );
+    harness.get_by_label(setting).click();
+    harness.run();
+    harness.get_by_label("Close").click();
+    harness.run();
+    assert_eq!(wall_paint(&harness), (walls, faded, outlines));
+    // Kept across sessions; settings kept before it draw them see-through.
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(harness.state_mut(), &mut storage);
+    let key = "home3d settings".to_owned();
+    let kept = storage.0[&key].clone();
+    let mut older = storage.clone();
+    older
+        .0
+        .insert(key, kept.replace(",walls_see_through:false", ""));
+    let session = |storage: MemoryStorage| {
+        Harness::builder().build_eframe(move |cc| {
+            App::with_storage(
+                cc,
+                Box::new(FakePlatform {
+                    capabilities: Capabilities::default(),
+                    picked: None,
+                    disk: Disk::default(),
+                }),
+                Some(&storage),
+            )
+        })
+    };
+    assert!(!session(storage).state().settings().walls_see_through);
+    assert_ne!(older.0["home3d settings"], kept, "{kept}");
+    assert!(session(older).state().settings().walls_see_through);
+}
+
+/// The walls' fills painted last frame, opaque and see-through or faded (the plan's wall grey, its alpha less than
+/// whole), and their outlines (the walls' stroke).
+fn wall_paint(harness: &Harness<'_, App>) -> (usize, usize, usize) {
+    let grey = egui::Color32::from_rgb(70, 70, 70);
+    let outline = egui::Color32::from_rgb(20, 20, 20);
+    let (mut opaque, mut see_through, mut outlines) = (0, 0, 0);
+    for clipped in &harness.output().shapes {
+        match &clipped.shape {
+            egui::Shape::Mesh(mesh) => {
+                let Some(colour) = mesh.vertices.first().map(|vertex| vertex.color) else {
+                    continue;
+                };
+                if colour == grey {
+                    opaque += 1;
+                } else if colour.a() < 255
+                    && colour.a() > 0
+                    && colour.r() == colour.g()
+                    && colour.g() == colour.b()
+                    && (f32::from(colour.r()) / f32::from(colour.a()) - 70.0 / 255.0).abs() < 0.03
+                {
+                    see_through += 1;
+                }
+            }
+            egui::Shape::Path(path)
+                if path.stroke.color == egui::epaint::ColorMode::Solid(outline) =>
+            {
+                outlines += 1;
+            }
+            _ => {}
+        }
+    }
+    (opaque, see_through, outlines)
 }

@@ -145,13 +145,22 @@ impl App {
                 Hidden::WithHost => {
                     ui.add_enabled(false, egui::Button::new("Hidden with its host"));
                 }
+                Hidden::Never => {
+                    ui.add_enabled(false, egui::Button::new("Hide"))
+                        .on_disabled_hover_text("The floor slab: no element to hide");
+                }
             }
         });
         self.wall_values(ui, id);
         self.opening_values(ui, id);
         self.object_values(ui, id);
         self.underlay_values(ui, id);
+        self.annotation_values(ui, id);
         self.leaf_values(ui, id);
+        self.room_values(ui, id);
+        self.roof_values(ui, id);
+        self.stair_values(ui, id);
+        self.slab_values(ui, id);
         for line in lines {
             ui.label(line);
         }

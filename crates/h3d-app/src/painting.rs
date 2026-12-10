@@ -82,6 +82,10 @@ const SELECTED: Color32 = Color32::from_rgb(255, 140, 0);
 /// What a hidden element is drawn in, when the plan keeps it (journal/D-005, R11): a light grey.
 const HIDDEN: Color32 = Color32::from_rgb(190, 190, 190);
 
+/// How much of the walls' fill shows when they are drawn see-through (journal/D-010, R11): enough to tell a
+/// wall from a room, little enough for the underlay's lines under it.
+const SEE_THROUGH: f32 = 0.3;
+
 /// Underlay pictures as textures, decoded once, by their path in the bundle; `None` when one cannot be decoded. One
 /// picture is decoded per frame at most, so that a storey of several scans spreads their decoding over as many
 /// frames rather than one long stall (lot 2g).
@@ -300,6 +304,9 @@ pub(crate) struct Painting<'a> {
     pub(crate) opacity: f32,
     /// The elements the user hid, with what goes with them: greyed where the drawing still holds them.
     pub(crate) hidden: &'a BTreeSet<h3d_core::Id>,
+    /// Whether the walls' fill is see-through, their outline as ever: in the edit mode, as a setting says, so that the
+    /// underlay under them shows (journal/D-010, R11).
+    pub(crate) walls_see_through: bool,
 }
 
 impl Painting<'_> {
@@ -343,6 +350,13 @@ impl Painting<'_> {
             if item.element.is_some_and(|id| self.selected.contains(&id)) {
                 style.stroke = SELECTED;
                 style.fill = SELECTED.gamma_multiply(0.6);
+                // A free text is its letters alone (lot 9q).
+                if item.layer == Layer::Texts {
+                    style.text = SELECTED;
+                }
+            }
+            if self.walls_see_through && item.layer == Layer::Walls {
+                style.fill = style.fill.gamma_multiply(SEE_THROUGH);
             }
             match &item.primitive {
                 Primitive::Fill { triangles, .. } => self.fill(triangles, style.fill),
@@ -454,7 +468,8 @@ impl Painting<'_> {
         colour: Color32,
     ) {
         let size = self.points(height);
-        if size < 4.0 {
+        #[expect(clippy::cast_possible_truncation, reason = "a few points")]
+        if size < h3d_core::plan::LEAST_TEXT as f32 {
             return;
         }
         let font = egui::FontId::proportional(size);

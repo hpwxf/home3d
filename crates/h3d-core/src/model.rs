@@ -117,6 +117,79 @@ impl Project {
     }
 }
 
+/// One surface of an element of a level that names its material: what the materials' picker sets (lot 9k,
+/// journal/D-009, R25). Not stored: an edit and a solid's part name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaterialSlot {
+    /// A wall's face on one side of its axis; the left face's material also dresses its openings' reveals.
+    WallFace {
+        /// The wall.
+        wall: Id,
+        /// Which side, looking from its start to its end.
+        face: WallFace,
+    },
+    /// A wall's top.
+    WallTop {
+        /// The wall.
+        wall: Id,
+    },
+    /// A room's floor.
+    Floor {
+        /// The room.
+        room: Id,
+    },
+    /// A surface of the level's storey's floor slab.
+    Slab(SheetFace),
+    /// A surface of a generated roof over one of its sides.
+    RoofSide {
+        /// The roof.
+        roof: Id,
+        /// The side, its index among the roof's sides (the outline's edges).
+        side: usize,
+        /// Which of its surfaces.
+        face: SheetFace,
+    },
+    /// A surface of a stair (lot 9m): its treads and landings, its risers, or the rest.
+    Stair {
+        /// The stair.
+        stair: Id,
+        /// Which of its surfaces.
+        face: StairFace,
+    },
+}
+
+/// A stair's surface, as [`StairMaterials`] names its materials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StairFace {
+    /// Its treads and landings, walked on.
+    Treads,
+    /// Its risers.
+    Risers,
+    /// The rest: its sides and its underside.
+    Sides,
+}
+
+impl StairFace {
+    /// Every surface, the treads first.
+    pub const ALL: [Self; 3] = [Self::Treads, Self::Risers, Self::Sides];
+}
+
+/// A surface of a solid that is a sheet: a floor slab, or a roof over one of its sides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SheetFace {
+    /// Its upper face: a slab's top, under the rooms' floors; a roof's covering.
+    Top,
+    /// Its lower face: a slab's underside, the ceiling of the storey below; a roof's soffit and ceiling.
+    Under,
+    /// Its edge across its thickness: round a slab's outline and its voids, along a roof's eaves and gables.
+    Edge,
+}
+
+impl SheetFace {
+    /// Every face, top first.
+    pub const ALL: [Self; 3] = [Self::Top, Self::Under, Self::Edge];
+}
+
 /// A storey of the building.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Storey {
@@ -137,6 +210,14 @@ pub struct Storey {
 impl Storey {
     /// The height a storey made by the user takes until set (lot 9i), as the Wall tool's walls.
     pub const DEFAULT_HEIGHT: Length = Length::metres(2.5);
+
+    /// How high a room's floor may be raised within the storey, never reached (journal/D-005, R18): its
+    /// height, where the next storey begins. Not less a headroom: an imported storey may be shorter than any (LH3D
+    /// models a split level as storeys a few risers apart).
+    #[must_use]
+    pub fn highest_floor(&self) -> Length {
+        self.height
+    }
 }
 
 /// A floor slab: an outline and a thickness below the storey's elevation.
@@ -609,10 +690,11 @@ pub struct Room {
     /// Its floor's material, a [`Material`]'s identifier.
     #[serde(default)]
     pub floor: Option<Id>,
-    /// How far its floor lies above its storey's floor, below where negative: a split level (journal/D-005,
-    /// R15). The objects and the stairs standing in it are measured from this floor, and an opening in a
-    /// wall it touches from the lower of the floors on the wall's two sides, once split levels are built (lot 9x);
-    /// nothing reads it before. Zero in bundles before schema 7.
+    /// How far its floor lies above its storey's floor, below where negative, never through the storey's floor
+    /// slab nor up to [`Storey::highest_floor`]: a split level (journal/D-005, R15, R18). Its floor
+    /// reaches the faces of the walls enclosing it; the objects and the stairs standing on it are measured from it,
+    /// a door from its doorway's floor, a window from the lower of its wall's two sides ([`crate::floors`]). Zero in
+    /// bundles before schema 7.
     #[serde(default)]
     pub floor_offset: Length,
 }
@@ -827,6 +909,20 @@ pub struct Stair {
     pub materials: StairMaterials,
 }
 
+impl Stair {
+    /// How many risers it climbs, over all its flights: its rise is shared among them.
+    #[must_use]
+    pub fn risers(&self) -> u32 {
+        self.flights.iter().map(|flight| flight.risers).sum()
+    }
+}
+
+/// The lowest a stair's riser may be: lower, a step is a stumble rather than a step (journal/D-005, R17).
+pub const LOWEST_RISER: Length = Length::metres(0.13);
+
+/// The highest a stair's riser may be: higher, it is a ladder's rung rather than a step (journal/D-005, R17).
+pub const HIGHEST_RISER: Length = Length::metres(0.22);
+
 /// The shapes of a stair, by how its flights follow each other.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "shape")]
@@ -921,6 +1017,27 @@ pub struct Measurement {
 }
 
 impl Measurement {
+    /// A free measurement (lot 9q): from `start` to `end` on the level's floor, its line `offset` to their left,
+    /// bound to nothing, as the Measure tool makes it.
+    #[must_use]
+    pub fn free(id: Id, start: DVec2, end: DVec2, offset: Length) -> Self {
+        Self {
+            id,
+            start: start.extend(0.0),
+            end: end.extend(0.0),
+            offset,
+            bindings: [None, None],
+        }
+    }
+
+    /// The offset that puts the line of a measurement from `start` to `end` through `point`: its distance from the
+    /// line through the ends, positive to their left; zero when the ends coincide.
+    #[must_use]
+    pub fn offset_through(start: DVec2, end: DVec2, point: DVec2) -> Length {
+        let along = (end - start).normalize_or_zero();
+        Length::metres((point - start).dot(along.perp()))
+    }
+
     /// The measured distance, in plan.
     #[must_use]
     pub fn length(&self) -> Length {
@@ -1025,6 +1142,27 @@ impl Project {
         Id::from_u128(fresh)
     }
 
+    /// How high a stair standing on the level at `level` climbs (in [`Project::levels`]' order, 0 the site): to the
+    /// next storey's floor; from the top storey, which has none above, its own height; from the site, whose ground
+    /// lies at zero, to the lowest storey's floor (journal/D-005, R15). `None` where it climbs nothing: from
+    /// the site of a project with no storey or whose lowest floor lies at the ground or under it (the sample, most
+    /// imports), up to a floor no higher; and past the last level. Measured from the storey's floor: a stair standing on
+    /// a split level's raised or lowered floor climbs this less [`crate::floors::stair_foot`], which callers subtract.
+    #[must_use]
+    pub fn stair_rise(&self, level: usize) -> Option<Length> {
+        let rise = match level.checked_sub(1) {
+            None => self.storeys.first()?.elevation,
+            Some(index) => {
+                let storey = self.storeys.get(index)?;
+                match self.storeys.get(index + 1) {
+                    Some(next) => next.elevation - storey.elevation,
+                    None => storey.height,
+                }
+            }
+        };
+        (rise > Length::ZERO).then_some(rise)
+    }
+
     /// The levels, the site first, then the storeys upwards.
     pub fn levels(&self) -> impl Iterator<Item = &Level> {
         std::iter::once(&self.site).chain(self.storeys.iter().map(|storey| &storey.level))
@@ -1033,8 +1171,9 @@ impl Project {
     /// What breaks the model's invariants: duplicate identifiers (materials' included), an opening without its wall
     /// or outside it, a wall too short to join ([`NODE_TOLERANCE`](crate::plan::joins::NODE_TOLERANCE)), a polygon
     /// that is not simple (a floor slab's included), a non-positive size or thickness (an object may be flat), an
-    /// opacity or a material's colour outside `[0, 1]`, a stair's flights not those of its shape, a value that is not
-    /// a number. An edit is refused when it adds one (journal/D-009).
+    /// opacity or a material's colour outside `[0, 1]`, a stair's flights not those of its shape or its risers too
+    /// high or too low for the floor it reaches, a room lowered through its storey's floor slab or raised to
+    /// [`Storey::highest_floor`], a value that is not a number. An edit is refused when it adds one (journal/D-009).
     #[must_use]
     pub fn validate(&self) -> Vec<Issue> {
         let mut issues = Vec::new();
@@ -1084,6 +1223,23 @@ impl Project {
                 if !positive(floor.thickness) {
                     issues.push(issue(storey.id, "a floor slab must have a thickness"));
                 }
+                // A room lowered as deep as its slab would leave no slab under it (lot 9x).
+                for room in &storey.level.rooms {
+                    if room.floor_offset < Length::ZERO && -room.floor_offset >= floor.thickness {
+                        issues.push(issue(
+                            room.id,
+                            "a room's floor cannot be lowered through its storey's floor slab",
+                        ));
+                    }
+                }
+            }
+            for room in &storey.level.rooms {
+                if room.floor_offset > Length::ZERO && room.floor_offset >= storey.highest_floor() {
+                    issues.push(issue(
+                        room.id,
+                        "a room's floor must stay under its storey's height",
+                    ));
+                }
             }
         }
         for level in self.levels() {
@@ -1092,7 +1248,27 @@ impl Project {
             }
             level.validate(&mut issues);
         }
+        self.validate_rises(&mut issues);
         issues
+    }
+
+    /// The stairs whose risers, sharing the rise to the floor they reach, are too high or too low to climb
+    /// (journal/D-005, R17): a storey removed or raised under a stair says so, rather than steepening it.
+    fn validate_rises(&self, issues: &mut Vec<Issue>) {
+        let climbable = LOWEST_RISER.in_metres()..=HIGHEST_RISER.in_metres();
+        for (index, level) in self.levels().enumerate() {
+            let Some(rise) = self.stair_rise(index) else {
+                continue;
+            };
+            for stair in level.stairs.iter().filter(|stair| stair.risers() > 0) {
+                // From the floor it stands on, a split level's (lot 9x).
+                let rise = rise - crate::floors::stair_foot(level, stair);
+                let each = rise.in_metres() / f64::from(stair.risers());
+                if each.is_finite() && !climbable.contains(&each) {
+                    issues.push(issue(stair.id, UNCLIMBABLE));
+                }
+            }
+        }
     }
 }
 
@@ -1103,6 +1279,11 @@ fn finite(points: &[DVec2]) -> bool {
 
 /// The problem said when a coordinate or a length is not a number.
 const NOT_A_NUMBER: &str = "it holds a value that is not a number";
+
+/// The problem said of a stair whose risers are too high or too low: the same words whatever the height, so that an
+/// edit leaving it as it was is not refused for it (journal/D-009).
+const UNCLIMBABLE: &str = "its risers are too high or too low to climb: give it as many as keep each between 13 and 22 cm, \
+     or change the storey's height";
 
 /// Whether `length` is more than nothing; a length that is not a number is not.
 fn positive(length: Length) -> bool {
@@ -1221,6 +1402,9 @@ impl Level {
                 && measurement.offset.in_metres().is_finite())
             {
                 issues.push(issue(measurement.id, NOT_A_NUMBER));
+            } else if measurement.length().in_metres() < 1e-9 {
+                // Lot 9q: drawn as nothing, a tap could not take it.
+                issues.push(issue(measurement.id, "a measurement's ends must lie apart"));
             }
         }
         for underlay in &self.underlays {
@@ -1466,7 +1650,8 @@ mod tests {
             ..stair.clone()
         };
         assert_eq!(issues(&l(&[4, 11])), Vec::new());
-        for wrong in [l(&[15]), l(&[4, 0]), l(&[4, 5, 6])] {
+        // Each 15 risers in all, of 18 cm (lot 9m): their shape alone is wrong.
+        for wrong in [l(&[15]), l(&[15, 0]), l(&[4, 5, 6])] {
             assert_eq!(issues(&wrong).len(), 1, "{wrong:?}");
         }
         let well = Stair {
@@ -1828,6 +2013,58 @@ mod tests {
         assert_eq!(house.validate().len(), 1);
         house.storeys[0].level.openings[1].filling.kind = super::FillingKind::Door;
         assert_eq!(house.validate(), Vec::new());
+    }
+
+    #[test]
+    fn a_stair_whose_risers_grow_too_high_is_an_issue() {
+        use super::{Flight, Stair, StairShape};
+        let stair = Stair {
+            id: Id::from_u128(901),
+            name: String::new(),
+            start: glam::DVec2::new(1.0, 3.0),
+            direction: crate::units::Angle::ZERO,
+            shape: StairShape::Straight,
+            flights: vec![Flight { risers: 15 }],
+            width: Length::metres(0.9),
+            going: Length::metres(0.25),
+            materials: super::StairMaterials::default(),
+        };
+        let mut house = sample::house();
+        // The ground floor rises 2.7 m to the first floor's, the first floor its own 2.5 m; the site climbs nothing to
+        // the ground floor's, at zero: no rise.
+        assert_eq!(house.stair_rise(0), None);
+        assert_eq!(house.stair_rise(1), Some(Length::metres(2.7)));
+        assert_eq!(house.stair_rise(2), Some(Length::metres(2.5)));
+        assert_eq!(house.stair_rise(3), None);
+        house.storeys[0].level.stairs.push(stair.clone());
+        assert_eq!(house.validate(), Vec::new(), "15 risers of 18 cm");
+        // The storey above a stair taken away, or raised: the same 15 risers would each climb 26.7 cm.
+        house.storeys[1].elevation = Length::metres(4.0);
+        let issues = house.validate();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].element, stair.id);
+        assert!(
+            issues[0].problem.contains("between 13 and 22 cm"),
+            "{issues:?}"
+        );
+        // So low that a riser is a stumble: 30 risers of 9 cm.
+        house.storeys[1].elevation = Length::metres(2.7);
+        house.storeys[0].level.stairs[0].flights[0].risers = 30;
+        assert_eq!(house.validate().len(), 1);
+        // From the site, with no storey, a stair climbs nothing: no rise to share, no issue.
+        let mut flat = super::Project::default();
+        flat.site.stairs.push(stair);
+        assert_eq!(flat.stair_rise(0), None);
+        assert_eq!(flat.validate(), Vec::new());
+    }
+
+    #[test]
+    fn a_measurement_of_no_length_is_an_issue() {
+        // Lot 9q's review: its ends one point, it would draw nothing and take no tap.
+        let mut house = sample::house();
+        let measurement = &mut house.storeys[0].level.measurements[0];
+        measurement.end = measurement.start + glam::DVec3::Z;
+        assert_eq!(house.validate().len(), 1);
     }
 
     /// `level`, holding a roof, given a stair, a text, a panel layout and a window on its roof's first side.

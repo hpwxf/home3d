@@ -21,6 +21,9 @@ pub(super) fn put(level: &mut Level, element: Element) -> String {
         }
     }
     let kind = element.kind();
+    // An opening put on another wall is moved there (journal/D-009, R26).
+    let moved = matches!(&element, Element::Opening(new)
+        if level.openings.iter().any(|old| old.id == new.id && old.wall != new.wall));
     let replaced = match element {
         Element::Wall(e) => place(&mut level.walls, e, |e| e.id),
         Element::Opening(e) => place(&mut level.openings, e, |e| e.id),
@@ -33,7 +36,12 @@ pub(super) fn put(level: &mut Level, element: Element) -> String {
         Element::Stair(e) => place(&mut level.stairs, e, |e| e.id),
         Element::Text(e) => place(&mut level.texts, e, |e| e.id),
     };
-    format!("{} {kind}", if replaced { "change" } else { "add" })
+    let verb = match (moved, replaced) {
+        (true, _) => "move",
+        (false, true) => "change",
+        (false, false) => "add",
+    };
+    format!("{verb} {kind}")
 }
 
 /// Puts each of `elements` in `level`, in order, as [`put`] does; names what the last did.
@@ -43,6 +51,17 @@ pub(super) fn put_several(level: &mut Level, elements: &[Element]) -> String {
         .map(|element| put(level, element.clone()))
         .last()
         .unwrap_or_else(|| "put nothing".to_owned())
+}
+
+/// Whether `element` may be put: a roof without LH3D's faces only if the generator builds it, its windows on a slope
+/// within their sides' faces (journal/D-009, R29); every other element, and a roof keeping LH3D's faces, may.
+pub(super) fn built(element: &Element) -> Result<(), EditError> {
+    match element {
+        Element::Roof(roof) if roof.imported_faces.is_empty() => {
+            crate::solid::generates(roof).map_err(EditError::RoofNotBuilt)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Removes the element `id` from `level`, with what goes with it; names what it did.
@@ -82,6 +101,21 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
         "a stair"
     } else if take(&mut level.texts, id, |e| e.id) {
         "a text"
+    } else if let Some(side) = level
+        .roofs
+        .iter_mut()
+        .flat_map(|roof| &mut roof.sides)
+        .find(|side| side.windows.iter().any(|window| window.id == id))
+    {
+        // Placed on a slope by the roof tool, it goes alone (lot 9l): its hole closes.
+        side.windows.retain(|window| window.id != id);
+        "a roof window"
+    } else if let Some(roof) = level.roofs.iter_mut().find(|roof| {
+        roof.imported_faces.is_empty() && roof.windows.iter().any(|window| window.id == id)
+    }) {
+        // LH3D's, on a roof no longer keeping LH3D's faces: no longer part of an imported shape (lot 9l).
+        roof.windows.retain(|window| window.id != id);
+        "a roof window"
     } else if level.roofs.iter().any(|roof| holds_window(roof, id)) {
         return Err(EditError::RoofWindowAlone(id));
     } else {
@@ -95,15 +129,15 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
     Ok(format!("remove {kind}"))
 }
 
-/// Whether `id` is one of `roof`'s windows, imported or placed on a slope: either goes only with its roof.
+/// Whether `id` is one of `roof`'s imported windows while the roof keeps LH3D's faces, which they belong to: they go
+/// only with their roof. One placed on a slope, or LH3D's once the roof's faces are dropped, goes alone (lot 9l).
 fn holds_window(roof: &crate::model::Roof, id: Id) -> bool {
-    roof.windows.iter().any(|window| window.id == id)
-        || roof.slope_windows().any(|window| window.id == id)
+    !roof.imported_faces.is_empty() && roof.windows.iter().any(|window| window.id == id)
 }
 
 /// Removes each of `elements` from its level, with what goes with it; names what it did. An element given twice
-/// counts once; a roof window whose roof is not among them stays (journal/D-005), the name saying so, and alone is
-/// refused.
+/// counts once; an imported roof window whose roof is not among them stays (journal/D-005), the name saying so, and
+/// alone is refused; a window on a slope goes with its roof, or alone.
 pub(super) fn remove_several(
     project: &mut Project,
     elements: &[(LevelRef, Id)],
@@ -117,6 +151,17 @@ pub(super) fn remove_several(
     // A roof window goes with its roof: taken by it when its roof is given too, else left.
     let (mut windows, mut kept) = (Vec::new(), Vec::new());
     for &(level_ref, id) in &given {
+        if level_ref == LevelRef::Storey(id) {
+            // A storey's floor slab, by its storey's identifier (journal/D-009, R27).
+            if !project
+                .storeys
+                .iter()
+                .any(|s| s.id == id && s.floor.is_some())
+            {
+                return Err(EditError::NoElement(id));
+            }
+            continue;
+        }
         let level = level_of(project, level_ref).ok_or(EditError::NoLevel)?;
         if !level.ids().any(|held| held == id) {
             return Err(EditError::NoElement(id));
@@ -134,6 +179,13 @@ pub(super) fn remove_several(
     }
     let mut name = String::new();
     for &(level, id) in &given {
+        if level == LevelRef::Storey(id) {
+            if let Some(storey) = project.storeys.iter_mut().find(|s| s.id == id) {
+                storey.floor = None;
+            }
+            "remove a floor slab".clone_into(&mut name);
+            continue;
+        }
         let level = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
         // What an earlier one took (a wall's openings) is gone already; a roof's windows go with it.
         if !windows.contains(&id) && level.ids().any(|held| held == id) {
@@ -188,6 +240,22 @@ pub(super) fn moved(level: &mut Level, id: Id, by: DVec2) -> Result<String, Edit
     if let Some(object) = level.objects.iter_mut().find(|o| o.id == id) {
         object.position += by.extend(0.0);
         return Ok("move an object".to_owned());
+    }
+    // The user's check of 2b: a stair whole, the void it opens above following it (journal/D-003, R3).
+    if let Some(stair) = level.stairs.iter_mut().find(|s| s.id == id) {
+        stair.start += by;
+        return Ok("move a stair".to_owned());
+    }
+    // Lot 9q: a free text; a measurement whole, its ends no longer an element's points once moved, so unbound.
+    if let Some(text) = level.texts.iter_mut().find(|t| t.id == id) {
+        text.position += by;
+        return Ok("move a text".to_owned());
+    }
+    if let Some(measurement) = level.measurements.iter_mut().find(|m| m.id == id) {
+        measurement.start += by.extend(0.0);
+        measurement.end += by.extend(0.0);
+        measurement.bindings = [None, None];
+        return Ok("move a measurement".to_owned());
     }
     Err(EditError::NoElement(id))
 }
@@ -470,6 +538,47 @@ mod tests {
     }
 
     #[test]
+    fn floor_slabs_among_several_are_removed_in_the_same_edit() {
+        // A storey's floor slab, named by its storey's identifier on its storey's level (lot 9u), with a wall.
+        let mut house = sample::house();
+        let original = house.clone();
+        let (ground_id, upper_id) = (house.storeys[0].id, house.storeys[1].id);
+        let wall = house.storeys[0].level.walls[0].id;
+        let ground_level = LevelRef::Storey(ground_id);
+        let mut history = History::default();
+        let slabs = Edit::RemoveSeveral {
+            elements: vec![
+                (ground_level, ground_id),
+                (LevelRef::Storey(upper_id), upper_id),
+                (ground_level, wall),
+            ],
+        };
+        history.apply(&mut house, &slabs).unwrap();
+        assert!(house.storeys.iter().all(|storey| storey.floor.is_none()));
+        assert!(house.storeys[0].level.wall(wall).is_none());
+        assert_eq!(history.undo_name(), Some("remove 3 elements"));
+        history.undo(&mut house);
+        assert_eq!(house, original);
+        // One alone is named; a storey without a slab, or a storey's identifier on another level, is no element.
+        let one = Edit::RemoveSeveral {
+            elements: vec![(ground_level, ground_id)],
+        };
+        history.apply(&mut house, &one).unwrap();
+        assert_eq!(history.undo_name(), Some("remove a floor slab"));
+        assert_eq!(
+            history.apply(&mut house, &one),
+            Err(EditError::NoElement(ground_id))
+        );
+        let elsewhere = Edit::RemoveSeveral {
+            elements: vec![(LevelRef::Site, upper_id)],
+        };
+        assert_eq!(
+            history.apply(&mut house, &elsewhere),
+            Err(EditError::NoElement(upper_id))
+        );
+    }
+
+    #[test]
     fn several_elements_removed_as_one_edit_undone_at_once() {
         // The selection deleted (lot 9g): a wall with its door, the door itself, a room, the measurement, the roof
         // upstairs, the site's underlay and car, over three levels.
@@ -601,8 +710,8 @@ mod tests {
     }
 
     #[test]
-    fn a_window_on_a_slope_goes_with_its_roof_as_an_imported_one() {
-        // Placed on a side's slope (lot 9h), it follows the rule of LH3D's roof windows until 9l gives it a tool.
+    fn a_window_on_a_slope_goes_alone_or_with_its_roof() {
+        // Placed on a side's slope (lot 9h) by the roof tool (lot 9l): removed alone, unlike LH3D's roof windows.
         let mut house = sample::house();
         let upper = LevelRef::Storey(house.storeys[1].id);
         let roof = &mut house.storeys[1].level.roofs[0];
@@ -626,10 +735,12 @@ mod tests {
                 elements: vec![(upper, window)],
             },
         ] {
-            assert_eq!(
-                history.apply(&mut house, &edit),
-                Err(EditError::RoofWindowAlone(window))
-            );
+            history.apply(&mut house, &edit).unwrap();
+            assert_eq!(history.undo_name(), Some("remove a roof window"));
+            let level = &house.storeys[1].level;
+            assert_eq!(level.roofs.len(), 1, "its roof stays");
+            assert_eq!(level.roofs[0].slope_windows().count(), 0);
+            history.undo(&mut house);
             assert_eq!(house, before);
         }
         history
@@ -642,6 +753,103 @@ mod tests {
             .unwrap();
         assert_eq!(house.storeys[1].level.roofs, []);
         assert_eq!(history.undo_name(), Some("remove 2 elements"));
+    }
+
+    #[test]
+    fn an_edited_roof_s_imported_windows_go_alone() {
+        // LH3D's roof window goes only with its roof while the roof keeps LH3D's faces; once a side is set and the
+        // faces gone, it is no longer part of an imported shape: removed alone (lot 9l's review).
+        let mut house = sample::house();
+        let upper = LevelRef::Storey(house.storeys[1].id);
+        let window = Id::from_u128(0x5c6);
+        let roof = &mut house.storeys[1].level.roofs[0];
+        roof.windows.push(crate::model::RoofWindow {
+            id: window,
+            name: String::new(),
+            outline: vec![
+                glam::DVec3::new(2.0, 1.0, 3.0),
+                glam::DVec3::new(3.0, 1.0, 3.0),
+                glam::DVec3::new(3.0, 2.0, 3.7),
+            ],
+            asset: None,
+        });
+        let remove = Edit::Remove {
+            level: upper,
+            id: window,
+        };
+        let mut history = History::default();
+        assert_eq!(
+            history.apply(&mut house, &remove),
+            Err(EditError::RoofWindowAlone(window))
+        );
+        let mut edited = house.storeys[1].level.roofs[0].clone();
+        edited.imported_faces.clear();
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level: upper,
+                    element: Element::Roof(edited),
+                },
+            )
+            .unwrap();
+        history.apply(&mut house, &remove).unwrap();
+        assert_eq!(history.undo_name(), Some("remove a roof window"));
+        assert_eq!(house.storeys[1].level.roofs[0].windows.len(), 0);
+    }
+
+    #[test]
+    fn a_roof_the_generator_refuses_is_not_put() {
+        // A roof without LH3D's faces would draw nothing: the edit is refused, saying why (lot 9l).
+        let mut house = sample::house();
+        let upper = LevelRef::Storey(house.storeys[1].id);
+        let settings = crate::roofing::RoofSettings {
+            shape: crate::roofing::RoofShape::Gable,
+            pitch: crate::units::Angle::degrees(35.0),
+            overhang: Length::metres(0.4),
+            thickness: Length::metres(0.25),
+            turned: false,
+        };
+        let mut roof = crate::roofing::over(
+            house.fresh_id(),
+            crate::geometry::Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)),
+            Length::metres(2.5),
+            &settings,
+        );
+        let before = house.clone();
+        let mut history = History::default();
+        let mut steep = roof.clone();
+        steep.sides[0].kind = crate::model::RoofSideKind::Slope {
+            pitch: crate::units::Angle::degrees(80.0),
+        };
+        let put = |roof: crate::model::Roof| Edit::Put {
+            level: upper,
+            element: Element::Roof(roof),
+        };
+        assert_eq!(
+            history.apply(&mut house, &put(steep)),
+            Err(EditError::RoofNotBuilt(crate::solid::Refused::Side))
+        );
+        assert_eq!(house, before);
+        // A window past its side's slope, over the ridge 3 m in.
+        roof.sides[0].windows.push(crate::model::SlopeWindow {
+            id: Id::from_u128(0x5c5),
+            name: String::new(),
+            offset: DVec2::new(2.0, 3.5),
+            size: DVec2::new(0.78, 1.18),
+            asset: None,
+        });
+        assert_eq!(
+            history.apply(&mut house, &put(roof.clone())),
+            Err(EditError::RoofNotBuilt(crate::solid::Refused::Window))
+        );
+        roof.sides[0].windows[0].offset.y = 1.0;
+        history.apply(&mut house, &put(roof)).unwrap();
+        // A roof keeping LH3D's faces draws them: put as it is.
+        let mut imported = house.storeys[1].level.roofs[0].clone();
+        assert_ne!(imported.imported_faces.len(), 0);
+        imported.name = "renamed".to_owned();
+        history.apply(&mut house, &put(imported)).unwrap();
     }
 
     #[test]
@@ -857,6 +1065,83 @@ mod tests {
         for _ in 0..4 {
             history.undo(&mut house);
         }
+        assert_eq!(house, before);
+    }
+
+    #[test]
+    fn a_free_measurement_is_put_and_undone() {
+        // Lot 9q: a dimension line between two points the user tapped, bound to nothing, at an offset given by a
+        // third tap; drawn with its value, moved whole, undone.
+        use crate::model::Measurement;
+        use crate::plan::{Layer, Primitive, Symbols, drawing};
+        let mut house = sample::house();
+        let before = house.clone();
+        let level = ground(&house);
+        let (start, end) = (DVec2::new(1.5, 2.0), DVec2::new(4.0, 2.0));
+        let offset = Measurement::offset_through(start, end, DVec2::new(2.5, 3.0));
+        assert!((offset.in_metres() - 1.0).abs() < 1e-12, "{offset:?}");
+        let measurement = Measurement::free(house.fresh_id(), start, end, offset);
+        assert_eq!(measurement.bindings, [None, None]);
+        assert!((measurement.length().in_metres() - 2.5).abs() < 1e-12);
+        let mut history = History::default();
+        history
+            .apply(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: Element::Measurement(measurement.clone()),
+                },
+            )
+            .unwrap();
+        assert_eq!(history.undo_name(), Some("add a measurement"));
+        assert_eq!(
+            house.storeys[0].level.measurements.last(),
+            Some(&measurement)
+        );
+        let values: Vec<String> = drawing(&house.storeys[0].level, Symbols::default())
+            .items
+            .into_iter()
+            .filter(|item| item.layer == Layer::Dimensions && item.element == Some(measurement.id))
+            .filter_map(|item| match item.primitive {
+                Primitive::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(values, ["2.50"]);
+        // Moved whole, a free measurement keeps its length; a bound one comes loose, its points no longer the
+        // element's.
+        let by = DVec2::new(0.5, -0.25);
+        history
+            .apply(
+                &mut house,
+                &Edit::Move {
+                    level,
+                    id: measurement.id,
+                    by,
+                },
+            )
+            .unwrap();
+        let moved = house.storeys[0].level.measurements.last().unwrap().clone();
+        assert_eq!(moved.start.truncate(), start + by);
+        assert_eq!(moved.end.truncate(), end + by);
+        assert_eq!(moved.offset, offset);
+        let bound = house.storeys[0].level.measurements[0].id;
+        history
+            .apply(
+                &mut house,
+                &Edit::Move {
+                    level,
+                    id: bound,
+                    by,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            house.storeys[0].level.measurements[0].bindings,
+            [None, None]
+        );
+        assert_eq!(house.validate(), Vec::new());
+        while history.undo(&mut house).is_some() {}
         assert_eq!(house, before);
     }
 }

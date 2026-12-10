@@ -7,19 +7,22 @@ mod kit;
 mod mesh;
 mod meshes;
 mod panel;
+mod riser;
 mod roof;
 mod slab;
+mod stair;
 mod wall;
 
 use std::collections::BTreeMap;
 
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 
 pub use mesh::Mesh;
+pub use roof::{Refused, SideSurfaces, generates, roof_side_at, roof_sides};
 
 use crate::id::Id;
 use crate::library::Library;
-use crate::model::{Colour, FloorSlab, Level, Material, Project, WallFace};
+use crate::model::{Colour, FloorSlab, Level, Material, MaterialSlot, Project, WallFace};
 use crate::units::Length;
 
 /// What a part of a solid is: for the front end's palette, where the model gives the part no colour.
@@ -77,7 +80,8 @@ pub fn library_picture<'a>(
 /// A piece of a level's solids: one surface of one element.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
-    /// The element it belongs to; `None` for what is not an element of the level (a storey's floor slab).
+    /// The element it belongs to, or for a storey's floor slab its storey's identifier, which selects the slab
+    /// (journal/D-009, R27); `None` for a part of no element (a floor slab built without its storey).
     pub element: Option<Id>,
     /// What it is.
     pub surface: Surface,
@@ -86,6 +90,10 @@ pub struct Part {
     pub colour: Option<Colour>,
     /// The model's material it is dressed in, if any: its texture's, where it has one (journal/D-008, R9).
     pub material: Option<Id>,
+    /// The surface of its element of the level whose material dresses it, for the materials' picker to set from a
+    /// tap in 3D (lot 9k): `None` for what the picker does not set (a mesh's parts, a panel's, a wall's ends, an
+    /// imported roof's faces).
+    pub slot: Option<MaterialSlot>,
     /// The picture its library export embeds and dresses it in, if any: a detailed asset's baked texture
     /// (journal/D-011, R1), read with its mesh's own coordinates, its colour the tint.
     pub picture: Option<LibraryPicture>,
@@ -117,16 +125,25 @@ impl Solids {
     }
 
     /// What a ray from `origin` along `direction` meets first, and how far, in units of `direction`: the element of
-    /// the part it meets (`None` for a part of no element, a storey's slab, which hides what is behind it), or `None`
+    /// the part it meets (a storey's identifier for its floor slab; `None` for a part of no element, which hides what is
+    /// behind it), or `None`
     /// when it meets nothing. It meets what the view draws (journal/D-008): an opaque part's front faces, its back
     /// ones culled (from inside a wall, as a walk stands, the wall is not seen), a see-through part's both.
     #[must_use]
     pub fn hit(&self, origin: DVec3, direction: DVec3) -> Option<(Option<Id>, f64)> {
+        self.hit_part(origin, direction)
+            .map(|(part, distance)| (part.element, distance))
+    }
+
+    /// The part a ray from `origin` along `direction` meets first, as [`Solids::hit`] meets it, and how far: its
+    /// element and the surface whose material dresses it, for a tap in 3D to name a face (lot 9k).
+    #[must_use]
+    pub fn hit_part(&self, origin: DVec3, direction: DVec3) -> Option<(&Part, f64)> {
         self.parts
             .iter()
             .filter_map(|part| {
                 let both_faces = part.colour.is_some_and(Colour::is_see_through);
-                Some((part.element, part.mesh.hit(origin, direction, both_faces)?))
+                Some((part, part.mesh.hit(origin, direction, both_faces)?))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
@@ -140,10 +157,12 @@ impl Solids {
 }
 
 /// The solids of `level`, whose floor stands at `elevation`: its walls, the floor slab under it if any (its outline
-/// less the level's slab openings), its rooms' floors, its roofs, and its objects', doors' and windows' meshes read
-/// from `files` (the bundle's) or, for our assets, from the bundle's copies then `library`
-/// (journal/D-011); coloured after `materials` (the project's). Those of the elements the user hid are
-/// left out (journal/D-005, R11).
+/// less the level's slab openings, of no element: [`level_at`] gives it its storey's), its rooms' floors, its roofs,
+/// and its objects', doors' and windows' meshes read from `files` (the bundle's) or, for our assets, from the bundle's
+/// copies then `library` (journal/D-011); coloured after `materials` (the project's). Those of the elements the user
+/// hid are left out (journal/D-005, R11). Alone, a level knows nothing of the storeys around it: its stairs, which
+/// climb to the next storey's floor, the voids the stairs below open in its floor, and its slab cut by the walls
+/// below that go through it (R18), are [`level_at`]'s.
 #[must_use]
 pub fn level(
     level: &Level,
@@ -153,15 +172,115 @@ pub fn level(
     materials: &[Material],
     library: &Library,
 ) -> Solids {
+    let at = Placed {
+        level,
+        elevation,
+        floor,
+        slab: None,
+        rise: None,
+        below: None,
+        bearing: Vec::new(),
+    };
+    assembled(&at, files, materials, library)
+}
+
+/// The solids of the level at `index` among `project`'s levels (0 the site, then the storeys upwards), as [`level`]
+/// derives them, with what the levels around it give: its stairs, climbing to the floor they reach
+/// ([`Project::stair_rise`]), and the voids the stairs of the level below open in its floor slab and its rooms'
+/// floors (journal/D-003, R3); a storey's floor slab's parts carry the storey's identifier, which selects the slab, no
+/// element of its level (journal/D-009, R27). `None` past the last level.
+#[must_use]
+pub fn level_at(
+    project: &Project,
+    index: usize,
+    files: &BTreeMap<String, Vec<u8>>,
+    library: &Library,
+) -> Option<Solids> {
+    let at = match index.checked_sub(1) {
+        None => Placed {
+            level: &project.site,
+            elevation: Length::ZERO,
+            floor: None,
+            slab: None,
+            rise: project.stair_rise(0),
+            below: None,
+            bearing: Vec::new(),
+        },
+        Some(storey) => {
+            let below = project.levels().nth(storey);
+            let below_elevation = storey
+                .checked_sub(1)
+                .and_then(|index| project.storeys.get(index))
+                .map_or(Length::ZERO, |below| below.elevation);
+            let storey = project.storeys.get(storey)?;
+            let bearing = match (below, &storey.floor) {
+                (Some(below), Some(_)) => slab::bearing(below, below_elevation, storey.elevation),
+                _ => Vec::new(),
+            };
+            Placed {
+                level: &storey.level,
+                elevation: storey.elevation,
+                floor: storey.floor.as_ref(),
+                slab: Some(storey.id),
+                rise: project.stair_rise(index),
+                below,
+                bearing,
+            }
+        }
+    };
+    Some(assembled(&at, files, &project.materials, library))
+}
+
+/// A level placed among the others: its floor's elevation and slab, the identifier its slab's parts carry (its
+/// storey's), how high its stairs climb, the level below, and the footprints of that level's walls that go through
+/// its slab ([`slab::bearing`]).
+struct Placed<'a> {
+    level: &'a Level,
+    elevation: Length,
+    floor: Option<&'a FloorSlab>,
+    slab: Option<Id>,
+    rise: Option<Length>,
+    below: Option<&'a Level>,
+    bearing: Vec<Vec<DVec2>>,
+}
+
+/// The solids of the level `at` places, as [`level`] and [`level_at`] say.
+fn assembled(
+    at: &Placed<'_>,
+    files: &BTreeMap<String, Vec<u8>>,
+    materials: &[Material],
+    library: &Library,
+) -> Solids {
+    let (level, elevation) = (at.level, at.elevation);
     let colours = Colours(materials);
-    let mut parts = wall::walls(level, elevation, colours);
-    if let Some(floor) = floor {
-        parts.extend(slab::floor(floor, &level.slab_openings, elevation, colours));
+    // A split level's floors, and openings and objects measured from the floor they stand on (journal/D-005).
+    let floors = crate::floors::is_split(level).then(|| crate::floors::Floors::of(level));
+    let standing = crate::floors::from_the_storey_floor(level, at.floor, floors.as_ref());
+    let voids = slab::voids(level, at.below);
+    let mut parts = wall::walls(&standing, elevation, floors.as_ref(), colours);
+    if let Some(floor) = at.floor {
+        // The walls it rests on go through it, their faces and tops not doubled by its own (journal/D-008).
+        let cuts = [voids.as_slice(), at.bearing.as_slice()].concat();
+        parts.extend(slab::floor(
+            floor,
+            &cuts,
+            floors.as_ref(),
+            elevation,
+            at.slab,
+            colours,
+        ));
     }
-    parts.extend(slab::floors(level, elevation, colours));
+    parts.extend(slab::floors(level, &voids, elevation, colours));
+    if let Some(floors) = &floors {
+        parts.extend(riser::risers(floors, elevation));
+    }
     parts.extend(roof::roofs(level, elevation, colours));
-    parts.extend(meshes::meshes(level, elevation, files, library));
+    parts.extend(meshes::meshes(&standing, elevation, files, library));
     parts.extend(panel::panels(level, elevation, colours));
+    if let Some(rise) = at.rise {
+        parts.extend(stair::stairs(level, elevation, rise, colours));
+    }
+    parts.extend(roof::slope_windows(level, elevation, library, colours));
     // What the user hid is drawn in no 3D view (journal/D-005, R11).
     let hidden = level.hidden_ids();
     if !hidden.is_empty() {
@@ -188,34 +307,17 @@ impl Colours<'_> {
     }
 }
 
-/// The solids of every level, in [`Project::levels`]' order: the site, then the storeys upwards, the meshes read from
-/// `files` (the bundle's) and `library`, as [`level`] reads them.
+/// The solids of every level, in [`Project::levels`]' order: the site, then the storeys upwards, each as
+/// [`level_at`] derives it, the meshes read from `files` (the bundle's) and `library`.
 #[must_use]
 pub fn project(
     project: &Project,
     files: &BTreeMap<String, Vec<u8>>,
     library: &Library,
 ) -> Vec<Solids> {
-    let materials = &project.materials;
-    std::iter::once(level(
-        &project.site,
-        Length::ZERO,
-        None,
-        files,
-        materials,
-        library,
-    ))
-    .chain(project.storeys.iter().map(|storey| {
-        level(
-            &storey.level,
-            storey.elevation,
-            storey.floor.as_ref(),
-            files,
-            materials,
-            library,
-        )
-    }))
-    .collect()
+    (0..project.levels().count())
+        .filter_map(|index| level_at(project, index, files, library))
+        .collect()
 }
 
 #[cfg(test)]
@@ -435,6 +537,57 @@ mod tests {
                 .collect(),
             ..Level::default()
         }
+    }
+
+    #[test]
+    fn a_ray_names_the_surface_it_meets() {
+        use crate::model::{MaterialSlot, SheetFace, WallFace};
+        let house = sample::house();
+        let solids = project(&house, &BTreeMap::new(), &Library::default());
+        let (ground, level) = (&solids[1], &house.storeys[0].level);
+        let slot = |origin: DVec3, direction: DVec3| {
+            ground
+                .hit_part(origin, direction)
+                .and_then(|(part, _)| part.slot)
+        };
+        let east = level
+            .walls
+            .iter()
+            .find(|wall| wall.start.x > 8.9 && wall.end.x > 8.9)
+            .expect("the east wall")
+            .id;
+        // The outer walls run counter-clockwise: from inside, their left face.
+        assert_eq!(
+            slot(DVec3::new(8.0, 2.0, 1.0), DVec3::X),
+            Some(MaterialSlot::WallFace {
+                wall: east,
+                face: WallFace::Left
+            })
+        );
+        assert_eq!(
+            slot(DVec3::new(20.0, 2.0, 1.0), -DVec3::X),
+            Some(MaterialSlot::WallFace {
+                wall: east,
+                face: WallFace::Right
+            })
+        );
+        assert_eq!(
+            slot(DVec3::new(9.0, 2.0, 5.0), -DVec3::Z),
+            Some(MaterialSlot::WallTop { wall: east })
+        );
+        let room = level
+            .rooms
+            .iter()
+            .find(|room| room.outline.contains(DVec2::new(2.0, 2.0)))
+            .expect("a room at (2, 2)");
+        assert_eq!(
+            slot(DVec3::new(2.0, 2.0, 2.0), -DVec3::Z),
+            Some(MaterialSlot::Floor { room: room.id })
+        );
+        assert_eq!(
+            slot(DVec3::new(2.0, 2.0, -5.0), DVec3::Z),
+            Some(MaterialSlot::Slab(SheetFace::Under))
+        );
     }
 
     #[test]
@@ -722,7 +875,7 @@ mod tests {
         // Over the walls, nothing; backwards, nothing.
         assert_eq!(solids.hit(DVec3::new(-5.0, 2.0, 3.0), DVec3::X), None);
         assert_eq!(solids.hit(DVec3::new(-5.0, 2.0, 1.0), -DVec3::X), None);
-        // A part of no element (a storey's slab) stops the ray, and is no element.
+        // A part of no element (a floor slab built without its storey) stops the ray, and is no element.
         let mut covered = solids.clone();
         covered.parts.insert(
             0,
@@ -731,6 +884,7 @@ mod tests {
                 surface: super::Surface::Slab,
                 colour: None,
                 material: None,
+                slot: None,
                 picture: None,
                 mesh: whole(&solids, west),
             },
@@ -821,6 +975,75 @@ mod tests {
         );
     }
 
+    /// Two storeys as the user drew them (the user's check of 2b, `glitch.h3d`): four walls 2.5 m high around a 5 × 4 m
+    /// room, `ground` high, and a storey on them whose slab, 0.2 m thick, the Slab tool laid under their outer faces.
+    fn slab_on_walls(ground: f64) -> (crate::model::Project, Vec<Wall>) {
+        let mut project = crate::model::Project::new("bearing");
+        let corners = [[0.0, 0.0], [5.0, 0.0], [5.0, 4.0], [0.0, 4.0]];
+        let walls: Vec<Wall> = (0..4)
+            .map(|i| wall(corners[i], corners[(i + 1) % 4], 0.2, [ground, ground]))
+            .collect();
+        project.storeys[0].level.walls.clone_from(&walls);
+        project.storeys.push(crate::model::Storey {
+            id: fresh(),
+            name: "Storey 2".to_owned(),
+            elevation: Length::metres(2.5),
+            height: Length::metres(2.5),
+            floor: Some(FloorSlab {
+                outline: Polygon::rectangle(DVec2::new(-0.1, -0.1), DVec2::new(5.2, 4.2)),
+                thickness: Length::metres(0.2),
+                materials: crate::model::SlabMaterials::default(),
+            }),
+            level: Level::default(),
+        });
+        (project, walls)
+    }
+
+    #[test]
+    fn a_slab_resting_on_walls_leaves_their_faces_and_tops_to_them() {
+        // The walls rise to the slab's top: it is cut where they stand, its edge against their inner faces, out of
+        // sight, and nothing of it in the plane of their outer faces or their tops, which the depth buffer could not
+        // order against them.
+        let (project, walls) = slab_on_walls(2.5);
+        let all = super::project(&project, &BTreeMap::new(), &Library::default());
+        let slab = slab_of(&all[2]);
+        assert_closed(&slab, "slab");
+        let inside = 4.8 * 3.8;
+        // The booleans round to a micrometre or so.
+        assert!(
+            (slab.volume() - inside * 0.2).abs() < 1e-6,
+            "{}",
+            slab.volume()
+        );
+        let down = |x: f64, y: f64| slab.hit(DVec3::new(x, y, 10.0), DVec3::NEG_Z, true);
+        assert!(down(2.5, 2.0).is_some(), "the slab inside the walls");
+        assert!(down(2.5, 0.0).is_none(), "none over the south wall");
+        assert!(
+            down(5.05, 2.0).is_none(),
+            "none over the east wall's outer half"
+        );
+        // The walls stay whole, their tops at the slab's top.
+        for wall in &walls {
+            let (_, high) = whole(&all[1], wall.id).bounds().expect("a wall's solid");
+            assert!((high.z - 2.5).abs() < 1e-9, "{high}");
+        }
+        // Walls stopping under the slab hold it up, and it stays whole; so it does over walls stopping within it,
+        // and over a wall sloping down into it at one end: no slot nor hole above their tops.
+        for heights in [[2.3, 2.3], [2.4, 2.4], [2.6, 2.4]] {
+            let (mut project, _) = slab_on_walls(2.3);
+            for wall in &mut project.storeys[0].level.walls {
+                wall.height_start = Length::metres(heights[0]);
+                wall.height_end = Length::metres(heights[1]);
+            }
+            let all = super::project(&project, &BTreeMap::new(), &Library::default());
+            let whole = slab_of(&all[2]).volume();
+            assert!(
+                (whole - 5.2 * 4.2 * 0.2).abs() < 1e-6,
+                "{heights:?}: {whole}"
+            );
+        }
+    }
+
     #[test]
     fn a_void_goes_through_its_slab() {
         let floor = FloorSlab {
@@ -851,6 +1074,27 @@ mod tests {
             p.x > 1.0 + 1e-9 && p.x < 3.0 - 1e-9 && p.y > 1.0 + 1e-9 && p.y < 2.0 - 1e-9
         };
         assert!(!slab.positions.iter().any(inside_void));
+    }
+
+    #[test]
+    fn a_storey_s_floor_slab_is_hit_as_its_storey() {
+        // No element of its level: its parts carry its storey's identifier, which selects it (lot 9u).
+        let house = sample::house();
+        let all = project(&house, &BTreeMap::new(), &Library::default());
+        for (storey, solids) in house.storeys.iter().zip(&all[1..]) {
+            let slab: Vec<_> = solids
+                .parts
+                .iter()
+                .filter(|part| part.surface == Surface::Slab)
+                .collect();
+            assert_ne!(slab.len(), 0, "a slab under {}", storey.name);
+            assert!(slab.iter().all(|part| part.element == Some(storey.id)));
+        }
+        // From under the ground floor, upwards: its slab's underside, which a tap selects as its storey.
+        let (hit, _) = all[1]
+            .hit(DVec3::new(4.5, 3.5, -5.0), DVec3::Z)
+            .expect("the slab");
+        assert_eq!(hit, Some(house.storeys[0].id));
     }
 
     #[test]

@@ -26,8 +26,8 @@ const EMBEDDED: &[(&str, &[u8])] = &[
         "openings/window-kit.png",
         include_bytes!("../../../assets/openings/window-kit.png"),
     ),
-    // A garage door's kit, which a sectional door implies (journal/D-011, R2). The roof window's is
-    // embedded by the lot that places windows on a slope (9l).
+    // A garage door's kit, which a sectional door implies, and the roof window's, which a window placed on a slope
+    // implies (journal/D-011, R2).
     (
         "openings/sectional-door-kit.glb",
         include_bytes!("../../../assets/openings/sectional-door-kit.glb"),
@@ -35,6 +35,14 @@ const EMBEDDED: &[(&str, &[u8])] = &[
     (
         "openings/sectional-door-kit.png",
         include_bytes!("../../../assets/openings/sectional-door-kit.png"),
+    ),
+    (
+        "openings/roof-window-kit.glb",
+        include_bytes!("../../../assets/openings/roof-window-kit.glb"),
+    ),
+    (
+        "openings/roof-window-kit.png",
+        include_bytes!("../../../assets/openings/roof-window-kit.png"),
     ),
     // A few fixtures always at hand (journal/D-011).
     (
@@ -118,7 +126,12 @@ mod tests {
             assert!(embedded().get(fixture).is_some(), "{fixture} embedded");
         }
         // What new doors and windows are built from (journal/D-011) is always there.
-        for kit in ["door-kit", "window-kit", "sectional-door-kit"] {
+        for kit in [
+            "door-kit",
+            "window-kit",
+            "sectional-door-kit",
+            "roof-window-kit",
+        ] {
             let asset = embedded()
                 .get(kit)
                 .unwrap_or_else(|| panic!("{kit} embedded"));

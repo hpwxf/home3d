@@ -1,18 +1,24 @@
 //! The application's frame: a menu bar (journal/D-010), a side panel, and the 3D and plan views side by side
 //! (stacked when the window is taller than wide, as an iPad held upright).
 
+mod annotations;
 mod catalogue;
 mod editing;
 mod elements;
 mod kept;
+mod levels;
 mod loading;
+mod materials;
 mod menus;
 mod objects;
 mod openings;
 mod regions;
+mod roofs;
 mod saving;
 mod side;
+mod split_levels;
 mod splits;
+mod stairs;
 mod status;
 mod storeys;
 mod underlays;
@@ -64,10 +70,11 @@ const STOREY_BELOW: f32 = 0.3;
 /// times their own opacity: enough to pick a point on them through the one placed.
 const STOREY_BELOW_UNDERLAYS: f32 = 0.7;
 
-/// What the plans were drawn for: the project opened and the versions of the level shown, the site and the storey
-/// below (`None` when not drawn); the level; the symbols' convention; the hidden elements' look; the library's version.
+/// What the plans were drawn for: the project opened and the versions of the level shown, the site, the storey
+/// below (`None` when not drawn) and the level under the one shown, whose stairs' voids it dashes (`None` for the
+/// site); the level; the symbols' convention; the hidden elements' look; the library's version.
 type PlansKey = (
-    (u64, u64, u64, Option<u64>),
+    (u64, u64, u64, Option<u64>, Option<u64>),
     usize,
     Symbols,
     HiddenInPlan,
@@ -166,8 +173,8 @@ pub struct App {
     element_order: elements::ElementOrder,
     /// The element the list last scrolled to, to scroll again only when the selection changes.
     elements_scrolled: Option<Id>,
-    /// The element whose deletion the list asks to confirm, its bin tapped once.
-    elements_confirm: Option<Id>,
+    /// The element or the category whose deletion the list asks to confirm, its bin tapped once.
+    elements_confirm: Option<elements::Confirming>,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
     backend: Option<String>,
     /// The 3D view's camera; `None` until the view fits it to the project, at its next frame, knowing its shape.
@@ -214,6 +221,20 @@ pub struct App {
     detailed_directory_read: String,
     /// The detailed assets read from it, standing in for the low ones of their names.
     detailed: h3d_core::library::Library,
+    /// The materials' picker: the surface it sets (lot 9k).
+    picker: materials::Picker,
+    /// What the platform's picker was last asked for, a picture for an underlay or a material; the next file it
+    /// delivers answers it, a cancel or another file asked for or dropped forgetting it.
+    asked: Option<Asked>,
+}
+
+/// What a picture was asked of the platform's picker for (lots 9j and 9k).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// An underlay of the level shown (Level > Import underlay…).
+    Underlay,
+    /// A material's texture (the Materials window's New from a picture…).
+    Material,
 }
 
 /// Whether an element is hidden, and how (journal/D-005, R11).
@@ -226,6 +247,9 @@ enum Hidden {
     /// Hidden with what holds it: an opening with its wall, a roof window with its roof. It carries no mark of its
     /// own, and shows again with it.
     WithHost,
+    /// Never hidden: a storey's floor slab, no element of a level, whose marks are its elements' (journal/D-009,
+    /// R27).
+    Never,
 }
 
 /// What the menus take of the input, seen as each frame begins (journal/D-010).
@@ -320,6 +344,8 @@ impl App {
             detailed_directory: String::new(),
             detailed_directory_read: String::new(),
             detailed: h3d_core::library::Library::default(),
+            picker: materials::Picker::default(),
+            asked: None,
         };
         if let Some(storage) = storage {
             app.restore_settings(storage);
@@ -592,12 +618,15 @@ impl App {
         let opened = self.opened.as_ref()?;
         let version = |index: usize| self.versions.get(index).copied().unwrap_or_default();
         let below = (opened.level > 1 && self.editing.below_shown()).then(|| opened.level - 1);
+        // The level under the one shown: its stairs open voids the plan dashes.
+        let under = opened.level.checked_sub(1);
         let key = (
             (
                 self.opened_at,
                 version(opened.level),
                 version(0),
                 below.map(version),
+                under.map(version),
             ),
             opened.level,
             self.settings.symbols,
@@ -619,7 +648,10 @@ impl App {
                 }
                 drawing
             };
-            let level = drawing(opened.shown());
+            let mut level = drawing(opened.shown());
+            if let Some(under) = under.and_then(|index| opened.bundle.project.levels().nth(index)) {
+                h3d_core::plan::stair_voids(&mut level, under);
+            }
             let site = (opened.level > 0).then(|| drawing(&opened.bundle.project.site));
             // The level's redraw measured alone: the storey below's is drawn once per edit mode.
             let drawn_ms = stats::since_start_ms() - began;
@@ -757,12 +789,12 @@ impl App {
         if !(touched.dragging || touched.stopped) {
             match opened.apply(edit) {
                 Ok(levels) => self.changed(ctx, &levels),
-                Err(error) => self.error = Some(error.to_string()),
+                Err(error) => self.error = Some(roofs::told(&error)),
             }
             return;
         }
         let step = opened.history.drag(&mut opened.bundle.project, edit);
-        let refused = step.as_ref().err().map(ToString::to_string);
+        let refused = step.as_ref().err().map(|error| roofs::told(error));
         let ended = touched
             .stopped
             .then(|| opened.history.end_drag(&opened.bundle.project))
@@ -907,6 +939,9 @@ impl App {
         let Some(opened) = &self.opened else {
             return Hidden::Shown;
         };
+        if opened.floor_slab(id).is_some() {
+            return Hidden::Never;
+        }
         let Some(level) = opened
             .bundle
             .project
@@ -952,27 +987,41 @@ impl App {
         }
     }
 
-    /// Removes the elements `ids`, each with what goes with it, as one edit undone at once; or says why not.
+    /// Removes the elements `ids`, each with what goes with it, as one edit undone at once; or says why not. A storey's
+    /// identifier among them removes its floor slab in the same edit (journal/D-009, R27); none the project
+    /// holds, nothing changes.
     fn remove_several(&mut self, ids: &[Id], ctx: &egui::Context) {
+        use h3d_core::edit::LevelRef;
         let Some(opened) = &mut self.opened else {
             return;
         };
-        let project = &opened.bundle.project;
-        let elements = ids
+        let elements: Vec<(LevelRef, Id)> = ids
             .iter()
-            .filter_map(|&id| Some((h3d_core::edit::LevelRef::holding(project, id)?, id)))
+            .filter_map(|&id| {
+                let level = LevelRef::holding(&opened.bundle.project, id)
+                    .or_else(|| opened.floor_slab(id).map(|_| LevelRef::Storey(id)))?;
+                Some((level, id))
+            })
             .collect();
+        if elements.is_empty() {
+            return;
+        }
         match opened.apply(&h3d_core::edit::Edit::RemoveSeveral { elements }) {
             Ok(levels) => self.changed(ctx, &levels),
             Err(error) => self.error = Some(error.to_string()),
         }
     }
 
-    /// Removes the element `id`, with what goes with it, as an edit; or says why not.
+    /// Removes the element `id`, with what goes with it, as an edit; or says why not. A storey's identifier removes
+    /// its floor slab (journal/D-009, R27).
     fn remove(&mut self, id: Id, ctx: &egui::Context) {
         let Some(opened) = &mut self.opened else {
             return;
         };
+        if opened.floor_slab(id).is_some() {
+            self.remove_several(&[id], ctx);
+            return;
+        }
         let Some(level) = h3d_core::edit::LevelRef::holding(&opened.bundle.project, id) else {
             return;
         };
@@ -1211,21 +1260,14 @@ impl App {
 
     /// A tap in the plan at `point`, within `tolerance`, outside an edit tool: the element of the level shown under
     /// it, else a site's object drawn under the storey shown, else nothing, selected; with `adding` (a shift or
-    /// command tap, Select several in the edit mode), the element added to the selection or taken out of it.
-    fn select_in_plan(&mut self, point: glam::DVec2, tolerance: f64, adding: bool) {
-        let layers = &self.layers;
-        let hit = self
-            .plans
-            .as_ref()
-            .and_then(|plans| {
-                plans
-                    .level
-                    .hit(point, tolerance, |layer| layers.contains(&layer))
-            })
-            .or_else(|| {
-                self.site_object_at(point, tolerance)
-                    .map(|object| object.id)
-            });
+    /// command tap, Select several in the edit mode), the element added to the selection or taken out of it. The plan
+    /// shown at `scale` points a metre: a text too small to be drawn there is not taken (lot 9q).
+    fn select_in_plan(&mut self, point: glam::DVec2, tolerance: f64, scale: f64, adding: bool) {
+        // An opening's gap first: what the plan draws over it (a slab opening) would take it (lot 9o).
+        let hit = self.element_at(point, tolerance, scale).or_else(|| {
+            self.site_object_at(point, tolerance)
+                .map(|object| object.id)
+        });
         match hit {
             Some(id) if adding => {
                 self.toggle_selected(id);
@@ -1234,6 +1276,9 @@ impl App {
             }
             // A tap on nothing clears the selection, several or not: the way out for a finger.
             _ => self.select(hit),
+        }
+        if let Some(id) = hit {
+            self.material_tapped_in_plan(id, point);
         }
     }
 
@@ -1437,9 +1482,10 @@ impl App {
             );
             let (origin, direction) = crate::camera::ray(view_projection, ndc);
             let shown = self.shown_levels();
-            let picked = self
+            let met = self
                 .scene()
-                .and_then(|scene| scene.pick(&shown, origin.as_dvec3(), direction.as_dvec3()));
+                .and_then(|scene| scene.pick_part(&shown, origin.as_dvec3(), direction.as_dvec3()));
+            let picked = met.and_then(|(_, element, _)| element);
             match picked {
                 // A shift or command tap, or Select several, adds to the selection or takes out, as in the plan.
                 Some(id) if adding(ui) || self.editing.several() => {
@@ -1451,6 +1497,10 @@ impl App {
                     }
                 }
                 _ => self.select_in_3d(picked),
+            }
+            // The face met, for the materials' picker (lot 9k).
+            if let Some((level, element, slot)) = met {
+                self.material_tapped_in_3d(level, element, slot);
             }
         }
         let painter = ui.painter_at(rect);
@@ -1535,7 +1585,7 @@ impl App {
             let tolerance = f64::from(tap_tolerance(touch) / plan.scale);
             if !self.edit_tap(point, tolerance, ui.ctx()) {
                 let adding = adding(ui) || self.editing.several();
-                self.select_in_plan(point, tolerance, adding);
+                self.select_in_plan(point, tolerance, f64::from(plan.scale), adding);
             }
         }
         let hovered = response
@@ -1561,6 +1611,7 @@ impl App {
                 selected: &selection,
                 opacity: SITE_UNDER,
                 hidden: &site_hidden,
+                walls_see_through: self.editing.on && self.settings.walls_see_through,
             };
             // Placing an underlay, the storey below's seen through beside its walls, the site's under the lowest
             // storey (lot 9j).

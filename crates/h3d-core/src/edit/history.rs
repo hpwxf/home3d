@@ -416,4 +416,50 @@ mod tests {
         }
         assert_eq!(undone, History::DEPTH);
     }
+
+    #[test]
+    fn an_opening_slid_then_put_on_another_wall_is_one_drag() {
+        // Dragged along its wall, then onto another by a put (journal/D-009, R26): one edit, undone at once.
+        let mut house = sample::house();
+        let original = house.clone();
+        let level = ground(&house);
+        let window = house.storeys[0].level.openings[1].clone();
+        let along = house.storeys[0]
+            .level
+            .wall(window.wall)
+            .unwrap()
+            .direction();
+        let north = house.storeys[0].level.walls[2].id;
+        let mut history = History::default();
+        history
+            .drag(
+                &mut house,
+                &Edit::Move {
+                    level,
+                    id: window.id,
+                    by: along * 0.2,
+                },
+            )
+            .unwrap();
+        let onto = crate::model::Opening {
+            wall: north,
+            position: Length::metres(4.4),
+            ..window.clone()
+        };
+        history
+            .drag(
+                &mut house,
+                &Edit::Put {
+                    level,
+                    element: crate::edit::Element::Opening(onto.clone()),
+                },
+            )
+            .unwrap();
+        assert_eq!(history.end_drag(&house), Some(vec![level]));
+        assert_eq!(house.storeys[0].level.openings[1], onto);
+        assert_eq!(history.undo_name(), Some("move an opening"));
+        history.undo(&mut house);
+        assert_eq!(house, original);
+        assert_eq!(history.undo_name(), None);
+    }
 }

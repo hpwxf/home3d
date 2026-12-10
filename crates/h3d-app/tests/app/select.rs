@@ -81,7 +81,7 @@ fn a_tap_in_3d_selects_what_the_plan_selects() {
 
 /// Where a point of the model shows in the 3D view, as the app fits its orbit to the sample when it opens: the view
 /// the left half of what the side panel and the top bar leave.
-fn in_3d_view(harness: &Harness<'static, App>, point: glam::Vec3) -> egui::Pos2 {
+pub(crate) fn in_3d_view(harness: &Harness<'static, App>, point: glam::Vec3) -> egui::Pos2 {
     let screen = harness.ctx.content_rect();
     let rect = egui::Rect::from_min_max(
         egui::pos2(248.0, 24.0),

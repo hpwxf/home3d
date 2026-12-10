@@ -20,19 +20,25 @@ use h3d_app::platform::{
     Capabilities, Delivery, Inbox, KeptEntry, PickedFile, Place, Platform, SavedAt, Store,
 };
 
+mod annotations;
 mod catalogue;
 mod edit_mode;
 mod elements;
 mod kept;
+mod levels;
+mod materials;
 mod menus;
 mod objects;
 mod openings;
 mod panel;
 mod projects;
 mod regions;
+mod roofs;
 mod saving;
 mod select;
+mod split_levels;
 mod splits;
+mod stairs;
 mod status;
 mod storeys;
 mod underlays;

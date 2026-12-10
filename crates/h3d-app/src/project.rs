@@ -9,7 +9,7 @@ use h3d_lh3d::{Lh3dFile, joins};
 use crate::platform::Place;
 
 /// What an element is, as the element list names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ElementKind {
     /// A wall.
     Wall,
@@ -39,6 +39,8 @@ pub enum ElementKind {
     Stair,
     /// A free text (lot 9h; drawn and selected in the plan from 9q).
     Text,
+    /// A storey's floor slab, under its storey's identifier (journal/D-009, R27).
+    FloorSlab,
 }
 
 impl ElementKind {
@@ -60,6 +62,7 @@ impl ElementKind {
             Self::Underlay => "Underlay",
             Self::Stair => "Stair",
             Self::Text => "Text",
+            Self::FloorSlab => "Floor slab",
         }
     }
 }
@@ -223,18 +226,63 @@ impl Opened {
     }
 
     /// The elements of the level shown, as the element list shows them: their kind, their name (possibly empty)
-    /// and their identifier, in the level's order, walls first.
+    /// and their identifier; its storey's floor slab first, named after the storey, then in the level's order, walls
+    /// first.
     #[must_use]
     pub fn elements(&self) -> Vec<Element> {
-        elements_of(self.shown())
+        let storey = self
+            .level
+            .checked_sub(1)
+            .and_then(|index| self.bundle.project.storeys.get(index));
+        storey
+            .and_then(slab_of)
+            .into_iter()
+            .chain(elements_of(self.shown()))
+            .collect()
     }
 
     /// The elements of the project's levels, as the element list shows them, each level's in its order: the kinds
     /// of a selection drawn from several levels (lot 9g).
     #[must_use]
     pub fn all_elements(&self) -> Vec<Element> {
-        self.bundle.project.levels().flat_map(elements_of).collect()
+        let project = &self.bundle.project;
+        project
+            .levels()
+            .flat_map(elements_of)
+            .chain(project.storeys.iter().filter_map(slab_of))
+            .collect()
     }
+
+    /// What the selection panel says of the floor slab `id` names (its storey's identifier), its area; `None` for any
+    /// other.
+    fn describe_slab(&self, id: Id) -> Option<(String, Vec<String>)> {
+        let floor = self.floor_slab(id)?.floor.as_ref()?;
+        Some((
+            "Floor slab".to_owned(),
+            // Its thickness is its field's (the user's check of 2b).
+            vec![format!("Area: {:.2} m²", floor.outline.area())],
+        ))
+    }
+
+    /// The storey whose floor slab `id` names: a storey's identifier selects its slab (journal/D-009, R27).
+    /// `None` for any other identifier, or a storey without a slab.
+    #[must_use]
+    pub fn floor_slab(&self, id: Id) -> Option<&h3d_core::model::Storey> {
+        self.bundle
+            .project
+            .storeys
+            .iter()
+            .find(|storey| storey.id == id && storey.floor.is_some())
+    }
+}
+
+/// The floor slab of `storey`, as the element list shows it, if it has one: under the storey's identifier and name.
+fn slab_of(storey: &h3d_core::model::Storey) -> Option<Element> {
+    storey.floor.as_ref().map(|_| Element {
+        id: storey.id,
+        kind: ElementKind::FloorSlab,
+        name: storey.name.clone(),
+    })
 }
 
 /// The elements of `level`, as the element list shows them, in the level's order, walls first.
@@ -391,8 +439,14 @@ impl Opened {
                 vec![format!("Area: {:.2} m²", hole.outline.area())],
             ));
         }
-        if let Some(roof) = describe_roof(level, id) {
-            return Some(roof);
+        if let Some(stair) = describe_stair(&self.bundle.project, id) {
+            return Some(stair);
+        }
+        if let Some(found) = describe_roof(level, id)
+            .or_else(|| self.describe_slab(id))
+            .or_else(|| describe_text(level, id))
+        {
+            return Some(found);
         }
         if let Some(measurement) = level.measurements.iter().find(|m| m.id == id) {
             return Some((
@@ -475,10 +529,86 @@ fn describe_underlay(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
     Some(("Underlay".to_owned(), lines))
 }
 
+/// What `element` is, as a refusal names one not yet in the project.
+fn put_kind(element: &Edited) -> &'static str {
+    match element {
+        Edited::Wall(_) => "wall",
+        Edited::Opening(_) => "opening",
+        Edited::Room(_) => "room",
+        Edited::SlabOpening(_) => "slab opening",
+        Edited::Object(_) => "object",
+        Edited::Roof(_) => "roof",
+        Edited::Measurement(_) => "dimension",
+        Edited::Underlay(_) => "underlay",
+        Edited::Stair(_) => "stair",
+        Edited::Text(_) => "text",
+    }
+}
+
+/// What the selection panel says of a stair `id` of `project` (lot 9m): its risers flight by flight and how high
+/// each climbs to the floor it reaches, which its fields do not say; `None` for any other element. Its shape, way up
+/// and sizes are its fields' (the user's check of 2b).
+fn describe_stair(project: &h3d_core::model::Project, id: Id) -> Option<(String, Vec<String>)> {
+    let (index, stair) = project.levels().enumerate().find_map(|(index, level)| {
+        Some((index, level.stairs.iter().find(|stair| stair.id == id)?))
+    })?;
+    let mut lines = Vec::new();
+    if !stair.name.is_empty() {
+        lines.push(stair.name.clone());
+    }
+    let flights: Vec<String> = stair.flights.iter().map(|f| f.risers.to_string()).collect();
+    lines.push(format!("Risers: {}", flights.join(" + ")));
+    if let Some(rise) = project.stair_rise(index).filter(|_| stair.risers() > 0) {
+        // From the floor it stands on, a split level's (lot 9x).
+        let level = project.levels().nth(index)?;
+        let rise = rise - h3d_core::floors::stair_foot(level, stair);
+        lines.push(format!(
+            "Riser height: {:.1} cm of a {:.2} m rise",
+            rise.in_metres() / f64::from(stair.risers()) * 100.0,
+            rise.in_metres()
+        ));
+    }
+    Some(("Stair".to_owned(), lines))
+}
+
+/// What the selection panel says of a free text `id` of `level` (lot 9q), its fields saying the rest; `None` for any
+/// other element.
+fn describe_text(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
+    let text = level.texts.iter().find(|t| t.id == id)?;
+    Some((
+        "Free text".to_owned(),
+        vec![format!("Letters: {:.2} m high", text.size.in_metres())],
+    ))
+}
+
 /// What the selection panel says of a roof, a roof window or a panel `id` of `level`; `None` for any other element.
 fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
     if let Some(roof) = level.roofs.iter().find(|r| r.id == id) {
-        return Some(("Roof".to_owned(), vec![roof.name.clone()]));
+        let mut lines = vec![roof.name.clone()];
+        // Whether its faces are LH3D's, and why the generator builds none (lot 9l): it would draw nothing.
+        if !roof.imported_faces.is_empty() {
+            lines.push("Shaped as Live Home 3D drew it, until a side changes".to_owned());
+        } else if let Err(refused) = h3d_core::solid::generates(roof) {
+            lines.push(format!("Not built: {refused}"));
+        }
+        return Some(("Roof".to_owned(), lines));
+    }
+    if let Some(window) = level
+        .roofs
+        .iter()
+        .flat_map(h3d_core::model::Roof::slope_windows)
+        .find(|w| w.id == id)
+    {
+        return Some((
+            "Roof window".to_owned(),
+            vec![
+                window.name.clone(),
+                format!(
+                    "On its slope: {:.2} by {:.2} m",
+                    window.size.x, window.size.y
+                ),
+            ],
+        ));
     }
     if let Some(window) = level
         .roofs
@@ -531,6 +661,55 @@ impl Opened {
     /// The edit refused, the project left as it was (journal/D-009).
     pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
         self.keeping_the_level(|history, project| history.apply(project, edit))
+            .map_err(|error| self.told(error, edit))
+    }
+
+    /// `error` as the user reads it: each issue of a refusal naming its element by what it is, its name and its
+    /// level ("the stair \"Cellar\" on Ground floor"), its identifier alone saying nothing with the identifiers'
+    /// layer hidden; the problem's words kept.
+    fn told(&self, error: EditError, edit: &Edit) -> EditError {
+        let EditError::Refused(issues) = error else {
+            return error;
+        };
+        EditError::Refused(
+            issues
+                .into_iter()
+                .map(|issue| h3d_core::model::Issue {
+                    problem: format!("{}: {}", self.called(issue.element, edit), issue.problem),
+                    ..issue
+                })
+                .collect(),
+        )
+    }
+
+    /// What the user calls the element or storey `id`: its kind, its name and its level; the element `edit` puts, if
+    /// not in the project, "the {kind} placed".
+    fn called(&self, id: Id, edit: &Edit) -> String {
+        let project = &self.bundle.project;
+        for (index, level) in project.levels().enumerate() {
+            if let Some(element) = elements_of(level).into_iter().find(|e| e.id == id) {
+                let named = if element.name.is_empty() {
+                    String::new()
+                } else {
+                    format!(" \"{}\"", element.name)
+                };
+                let on = match index.checked_sub(1).and_then(|i| project.storeys.get(i)) {
+                    None => "the site".to_owned(),
+                    Some(storey) if storey.name.is_empty() => format!("storey {index}"),
+                    Some(storey) => storey.name.clone(),
+                };
+                return format!("the {}{named} on {on}", element.kind.name().to_lowercase());
+            }
+        }
+        if let Some(storey) = project.storeys.iter().find(|storey| storey.id == id) {
+            return format!("the storey \"{}\"", storey.name);
+        }
+        match edit {
+            Edit::Put { element, .. } if element.id() == id => {
+                format!("the {} placed", put_kind(element))
+            }
+            _ => "an element".to_owned(),
+        }
     }
 
     /// Takes back the last edit; the levels it changed, or `None` when there was none.
@@ -605,10 +784,10 @@ impl Opened {
         opened
     }
 
-    /// Whether the project holds the element `id`, on any level.
+    /// Whether the project holds the element `id`, on any level, or the floor slab `id` names.
     #[must_use]
     pub fn holds(&self, id: Id) -> bool {
-        LevelRef::holding(&self.bundle.project, id).is_some()
+        LevelRef::holding(&self.bundle.project, id).is_some() || self.floor_slab(id).is_some()
     }
 }
 

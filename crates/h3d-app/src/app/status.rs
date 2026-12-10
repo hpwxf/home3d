@@ -154,6 +154,9 @@ impl App {
                 format!("{name}: tap a wall to place {one} there")
             }
             Tool::Region(region) => self.region_status(region),
+            Tool::Roof => self.roof_status(),
+            Tool::Measure => self.annotation_status(true),
+            Tool::Text => self.annotation_status(false),
             Tool::Object => match self
                 .catalogue
                 .chosen
@@ -164,6 +167,13 @@ impl App {
                 None => "Object: choose one in the catalogue".to_owned(),
             },
             Tool::Underlay(method) => self.underlay_status(method),
+            Tool::Stair if self.stair_rise().is_none() => {
+                format!("Stair: {}", super::stairs::NO_RISE.to_lowercase())
+            }
+            Tool::Stair if self.editing.stairs.started() => {
+                "Stair: tap the way it climbs; its shape and risers are in the side panel".to_owned()
+            }
+            Tool::Stair => "Stair: tap where it starts, the middle of its first riser".to_owned(),
         }
     }
 

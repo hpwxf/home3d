@@ -42,8 +42,10 @@ translation always gives the same word. A new term goes here when an entry first
 |---|---|---|
 | storey | étage, niveau | a horizontal level of a building, with its height |
 | wall | mur | a parametric element: an axis, a thickness, a height |
+| outer wall | mur extérieur | a wall with one face looking out of its storey and the other in: the storey's envelope (`align::outer_side`) |
 | opening | ouverture, baie | a hole in a wall, possibly filled by a door or a window |
 | slab | dalle | a floor or ceiling element bounded by a polygon |
+| floor slab | dalle de plancher | a storey's structural slab under its floor, held by the storey rather than its level; selected by its storey's identifier (D-009) |
 | room | pièce | a named region of a storey; its floor lies over the storey's floor slab, at the storey's floor or a floor offset above or below it, and it has no slab of its own (D-005) |
 | roof, roof side | toit, pan de toit | |
 | panel | panneau | a flat panel of an outline and a thickness, as LH3D's `WallPanel`: a solar panel on a roof (`Panel`) |
@@ -67,11 +69,15 @@ translation always gives the same word. A new term goes here when an entry first
 | tread, going | dessus de marche, giron | the flat of a step, walked on; how far it reaches in plan from one riser to the next |
 | landing | palier | the flat between two flights of a stair, or at its top |
 | well (of a stair) | jour (d'escalier) | the space between the two flights of a U stair |
+| waist (of a stair) | paillasse | the slab under a flight's steps, its thickness taken square to its slope (D-008) |
 | split level | demi-niveau | a storey whose floor lies at several heights: a room's floor offset above or below its storey's, a riser where they meet (D-005) |
 | floor offset | décalage du sol | how far a room's floor lies above its storey's floor, below where negative (D-005) |
+| floor zone | zone de sol | the floor a room's offset raises or lowers: its outline, out to the faces of the walls it runs along (D-005) |
+| doorway | baie de passage | the wall's thickness under a door, a floor of its own at the higher of its two sides (D-005) |
 | free text | texte libre | a text written on a level's plan, sized in metres on the plan (`Text`, D-005) |
 | sectional (door, leaf) | sectionnelle (porte) | a leaf of horizontal sections hinged together, running up side rails to lie under the ceiling: a garage door (D-005) |
 | panel layout | calepinage (des panneaux) | a grid of solar panels laid on a roof side's slope, the panels derived from it (D-005) |
+| slope frame | repère du versant | a sloped roof side's frame: along its edge as stored, up the slope, out of the roof, in which its windows and panels are placed (D-005) |
 | pitch | pente | a roof side's angle with the horizontal |
 | gable | pignon | a roof side that stays vertical |
 | hip, hip roof | arêtier, toit en croupe | the edge rising from a corner where two sloped sides meet; a roof sloped on every side (D-008) |
@@ -100,6 +106,8 @@ translation always gives the same word. A new term goes here when an entry first
 | material | matériau | what a surface is made of: a name and a colour, its opacity below 1 for glass, and possibly a texture (D-005) |
 | texture, tile size | texture, taille du motif | a picture repeated over a surface; the size one copy of it covers, metres (D-005, R6) |
 | surface (of a solid) | surface | what a part of a solid is (a wall's face, a reveal, a slab, a room's floor, a roof…), for its colour (D-008) |
+| material slot | emplacement de matériau | one surface of one element that names its material (a wall's face or top, a room's floor, a slab's or a roof side's top, underside or edge), what the materials' picker sets (D-009) |
+| sheet face | face d'une plaque | a slab's or a roof side's top, underside or edge (D-005) |
 | orbit camera, walk camera | caméra orbitale, caméra de visite | turning round the house from outside; walking at eye height through it (D-008) |
 | edit | modification | a change of the model, a value the core applies with its consequences, undone as one step (D-009) |
 | history, undo, redo | historique, annuler, rétablir | the edits applied, taken back and applied again in order (D-009) |
@@ -108,6 +116,7 @@ translation always gives the same word. A new term goes here when an entry first
 | views, divider | vues, séparateur | the 3D view and the plan, shown alone or both; the bar between both, dragged to share the room (D-010) |
 | menu bar, settings window | barre de menus, fenêtre des réglages | the menus over the views (File, Edit, View, Level); the modal window holding what holds across projects (D-010) |
 | hidden (element) | masqué (élément) | marked by the user to be drawn in no 3D view, and greyed or not drawn in the plan as set (D-005) |
+| see-through (walls), category (of the Elements list) | transparents (murs), catégorie (de la liste des éléments) | the walls' fill drawn translucent in the edit mode, a setting, their outline kept (D-010); the elements of one kind, under a heading whose bin deletes them at once (D-009) |
 | cut, merge; the Split tool | couper, fusionner ; l'outil Split | the wall selected cut in two where tapped, the room selected cut along a line from edge to edge (the Split tool); a room touching the one selected merged into it, or a wall in line with the one selected, end to end (Merge with…), D-009 |
 | gap, leak (of a region) | brèche, fuite (d'une région) | where the walls around a tap leave the region open: the narrowest crossing that would close it (D-009) |
 | handle | poignée | a part of the selection a drag moves or turns: a wall's end, a polygon's corner, an object's turning handle (D-009) |

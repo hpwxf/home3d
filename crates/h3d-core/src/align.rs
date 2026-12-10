@@ -100,7 +100,7 @@ pub fn outer_side(level: &Level, index: usize) -> Option<Side> {
 }
 
 /// Each wall's [`outer_side`], in the walls' order, the storey's outline derived once.
-fn outer_sides(level: &Level) -> Vec<Option<Side>> {
+pub(crate) fn outer_sides(level: &Level) -> Vec<Option<Side>> {
     let outlines: Vec<Polygon> = crate::plan::regions::walls(&[level])
         .into_iter()
         .map(|shape| Polygon::new(shape.outline))

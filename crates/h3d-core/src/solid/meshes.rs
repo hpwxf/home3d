@@ -39,6 +39,7 @@ pub(super) fn meshes(
                 surface: Surface::Mesh,
                 colour: piece.colour,
                 material: piece.material,
+                slot: None,
                 picture: None,
                 mesh: moved(
                     piece.mesh,
@@ -83,6 +84,7 @@ pub(super) fn meshes(
                 surface: Surface::Mesh,
                 colour: piece.colour,
                 material: piece.material,
+                slot: None,
                 picture: None,
                 mesh,
             }
@@ -99,6 +101,7 @@ pub(super) fn meshes(
             surface: Surface::Mesh,
             colour: piece.colour,
             material: piece.material,
+            slot: None,
             picture: None,
             mesh: moved(piece.mesh, |p| p + lift, |n| n),
         }));
@@ -135,6 +138,7 @@ fn objects(
                     surface: Surface::Mesh,
                     colour: piece.colour,
                     material: piece.material,
+                    slot: None,
                     picture: asset
                         .zip(piece.image)
                         .map(|(name, image)| super::LibraryPicture {
@@ -154,6 +158,7 @@ fn objects(
                 surface: Surface::Mesh,
                 colour: None,
                 material: None,
+                slot: None,
                 picture: None,
                 mesh,
             });
@@ -270,15 +275,11 @@ fn from_kit(opening: &Opening, half: f64, library: &Library) -> Option<Vec<super
 /// The parts of a window on a roof's slope built from our roof window kit when it names no mesh, the kit implied as a
 /// door's is (journal/D-011, R2), in the window's frame: `x` along the side's edge and `y` up the
 /// slope, both from the window's [`SlopeWindow::offset`] corner, `z` out of the roof's top face; a right-handed frame,
-/// which the roof tool carries onto the slope (`x` the edge's direction, `y` up the slope on it, `z` their cross
-/// product, out of the roof) and cuts the roof by the window's outline. `None` for a window naming a mesh or a
-/// kit `library` lacks.
+/// which `solid::roof::slope_windows` carries onto the slope's frame (`crate::roofing::SlopeFrame`: `x` the stored
+/// edge's direction, `y` up the slope on it, `z` out of the roof, a mirror where the outline turns clockwise), the
+/// roof cut by the window's outline. `None` for a window naming a mesh or a kit `library` lacks.
 ///
 /// [`SlopeWindow::offset`]: crate::model::SlopeWindow::offset
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lot 9l draws the windows it places on a slope")
-)]
 pub(super) fn slope_window_kit(
     window: &crate::model::SlopeWindow,
     library: &Library,

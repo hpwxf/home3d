@@ -6,7 +6,8 @@
 //! Here, the mode's state and what its tools share: a tap, a hover or a drag sent to the tool chosen, the painting
 //! over the plan. Each tool's own code is a module of its own (lot 9e): `panel` (the panel and its tools' buttons),
 //! `select` (the Select tool's drags), `wall` (the Wall tool), `snap` (what the tools snap to); the Region, Split,
-//! Merge with…, Opening and Object tools are `app/regions.rs`, `app/splits.rs`, `app/openings.rs`, `app/objects.rs`.
+//! Merge with…, Opening, Object and Stair tools are `app/regions.rs`, `app/splits.rs`, `app/openings.rs`,
+//! `app/objects.rs`, `app/stairs.rs`.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use glam::DVec2;
@@ -18,8 +19,10 @@ use h3d_core::snap::{Snapped, Target, Targets};
 use h3d_core::units::Length;
 
 use super::App;
+use super::annotations::Annotations;
 use super::regions::{Region, Regions};
 use super::splits::Splits;
+use super::stairs::Stairs;
 use super::underlays::{Method, Placing};
 use crate::camera::PlanView;
 
@@ -77,6 +80,14 @@ pub(super) struct Editing {
     pub(super) splits: Splits,
     /// An underlay being placed (lot 9j).
     pub(super) underlays: Placing,
+    /// The Door, Window and Opening tools' state: the next opening's sizes (lot 9o).
+    pub(super) openings: super::openings::Openings,
+    /// The Stair tool's state (lot 9m).
+    pub(super) stairs: Stairs,
+    /// The Roof and Roof window tools' settings, and the roof's side the side panel shows (lot 9l).
+    pub(super) roofs: super::roofs::Roofs,
+    /// The Measure and Text tools' state (lot 9q).
+    pub(super) annotations: Annotations,
 }
 
 impl Editing {
@@ -112,6 +123,10 @@ impl Default for Editing {
             regions: Regions::default(),
             splits: Splits::default(),
             underlays: Placing::default(),
+            openings: super::openings::Openings::default(),
+            stairs: Stairs::default(),
+            roofs: super::roofs::Roofs::default(),
+            annotations: Annotations::default(),
         }
     }
 }
@@ -136,6 +151,14 @@ pub(super) enum Tool {
     Object,
     /// Taps on an underlay's picture and on the plan place it, by a distance or by matched points (lot 9j).
     Underlay(Method),
+    /// A tap where a stair starts, a second the way it climbs (lot 9m).
+    Stair,
+    /// A tap puts a roof over the walls or the room around it, or a window on the roof's slope under it (lot 9l).
+    Roof,
+    /// Two taps give a free measurement's ends, a third its offset (lot 9q).
+    Measure,
+    /// A tap places a free text (lot 9q).
+    Text,
 }
 
 /// What a tap with Select does to the selection (journal/D-009, R18).
@@ -236,6 +259,8 @@ impl Editing {
         self.regions.end();
         self.splits.end();
         self.underlays.end();
+        self.stairs.end();
+        self.annotations.end();
     }
 
     /// `tool` chosen, the gesture under way forgotten.
@@ -295,13 +320,16 @@ impl Editing {
 
     /// Whether the keyboard's keys are a drawing tool's: the Wall tool's length being typed in the plan (Backspace its
     /// own, Escape clearing it) or chain under way (Escape ending it); a region being drawn (Backspace taking back a
-    /// corner, Escape ending it). Delete and Backspace then delete no selection.
+    /// corner, Escape ending it); a measurement or a stair begun (Escape dropping it). Delete and Backspace then
+    /// delete no selection.
     pub(super) fn has_the_keys(&self) -> bool {
         self.on
             && (self.tool == Tool::Wall && self.chain.is_some()
                 || self.regions.drawing()
                 || self.splits.cutting()
-                || matches!(self.tool, Tool::Underlay(_)))
+                || matches!(self.tool, Tool::Underlay(_))
+                || self.tool == Tool::Measure && self.annotations.measuring()
+                || self.tool == Tool::Stair && self.stairs.started())
     }
 
     /// After an edit: one not a drawing tool's own ends the chain of walls and the region being drawn, what they would
@@ -311,6 +339,7 @@ impl Editing {
             self.end_chain();
             self.regions.end();
             self.splits.end();
+            self.annotations.end();
         }
     }
 }
@@ -334,15 +363,9 @@ enum Grab {
         start: DVec2,
         targets: Targets,
     },
-    /// An opening along its wall: its first side `first` metres along the wall's `direction` when the drag started
-    /// at `start`; snapped to its neighbours.
-    Opening {
-        level: LevelRef,
-        id: Id,
-        start: DVec2,
-        first: f64,
-        direction: DVec2,
-    },
+    /// An opening, along its wall, snapped to its neighbours; onto another wall where the pointer goes over one (lot
+    /// 9o).
+    Opening(super::openings::Dragged),
     /// An object, as it was: by the drag, a side standing on a wall's face within reach.
     Element {
         level: LevelRef,
@@ -359,6 +382,34 @@ enum Grab {
         level: LevelRef,
         polygon: Movable,
         index: usize,
+        targets: Targets,
+    },
+    /// A stair whole, its start `at` as it was, from where the drag started (the user's check of 2b).
+    Stair {
+        level: LevelRef,
+        stair: Id,
+        at: DVec2,
+        start: DVec2,
+        targets: Targets,
+    },
+    /// A free text, as it was when the drag started at `start` (lot 9q).
+    Text {
+        level: LevelRef,
+        text: h3d_core::model::Text,
+        start: DVec2,
+    },
+    /// A measurement, as it was when the drag started at `start` on its line, the line moving by as much as the
+    /// pointer across it: its offset (lot 9q).
+    Offset {
+        level: LevelRef,
+        measurement: h3d_core::model::Measurement,
+        start: DVec2,
+    },
+    /// A measurement's end, `end` 0 its start, 1 its end, as it was when the drag started (the user's check of 2b).
+    MeasureEnd {
+        level: LevelRef,
+        measurement: h3d_core::model::Measurement,
+        end: usize,
         targets: Targets,
     },
     /// A rectangle drawn from `from` to `to`, selecting what it holds when the drag ends (lot 9g).
@@ -432,6 +483,20 @@ impl App {
         if let Tool::Underlay(method) = self.editing.tool {
             self.placing_panel(ui, method);
         }
+        if let Tool::Opening(kind) = self.editing.tool {
+            self.opening_panel(ui, kind);
+        }
+        if self.editing.tool == Tool::Stair {
+            self.stair_panel(ui);
+        }
+        if self.editing.tool == Tool::Roof {
+            self.roof_panel(ui);
+        }
+        match self.editing.tool {
+            Tool::Measure => self.measure_panel(ui),
+            Tool::Text => self.text_panel(ui),
+            _ => {}
+        }
         if self.editing.tool != Tool::Wall {
             return;
         }
@@ -470,6 +535,22 @@ impl App {
                 self.underlay_tap(method, point, reach, ctx);
                 return true;
             }
+            Tool::Stair => {
+                self.stair_tap(point, reach, ctx);
+                return true;
+            }
+            Tool::Roof => {
+                self.roof_tap(point, ctx);
+                return true;
+            }
+            Tool::Measure => {
+                self.measure_tap(point, reach, ctx);
+                return true;
+            }
+            Tool::Text => {
+                self.text_tap(point, ctx);
+                return true;
+            }
             Tool::Wall => {}
         }
         self.wall_tap(point, reach, ctx)
@@ -485,6 +566,12 @@ impl App {
                 self.region_hover(ui, point, reach);
                 return;
             }
+            Tool::Stair => {
+                if self.editing.on {
+                    self.stair_hover(ui, point, reach);
+                }
+                return;
+            }
             // Folded, the tools take no key.
             Tool::Split | Tool::Merge => {
                 if self.editing.on {
@@ -496,6 +583,13 @@ impl App {
                 self.underlay_hover(ui, method, point, reach);
                 return;
             }
+            Tool::Measure => {
+                if self.editing.on {
+                    self.measure_hover(ui, point, reach);
+                }
+                return;
+            }
+            Tool::Text => return,
             _ => {}
         }
         self.wall_hover(ui, point, reach);
@@ -517,7 +611,16 @@ impl App {
             // Drawing walls, a drag aims the next one (a finger has no hover); without a chain under way, it pans.
             Tool::Wall => return self.editing.chain.is_none(),
             // Placing openings or merging, nothing is drawn: a drag pans, a tap that slips moving no wall.
-            Tool::Opening(_) | Tool::Merge | Tool::Object | Tool::Underlay(_) => return true,
+            Tool::Opening(_)
+            | Tool::Merge
+            | Tool::Object
+            | Tool::Underlay(_)
+            | Tool::Stair
+            | Tool::Roof
+            | Tool::Measure
+            | Tool::Text => {
+                return true;
+            }
             // The Slab tool drags the floor's corners; drawing a region, a drag aims its next corner.
             Tool::Region(Region::Floor) if !self.editing.regions.drawing() => {}
             Tool::Region(_) => return !self.editing.regions.drawing(),
@@ -595,6 +698,9 @@ impl App {
         );
         self.paint_splits(painter, &to_pos);
         self.paint_placing(painter, &to_pos);
+        self.paint_stair(painter, &to_pos);
+        self.paint_roof_side(painter, &to_pos);
+        self.paint_measuring(painter, &to_pos);
         let Some(snapped) = self
             .editing
             .snapped

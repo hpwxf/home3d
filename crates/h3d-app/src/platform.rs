@@ -100,6 +100,17 @@ pub struct KeptEntry {
     pub saved: Option<SavedAt>,
 }
 
+/// The extensions of the pictures the app decodes (journal/D-007): an underlay's, a material's texture's (lots 9j
+/// and 9k), offered first by the picker where it filters.
+pub const PICTURES: [&str; 3] = ["png", "jpg", "jpeg"];
+
+/// Whether the file `name` is a picture the app decodes, by its extension, whatever its case.
+#[must_use]
+pub fn is_picture(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, extension)| PICTURES.contains(&extension.to_ascii_lowercase().as_str()))
+}
+
 /// What the platform hands the app, now or at a later frame: the browser does everything asynchronously.
 #[derive(Debug, Clone)]
 pub enum Delivery {
@@ -109,6 +120,8 @@ pub enum Delivery {
     File(PickedFile, Option<Place>),
     /// A file chosen that could not be read: a message for the user.
     Unreadable(String),
+    /// The file picker closed without a file: what asked for one waits no more (lot 9k).
+    Cancelled,
     /// A project written as a file: its name, and where it went when Save may write there again (natively).
     Saved {
         /// The file's name.
@@ -274,6 +287,13 @@ pub trait Platform: Debug {
     /// be read, and `ctx` is asked to repaint when it does; nothing arrives when the user cancels.
     fn pick_file(&self, inbox: &Inbox, ctx: &egui::Context);
 
+    /// Asks the user for a picture (an underlay, lot 9j; a material's texture, lot 9k), as [`Platform::pick_file`]
+    /// asks for a project, offering pictures where the platform filters; [`Delivery::Cancelled`] when the user
+    /// cancels, where the platform says so.
+    fn pick_picture(&self, inbox: &Inbox, ctx: &egui::Context) {
+        self.pick_file(inbox, ctx);
+    }
+
     /// Reads a file dropped on the app into `inbox`, now on the desktop, later in a browser, which reads files
     /// only asynchronously; `ctx` is asked to repaint when it arrives.
     fn receive_drop(&self, file: egui::DroppedFileHandle, inbox: &Inbox, ctx: &egui::Context);
@@ -354,10 +374,11 @@ impl Platform for Native {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Projects", &[h3d_core::bundle::EXTENSION, "lhzd"])
             .add_filter("Assets", &["glb", "zip"])
-            .add_filter("Pictures", &["png", "jpg", "jpeg"])
+            .add_filter("Pictures", &PICTURES)
             .add_filter("All files", &["*"])
             .pick_file()
         else {
+            inbox.deliver(Delivery::Cancelled);
             return;
         };
         match std::fs::read(&path) {
@@ -367,6 +388,30 @@ impl Platform for Native {
                     bytes,
                 },
                 saved_here(&path),
+            )),
+            Err(error) => inbox.refuse(&file_name(&path), &error.to_string()),
+        }
+        ctx.request_repaint();
+    }
+
+    /// The system's dialog, offering pictures first.
+    fn pick_picture(&self, inbox: &Inbox, ctx: &egui::Context) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Pictures", &PICTURES)
+            .add_filter("All files", &["*"])
+            .pick_file()
+        else {
+            inbox.deliver(Delivery::Cancelled);
+            ctx.request_repaint();
+            return;
+        };
+        match std::fs::read(&path) {
+            Ok(bytes) => inbox.deliver(Delivery::File(
+                PickedFile {
+                    name: file_name(&path),
+                    bytes,
+                },
+                None,
             )),
             Err(error) => inbox.refuse(&file_name(&path), &error.to_string()),
         }
@@ -652,6 +697,9 @@ impl Platform for Web {
                     }),
                     Err(why) => inbox.refuse(&name, &format!("{why:?}")),
                 }
+                ctx.request_repaint();
+            } else {
+                inbox.deliver(Delivery::Cancelled);
                 ctx.request_repaint();
             }
         });

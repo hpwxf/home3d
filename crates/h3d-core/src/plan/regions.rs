@@ -17,11 +17,15 @@ use crate::units::Length;
 /// a block of walls standing inside a region (a pillar) is not taken out of it.
 #[must_use]
 pub fn enclosed(level: &Level, point: DVec2) -> Option<Polygon> {
-    let shapes = walls(&[level]);
+    enclosed_among(&walls(&[level]), point)
+}
+
+/// As [`enclosed`], among the walls `shapes` already joined ([`walls`]): for a caller asking at several points.
+pub(crate) fn enclosed_among(shapes: &[Shape], point: DVec2) -> Option<Polygon> {
     if shapes.iter().any(|shape| filled(shape, point)) {
         return None;
     }
-    hole_around(&shapes, point)
+    hole_around(shapes, point)
 }
 
 /// The smallest hole of `shapes` holding `point`, counter-clockwise.

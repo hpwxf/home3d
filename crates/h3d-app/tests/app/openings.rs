@@ -10,8 +10,9 @@ use h3d_core::plan::Layer;
 use h3d_core::plan::Primitive;
 
 use crate::{
-    Disk, drag_in_plan, editing_the_sample, ground_walls, harness, harness_on, harness_picking,
-    open_menu, sample_door, sample_door_selected, sample_window, show_level, tap_model, type_into,
+    Disk, drag_in_plan, editing_the_sample, ground_level, ground_walls, harness, harness_on,
+    harness_picking, open_menu, sample_door, sample_door_selected, sample_window, show_level,
+    tap_model, type_into,
 };
 
 #[test]
@@ -594,20 +595,22 @@ fn an_opening_placed_cuts_into_no_other_wall() {
         (extent.start + extent.width).in_metres(),
     );
     assert!(last <= 3.25 + 1e-9 || first >= 3.35 - 1e-9, "{extent:?}");
-    // On the sample's window: refused, saying why.
-    let count = harness.state().project().unwrap().storeys[0]
-        .level
+    // On the sample's window (2.0 to 3.2 m along the east wall), nearer its first side: beside it, before that side,
+    // saying so (lot 9o; refused until then).
+    let count = ground_level(&harness).openings.len();
+    tap_model(&mut harness, [9.0, 2.5]);
+    assert_eq!(ground_level(&harness).openings.len(), count + 1);
+    let extent = ground_level(&harness)
         .openings
-        .len();
-    tap_model(&mut harness, [9.0, 2.6]);
-    assert_eq!(
-        harness.state().project().unwrap().storeys[0]
-            .level
-            .openings
-            .len(),
-        count
+        .last()
+        .unwrap()
+        .extent()
+        .unwrap();
+    assert!(
+        ((extent.start + extent.width).in_metres() - 2.0).abs() < 1e-9,
+        "{extent:?}"
     );
-    harness.get_by_label_contains("overlap another opening");
+    harness.get_by_label_contains("moved beside");
 }
 
 #[test]
@@ -745,4 +748,286 @@ fn a_door_made_sectional_greys_its_leaves_in_their_places() {
             .accesskit_node()
             .is_disabled()
     );
+}
+
+/// `bundle` opened from the file picker, on its ground floor, in the edit mode.
+fn editing(bundle: &h3d_core::Bundle) -> Harness<'static, App> {
+    let picked = PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness
+}
+
+/// The extent of the opening last added to the sample's ground floor, from its first side to its last (metres along
+/// its wall), and its sill and head.
+fn last_extent(harness: &Harness<'static, App>) -> h3d_core::model::OpeningExtent {
+    ground_level(harness)
+        .openings
+        .last()
+        .unwrap()
+        .extent()
+        .unwrap()
+}
+
+#[test]
+fn a_window_tapped_beside_a_door_fits_between() {
+    // The south wall's stretch between the west wall's inner face (0.125 m) and the door (from 1.0 m): 0.875 m,
+    // narrower than a window's 1.2 m.
+    let mut harness = editing_the_sample();
+    harness.get_by_label("Window").click();
+    harness.run();
+    let count = ground_level(&harness).openings.len();
+    tap_model(&mut harness, [0.5, 0.0]);
+    assert_eq!(ground_level(&harness).openings.len(), count + 1, "placed");
+    let extent = last_extent(&harness);
+    assert!(
+        (extent.start.in_metres() - 0.125).abs() < 1e-9,
+        "{extent:?}"
+    );
+    assert!(
+        (extent.width.in_metres() - 0.875).abs() < 1e-9,
+        "{extent:?}"
+    );
+    harness.get_by_label_contains("narrowed to 0.88 m");
+    // Tapped on the door: beside it, in the nearest stretch wide enough, at its full width, saying so.
+    tap_model(&mut harness, [1.5, 0.0]);
+    assert_eq!(ground_level(&harness).openings.len(), count + 2, "placed");
+    let extent = last_extent(&harness);
+    assert!((extent.start.in_metres() - 1.93).abs() < 1e-9, "{extent:?}");
+    assert!((extent.width.in_metres() - 1.2).abs() < 1e-9, "{extent:?}");
+    harness.get_by_label_contains("moved beside");
+}
+
+#[test]
+fn a_door_in_a_low_wall_fits_its_height() {
+    // The partition lowered to 1.8 m: a door's 2.1 m comes down to it, a window keeps its sill under it.
+    let mut bundle = h3d_core::sample::bundle();
+    let partition = &mut bundle.project.storeys[0].level.walls[4];
+    partition.height_start = h3d_core::units::Length::metres(1.8);
+    partition.height_end = h3d_core::units::Length::metres(1.8);
+    let mut harness = editing(&bundle);
+    harness.get_by_label("Door").click();
+    harness.run();
+    tap_model(&mut harness, [5.7, 2.0]);
+    let extent = last_extent(&harness);
+    assert!(extent.sill.in_metres().abs() < 1e-9, "{extent:?}");
+    assert!((extent.head.in_metres() - 1.8).abs() < 1e-9, "{extent:?}");
+    harness.get_by_label_contains("lowered to 1.80 m");
+    harness.get_by_label("Window").click();
+    harness.run();
+    tap_model(&mut harness, [5.7, 5.0]);
+    let extent = last_extent(&harness);
+    assert!((extent.sill.in_metres() - 0.9).abs() < 1e-9, "{extent:?}");
+    assert!((extent.head.in_metres() - 1.8).abs() < 1e-9, "{extent:?}");
+}
+
+#[test]
+fn an_opening_tool_s_sizes_are_typed_before_placing() {
+    // The Door tool's rows: the sizes of the next door, in the field column, named apart from a selected door's.
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    harness.get_by_label("Door").click();
+    harness.run();
+    for name in ["Door width (m)", "Door height (m)", "Door sill (m)"] {
+        let rect = harness.get_by_label(name).rect();
+        assert!(
+            rect.right() <= 172.0,
+            "{name}: {rect:?} past the field column"
+        );
+    }
+    type_into(&mut harness, "Door width (m)", "0.8");
+    type_into(&mut harness, "Door height (m)", "2");
+    tap_model(&mut harness, [5.7, 2.0]);
+    let extent = last_extent(&harness);
+    assert!((extent.width.in_metres() - 0.8).abs() < 1e-9, "{extent:?}");
+    assert!((extent.head.in_metres() - 2.0).abs() < 1e-9, "{extent:?}");
+    // The door placed is selected: its fields and the tool's, each named once.
+    for name in ["Width (m)", "Door width (m)"] {
+        assert_eq!(harness.query_all_by_label(name).count(), 1, "{name}");
+    }
+}
+
+#[test]
+fn a_tap_in_the_gap_selects_the_opening() {
+    // A slab opening drawn over the door, and an empty opening on the partition: a tap in either's gap, between its
+    // jambs, selects it, outside the edit mode and in it.
+    let mut bundle = h3d_core::sample::bundle();
+    let level = &mut bundle.project.storeys[0].level;
+    level.slab_openings.push(h3d_core::model::SlabOpening {
+        id: h3d_core::Id::from_u128(0x0a),
+        outline: h3d_core::geometry::Polygon::rectangle(
+            glam::DVec2::new(0.8, -0.6),
+            glam::DVec2::new(1.4, 1.2),
+        ),
+    });
+    let partition = level.walls[4].clone();
+    let mut empty = h3d_core::model::Opening::new(
+        h3d_core::Id::from_u128(0x0b),
+        &partition,
+        h3d_core::model::FillingKind::None,
+        h3d_core::units::Length::metres(2.0),
+    );
+    empty.filling.name = "Gap".to_owned();
+    level.openings.push(empty);
+    let mut harness = editing(&bundle);
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    for editing in [false, true] {
+        tap_model(&mut harness, [1.45, 0.05]);
+        assert_eq!(
+            harness.state().selected(),
+            Some(sample_door()),
+            "the door, editing: {editing}"
+        );
+        tap_model(&mut harness, [5.72, 2.0]);
+        assert_eq!(
+            harness.state().selected(),
+            Some(h3d_core::Id::from_u128(0x0b)),
+            "the empty opening, editing: {editing}"
+        );
+        harness.get_by_label("Edit mode").click();
+        harness.run();
+    }
+}
+
+#[test]
+fn an_opening_dragged_onto_another_wall_moves_there() {
+    // The sample's window, on the east wall from 2.0 m to 3.2 m, dragged onto the north wall, which runs west from
+    // (9, 7): its middle under the pointer, 5 m along it; one edit, undone at once.
+    let mut harness = editing_the_sample();
+    let north = ground_level(&harness).walls[2].id;
+    let east = ground_level(&harness).walls[1].id;
+    drag_in_plan(&mut harness, [9.0, 2.6], [4.0, 7.0]);
+    let window = ground_opening(&harness, sample_window()).unwrap();
+    assert_eq!(window.wall, north);
+    let extent = window.extent().unwrap();
+    assert!((extent.start.in_metres() - 4.4).abs() < 1e-3, "{extent:?}");
+    assert!((extent.width.in_metres() - 1.2).abs() < 1e-9, "{extent:?}");
+    assert_eq!(harness.state().selected(), Some(sample_window()));
+    harness.get_by_label("Undo").click();
+    harness.run();
+    let window = ground_opening(&harness, sample_window()).unwrap();
+    assert_eq!(window.wall, east);
+    let extent = window.extent().unwrap();
+    assert!((extent.start.in_metres() - 2.0).abs() < 1e-9, "{extent:?}");
+}
+
+/// A drag in the plan through the model's points `path`, from the first to the last, a frame at each.
+fn drag_through(harness: &mut Harness<'static, App>, path: &[[f64; 2]]) {
+    let points: Vec<egui::Pos2> = path
+        .iter()
+        .map(|point| harness.state().plan_to_screen(*point).unwrap())
+        .collect();
+    harness.hover_at(points[0]);
+    harness.run();
+    harness.drag_at(points[0]);
+    harness.run();
+    for point in &points[1..] {
+        harness.hover_at(*point);
+        harness.run();
+    }
+    harness.drop_at(*points.last().unwrap());
+    harness.run();
+}
+
+#[test]
+fn a_door_dragged_by_its_leaf_at_a_corner_stays_on_its_wall() {
+    // The sample's door against the west wall's inner face, its leaf swung open along it: a drag starting on the leaf,
+    // over the west wall's body, slides the door along its own wall, never onto the west wall (lot 9o's review).
+    let mut bundle = h3d_core::sample::bundle();
+    let level = &mut bundle.project.storeys[0].level;
+    let south = level.walls[0].id;
+    let door = level
+        .openings
+        .iter_mut()
+        .find(|opening| opening.id == sample_door())
+        .unwrap();
+    let extent = door.extent().unwrap();
+    door.position = door.position + (h3d_core::units::Length::metres(0.125) - extent.start);
+    let mut harness = editing(&bundle);
+    let (from, to) = ([0.14, 0.9], [0.9, 0.9]);
+    let path: Vec<[f64; 2]> = [0.0, 0.02, 0.04, 0.06, 0.25, 0.5, 0.75, 1.0]
+        .iter()
+        .map(|step| [from[0] + (to[0] - from[0]) * step, from[1]])
+        .collect();
+    drag_through(&mut harness, &path);
+    let door = ground_opening(&harness, sample_door()).unwrap();
+    assert_eq!(door.wall, south, "{door:?}");
+}
+
+#[test]
+fn an_opening_dragged_across_a_partition_comes_back_to_its_wall() {
+    // The sample's door dragged from its gap over the partition, then left over no wall: back on the south wall,
+    // where the pointer's way along it takes it.
+    let mut harness = editing_the_sample();
+    let south = ground_level(&harness).walls[0].id;
+    let partition = ground_level(&harness).walls[4].id;
+    drag_through(
+        &mut harness,
+        &[[1.45, 0.0], [3.0, 0.5], [5.7, 1.0], [6.5, 1.0]],
+    );
+    let door = ground_opening(&harness, sample_door()).unwrap();
+    assert_eq!(door.wall, south, "{door:?}");
+    assert_ne!(door.wall, partition);
+}
+
+#[test]
+fn an_object_under_a_window_takes_the_tap_beside_the_wall() {
+    // A radiator against the east wall's inner face, under the sample's window: a tap or a drag on it, off the wall's
+    // body, takes the radiator, not the window whose gap it lies beside (lot 9o's review).
+    let radiator = h3d_core::model::Object {
+        id: h3d_core::Id::from_u128(0xf0_0002),
+        name: "Radiator".to_owned(),
+        asset: None,
+        position: glam::DVec3::new(8.8, 2.6, 0.3),
+        rotation: h3d_core::units::Angle::ZERO,
+        size: glam::DVec3::new(0.1, 1.0, 0.6),
+    };
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[0]
+        .level
+        .objects
+        .push(radiator.clone());
+    let mut harness = editing(&bundle);
+    tap_model(&mut harness, [8.8, 2.6]);
+    assert_eq!(harness.state().selected(), Some(radiator.id));
+    let window = ground_opening(&harness, sample_window()).unwrap();
+    drag_in_plan(&mut harness, [8.8, 2.6], [8.8, 1.2]);
+    let moved = ground_level(&harness)
+        .objects
+        .into_iter()
+        .find(|object| object.id == radiator.id)
+        .unwrap();
+    assert!(moved.position.y < 2.0, "{moved:?}");
+    assert_eq!(ground_opening(&harness, sample_window()).unwrap(), window);
+    // In the wall's body, the window's.
+    tap_model(&mut harness, [9.0, 2.6]);
+    assert_eq!(harness.state().selected(), Some(sample_window()));
+}
+
+#[test]
+fn an_opening_dragged_onto_a_lower_wall_fits_its_height() {
+    // The partition lowered to 1.8 m: the sample's window, its head at 2.15 m, dragged onto it comes down to its top,
+    // saying so, as the tools place it.
+    let mut bundle = h3d_core::sample::bundle();
+    let partition = &mut bundle.project.storeys[0].level.walls[4];
+    partition.height_start = h3d_core::units::Length::metres(1.8);
+    partition.height_end = h3d_core::units::Length::metres(1.8);
+    let partition = partition.id;
+    let mut harness = editing(&bundle);
+    drag_in_plan(&mut harness, [9.0, 2.6], [5.7, 3.0]);
+    let window = ground_opening(&harness, sample_window()).unwrap();
+    assert_eq!(window.wall, partition);
+    let extent = window.extent().unwrap();
+    assert!((extent.head.in_metres() - 1.8).abs() < 1e-9, "{extent:?}");
+    assert!((extent.sill.in_metres() - 0.9).abs() < 1e-9, "{extent:?}");
+    harness.get_by_label_contains("lowered to 1.80 m");
 }

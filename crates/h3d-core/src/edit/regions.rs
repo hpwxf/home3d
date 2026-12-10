@@ -61,6 +61,10 @@ pub(super) fn merge_rooms(level: &mut Level, keep: Id, other: Id) -> Result<Stri
     if kept == merged {
         return Err(EditError::SameRoom);
     }
+    // Merged at one height, one of the floors would move unasked: the user sets them level first (lot 9x).
+    if level.rooms[kept].floor_offset != level.rooms[merged].floor_offset {
+        return Err(EditError::FloorsDiffer);
+    }
     let first = level.rooms[kept].outline.clone().counter_clockwise();
     let second = level.rooms[merged].outline.clone().counter_clockwise();
     // Rooms facing each other across a wall, or a hair apart where they were drawn askew: the strip between their

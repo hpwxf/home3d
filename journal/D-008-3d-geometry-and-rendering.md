@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-09 (last revision, [R12](#r12)) |
+| **Date** | 2026-12-10 (last revision, [R18](#r18)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -34,7 +34,10 @@ What the 3D view must handle:
 * selection shared with the plan, and a walk at eye height through the rooms.
 
 Since: a project modelled in home3d alone has roofs no import gave faces to; they must be built from their outline
-and sides (D-005) ([R12](#r12)).
+and sides (D-005) ([R12](#r12)); and stairs, which reach the floor above and open it ([R14](#r14)).
+
+What a level's solids need of the levels around it ([R14](#r14)): a stair climbs to the next storey's floor
+(D-005), so its height is the storeys', and the void it opens lies in the slab of the level above.
 
 ## 2. Options considered
 
@@ -136,7 +139,13 @@ and sides (D-005) ([R12](#r12)).
   no solid.
 * **Slabs** are a storey's floor outline less the slab openings of that storey's level (D-005's "the floor above or
   below" settled as the storey's own floor, checked against LH3D at 3b), extruded down by the slab's thickness from the
-  storey's elevation; **roofs** are their imported faces (D-005) while they keep them, each planar polygon
+  storey's elevation, its top following a split level's floors (D-005), its underside staying: in pieces, each
+  doorway's at its floor, then each wall's footprint at its foot where it lies under the storey's floor, then each
+  room's zone (out to its walls' faces) at its floor offset from the highest down, the rest at the storey's floor, each extruded from the slab's underside to its top, their faces between them back
+  to back ([R16](#r16)); less the footprints of the walls of the level below that rise to its top at both ends, which go
+  through it, the walls the user hid left out, so that none of its faces lies in the plane of a wall's face or top,
+  which the depth buffer cannot order; a wall stopping under it or within it, or sloping into it at one end, cuts
+  nothing, the slab whole over it ([R18](#r18)); **roofs** are their imported faces (D-005) while they keep them, each planar polygon
   triangulated in its own plane, less the roof windows lying in it (nearly parallel, within 25 cm: LH3D lays a window
   halfway through its roof's thickness) ([R7](#r7)), and drawn on both sides, LH3D's faces not all turning the same
   way; otherwise **generated** from their outline and sides ([R12](#r12)):
@@ -146,18 +155,49 @@ and sides (D-005) ([R12](#r12)).
     (in any direction, within 10 µm), the highest of the roofs of its largest rectangles, each the lowest of the
     planes of the sloped sides it lies on, its sloped sides sharing one pitch, overhang and thickness; any other
     outline or mix is not generated, nor a roof whose solid would not close (a gable along a side the outline turns
-    in from), nor one whose overhangs turn an edge round (a notch narrower than twice them), nor a side pitched past
+    in from), nor one whose overhangs turn an edge round (a notch narrower than twice them) or run out past a corner
+    more than ten times the larger of its two overhangs (a corner sharper than about 11°: its eaves would be a spike
+    hundreds of metres long, [R17](#r17)), nor a side pitched past
     75° (the eaves are cut plumb, the thickness taken square to the slope: the edge grows as the slope's secant) or
-    of no thickness; the refusal names its reason, for a tool to show;
+    of no thickness, nor one whose windows on a slope lie off their side's face or over each other; the refusal
+    names its reason, which the edit putting such a roof gives (D-009);
   * the top's faces are the regions where one plane is the roof (pieces clipped in each cell, then the booleans of
     D-007 across cells), the underside the same under the planes lowered by each side's thickness square to its
+    slope, an edge round the eaves closing them: one closed solid, in parts of `Surface::Roof`, one per side's top,
+    underside and edge, each in the side's material, the palette's where it names none ([R13](#r13)):
+    a face lies over the first side whose plane it lies in, an edge over its side's eaves; its windows do not cut it
+    yet;
     slope, an edge round the eaves closing them: one closed solid, one part, `Surface::Roof`, uncoloured until a
-    side names its material; its windows do not cut it yet;
+    side names its material; each window on a slope ([R17](#r17)) cuts its side's top face by
+    its outline seen from above and the underside by that outline carried square to the slope through the side's
+    thickness; the hole's lining joins them, square to the slope, in the roof's colour, a part of the window's; the
+    window itself is our roof window kit (D-011) carried onto the slope's frame (D-005), turned back where the frame
+    is a mirror;
 
+  a **stair** ([R14](#r14)) is each flight a closed solid, the sawtooth of its treads and risers seen from
+  its side over a waist 15 cm thick square to its slope, laid across its width, its first riser on the floor (the
+  next flight's on the landing's underside), its last riser none of its own: the edge of the landing or of the slab
+  it climbs onto is that riser, a face of the flight there lying in that edge's plane, facing the same way; a landing
+  a slab 15 cm thick, or a riser if more, its top the first flight's; its risers
+  sharing the rise from its floor to the floor it reaches (D-005), its treads and landings, its risers and the rest
+  each a part (`Surface::Stair`, `Surface::Riser`, `Surface::Stair`) in its material; its **void**, what it covers
+  in plan (D-007), goes through the floor slab and the rooms' floors of the level above, as a slab opening does,
+  derived in a function of its own beside the slab's, never stored (D-003); a level's solids are thus derived
+  knowing the level below and the storeys' heights (`solid::level_at`), a level alone (`solid::level`) building no
+  stair; the front end derives a level again when the one below changes;
   a **panel** (D-005, R7) is a closed slab of its outer face set back by its thickness, the face
   in its own material, the back and edges in the other ([R10](#r10)); a **room's
-  floor** is its polygon less its level's slab openings, 5 mm over its storey's slab, facing up, as a floor covering
-  would lie, so the depth buffer tells them apart at the distances the orbit fits a house to; a ceiling is the
+  floor** is its polygon less its level's slab openings and the voids of the stairs below, 5 mm over its storey's slab, facing up, as a floor covering
+  would lie, so the depth buffer tells them apart at the distances the orbit fits a house to, at its floor offset; a
+  **riser** of a split level (D-005), from the lower floor to the higher, on a zone's or a doorway's edge (in a
+  doorway, its face towards the lower floor), stands 5 mm before the slab's step, as a
+  floor over the slab's top, facing the lower floor, a part of its room (`Surface::Riser`); the doors, windows and
+  objects of a split level are derived from the level with their heights measured from the storey's floor (each
+  opening's outline and each object raised by the floor it stands on, an opening's mesh moving with its outline),
+  so that walls, cuts and meshes know one floor; a wall beside a lowered room goes down to its floor (the lowest floor
+  read just past its faces), the slab under it at its foot so that no edge of the slab shows along it, and a
+  doorway's wall is open under it down to its foot, the doorway's slab filling it, so that no face of the wall lies on
+  the doorway's floor ([R16](#r16)); a ceiling is the
   underside of the slab above, or of the roof, shown when the storey above is, as the walk shows it ([R3](#r3),
   [R8](#r8)).
 * **Meshes are read with the `gltf` crate**, without default features (only `utils`, for the accessors), in the core:
@@ -187,14 +227,23 @@ and sides (D-005) ([R12](#r12)).
   size; a mesh keeps its own (glTF's `TEXCOORD_0`, from LH3D's Ogre meshes). The front end packs every texture of the
   project into one 2D texture array of 256 × 256 layers (`Rgba8UnormSrgb`, as WebGL2 allows; larger pictures
   downscaled, smaller ones upscaled), with mipmaps made on the CPU as 3h makes them but averaged in linear light,
-  sampled with repeat; a level stays one draw.
+  sampled with repeat; a level stays one draw. The array is built again when a textured material is added
+  ([R13](#r13)).
 * **The selection shows** as a second draw of the selected element's parts, tinted the plan's orange and blended,
   over the scene, the depth test passing on equal so that it lies on its own triangles; the level's buffers are not
   rewritten ([R8](#r8)).
+* **A part names the surface of its element whose material dresses it** (`Part::slot`, [R13](#r13)):
+  a wall's face (its reveals the left face's), its top; a room's floor; the floor slab's top, underside or edge; a
+  generated roof side's top, underside or edge; none for a mesh's parts, a panel's, a wall's ends and an imported
+  roof's faces. `Solids::hit_part` gives the part a ray meets, for the materials' picker (D-009); `solid::roof_sides`
+  says which faces a generated roof draws over each side, `solid::roof_side_at` which side's top holds a point of
+  the plan.
 * **Picking is a ray in the core** (`Solids::hit`, `Mesh::hit`): from the camera through the tapped point, against
   the shown levels' triangles as the view draws them (an opaque part's front faces, a see-through part's both); the
   nearest hit's element is selected, the same selection as the plan's
-  (D-007); a part of no element (a storey's slab) stops the ray and selects nothing ([R8](#r8)).
+  (D-007); a storey's floor slab, no element of its level, carries its storey's identifier, which selects it
+  (`solid::level_at`, D-009; [R15](#r15)); a part of no element stops the ray and selects nothing
+  ([R8](#r8)).
 * **Two cameras**: the orbit (step 0), fitted to the project when it opens; and a **walk** at eye height (1.6 m)
   above the chosen storey's floor, looking round by a drag, moving on the floor (keys on the desktop; on the iPad,
   two fingers, the user's choice ([R1](#r1))), through walls (no collision); walking shows every storey, the one
@@ -241,11 +290,23 @@ and sides (D-005) ([R12](#r12)).
 * **A ray in the core rather than an identifier pass.** A read-back from the GPU is asynchronous in a browser and a
   frame late; a ray against every level's triangles takes 0.15 ms on the user's project (45 469 triangles, native,
   no culling needed), and tests call it without a GPU.
+* **A split level's slab in pieces of one height rather than one solid with steps** ([R16](#r16)): each piece is
+  the slab's own extrusion at another top, its faces between pieces culled back to back; the steps' faces need no
+  booleans in height. The riser before the step, as the floor over the top, keeps the depth buffer from mixing them.
+  **The level re-measured from the storey's floor rather than a lift passed to each derivation**: walls, cuts,
+  arches and meshes read an opening's outline from many places; raised once, none of them changes, and a level
+  with no offset is not copied. **A wall down to the lowest floor rather than the slab's edge showing**: at the
+  storey's floor, a lowered room's walls stood on a band of the slab's edge a riser high; the higher side's part of
+  the wall lies inside the slab, hidden.
 * **A walk at eye height rather than a free camera.** Walking through rooms at eye height is what LH3D's walk mode
   offers; a free camera is easy to lose on a tablet. Collision is left out: walking through a wall is a feature when looking for a
   room.
 * **The storey chosen and those below rather than all.** From outside, the upper storeys hide the one chosen; hidden,
   the chosen storey's rooms show from above. The user chose it over the upper storeys faded, or all always ([R1](#r1)).
+* **A stair's flights over a waist, its void its whole footprint** ([R14](#r14)). A block down to the floor
+  is heavy and wrong for a flight over a landing; treads on stringers need open risers and nosings the model does not
+  hold. The void over the whole stair is simple and never too small; the headroom over its lower steps can shorten
+  it later.
 
 ## 5. What would change our mind
 
@@ -403,3 +464,77 @@ level, hence one pitch, overhang and thickness for them. The underside lies unde
 slope; the solid is checked closed before it is drawn. After review: a refusal names its reason (`Refused`), for the
 roof tool to show rather than let a roof vanish; pitches are capped at 75°, the eaves being cut plumb; a side needs a
 thickness. Roof windows do not cut a generated roof yet (9l places them).
+
+<a id="r13"></a>
+### R13 — 2026-12-09
+
+Lot 9k: a generated roof (R12) was one part with no material; D-005 gives each side materials for its top, underside
+and edge. The generator now keeps, for each face of the top and the underside, the first side whose plane it lies in
+(sides in line share one plane, and the first's materials), and for each piece of the edge round the eaves its
+side; the solid is one part per side's surface, together the same closed mesh. Each part names the surface of its
+element whose material dresses it (`Part::slot`), so that a tap in 3D names a face, which neither the element nor
+`Surface` said (a slab's three surfaces are one `Surface`, a roof's sides too). The texture array, built once when a
+project opens (R9), is built again, every level packed again, when the project's table holds a textured material it
+does not: a picture imported as a material (D-009).
+
+<a id="r14"></a>
+### R14 — 2026-12-09
+
+Lot 9m: stairs (D-005's, schema 7) built in 3D, and the void each opens in the slab of the floor it reaches derived
+from it (D-003). A flight is a waist stair, its steps over a slab square to its slope, rather than a solid block
+down to the floor (heavy, and wrong for a second flight over its landing) or treads on stringers (open risers and a
+nosing are not stored, D-005); the void is the stair's whole footprint, headroom over its lower steps not reckoned,
+which a later lot may shorten. The rise needs the storeys, so a level's solids are derived with the level below and
+the project's storeys (`level_at`); `level` alone, kept for the tests and callers that place one level, builds no
+stair. The stair's parts are made in one function, for the fields every part gains (lot 9k's material slot). After
+review: a flight's last riser is the landing's or the slab's edge, not a face of its own in the same plane (they
+fought in the depth buffer), a landing a riser deep at least so that its edge is the whole riser; a slab thinner
+than a riser leaves a slit under the top riser, which no slab of the user's has. The front end derives the level
+above a level again only when that level's stairs changed.
+
+<a id="r15"></a>
+### R15 — 2026-12-09
+
+Lot 9u, from step 9's reproduction, where a storey's floor slab could not be selected: a tap on it in 3D stopped and
+selected nothing. Its parts now carry its storey's identifier (`solid::level_at`, which `solid::project` and the
+app's scene use since 9m), the slab's selection key (D-009, [R27](D-009-editing.md#r27)); `solid::level`,
+given a floor slab without a storey, still builds it of no element.
+
+<a id="r16"></a>
+### R16 — 2026-12-10
+
+Lot 9x, split levels (D-005): the floor slab's top follows the rooms raised or lowered over it, out to their walls'
+faces, and the doorways at their floors, in pieces of one height extruded from its underside, which stays; a room's floor at its offset; a riser where floors of two heights
+meet off the walls, before the slab's step; a wall beside a lowered room down to its floor, the slab under it at
+its foot, a doorway's wall open down to it; doors, windows and objects derived from the level with each height
+raised by the floor it stands on, so that walls cut, arches and meshes follow unchanged. A stair's foot (9m) reads
+the same floor, its rise less it (`floors::stair_foot`).
+
+<a id="r17"></a>
+### R17 — 2026-12-09
+
+Lot 9l, which places windows on a slope: each cuts its generated roof, top and underside, a lining square to the slope
+closing the solid again, and is drawn from the roof window kit; a window off its side's face (a gable, past a hip or
+the ridge, under the overhang's underside) or over another refuses the roof (`Refused::Window`), so that the edit
+placing it is refused rather than a hole left in the wrong face. After a review of 9a found its convex proptest
+failing on an outline with a corner of a few hundredths of a degree (its eaves 550 m out, a micrometre-wide sliver of
+the outline left uncovered by the booleans' rounding at that extent), an eaves' corner more than ten overhangs from its
+outline's corner is refused as `Overhangs`, as a turned edge is.
+
+<a id="r18"></a>
+### R18 — 2026-12-10
+
+The user's check of step 9's second landing: a storey's slab laid by the Slab tool under the outer faces of the
+walls below (9r) flickered along their tops, seen from outside. The walls rose to the storey's floor, the slab's top,
+so that the slab's edge lay in the plane of the walls' outer faces over its thickness, and its top in the plane of
+their tops: two surfaces in one plane, which the depth buffer orders by rounding. The slab is now cut by the
+footprints of the walls below that rise to its top, the storey's floor, at both ends, within a millimetre
+(`solid::slab::bearing`): the walls show their faces and their tops up to the storey's floor, the slab its edge
+against their inner faces, out of sight. A wall stopping under the slab or within it, or sloping into it at one end,
+cuts nothing: cut whole, it would leave a slot over its top, or a hole over its low end; the slab stays whole over it,
+its edge in the plane of the wall's outer face over the height they share there (a reserve, not met by the Slab
+tool's walls, which rise to the storey's floor), as is a slot over a cut wall where a split level's room is raised over
+it past an upper wall thinner or offset. The rooms' floors over the slab are not cut: 5 mm over it (R3), they
+lie over the walls' tops too. The 3D view builds a level again when the walls or the hidden marks of the level below
+changed, as it did for its stairs.
+

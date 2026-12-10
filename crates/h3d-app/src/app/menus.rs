@@ -21,6 +21,8 @@ enum Window {
     Report,
     /// The project's storeys, added, removed and set (lot 9i).
     Storeys,
+    /// The materials' picker (lot 9k).
+    Materials,
 }
 
 /// The windows the menus opened, still open.
@@ -126,7 +128,7 @@ impl App {
         }
     }
 
-    /// The edits that act on the project or the selection rather than through a tool.
+    /// The edits that act on the project or the selection rather than through a tool; the materials' picker.
     fn edit_menu(&mut self, ui: &mut egui::Ui) {
         let selected = self.selected;
         // Doors, windows, openings and objects have a copy beside them; one at a time.
@@ -168,6 +170,11 @@ impl App {
         {
             self.align_with_below(ui.ctx());
         }
+        ui.separator();
+        if ui.button("Materials…").clicked() {
+            self.windows.open(Window::Materials);
+        }
+        self.copy_menu(ui);
     }
 
     /// The views: reset, orbit or walk, every storey in 3D, the plan's layers, the elements and diagnostics windows.
@@ -241,7 +248,7 @@ impl App {
     }
 
     /// The windows the menus opened: the settings (modal), the elements, the diagnostics, the import's report, the
-    /// projects a browser keeps.
+    /// projects a browser keeps, the materials.
     pub(super) fn windows(&mut self, ctx: &egui::Context) {
         self.manage_window(ctx);
         if self.windows.is_open(Window::Settings) {
@@ -267,12 +274,15 @@ impl App {
         let corner = ctx.content_rect().right_top() + egui::vec2(-8.0, 40.0);
         let mut open = self.windows.is_open(Window::Elements);
         egui::Window::new("Elements")
+            .id(egui::Id::unique("elements"))
             .open(&mut open)
-            // Long names cut short rather than the window pushed off the screen.
-            .max_width(440.0)
+            // Resized at will, its list filling it, long names cut short to its width (journal/D-010,
+            // R11).
+            .resizable(true)
             .pivot(egui::Align2::RIGHT_TOP)
             .default_pos(corner)
             .default_width(320.0)
+            .default_height(460.0)
             .show(ctx, |ui| self.elements_ui(ui));
         self.windows.keep(Window::Elements, open);
         let mut open = self.windows.is_open(Window::Diagnostics);
@@ -304,5 +314,17 @@ impl App {
             .vscroll(true)
             .show(ctx, |ui| self.storeys_ui(ui));
         self.windows.keep(Window::Storeys, open);
+        let mut open = self.windows.is_open(Window::Materials) && self.opened.is_some();
+        egui::Window::new("Materials")
+            .open(&mut open)
+            .pivot(egui::Align2::RIGHT_TOP)
+            // Off the Storeys window's place, both open at once.
+            .default_pos(corner + egui::vec2(-24.0, 24.0))
+            .default_width(260.0)
+            .show(ctx, |ui| self.materials_ui(ui));
+        if !open {
+            self.material_not_awaited();
+        }
+        self.windows.keep(Window::Materials, open);
     }
 }

@@ -53,6 +53,10 @@ const ADDING: &[(Tool, &str)] = &[
     (Tool::Region(Region::SlabOpening), "Slab opening"),
     (Tool::Region(Region::Floor), "Slab"),
     (Tool::Object, "Object"),
+    (Tool::Stair, "Stair"),
+    (Tool::Roof, "Roof"),
+    (Tool::Measure, "Measure"),
+    (Tool::Text, "Text"),
 ];
 
 /// The gap between the edit mode's header and its tools beside it (points).
@@ -159,8 +163,8 @@ fn text_width(ui: &egui::Ui, text: &str, style: &egui::TextStyle) -> f32 {
         .x
 }
 
-/// `names`, as tool buttons, cut into lines `room` points wide at most, the first starting `first` points in: the
-/// ranges of each line. A name wider than the room has a line of its own.
+/// `names`, as tool buttons, cut into lines `room` points wide at most, the first starting `first` points in, the next
+/// ones at the start: the ranges of each line. A name wider than the room has a line of its own.
 fn lines(ui: &egui::Ui, names: &[&str], room: f32, first: f32) -> Vec<std::ops::Range<usize>> {
     let spacing = ui.spacing().item_spacing.x;
     let padding = 2.0 * ui.spacing().button_padding.x;
@@ -170,7 +174,9 @@ fn lines(ui: &egui::Ui, names: &[&str], room: f32, first: f32) -> Vec<std::ops::
         let width = text_width(ui, name, &egui::TextStyle::Body) + padding;
         if index > start && used + width > room {
             lines.push(start..index);
-            (start, used) = (index, first);
+            // The next lines run under "Add" too: a tool more on them, the panel a line shorter over a narrow plan
+            // (at the landing of 9m, 9l and 9q, whose Stair, Roof, Measure and Text made Add's tools a line longer).
+            (start, used) = (index, 0.0);
         }
         used += width + spacing;
     }
@@ -209,24 +215,33 @@ impl App {
         corner.x = corner.x.min(bounds.right() - size.x).max(bounds.left());
         corner.y = corner.y.min(bounds.bottom() - size.y).max(bounds.top());
         let area = Rect::from_min_max(corner, bounds.max.max(corner));
-        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
-        ui.set_clip_rect(bounds.expand(8.0));
+        // An area of its own over the views, registered as one: where it lies over the 3D view (a short plan), the
+        // 3D view's own sense, given after the plan's, must not take the taps on its tools, and the wheel scrolls
+        // it; the windows over it paint and take taps alike (lot 9l).
         let scrolled = size.y > bounds.height();
-        // The panel takes the taps between its tools: none reaches the plan under it.
-        ui.scope_builder(
-            egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
-            |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    if !scrolled {
-                        self.panel_contents(ui, layout, cuttable);
-                        return;
-                    }
-                    egui::ScrollArea::vertical()
-                        .max_height(bounds.height() - 2.0 * PANEL_MARGIN)
-                        .show(ui, |ui| self.panel_contents(ui, layout, cuttable));
-                });
-            },
-        );
+        egui::Area::new(ui.scope_id().with("edit mode's panel"))
+            .order(egui::Order::Middle)
+            .fixed_pos(corner)
+            .constrain(false)
+            .show(ui.ctx(), |ui| {
+                ui.set_max_size(area.size());
+                ui.set_clip_rect(bounds.expand(8.0));
+                // The panel takes the taps between its tools: none reaches the plan under it.
+                ui.scope_builder(
+                    egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
+                    |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            if !scrolled {
+                                self.panel_contents(ui, layout, cuttable);
+                                return;
+                            }
+                            egui::ScrollArea::vertical()
+                                .max_height(bounds.height() - 2.0 * PANEL_MARGIN)
+                                .show(ui, |ui| self.panel_contents(ui, layout, cuttable));
+                        });
+                    },
+                );
+            });
     }
 
     /// The panel's header and, the mode on, its tools: under the header in a narrow plan, beside it otherwise.
@@ -361,11 +376,9 @@ impl App {
         .enumerate()
         {
             row(ui, |ui| {
-                // Add's name before the first line; the next ones under the first's tools.
+                // Add's name before the first line; the next ones under it, from the panel's start.
                 if index == 0 {
                     ui.add(egui::Label::new("Add").extend());
-                } else {
-                    ui.add_space(label);
                 }
                 for &(tool, name) in &ADDING[line] {
                     self.tool_button(ui, tool, name, true);

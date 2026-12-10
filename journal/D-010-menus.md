@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-09 (last revision, [R9](#r9)) |
+| **Date** | 2026-12-09 (last revision, [R11](#r11)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -92,7 +92,8 @@ view gives it beside the side panel.
     Save and Save as… where projects are files, else Save (kept in the browser) and Export…, Import report… after an
     LH3D import, Settings…;
   * **Edit**: Delete the selection, Duplicate the selection (a door, a window, an opening, an object), Clean up walls,
-    Align with the storey below (greyed on the site and the lowest storey, [R5](#r5));
+    Align with the storey below (greyed on the site and the lowest storey, [R5](#r5)), Materials…
+    ([R10](#r10));
   * **View**: Reset views, Orbit or Walk, Every storey in 3D, Layers (a submenu that stays open for several: the plan's
     layers, the site under the storeys, the storey below in the edit mode), Elements…,
     Diagnostics…;
@@ -121,8 +122,9 @@ view gives it beside the side panel.
   to its triangle (**Side panel**, a disclosure triangle at its top-left), at the user's tap, leaving its room to the
   views, and unfolds by the same triangle.
 * **Windows**: the settings in a modal window, closed by Close, Escape or a tap outside; the storeys
-  ([R8](#r8)), the element list, the
-  diagnostics and the import's report in windows of their own, over the views' top right, moved and closed at will.
+  ([R8](#r8)), the element list, the diagnostics, the import's report and the materials' picker
+  ([R10](#r10)) in windows of their own, over the views' top right, moved, resized and closed at
+  will, the element list's rows filling its window ([R11](#r11)).
 * **A menu open takes the input**: a press that begins while one is open closes it and does nothing in the views;
   the keys, while a menu or the settings window is open, are theirs (Escape closing them ends no gesture, Backspace
   deletes no selection, the walk does not step).
@@ -319,3 +321,22 @@ Lot 9j: Import underlay… in the Level menu, after Storeys…, since an underla
 angle, opacity, width and level in the side panel, its placing by two points (Scale by two points, Place on two
 points) under them, and while placing, the distance typed and a point taken back in the tool's settings (D-009,
 R23).
+
+<a id="r10"></a>
+### R10 — 2026-12-09
+
+Lot 9k: the materials' picker (D-009) is a window, **Materials**, opened from Edit > Materials…, over the views' top
+right as the element list: the side panel's field column is the tool's and the selection's, and a project's
+materials (the user's holds about a hundred) want a list that scrolls. It lists the selection's surfaces (a roof's
+by side, chosen in a box), the floor slab's, the project's materials with a swatch of their colour, the palette's
+colour, and New from a picture….
+
+<a id="r11"></a>
+### R11 — 2026-12-09
+
+Lot 9u, from step 9's reproduction ("the Elements window cannot be resized"; "walls hide the underlay under them in
+the edit mode"): the element list's window is resized by its edges and corners, its list filling it, no longer
+360 points high at most nor 440 wide. A setting, **Walls see-through in the edit mode**, on by default and kept with
+the others across sessions: the plan then draws the walls' fill translucent in the edit mode, their outline as ever,
+so that the underlay under them shows while walls are drawn or corrected over it; outside the edit mode, the plan
+looks as it did.
