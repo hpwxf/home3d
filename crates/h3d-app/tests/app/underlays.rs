@@ -3,7 +3,7 @@
 
 use eframe::egui;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use glam::DVec2;
 use h3d_app::App;
 use h3d_app::platform::{Capabilities, PickedFile};
@@ -297,4 +297,160 @@ fn the_storey_below_shows_through_while_placing_an_underlay() {
     harness.get_by_label("Scale by two points").click();
     harness.run();
     assert!(harness.state_mut().storey_below_underlays_drawn());
+}
+
+#[test]
+fn the_storeys_window_lists_each_level_s_underlays() {
+    // Under its level in the Storeys window (lot 9z): the site's, while the ground floor is shown, tapped, shows the
+    // site and selects it; Import underlay… there too, for the level shown.
+    let (mut harness, ground) = imported();
+    let site = h3d_core::sample::house().site.underlays[0].clone();
+    // Nothing selected: the side panel names no underlay.
+    harness.state_mut().select(None);
+    harness.run();
+    crate::open_storeys(&mut harness);
+    let (site_row, ground_row, site_level) = (
+        harness.get_by_label(&site.name).rect(),
+        harness.get_by_label(&ground.name).rect(),
+        harness.get_by_label("Site").rect(),
+    );
+    // Each under its own level, from the top: the ground floor's above the site.
+    assert!(ground_row.top() < site_level.top() && site_level.top() < site_row.top());
+    harness.get_by_label(&site.name).click();
+    harness.run();
+    harness.get_by_label("Level: Site");
+    assert_eq!(harness.state().selected(), Some(site.id));
+    harness.get_by_label("Underlay opacity");
+    // Import underlay… there: a picture made an underlay of the level shown, the site now.
+    let before = harness.state().project().unwrap().site.underlays.len();
+    harness.get_by_label("Import underlay…").click();
+    harness.run();
+    assert_eq!(
+        harness.state().project().unwrap().site.underlays.len(),
+        before + 1
+    );
+}
+
+#[test]
+fn an_underlay_without_a_name_is_listed_by_its_identifier() {
+    // LH3D's underlays may come without a name (the review of 9z): its row says its identifier, as the Elements
+    // list does.
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.site.underlays[0].name = String::new();
+    let id = bundle.project.site.underlays[0].id;
+    let mut harness = harness_picking(
+        Capabilities::default(),
+        Some(PickedFile {
+            name: "nameless.h3d".to_owned(),
+            bytes: bundle.write().unwrap(),
+        }),
+    );
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    crate::open_storeys(&mut harness);
+    let name = format!("Underlay {}", id.short());
+    harness.get_by_label(&format!("Shown: underlay {name}"));
+    harness.get_by_label(&name).click();
+    harness.run();
+    assert_eq!(harness.state().selected(), Some(id));
+}
+
+#[test]
+fn an_underlay_hidden_from_the_storeys_window_is_marked_hidden() {
+    // Its eye is its hidden mark, one edit, as the Elements list's (lot 9z).
+    let (mut harness, ground) = imported();
+    crate::open_storeys(&mut harness);
+    let eye = format!("Shown: underlay {}", ground.name);
+    harness.get_by_label(&eye).click();
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .hidden
+            .contains(&ground.id)
+    );
+    assert_eq!(
+        harness.get_by_label(&eye).accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::False)
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!(
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .hidden
+            .is_empty()
+    );
+}
+
+#[test]
+fn an_underlay_s_picture_is_replaced_in_place() {
+    // Replace picture… (lot 9z): the site's underlay, 24 m wide, given a picture twice as wide as high, keeps its
+    // middle, width, turn, opacity and name, its height following; one edit, undone at once.
+    let mut bytes = Vec::new();
+    image::RgbImage::from_pixel(32, 16, image::Rgb([90, 90, 90]))
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    let mut harness = sample_picking(PickedFile {
+        name: "new plan.png".to_owned(),
+        bytes: bytes.clone(),
+    });
+    show_level(&mut harness, "Site");
+    let site = |harness: &Harness<'static, App>| {
+        harness.state().project().unwrap().site.underlays[0].clone()
+    };
+    let before = site(&harness);
+    harness.state_mut().select(Some(before.id));
+    harness.run();
+    harness.get_by_label("Replace picture…").click();
+    harness.run();
+    let after = site(&harness);
+    assert_eq!(after.id, before.id);
+    assert_eq!(after.image, "images/new-plan.png");
+    assert_eq!(harness.state().files().unwrap()[&after.image], bytes);
+    assert_eq!(
+        (after.centre, after.rotation, after.name.as_str()),
+        (before.centre, before.rotation, before.name.as_str())
+    );
+    assert!((after.opacity - before.opacity).abs() < 1e-12);
+    assert!((after.size.x - 24.0).abs() < 1e-9);
+    assert!((after.size.y - 12.0).abs() < 1e-9, "{:?}", after.size);
+    assert_eq!(
+        harness.state().selected(),
+        Some(before.id),
+        "still selected"
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(site(&harness), before);
+}
+
+#[test]
+fn a_large_replacing_picture_is_reduced_and_said() {
+    // As at import (the review of 9z): a scan 5000 px wide replacing the site's underlay is stored 4096 px wide, the
+    // status bar saying so.
+    let mut bytes = Vec::new();
+    image::RgbImage::from_pixel(5000, 20, image::Rgb([200, 200, 200]))
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    let mut harness = sample_picking(PickedFile {
+        name: "scan.png".to_owned(),
+        bytes,
+    });
+    show_level(&mut harness, "Site");
+    let id = harness.state().project().unwrap().site.underlays[0].id;
+    harness.state_mut().select(Some(id));
+    harness.run();
+    harness.get_by_label("Replace picture…").click();
+    harness.run();
+    harness.get_by_label_contains(
+        "scan.png: the underlay's new picture (reduced from 5000 × 20 px to 4096 × 16)",
+    );
 }

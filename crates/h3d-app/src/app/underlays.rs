@@ -170,6 +170,14 @@ fn prepared(bytes: &[u8]) -> Result<Prepared, String> {
 const JPEG_QUALITY: u8 = 90;
 
 /// A path for a picture named `name` in the bundle's `images/`, none of `taken`: its stem kept to letters, digits,
+/// What the status bar adds of a picture reduced at import, from `reduced_from` to `pixels` (" (reduced from 6000 ×
+/// 3000 px to 4096 × 2048)"); nothing for one kept as it was.
+fn prepared_note(reduced_from: Option<[u32; 2]>, [width, height]: [u32; 2]) -> String {
+    reduced_from.map_or_else(String::new, |[w, h]| {
+        format!(" (reduced from {w} × {h} px to {width} × {height})")
+    })
+}
+
 /// `-` and `_`, a number added when taken.
 fn image_path(name: &str, taken: &std::collections::BTreeMap<String, Vec<u8>>) -> String {
     let (stem, extension) = name.rsplit_once('.').unwrap_or((name, "png"));
@@ -198,14 +206,21 @@ impl App {
     /// Level > Import underlay…: the platform's picker asked for a picture, which becomes an underlay of the level
     /// shown when it arrives.
     pub(super) fn import_underlay(&mut self, ctx: &egui::Context) {
-        self.asked = Some(Asked::Underlay);
+        self.asked = Some(Asked::Underlay(None));
+        self.platform.pick_picture(&self.inbox, ctx);
+    }
+
+    /// Replace picture…: the platform's picker asked for a picture, which becomes the underlay `id`'s when it arrives
+    /// (lot 9z).
+    fn replace_picture(&mut self, id: Id, ctx: &egui::Context) {
+        self.asked = Some(Asked::Underlay(Some(id)));
         self.platform.pick_picture(&self.inbox, ctx);
     }
 
     /// Whether an underlay waits for a picture: whatever file arrives next is the picker's answer to it, a picture or
     /// refused as one, never a project opened.
     pub(super) fn underlay_awaited(&self) -> bool {
-        self.asked == Some(Asked::Underlay)
+        matches!(self.asked, Some(Asked::Underlay(_)))
     }
 
     /// Nothing waits for a picture any more: the picker's answer to Import underlay… could not be read, or another
@@ -214,14 +229,18 @@ impl App {
         self.asked = None;
     }
 
-    /// The file `file` Import underlay… asked for: a PNG or a JPEG made an underlay of the level shown, turned as
+    /// The file `file` Import underlay… asked for (for Replace picture…, the underlay's new picture,
+    /// [`App::picture_replaced`], lot 9z): a PNG or a JPEG made an underlay of the level shown, turned as
     /// its camera said and reduced to [`LONGEST_SIDE`] once (the status bar saying so), its picture stored in the
     /// bundle's `images/`, named after its file, half see-through, unturned, its longer side across most of the plan
     /// view and its middle there; selected. Any other file refused, a picture's message. The file joins the bundle
     /// outside the history: an undo takes the underlay back, the file stays unused, and a save leaves it out (the
     /// browser's keeping holds it, an undo there naming it again).
     pub(super) fn underlay_arrived(&mut self, file: &PickedFile, ctx: &egui::Context) {
-        self.asked = None;
+        let replacing = match self.asked.take() {
+            Some(Asked::Underlay(replacing)) => replacing,
+            _ => None,
+        };
         if !is_picture(&file.name) {
             self.error = Some(format!(
                 "{}: PNG or JPEG only for an underlay; convert a PDF or a HEIC photo to one first",
@@ -237,6 +256,10 @@ impl App {
             }
         };
         let pixels = DVec2::new(f64::from(prepared.pixels[0]), f64::from(prepared.pixels[1]));
+        if let Some(id) = replacing {
+            self.picture_replaced(id, file, prepared, pixels, ctx);
+            return;
+        }
         let seen = self.plan.as_ref().zip(self.plan_rect).map(|(plan, rect)| {
             let extent = glam::Vec2::new(rect.width(), rect.height()) * FIT / plan.scale;
             (plan.centre.as_dvec2(), extent.as_dvec2())
@@ -275,13 +298,10 @@ impl App {
             Ok(levels) => {
                 self.changed(ctx, &levels);
                 self.select(Some(id));
-                let reduced = prepared.reduced_from.map_or_else(String::new, |[w, h]| {
-                    let [width, height] = prepared.pixels;
-                    format!(" (reduced from {w} × {h} px to {width} × {height})")
-                });
+                let reduced = prepared_note(prepared.reduced_from, prepared.pixels);
                 self.saving.notice = Some(format!(
                     "{}: an underlay of {level_name}{reduced}; place it from the side panel, find it again in \
-                     View > Elements",
+                     View > Storeys… or View > Elements",
                     file.name
                 ));
             }
@@ -367,6 +387,76 @@ impl App {
                 .on_disabled_hover_text("Show its level to place it");
             if button.clicked() {
                 self.begin_placing(method, level, id);
+            }
+        }
+        // Not while it is placed: the points tapped on its picture would then lie on another one.
+        if ui
+            .add_enabled(
+                !self.placing_underlay(),
+                egui::Button::new("Replace picture…"),
+            )
+            .on_hover_text(
+                "A new picture in its place: its middle, width and turn kept, its height following",
+            )
+            .on_disabled_hover_text("Finish placing it first")
+            .clicked()
+        {
+            self.replace_picture(id, ui.ctx());
+        }
+    }
+
+    /// The picture `file`, `prepared` as at import and `pixels` wide and high, made the underlay `id`'s, one edit: its
+    /// middle, width, turn, opacity and name kept, its height following the picture's proportions; still selected.
+    /// The file joins the bundle outside the history, as at import.
+    fn picture_replaced(
+        &mut self,
+        id: Id,
+        file: &PickedFile,
+        prepared: Prepared,
+        pixels: DVec2,
+        ctx: &egui::Context,
+    ) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let project = &opened.bundle.project;
+        let (Some(level), Some(mut underlay)) = (
+            LevelRef::holding(project, id),
+            project
+                .levels()
+                .find_map(|level| level.underlays.iter().find(|u| u.id == id))
+                .cloned(),
+        ) else {
+            self.error = Some(format!("{}: the underlay to replace is gone", file.name));
+            return;
+        };
+        let reduced = prepared_note(prepared.reduced_from, prepared.pixels);
+        let image = image_path(&file.name, &opened.bundle.files);
+        underlay.image.clone_from(&image);
+        underlay.size.y = underlay.size.x * pixels.y / pixels.x;
+        opened.bundle.files.insert(image.clone(), prepared.bytes);
+        match opened.apply(&Edit::Put {
+            level,
+            element: Element::Underlay(underlay),
+        }) {
+            Ok(levels) => {
+                self.changed(ctx, &levels);
+                // Selected again on its level shown only: the picker may answer after another was shown.
+                let on_shown = self
+                    .opened
+                    .as_ref()
+                    .is_some_and(|opened| opened.index_of(level) == Some(opened.level));
+                if on_shown {
+                    self.select(Some(id));
+                }
+                self.saving.notice = Some(format!(
+                    "{}: the underlay's new picture{reduced}",
+                    file.name
+                ));
+            }
+            Err(error) => {
+                opened.bundle.files.remove(&image);
+                self.error = Some(error.to_string());
             }
         }
     }
