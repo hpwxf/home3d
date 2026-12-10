@@ -66,7 +66,7 @@ fn an_object_dragged_keeps_its_height() {
             < 0.1,
         "{moved:?}"
     );
-    // The Objects layer off: no handle drawn, the status bar promising none.
+    // The Objects family off: no handle drawn, the status bar promising none.
     harness.get_by_label_contains("drag the object's handle to turn it");
     crate::toggle_layer(&mut harness, "Objects");
     close_menus(&mut harness);

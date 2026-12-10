@@ -57,7 +57,7 @@ translation always gives the same word. A new term goes here when an entry first
 | run | tronçon | a segment of a technical network between two nodes |
 | fixture | appareil, terminal | a network's end point (socket, switch, tap, drain) |
 | located note | note localisée | a note anchored to a point or an element, with attachments (photos) |
-| underlay | calque, image de fond | a scanned plan or photo placed under the plan view |
+| underlay | image de fond (*calque* in the user's words) | a scanned plan or photo placed under the plan view |
 | level | niveau | the site or a storey: what elements belong to, with an elevation (D-005) |
 | site | terrain | the level outside the building: fences, low walls, the site underlay, outdoor objects |
 | measurement, dimension line | cote, ligne de cote | a distance between two points, drawn with its value |
@@ -98,7 +98,7 @@ translation always gives the same word. A new term goes here when an entry first
 | profile (of a sash) | profilé | a sash's or frame's member, its width seen from the front, kept when a kit stretches |
 | rail | rail | the track a sliding leaf runs on |
 | pole of inaccessibility | pôle d'inaccessibilité | the point inside a polygon farthest from its outline, where a room's label goes |
-| layer (of a drawing) | couche | a family of primitives shown or hidden together: walls, rooms, dimensions… (not an underlay, « calque ») |
+| family (of a drawing) | famille | a family of primitives shown or hidden together: walls, rooms, dimensions… (a layer until 9za; not the project's layers) |
 | eye | œil | the switch of what is shown, open or shut: a level's in plan (2D) and in 3D, an element's or a group's in the Elements window |
 | reference object | objet de référence | an object placed to size a space (the car in the garage) |
 | reveal | embrasure | the faces of a wall around an opening, across its thickness: jambs, sill and head (D-008) |

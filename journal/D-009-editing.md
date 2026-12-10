@@ -555,14 +555,14 @@ no identifier.
   command tap, in the plan, in 3D or in the Elements list, adds one or takes it out; in the edit mode, Select tapped
   again once chosen, named Select several then, does as much for a finger, in the plan, in 3D and in the list (tapped
   again, or another tool chosen, back to one, [R19](#r19)), and with it or shift a drag in the plan
-  draws a rectangle adding what it holds whole (`Drawing::held`: every item of the element on a visible layer inside
+  draws a rectangle adding what it holds whole (`Drawing::held`: every item of the element of a family shown inside
   it), as a tap would take it: the level shown's elements and the site's objects drawn under the storey, not
   underlays, which no tap selects; a tap on nothing clears it. A kind tapped in the edit mode's panel while Select is
   chosen narrows what a tap or a rectangle takes, in the plan and in 3D, to elements of that kind (Door: openings
   with a door; Slab: the storey's floor slab; Roof: roofs and their windows; Measure: measurements), what lies over
   them passed by; tapped again, or Add chosen, Select takes every kind again ([R35](#r35)). Selecting several, one finger draws the rectangle
   wherever it starts and the selection shows no handles, two fingers pan; it goes back to one when the edit mode is left
-  or the selection deleted. What was tapped in 3D stays selected when a plan layer hides it, each element its own.
+  or the selection deleted. What was tapped in 3D stays selected when a family hidden in plan hides it, each element its own.
   A storey's floor slab, held by the storey and no element of its level, is selected by its storey's identifier,
   which names no element ([R27](#r27)): from the Elements list, where it comes first, and by a tap in
   3D; Delete removes it, alone or among several, in the same `Edit::RemoveSeveral`, where it is given as its
@@ -637,9 +637,9 @@ no identifier.
     the picture's numbered, as it lies, the plan's crossed, each joined to its picture's point;
   * while an underlay is placed, the storey below's underlays are drawn under the storey shown, beside its walls
     (R13), more strongly than its walls (0.7 of their own opacity), unless the storey below's eye in plan is shut or
-    View > Layers leaves out the underlays; on the lowest storey, the site's underlays stand for them, the site's eye
+    View > Plan content leaves out the underlays; on the lowest storey, the site's underlays stand for them, the site's eye
     open or not; outside the placing, each other storey whose eye in plan is open is drawn faded, its underlays
-    (with the underlays' layer) then its walls ([R35](#r35)).
+    (with the underlays' family) then its walls ([R35](#r35)).
 * **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
   not counting as gaps, the innermost of nested ones, a block of walls standing inside it (a pillar) not taken out; a
   tap in a region not closed, or in a wall, makes nothing and says so, the core naming where the region leaks

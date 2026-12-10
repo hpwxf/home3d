@@ -194,7 +194,7 @@ impl App {
 
     /// Whether the selection is an object of the level shown, or of the site drawn under it.
     fn object_selected(&self) -> bool {
-        // Shown on a layer the plan shows: only then has it a handle.
+        // Shown on a family the plan shows: only then has it a handle.
         let Some(id) = self.shown_selection() else {
             return false;
         };

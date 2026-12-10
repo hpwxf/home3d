@@ -8,7 +8,7 @@ use glam::DVec2;
 use crate::model::{Stair, StairShape, Turn};
 use crate::units::Angle;
 
-use super::drawing::{Drawing, Layer, Primitive, Size};
+use super::drawing::{Drawing, Family, Primitive, Size};
 use super::shapes::{Shape, union};
 
 /// The stair's lines: its outline, its risers, its way up.
@@ -191,7 +191,7 @@ pub(super) fn symbol(drawing: &mut Drawing, stair: &Stair) {
     let id = Some(stair.id);
     for shape in footprint(stair) {
         let triangles = shape.triangles();
-        drawing.push(Layer::Stairs, id, Primitive::Fill { shape, triangles });
+        drawing.push(Family::Stairs, id, Primitive::Fill { shape, triangles });
     }
     let plan = layout(stair);
     let line = |points: Vec<DVec2>, closed: bool| Primitive::Line {
@@ -202,13 +202,13 @@ pub(super) fn symbol(drawing: &mut Drawing, stair: &Stair) {
     };
     let half = plan.width / 2.0;
     for outline in plan.flight_outlines().chain(plan.landing) {
-        drawing.push(Layer::Stairs, id, line(outline.to_vec(), true));
+        drawing.push(Family::Stairs, id, line(outline.to_vec(), true));
     }
     for flight in plan.flights.iter().filter(|flight| flight.run > 0.0) {
         for riser in 1..flight.risers.saturating_sub(1) {
             let along = f64::from(riser) * plan.going;
             drawing.push(
-                Layer::Stairs,
+                Family::Stairs,
                 id,
                 line(vec![flight.at(along, -half), flight.at(along, half)], false),
             );
@@ -230,7 +230,7 @@ pub(super) fn symbol(drawing: &mut Drawing, stair: &Stair) {
         return;
     };
     drawing.push(
-        Layer::Stairs,
+        Family::Stairs,
         id,
         Primitive::Arc {
             centre: way[0],
@@ -240,11 +240,11 @@ pub(super) fn symbol(drawing: &mut Drawing, stair: &Stair) {
             width: HAIRLINE,
         },
     );
-    drawing.push(Layer::Stairs, id, line(way, false));
+    drawing.push(Family::Stairs, id, line(way, false));
     let back = (before - end).normalize_or_zero() * BARB;
     let barb = |turn: f64| end + DVec2::from_angle(turn).rotate(back);
     drawing.push(
-        Layer::Stairs,
+        Family::Stairs,
         id,
         line(vec![barb(0.5), end, barb(-0.5)], false),
     );
@@ -316,7 +316,7 @@ mod tests {
             drawing
                 .items
                 .iter()
-                .all(|item| item.layer == crate::plan::Layer::Stairs || item.element != Some(id))
+                .all(|item| item.family == crate::plan::Family::Stairs || item.element != Some(id))
         );
         // A tap within a flight, between its risers, picks it.
         assert_eq!(drawing.hit(DVec2::new(0.6, 0.1), 0.01, |_| true), Some(id));
@@ -336,7 +336,7 @@ mod tests {
         crate::plan::stair_voids(&mut drawing, &below);
         assert_eq!(drawing.items.len(), 1);
         let item = &drawing.items[0];
-        assert_eq!(item.layer, crate::plan::Layer::SlabOpenings);
+        assert_eq!(item.family, crate::plan::Family::SlabOpenings);
         assert_eq!(
             item.element, None,
             "derived: no element of the level above to select"

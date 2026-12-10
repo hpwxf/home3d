@@ -1,5 +1,5 @@
-//! A level's plan as a drawing (journal/D-007): primitives in plan coordinates (metres, `y` up), each on a layer and
-//! tied to its element. Front ends choose colours and widths from the layer; they draw items in order.
+//! A level's plan as a drawing (journal/D-007): primitives in plan coordinates (metres, `y` up), each of a family and
+//! tied to its element. Front ends choose colours and widths from the family; they draw items in order.
 
 use glam::DVec2;
 
@@ -19,7 +19,7 @@ pub struct Drawing {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     /// The family it is shown or hidden with.
-    pub layer: Layer,
+    pub family: Family,
     /// The element it draws, for selection; `None` for what belongs to no single element (the walls' merged outline).
     pub element: Option<Id>,
     /// What to draw.
@@ -31,7 +31,7 @@ pub struct Item {
 
 /// A family of items, shown or hidden together, styled alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Layer {
+pub enum Family {
     /// Scanned plans under everything.
     Underlays,
     /// Rooms: their floors, names and areas.
@@ -56,37 +56,37 @@ pub enum Layer {
     Identifiers,
 }
 
-impl Layer {
-    /// Every layer, bottom first.
-    pub const ALL: [Layer; 11] = [
-        Layer::Underlays,
-        Layer::Rooms,
-        Layer::SlabOpenings,
-        Layer::Stairs,
-        Layer::Walls,
-        Layer::Openings,
-        Layer::Objects,
-        Layer::Roofs,
-        Layer::Dimensions,
-        Layer::Texts,
-        Layer::Identifiers,
+impl Family {
+    /// Every family, bottom first.
+    pub const ALL: [Family; 11] = [
+        Family::Underlays,
+        Family::Rooms,
+        Family::SlabOpenings,
+        Family::Stairs,
+        Family::Walls,
+        Family::Openings,
+        Family::Objects,
+        Family::Roofs,
+        Family::Dimensions,
+        Family::Texts,
+        Family::Identifiers,
     ];
 
-    /// The layer's name, as the layers panel shows it.
+    /// The family's name, as the families panel shows it.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Layer::Underlays => "Underlays",
-            Layer::Rooms => "Rooms",
-            Layer::SlabOpenings => "Slab openings",
-            Layer::Stairs => "Stairs",
-            Layer::Walls => "Walls",
-            Layer::Openings => "Doors and windows",
-            Layer::Objects => "Objects",
-            Layer::Roofs => "Roofs",
-            Layer::Dimensions => "Dimensions",
-            Layer::Texts => "Texts",
-            Layer::Identifiers => "Identifiers",
+            Family::Underlays => "Underlays",
+            Family::Rooms => "Rooms",
+            Family::SlabOpenings => "Slab openings",
+            Family::Stairs => "Stairs",
+            Family::Walls => "Walls",
+            Family::Openings => "Doors and windows",
+            Family::Objects => "Objects",
+            Family::Roofs => "Roofs",
+            Family::Dimensions => "Dimensions",
+            Family::Texts => "Texts",
+            Family::Identifiers => "Identifiers",
         }
     }
 }
@@ -180,11 +180,11 @@ pub enum Primitive {
 
 impl Drawing {
     /// The element drawn at `point`, for selection (journal/D-007): the topmost item tied to an element, on a
-    /// layer `shown` accepts, whose fill holds the point or whose fill, line or arc passes within `tolerance` metres
+    /// family `shown` accepts, whose fill holds the point or whose fill, line or arc passes within `tolerance` metres
     /// of it, so that a wall thinner than a finger is found next to it; a text sized in metres (a free text) within
     /// the box its letters take, estimated. Labels in output points and pictures are not hit.
     #[must_use]
-    pub fn hit(&self, point: DVec2, tolerance: f64, shown: impl Fn(Layer) -> bool) -> Option<Id> {
+    pub fn hit(&self, point: DVec2, tolerance: f64, shown: impl Fn(Family) -> bool) -> Option<Id> {
         self.hit_at(point, tolerance, f64::INFINITY, shown)
     }
 
@@ -196,12 +196,12 @@ impl Drawing {
         point: DVec2,
         tolerance: f64,
         scale: f64,
-        shown: impl Fn(Layer) -> bool,
+        shown: impl Fn(Family) -> bool,
     ) -> Option<Id> {
-        self.hit_by(point, tolerance, scale, |layer, _| shown(layer))
+        self.hit_by(point, tolerance, scale, |family, _| shown(family))
     }
 
-    /// As [`Drawing::hit_at`], each item tested by `accept` on its layer and its element: what it refuses is passed
+    /// As [`Drawing::hit_at`], each item tested by `accept` on its family and its element: what it refuses is passed
     /// by, what lies under it found, as Select narrowed to a kind wants (lot 9y).
     #[must_use]
     pub fn hit_by(
@@ -209,13 +209,13 @@ impl Drawing {
         point: DVec2,
         tolerance: f64,
         scale: f64,
-        accept: impl Fn(Layer, Id) -> bool,
+        accept: impl Fn(Family, Id) -> bool,
     ) -> Option<Id> {
         self.items
             .iter()
             .rev()
             // The walls' merged outline, tied to no element, lies over every wall: it must not hide them.
-            .filter(|item| item.selects && item.element.is_some_and(|id| accept(item.layer, id)))
+            .filter(|item| item.selects && item.element.is_some_and(|id| accept(item.family, id)))
             .find(|item| match &item.primitive {
                 Primitive::Fill { shape, .. } => {
                     contains(shape, point)
@@ -279,15 +279,15 @@ impl Drawing {
     }
 
     /// The elements a box from `low` to `high` holds whole, for a selection by a rectangle (journal/D-009): each with an
-    /// item on a layer `shown` accepts, and every such item of its own inside the box, a text by its anchor; in the
+    /// item on a family `shown` accepts, and every such item of its own inside the box, a text by its anchor; in the
     /// order they are first drawn. Its short identifier, which stands where its label does, is no part of it, nor
     /// what selects nothing ([`Item::selects`]).
     #[must_use]
-    pub fn held(&self, low: DVec2, high: DVec2, shown: impl Fn(Layer) -> bool) -> Vec<Id> {
+    pub fn held(&self, low: DVec2, high: DVec2, shown: impl Fn(Family) -> bool) -> Vec<Id> {
         let (mut held, mut out) = (Vec::new(), std::collections::HashSet::new());
         for item in &self.items {
             let Some(id) = item.element else { continue };
-            if !shown(item.layer) || item.layer == Layer::Identifiers || !item.selects {
+            if !shown(item.family) || item.family == Family::Identifiers || !item.selects {
                 continue;
             }
             let inside = item
@@ -305,9 +305,9 @@ impl Drawing {
         held
     }
 
-    /// The items on `layer`.
-    pub fn on(&self, layer: Layer) -> impl Iterator<Item = &Item> {
-        self.items.iter().filter(move |item| item.layer == layer)
+    /// The items on `family`.
+    pub fn on(&self, family: Family) -> impl Iterator<Item = &Item> {
+        self.items.iter().filter(move |item| item.family == family)
     }
 
     /// The smallest box holding every item's geometry, text anchors included, but not the underlays, whose sheets
@@ -318,7 +318,7 @@ impl Drawing {
         let bounds = |underlays: bool| {
             self.items
                 .iter()
-                .filter(|item| (item.layer == Layer::Underlays) == underlays)
+                .filter(|item| (item.family == Family::Underlays) == underlays)
                 .flat_map(|item| item.primitive.points())
                 .fold(None, |bounds, p| match bounds {
                     None => Some((p, p)),
@@ -328,9 +328,9 @@ impl Drawing {
         bounds(false).or_else(|| bounds(true))
     }
 
-    pub(super) fn push(&mut self, layer: Layer, element: Option<Id>, primitive: Primitive) {
+    pub(super) fn push(&mut self, family: Family, element: Option<Id>, primitive: Primitive) {
         self.items.push(Item {
-            layer,
+            family,
             element,
             primitive,
             selects: true,
@@ -339,9 +339,14 @@ impl Drawing {
 
     /// Pushes what `element` reaches beyond itself: drawn, shown and hidden with it, but no way to select it
     /// ([`Item::selects`]).
-    pub(super) fn push_beyond(&mut self, layer: Layer, element: Option<Id>, primitive: Primitive) {
+    pub(super) fn push_beyond(
+        &mut self,
+        family: Family,
+        element: Option<Id>,
+        primitive: Primitive,
+    ) {
         self.items.push(Item {
-            layer,
+            family,
             element,
             primitive,
             selects: false,
@@ -520,7 +525,7 @@ fn segment_distance(point: DVec2, a: DVec2, b: DVec2) -> f64 {
 mod tests {
     use glam::DVec2;
 
-    use super::{Layer, Primitive};
+    use super::{Family, Primitive};
 
     #[test]
     fn a_line_s_width_counts_its_letters_not_its_code_points() {
@@ -560,9 +565,9 @@ mod tests {
         let (east, window) = (ground.walls[1].id, ground.openings[1].id);
         let held = drawing.held(DVec2::new(7.5, -0.5), DVec2::new(9.6, 7.5), |_| true);
         assert_eq!(held, [east, window]);
-        // Its layer hidden, an element is not held; the window's layer hidden, the wall alone.
-        let held = drawing.held(DVec2::new(7.5, -0.5), DVec2::new(9.6, 7.5), |layer| {
-            layer != Layer::Openings
+        // Its family hidden, an element is not held; the window's family hidden, the wall alone.
+        let held = drawing.held(DVec2::new(7.5, -0.5), DVec2::new(9.6, 7.5), |family| {
+            family != Family::Openings
         });
         assert_eq!(held, [east]);
         // A box short of the wall's ends holds the window alone.
@@ -580,12 +585,12 @@ mod tests {
         let id = Id::from_u128(7);
         let mut drawing = Drawing::default();
         drawing.push(
-            Layer::Objects,
+            Family::Objects,
             Some(id),
             Primitive::line(vec![DVec2::ZERO, DVec2::ONE], false, Size::Points(1.0)),
         );
         drawing.push(
-            Layer::Identifiers,
+            Family::Identifiers,
             Some(id),
             Primitive::Text {
                 at: DVec2::new(5.0, 5.0),
@@ -615,7 +620,7 @@ mod tests {
         assert_eq!(drawing.hit(DVec2::new(2.5, 3.5), 0.05, all), Some(room));
         // Rooms hidden: nothing there.
         assert_eq!(
-            drawing.hit(DVec2::new(2.5, 3.5), 0.05, |layer| layer != Layer::Rooms),
+            drawing.hit(DVec2::new(2.5, 3.5), 0.05, |family| family != Family::Rooms),
             None
         );
         // Near the dimension line below the house.
@@ -647,13 +652,13 @@ mod tests {
         let ground = &project.storeys[0].level;
         let drawing = crate::plan::drawing(ground, crate::plan::Symbols::French);
         let in_a_room = |point: DVec2| {
-            drawing.on(Layer::Rooms).any(
+            drawing.on(Family::Rooms).any(
                 |item| matches!(&item.primitive, Primitive::Fill { shape, .. } if super::contains(shape, point)),
             )
         };
         // An opening's outline, drawn over the walls and the rooms: the middle of its edge inside a room.
         let (door, edge) = drawing
-            .on(Layer::Openings)
+            .on(Family::Openings)
             .find_map(|item| match &item.primitive {
                 Primitive::Line { points, .. } => (0..points.len())
                     .map(|i| (points[i] + points[(i + 1) % points.len()]) / 2.0)
@@ -697,7 +702,7 @@ mod tests {
         use crate::units::Angle;
         let quarter = super::Drawing {
             items: vec![super::Item {
-                layer: Layer::Openings,
+                family: Family::Openings,
                 element: None,
                 primitive: Primitive::Arc {
                     centre: DVec2::ZERO,

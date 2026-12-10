@@ -695,7 +695,7 @@ impl Opened {
 
     /// `error` as the user reads it: each issue of a refusal naming its element by what it is, its name and its
     /// level ("the stair \"Cellar\" on Ground floor"), its identifier alone saying nothing with the identifiers'
-    /// layer hidden; the problem's words kept.
+    /// family hidden; the problem's words kept.
     fn told(&self, error: EditError, edit: &Edit) -> EditError {
         let EditError::Refused(issues) = error else {
             return error;

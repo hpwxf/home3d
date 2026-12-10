@@ -12,7 +12,7 @@ use glam::DVec2;
 use h3d_core::Id;
 use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::model::{FillingKind, Level, Opening, OpeningExtent, Wall, WallMaterials};
-use h3d_core::plan::Layer;
+use h3d_core::plan::Family;
 use h3d_core::snap::{Snapped, along_wall, fitted_to_free_span, free_spans, within_free_span};
 use h3d_core::units::Length;
 
@@ -224,8 +224,8 @@ impl App {
         };
         let shown = opened.shown();
         let wall = self
-            .layers
-            .contains(&Layer::Walls)
+            .families
+            .contains(&Family::Walls)
             .then(|| wall_under(shown, point, reach))
             .flatten();
         let Some((wall, along)) = wall else {
@@ -295,13 +295,13 @@ impl App {
     }
 
     /// The opening of the level shown whose gap holds `point`: between its sides along its wall, across the wall's
-    /// thickness widened by `beyond` (metres) on each face; drawn, its layer shown. A tap or a drag within the wall's
+    /// thickness widened by `beyond` (metres) on each face; drawn, its family shown. A tap or a drag within the wall's
     /// thickness takes it before what the plan draws over it, a slab opening say, and whatever its symbol (an empty
     /// opening has none in its gap); beyond the faces, within reach, after it: an object against the wall under a
     /// window stays the object's ([`App::element_at`]).
     pub(super) fn opening_in_gap(&self, point: DVec2, beyond: f64) -> Option<Id> {
         let opened = self.opened.as_ref()?;
-        if !self.layers.contains(&Layer::Openings) {
+        if !self.families.contains(&Family::Openings) {
             return None;
         }
         let hidden = self.hidden_out();
@@ -325,7 +325,7 @@ impl App {
     }
 
     /// The element of the level shown a tap or a drag at `point` takes, within `reach` (metres): an opening by its gap
-    /// within its wall's thickness, else what the plan, shown at `scale` points a metre, draws there on a layer shown
+    /// within its wall's thickness, else what the plan, shown at `scale` points a metre, draws there on a family shown
     /// (a text too small to be drawn there not taken, lot 9q), else an opening whose gap is within reach; narrowed to a
     /// kind, only elements of that kind.
     pub(super) fn element_at(&self, point: DVec2, reach: f64, scale: f64) -> Option<Id> {
@@ -346,12 +346,12 @@ impl App {
                 narrowed.is_some().then_some(wall).filter(takes)
             })
             .or_else(|| {
-                let layers = &self.layers;
+                let families = &self.families;
                 self.plans
                     .as_ref()?
                     .level
-                    .hit_by(point, reach, scale, |layer, id| {
-                        layers.contains(&layer) && takes(&id)
+                    .hit_by(point, reach, scale, |family, id| {
+                        families.contains(&family) && takes(&id)
                     })
             })
             .or_else(|| self.opening_in_gap(point, reach).filter(takes))
@@ -394,8 +394,8 @@ impl App {
         let (id, own) = (dragged.opening.id, dragged.opening.wall);
         let hidden = self.hidden_out();
         let under = self
-            .layers
-            .contains(&Layer::Walls)
+            .families
+            .contains(&Family::Walls)
             .then(|| wall_under(shown, point, reach))
             .flatten()
             .filter(|(under, _)| !hidden.contains(&under.id));

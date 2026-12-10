@@ -293,7 +293,7 @@ fn the_void_a_stair_opens_is_dashed_in_the_plan_above() {
             .state_mut()
             .plan()
             .unwrap()
-            .on(h3d_core::plan::Layer::SlabOpenings)
+            .on(h3d_core::plan::Family::SlabOpenings)
             .filter(|item| item.element.is_none())
             .count()
     };

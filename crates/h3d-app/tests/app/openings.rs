@@ -6,7 +6,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use h3d_app::App;
 use h3d_app::platform::{Capabilities, PickedFile};
-use h3d_core::plan::Layer;
+use h3d_core::plan::Family;
 use h3d_core::plan::Primitive;
 
 use crate::{
@@ -157,7 +157,7 @@ fn symbols_follow_the_chosen_convention() {
             .state_mut()
             .plan()
             .unwrap()
-            .on(Layer::Openings)
+            .on(Family::Openings)
             .filter(|item| matches!(item.primitive, Primitive::Line { closed: true, .. }))
             .count()
     };

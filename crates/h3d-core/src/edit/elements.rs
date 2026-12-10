@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn a_door_placed_on_a_wall_cuts_it() {
         use crate::model::{FillingKind, Opening};
-        use crate::plan::{Layer, Symbols, drawing};
+        use crate::plan::{Family, Symbols, drawing};
         let mut house = sample::house();
         let level = ground(&house);
         let wall = bare_wall(&house);
@@ -338,7 +338,7 @@ mod tests {
             .collect();
         let walls_at = |house: &Project, point: DVec2| {
             drawing(&house.storeys[0].level, Symbols::default())
-                .hit(point, 0.0, |layer| layer == Layer::Walls)
+                .hit(point, 0.0, |family| family == Family::Walls)
         };
         assert!(
             across
@@ -1082,7 +1082,7 @@ mod tests {
         // Lot 9q: a dimension line between two points the user tapped, bound to nothing, at an offset given by a
         // third tap; drawn with its value, moved whole, undone.
         use crate::model::Measurement;
-        use crate::plan::{Layer, Primitive, Symbols, drawing};
+        use crate::plan::{Family, Primitive, Symbols, drawing};
         let mut house = sample::house();
         let before = house.clone();
         let level = ground(&house);
@@ -1110,7 +1110,9 @@ mod tests {
         let values: Vec<String> = drawing(&house.storeys[0].level, Symbols::default())
             .items
             .into_iter()
-            .filter(|item| item.layer == Layer::Dimensions && item.element == Some(measurement.id))
+            .filter(|item| {
+                item.family == Family::Dimensions && item.element == Some(measurement.id)
+            })
             .filter_map(|item| match item.primitive {
                 Primitive::Text { text, .. } => Some(text),
                 _ => None,

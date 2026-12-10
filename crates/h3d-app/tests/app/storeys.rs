@@ -282,7 +282,7 @@ fn the_storeys_window_opens_from_view() {
     // By default, the plan shows the site under the ground floor, the 3D view the site.
     assert!(on(&harness, "Site in plan") && on(&harness, "Site in 3D"));
     assert!(!on(&harness, "First floor in plan") && !on(&harness, "First floor in 3D"));
-    // The plan's layers stay in View > Layers.
+    // The plan's families stay in View > Plan content.
     assert!(harness.query_by_label("Rooms").is_none());
 }
 

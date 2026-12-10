@@ -664,10 +664,10 @@ fn choose(harness: &mut Harness<'_, App>, kind: &str) {
     harness.run();
 }
 
-/// Shows or hides the plan's layer `name` from View > Layers, the menu closed after.
+/// Shows or hides the plan's family `name` from View > Plan content, the menu closed after.
 fn toggle_layer(harness: &mut Harness<'_, App>, name: &str) {
     open_menu(harness, "View");
-    harness.get_by_label("Layers").click();
+    harness.get_by_label("Plan content").click();
     harness.run();
     harness.get_by_label(name).click();
     harness.run();

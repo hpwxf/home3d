@@ -14,7 +14,7 @@ use h3d_core::geometry::Polygon;
 use h3d_core::id::Id;
 use h3d_core::library::Library;
 use h3d_core::model::{FillingKind, Level, Object, Opening, Project, Room, Wall, WallMaterials};
-use h3d_core::plan::{Layer, Primitive, Symbols};
+use h3d_core::plan::{Family, Primitive, Symbols};
 use h3d_core::solid::{self, Solids, Surface};
 use h3d_core::units::{Angle, Length};
 use h3d_core::{Bundle, floors, sample};
@@ -240,7 +240,7 @@ fn a_riser_lies_where_floors_of_two_heights_meet_off_the_walls() {
     assert!(DVec2::new(along.y, -along.x).x < 0.0, "{riser:?}");
     // Drawn in plan with the room, heavier than the outlines.
     let drawing = h3d_core::plan::drawing(level, Symbols::default());
-    let drawn = drawing.on(Layer::Rooms).any(|item| {
+    let drawn = drawing.on(Family::Rooms).any(|item| {
         item.element == Some(room.id)
             && matches!(&item.primitive, Primitive::Line { points, closed: false, .. }
                 if points.len() == 2
@@ -248,7 +248,7 @@ fn a_riser_lies_where_floors_of_two_heights_meet_off_the_walls() {
                     && points.iter().any(|p| close(p.y, 3.05))
                     && points.iter().any(|p| close(p.y, 3.95)))
     });
-    assert!(drawn, "{:?}", drawing.on(Layer::Rooms).collect::<Vec<_>>());
+    assert!(drawn, "{:?}", drawing.on(Family::Rooms).collect::<Vec<_>>());
     // Built in 3D, from the lower floor to the upper, standing over the slab's step as a floor over its top; the
     // doorway's slab at the kitchen's floor.
     let solids = ground(&bundle);

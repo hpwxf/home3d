@@ -326,7 +326,7 @@ fn split_stays_greyed_for_a_wall_the_plan_does_not_show() {
     let mut harness = editing_the_sample();
     crate::toggle_layer(&mut harness, "Walls");
     close_menus(&mut harness);
-    // Selected as the 3D view selects, the Walls layer off in the plan.
+    // Selected as the 3D view selects, the Walls family off in the plan.
     harness.state_mut().select(Some(ground_wall(2)));
     harness.run();
     assert!(harness.get_by_label("Split").accesskit_node().is_disabled());

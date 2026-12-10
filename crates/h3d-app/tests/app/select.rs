@@ -225,7 +225,7 @@ fn the_keyboard_undoes_and_redoes_but_not_in_a_text_field() {
 
 #[test]
 fn hiding_a_layer_keeps_a_selection_made_in_3d() {
-    // Made in 3D, the selection stays when its layer is hidden in plan, the 3D view showing it still: on the storey
+    // Made in 3D, the selection stays when its family is hidden in plan, the 3D view showing it still: on the storey
     // shown, or on another.
     let mut harness = harness(Capabilities::default());
     open_menu(&mut harness, "File");
@@ -240,7 +240,7 @@ fn hiding_a_layer_keeps_a_selection_made_in_3d() {
         harness.get_by_label(&id);
         crate::toggle_layer(&mut harness, "Doors and windows");
     }
-    // Made in the plan, it goes with its layer.
+    // Made in the plan, it goes with its family.
     show_level(&mut harness, "Ground floor");
     harness.run();
     harness.state_mut().select(Some(sample_door()));

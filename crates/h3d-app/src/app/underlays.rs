@@ -16,7 +16,7 @@ use h3d_core::units::{Angle, Length};
 
 use std::collections::BTreeSet;
 
-use h3d_core::plan::Layer;
+use h3d_core::plan::Family;
 
 use super::editing::Tool;
 use super::{App, Asked, Plans, STOREY_BELOW_UNDERLAYS, Touched};
@@ -508,9 +508,9 @@ impl App {
     }
 
     /// Whether the plan draws the underlays of the level under the one shown: while an underlay is being placed
-    /// (journal/D-009, R23), unless the underlays' layer is left out.
+    /// (journal/D-009, R23), unless the underlays' family is left out.
     pub(super) fn underlays_beneath_shown(&self) -> bool {
-        self.placing_underlay() && self.layers.contains(&h3d_core::plan::Layer::Underlays)
+        self.placing_underlay() && self.families.contains(&h3d_core::plan::Family::Underlays)
     }
 
     /// Whether the plan drew, at its last frame, the underlays of the level under the one shown beside the storey
@@ -807,7 +807,7 @@ pub(super) fn paint_beneath(
         return false;
     };
     Painting {
-        layers: &BTreeSet::from([Layer::Underlays]),
+        families: &BTreeSet::from([Family::Underlays]),
         selected: &[],
         opacity: STOREY_BELOW_UNDERLAYS,
         hidden: &hidden,
@@ -817,7 +817,7 @@ pub(super) fn paint_beneath(
     drawing
         .items
         .iter()
-        .any(|item| item.layer == Layer::Underlays)
+        .any(|item| item.family == Family::Underlays)
 }
 
 /// Values beside their names, typed or dragged: the one the user changed, if any. Each row: its name, the value the

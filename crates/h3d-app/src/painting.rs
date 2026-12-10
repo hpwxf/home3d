@@ -1,5 +1,5 @@
 //! A plan drawing (`h3d_core::plan`, journal/D-007) painted with egui: fills as meshes of their triangles, lines and
-//! arcs as paths, text as galleys turned with their line, underlays as textures. Colours come from the layer.
+//! arcs as paths, text as galleys turned with their line, underlays as textures. Colours come from the family.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -7,11 +7,11 @@ use eframe::egui::{self, Color32, Pos2, Rect, Stroke, TextureHandle};
 use eframe::egui_wgpu;
 use eframe::epaint::{Mesh, PathShape, PathStroke, TextShape, Vertex};
 use glam::{DVec2, Vec2};
-use h3d_core::plan::{Anchor, Drawing, Layer, Primitive, Size};
+use h3d_core::plan::{Anchor, Drawing, Family, Primitive, Size};
 
 use crate::camera::PlanView;
 
-/// How a layer looks.
+/// How a family looks.
 #[derive(Debug, Clone, Copy)]
 struct Style {
     fill: Color32,
@@ -19,55 +19,55 @@ struct Style {
     text: Color32,
 }
 
-fn style(layer: Layer) -> Style {
-    let (fill, stroke, text) = match layer {
-        Layer::Underlays => (Color32::WHITE, Color32::WHITE, Color32::WHITE),
-        Layer::Rooms => (
+fn style(family: Family) -> Style {
+    let (fill, stroke, text) = match family {
+        Family::Underlays => (Color32::WHITE, Color32::WHITE, Color32::WHITE),
+        Family::Rooms => (
             Color32::from_rgba_unmultiplied(170, 200, 230, 90),
             Color32::from_rgb(120, 150, 185),
             Color32::from_rgb(20, 60, 110),
         ),
-        Layer::SlabOpenings => (
+        Family::SlabOpenings => (
             Color32::TRANSPARENT,
             Color32::from_rgb(220, 130, 40),
             Color32::from_rgb(220, 130, 40),
         ),
-        Layer::Walls => (
+        Family::Walls => (
             Color32::from_rgb(70, 70, 70),
             Color32::from_rgb(20, 20, 20),
             Color32::BLACK,
         ),
-        Layer::Openings => (
+        Family::Openings => (
             Color32::TRANSPARENT,
             Color32::from_rgb(40, 40, 40),
             Color32::BLACK,
         ),
-        Layer::Objects => (
+        Family::Objects => (
             Color32::from_rgba_unmultiplied(160, 140, 210, 90),
             Color32::from_rgb(100, 80, 160),
             Color32::from_rgb(60, 40, 120),
         ),
-        Layer::Roofs => (
+        Family::Roofs => (
             Color32::TRANSPARENT,
             Color32::from_rgb(90, 160, 70),
             Color32::from_rgb(90, 160, 70),
         ),
-        Layer::Dimensions => (
+        Family::Dimensions => (
             Color32::TRANSPARENT,
             Color32::from_rgb(190, 30, 140),
             Color32::from_rgb(190, 30, 140),
         ),
-        Layer::Stairs => (
+        Family::Stairs => (
             Color32::from_rgba_unmultiplied(200, 170, 130, 90),
             Color32::from_rgb(110, 80, 50),
             Color32::from_rgb(110, 80, 50),
         ),
-        Layer::Texts => (
+        Family::Texts => (
             Color32::TRANSPARENT,
             Color32::from_rgb(30, 30, 30),
             Color32::from_rgb(30, 30, 30),
         ),
-        Layer::Identifiers => (
+        Family::Identifiers => (
             Color32::TRANSPARENT,
             Color32::from_rgb(10, 120, 60),
             Color32::from_rgb(10, 120, 60),
@@ -296,8 +296,8 @@ pub(crate) struct Painting<'a> {
     pub(crate) painter: &'a egui::Painter,
     pub(crate) rect: Rect,
     pub(crate) view: &'a PlanView,
-    /// The layers shown.
-    pub(crate) layers: &'a BTreeSet<Layer>,
+    /// The drawing's families shown.
+    pub(crate) families: &'a BTreeSet<Family>,
     /// The elements drawn as selected.
     pub(crate) selected: &'a [h3d_core::Id],
     /// 1 for the level looked at; less for the site under a storey.
@@ -338,10 +338,10 @@ impl Painting<'_> {
         textures: &mut Textures,
     ) {
         for item in &drawing.items {
-            if !self.layers.contains(&item.layer) {
+            if !self.families.contains(&item.family) {
                 continue;
             }
-            let mut style = style(item.layer);
+            let mut style = style(item.family);
             if item.element.is_some_and(|id| self.hidden.contains(&id)) {
                 style.stroke = HIDDEN;
                 style.fill = HIDDEN.gamma_multiply(0.25);
@@ -351,11 +351,11 @@ impl Painting<'_> {
                 style.stroke = SELECTED;
                 style.fill = SELECTED.gamma_multiply(0.6);
                 // A free text is its letters alone (lot 9q).
-                if item.layer == Layer::Texts {
+                if item.family == Family::Texts {
                     style.text = SELECTED;
                 }
             }
-            if self.walls_see_through && item.layer == Layer::Walls {
+            if self.walls_see_through && item.family == Family::Walls {
                 style.fill = style.fill.gamma_multiply(SEE_THROUGH);
             }
             match &item.primitive {
