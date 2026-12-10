@@ -27,6 +27,7 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
 | Terms (English ↔ French, building vocabulary) | `docs/GLOSSARY.md` |
 | The Live Home 3D file format, as observed | `docs/lh3d-format.md` |
 | Similar projects, references to read, crates to use, licences of third-party models | `docs/research/similar-projects.md` |
+| How Live Home 3D designs roofs (its help, the Pro edition) | `docs/research/lh3d-roofs.md` |
 
 ## Working rules
 

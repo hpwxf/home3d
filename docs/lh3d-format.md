@@ -83,10 +83,16 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   1 the ceiling. A floor's `place` `z` is zero on every storey of the user's project, a ceiling's not (lot 9x): no
   floor there lies off its storey's, and a split level drawn in LH3D was not seen; the importer leaves every room's
   floor offset at zero rather than read a `z` whose meaning on a floor is a guess.
-* **Roof**: `customContour` its base outline, `place` `z` its base height in the storey. One `RoofSide` per edge,
-  with `roofAttributes` `_0="kind,value,?,thickness,overhang"`: kind 0 is a slope whose `value` is the pitch's
-  cotangent (5.671282 for 10°, 3.73205 for 15°), kind 1 appears on gables, kind 2 once. `roofFaces` hold the faces LH3D
-  computed: a `matrix4` and a `polyContour` each.
+* **Roof**: `customContour` its base outline (a custom roof, drawn by LH3D Pro's Roof Rect or Roof Poly: every roof
+  of the user's project, `docs/research/lh3d-roofs.md`), `place` `z` its base height above the storey's floor (LH3D's
+  Elevation), `soffitType` and `fasciaHeight` (LH3D's Soffit type and Fascia; which number is which soffit type is not
+  known). One `RoofSide` per edge (`roofIndex`, and the edge as `roofBasePt0`, `roofBaseOri`, `roofBaseLen`), with
+  `roofAttributes`: `count` its segments, stacked from the eaves up (one on every side of the user's project), and
+  `_0`, `_1`… each segment's `"kind,value,height,thickness,overhang"`. Kind 0 is a slope whose `value` is the pitch's
+  cotangent (5.671282 for 10°, 3.73205 for 15°), 1 a gable, 2 a hole (LH3D's Slope, Gable and Hole; the hole seen
+  once, on a side a couple of centimetres long, which draws no face); `value` is 1 on a gable or a hole; `height` is 2
+  on every side seen, LH3D's Height, which it does not let the top or a sole segment set. `roofFaces` hold the faces
+  LH3D computed: a `segment`, a `kind`, a `matrix4` and a `polyContour` each (below, "Roof faces").
 * **Measurement**: `measurementLimits` holds the two ends, each a `spatialPoint`, bound to an element
   (`isBoundToElement`, `boundElementGUID`, `measurementPointIndex`) or free; `distanceToLine` offsets the line. Its
   label is RTF.
@@ -132,6 +138,18 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
   roofs) split by its `thicknessSplitRatio` (0.5), 7.5 to 10 cm from the slope's top and underside.
 * A window in a gable is upright: its `direction` only turns it about `z`, like a wall opening's (seen once, its
   `flags` with the high bit set; what the bit means is not known).
+
+## Roof faces
+
+* A face's `kind`: on a slope, 2 its top (its `height` the ridge's rise above the outline), 3 its underside, 6 and 7
+  its edges, and its soffit's and fascia's by the roof's `soffitType` (10 and 12 with type 3; 8, 9, 11 and 13 with
+  type 2); on a gable, 4 its outside, 5 its inside, 1 its rakes (under the slopes' edges) and 14 its bottom. A face's
+  `segment` is 0 on the user's project, one segment per side.
+* A gable is a slab of its side's thickness, upright: its outside face in the plane of the outline's edge, which its
+  side's overhang does not move (the slopes reach past it by their own), its inside face the thickness inwards, from
+  the roof's base up to the slopes' underside. On the user's roofs, the outside face's `height` is the slopes' top
+  face's less their thickness over the cosine of their pitch, and the triangle starts in from each corner by the
+  slopes' thickness over the sine of their pitch, where their underside meets the base.
 
 ## Materials (`Materials/scripts/*.mat_json`)
 
@@ -188,5 +206,5 @@ Gzip, then Ogre's classic binary serializer, `[MeshSerializer_v1.8]` (read by `c
 
 ## Not yet understood
 
-* `flags` bit fields, `wallType`, `slabType` beyond 0 and 1, roof side kinds beyond 0 and 1.
+* `flags` bit fields, `wallType`, `slabType` beyond 0 and 1, which `soffitType` is which of LH3D's soffit types.
 * The frame of a roof face's `matrix4` and `polyContour`.

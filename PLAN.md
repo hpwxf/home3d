@@ -39,9 +39,12 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | **7** — technical networks | electricity, water, telecom, drainage as graphs of runs and fixtures, in plan and 3D | — |
 | **8** — located notes | notes anchored to points or elements, with photos | — |
 | **9** — modelling from scratch (2026-12-10) | ✅ a project modelled in home3d alone: a new project and its storeys, underlays placed by two points, walls by a face or the axis and squared, openings fitted, rooms and slabs from the walls, stairs, split levels, roofs generated and edited, roof windows, solar panels as objects, materials, annotations, copies across levels, the selection a set, layers; reproduced again from scratch (9v) and checked on the iPad (9w) | [etape-9](docs/plan/avancement/etape-9.md) |
+| **10** — the reproduction's blockers | a roof drawn on any level, gables closed by walls that take doors and windows: on the line `step-10` | [plan](docs/plan/etape-10-reproduction-blockers.md) |
+| **11** — roofs | every LH3D roof imported and editable (sides of stacked segments, any outline, dormers), made our own way, to design with the user (`docs/research/lh3d-roofs.md`) | — |
 
 Details and dependencies: `docs/plan/roadmap.md`.
 
 ## Pending lots
 
-None: the next step is chosen with the user (`docs/plan/roadmap.md`).
+Step 10, on the line `step-10` ([its plan](docs/plan/etape-10-reproduction-blockers.md)): 10a a roof drawn on any
+level; 10b gables closed by walls; 10c the user's check.
