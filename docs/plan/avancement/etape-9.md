@@ -1,6 +1,20 @@
-# Step 9 — modelling from scratch
+# Step 9 — modelling from scratch (2026-12-10)
 
-Plan: [etape-9-modelling-from-scratch.md](../etape-9-modelling-from-scratch.md), while the step is open.
+Plan, removed at the step's close: `git show 05535041c5f4:docs/plan/etape-9-modelling-from-scratch.md`.
+
+## Summary
+
+**9** — modelling from scratch (2026-12-10): ✅ the user's house can be modelled in home3d alone, as the reproduction
+by hand of 2026-12-09 showed it could not: a new project and its storeys (D-005), underlays imported and placed by two
+points, walls drawn by a face or the axis, squared and snapped to named targets, openings fitted to their wall, rooms
+and floor slabs filled from the walls with their leaks shown, rooms following their walls, stairs and the voids they
+open, split levels, roofs generated from an outline and edited side by side (D-008), roof windows by the Window tool,
+solar panels as objects laid on a slope, materials from pictures or colours, measurements, texts and rooms' names,
+copies across levels, the selection a set, a Storeys window with each level's layers and underlays (D-009, D-010,
+D-011, D-013). Worked in parallel lines landed by waves (PR #9 to #19 but #14, the build identifier's). Each lot reviewed by a fresh context; the user checked
+the lots in the web build, reproduced the house again from scratch (9v: about 29 minutes in the app, every structural
+element built) and checked the tools on the iPad (9w). Carried to the roadmap's "after 9" row: what stayed open, by
+theme.
 
 ## Done
 

@@ -38,13 +38,10 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | **6** — drawings | plans to scale with dimensions, elevations, sections; PDF, SVG and DXF export | — |
 | **7** — technical networks | electricity, water, telecom, drainage as graphs of runs and fixtures, in plan and 3D | — |
 | **8** — located notes | notes anchored to points or elements, with photos | — |
-| **9** — modelling from scratch | a project modelled in home3d alone: new project, storeys, underlays, roofs, stairs, materials, annotations; drawing and selection made precise; lines for parallel agents | in progress, [plan](docs/plan/etape-9-modelling-from-scratch.md) |
+| **9** — modelling from scratch (2026-12-10) | ✅ a project modelled in home3d alone: a new project and its storeys, underlays placed by two points, walls by a face or the axis and squared, openings fitted, rooms and slabs from the walls, stairs, split levels, roofs generated and edited, roof windows, solar panels as objects, materials, annotations, copies across levels, the selection a set, layers; reproduced again from scratch (9v) and checked on the iPad (9w) | [etape-9](docs/plan/avancement/etape-9.md) |
 
 Details and dependencies: `docs/plan/roadmap.md`.
 
 ## Pending lots
 
-### Step 9 — modelling from scratch
-
-Plan: [etape-9-modelling-from-scratch.md](docs/plan/etape-9-modelling-from-scratch.md). Opened 2026-12-09, worked
-before steps 6 to 8. Done: 9a to 9z, 9za, G1, G2 ([etape-9](docs/plan/avancement/etape-9.md)); the rest from `master`.
+None: the next step is chosen with the user (`docs/plan/roadmap.md`).
