@@ -408,7 +408,7 @@ pub(super) fn triangle(painter: &egui::Painter, centre: Pos2, right: bool, colou
 }
 
 impl App {
-    /// The selection's layer (journal/D-new-layers), the same row for every kind: chosen in a list, the elements
+    /// The selection's layer (journal/D-013), the same row for every kind: chosen in a list, the elements
     /// `ids` put on it as one edit; "Several" when they are on different ones; greyed for what is on no layer (a
     /// storey's floor slab).
     fn layer_row(&mut self, ui: &mut egui::Ui, ids: &[Id]) {

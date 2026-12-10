@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-10 (last revision, [R-new-layers](#r-new-layers)) |
+| **Date** | 2026-12-10 (last revision, [R22](#r22)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)); the project's layers, each element on one, schema 9, at 9za ([R-new-layers](#r-new-layers)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)); the project's layers, each element on one, schema 9, at 9za ([R22](#r22)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -117,7 +117,7 @@ GUIDs.
   the plan greyed or not at all, as a setting says. Hiding leaves the rest as it was: a hidden door's hole stays in
   its wall, a hidden slab opening still opens the slab, panels stay on a hidden roof. The mark goes with its element
   when it is removed; a hidden element stays selected, to be shown again.
-* **Layers** ([R-new-layers](#r-new-layers), D-new-layers): the project holds its layers, named, in their order, at
+* **Layers** ([R22](#r22), D-013): the project holds its layers, named, in their order, at
   least one (Main); each level maps an element to its layer (`Level::layer_of`), an element absent from it on the
   first; the entry goes with its element when it is removed, moves with an underlay given to another level, and a
   copy or a cut's new half takes its source's. Schema 9.
@@ -550,10 +550,10 @@ faces as LH3D's own windows are, a `RoofWindow` in space, its outline in the pla
 never was part of the imported shape, and is removed alone, the roof keeping its faces. Changing a side of the roof
 drops the faces as before, and the window stays in space with LH3D's.
 
-<a id="r-new-layers"></a>
-### R-new-layers — 2026-12-10
+<a id="r22"></a>
+### R22 — 2026-12-10
 
-Lot 9za (D-new-layers): the project holds its layers (`Project::layers`, at least one, Main given to a project
+Lot 9za (D-013): the project holds its layers (`Project::layers`, at least one, Main given to a project
 made or read without any), each level a map from an element to its layer (`Level::layer_of`), the first layer
 for an element absent from it; its entry goes with the element when it is removed. Schema 9, a bundle of each
 schema before still read.

@@ -262,7 +262,7 @@ pub enum Edit {
         /// Whether they are hidden.
         hidden: bool,
     },
-    /// Adds `layer` after the project's layers (journal/D-new-layers); its name must not be empty.
+    /// Adds `layer` after the project's layers (journal/D-013); its name must not be empty.
     AddLayer {
         /// The layer, its identifier fresh.
         layer: crate::model::Layer,
@@ -288,7 +288,7 @@ pub enum Edit {
         layer: Id,
     },
     /// Applies `edit`, then puts on `layer` what it added that its level puts on no layer yet, as one edit: what the
-    /// user draws lands on the layer chosen (journal/D-new-layers). A cut's new half keeps its source's layer.
+    /// user draws lands on the layer chosen (journal/D-013). A cut's new half keeps its source's layer.
     OnLayer {
         /// The layer.
         layer: Id,
@@ -677,7 +677,7 @@ pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         Ok(name) => {
             let name = follow::follow(project, &before, edit.inner(), name);
             // A mark names an element: gone with it (a wall removed takes its openings', a merge the walls'); so does
-            // its layer's entry (journal/D-new-layers).
+            // its layer's entry (journal/D-013).
             for level in edit.levels() {
                 if let Some(level) = level_of_mut(project, level) {
                     let held: std::collections::BTreeSet<Id> = level.ids().collect();
@@ -937,7 +937,7 @@ enum Snapshot {
     Site(Level),
     Storey(Storey),
     Storeys(Vec<Storey>),
-    /// The project's layers (journal/D-new-layers), with no level.
+    /// The project's layers (journal/D-013), with no level.
     Layers(Vec<crate::model::Layer>),
 }
 

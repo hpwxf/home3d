@@ -233,7 +233,7 @@ impl Copies {
 /// The copies of the elements `ids` of `source`, in its order, with their identifiers from `fresh` on: a wall's
 /// openings with it when `openings`, a roof's windows with it; heights carried by `heights`; a measurement's ends
 /// bound to an element copied re-bound to its copy, the others unbound. The copies are shown: a hidden mark stays with
-/// the original. Each copy is on its original's layer, named even when it is the first, `first` (journal/D-new-layers):
+/// the original. Each copy is on its original's layer, named even when it is the first, `first` (journal/D-013):
 /// an edit putting what it adds on the layer chosen leaves it there.
 fn copies(
     (source, first): (&Level, Option<Id>),

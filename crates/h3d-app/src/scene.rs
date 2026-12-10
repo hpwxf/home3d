@@ -332,7 +332,7 @@ pub(crate) struct Scene {
     pub(crate) bounds: Option<(Vec3, Vec3)>,
     /// What building it took and what it holds, for the diagnostics (lot 3i).
     pub(crate) report: SceneReport,
-    /// The elements left out, their layer hidden in 3D (journal/D-new-layers): every level is built again when they
+    /// The elements left out, their layer hidden in 3D (journal/D-013): every level is built again when they
     /// change.
     pub(crate) hidden: HashSet<Id>,
 }
@@ -459,7 +459,7 @@ impl Scene {
                 if let Some(scene) = reused(index) {
                     return scene.solids[index].clone();
                 }
-                // What a layer hidden in 3D holds left out (journal/D-new-layers).
+                // What a layer hidden in 3D holds left out (journal/D-013).
                 let mut solids = level_solids(bundle, index, library);
                 solids
                     .parts

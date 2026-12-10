@@ -28,7 +28,7 @@ use crate::project::{Element, ElementKind};
 pub(super) enum ElementOrder {
     ByCategory,
     ByStorey,
-    /// The level shown's, by the project's layers (journal/D-new-layers).
+    /// The level shown's, by the project's layers (journal/D-013).
     ByLayer,
     HiddenFirst,
 }

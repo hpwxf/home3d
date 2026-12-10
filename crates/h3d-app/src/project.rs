@@ -122,7 +122,7 @@ pub struct Opened {
     pub failed: bool,
     /// The files of the bundle last kept whole, by path: the bundle is kept again when they change.
     pub kept_files: Option<Vec<String>>,
-    /// The layer chosen in the Storeys window, what is added going on it (journal/D-new-layers); `None`, the first.
+    /// The layer chosen in the Storeys window, what is added going on it (journal/D-013); `None`, the first.
     pub layer: Option<Id>,
 }
 
@@ -698,7 +698,7 @@ impl Opened {
     }
 
     /// `edit`, which copies the element `source` of `level`, its copy going on `source`'s layer rather than on the
-    /// layer chosen (journal/D-new-layers): a Duplicate.
+    /// layer chosen (journal/D-013): a Duplicate.
     #[must_use]
     pub fn copy_of(&self, level: LevelRef, source: Id, edit: Edit) -> Edit {
         let project = &self.bundle.project;
@@ -715,7 +715,7 @@ impl Opened {
         }
     }
 
-    /// The layer chosen, if the project still has it; else the first (journal/D-new-layers).
+    /// The layer chosen, if the project still has it; else the first (journal/D-013).
     #[must_use]
     pub fn layer_chosen(&self) -> Option<Id> {
         let layers = &self.bundle.project.layers;

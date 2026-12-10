@@ -1,4 +1,4 @@
-//! The project's layers (lot 9za, journal/D-new-layers): added, named and chosen in the Storeys window, what is
+//! The project's layers (lot 9za, journal/D-013): added, named and chosen in the Storeys window, what is
 //! drawn landing on the layer chosen, an element's layer set in the side panel, each layer shown or hidden in plan
 //! and in 3D by its eyes.
 

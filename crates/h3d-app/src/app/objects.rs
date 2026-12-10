@@ -320,7 +320,7 @@ impl App {
             ..object
         };
         let new = copy.id;
-        // On its source's layer (journal/D-new-layers).
+        // On its source's layer (journal/D-013).
         let edit = opened.copy_of(
             level,
             id,

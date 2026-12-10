@@ -122,7 +122,7 @@ impl App {
             Some(below) if self.below_shown() => {
                 let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
                 let hidden = below.level.hidden_ids().into_iter().filter(|_| gone);
-                // Nor what is on a layer hidden in plan (journal/D-new-layers).
+                // Nor what is on a layer hidden in plan (journal/D-013).
                 let layers = self.shown.layers_hidden(crate::app::shown::View::Plan);
                 let off = crate::app::shown::on_hidden_layers(
                     &opened.bundle.project,
@@ -137,7 +137,7 @@ impl App {
     }
 
     /// The elements the plan does not draw, being hidden and set to be gone from it, or on a layer hidden in plan
-    /// (journal/D-new-layers): nothing to snap to.
+    /// (journal/D-013): nothing to snap to.
     pub(in crate::app) fn hidden_out(&self) -> Vec<Id> {
         let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
         let Some(opened) = &self.opened else {

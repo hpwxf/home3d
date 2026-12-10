@@ -204,7 +204,7 @@ pub(super) fn split_wall(
     if level.hidden.contains(&wall) {
         level.hidden.insert(new);
     }
-    // The new half on its source's layer (journal/D-new-layers).
+    // The new half on its source's layer (journal/D-013).
     if let Some(&on) = level.layer_of.get(&wall) {
         level.layer_of.insert(new, on);
     }

@@ -1,7 +1,7 @@
 //! What each view shows besides the level shown (lot 9y, journal/D-010): in the plan, other levels drawn faded; in
 //! 3D, the levels drawn. Each view follows the level shown until the user taps one of its eyes in the Storeys
 //! window, which makes the choice theirs, kept as levels change, until Follow the level shown. The project's layers
-//! each shown or hidden in either view by their eyes (journal/D-new-layers), for the session.
+//! each shown or hidden in either view by their eyes (journal/D-013), for the session.
 
 use std::collections::HashSet;
 
@@ -124,7 +124,7 @@ impl Shown {
     }
 }
 
-/// The elements of `level` a view leaves out for their layer, among the layers `hidden` (journal/D-new-layers): those
+/// The elements of `level` a view leaves out for their layer, among the layers `hidden` (journal/D-013): those
 /// on one, with what goes with them, as a hidden mark takes them (a wall's openings, a roof's windows).
 pub(super) fn on_hidden_layers(
     project: &Project,
@@ -162,7 +162,7 @@ pub(super) fn on_hidden_layers(
     out
 }
 
-/// `level` without the elements `off` names (journal/D-new-layers), for the plan to draw: their walls neither in the
+/// `level` without the elements `off` names (journal/D-013), for the plan to draw: their walls neither in the
 /// walls' merged outline nor joined to the others. What a roof holds (its windows) stays with it.
 pub(super) fn without(level: &h3d_core::model::Level, off: &HashSet<Id>) -> h3d_core::model::Level {
     let mut kept = level.clone();

@@ -27,14 +27,14 @@ pub struct Project {
     /// The materials the elements name (journal/D-005, R4).
     #[serde(default)]
     pub materials: Vec<Material>,
-    /// The layers the user names and puts elements on (journal/D-new-layers), in their order: the first holds every
+    /// The layers the user names and puts elements on (journal/D-013), in their order: the first holds every
     /// element its level puts on none. At least one, Main, once made or read ([`Project::with_layers`]); absent from
     /// bundles before schema 9.
     #[serde(default)]
     pub layers: Vec<Layer>,
 }
 
-/// A layer of the project's own (journal/D-new-layers): what the user names and puts elements on (an existing
+/// A layer of the project's own (journal/D-013): what the user names and puts elements on (an existing
 /// state, the electricity…), shared by every level, shown or hidden at once by the views' eyes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Layer {
@@ -296,7 +296,7 @@ pub struct Level {
     /// a setting says. Absent from bundles written before the mark.
     #[serde(default)]
     pub hidden: std::collections::BTreeSet<Id>,
-    /// The layer each element is on, by its identifier (journal/D-new-layers): an element absent from it is on the
+    /// The layer each element is on, by its identifier (journal/D-013): an element absent from it is on the
     /// project's first layer ([`Project::layer_of`]). Absent from bundles before schema 9.
     #[serde(default)]
     pub layer_of: std::collections::BTreeMap<Id, Id>,
@@ -1189,7 +1189,7 @@ impl Project {
         project
     }
 
-    /// The project with a layer at least: Main given to one that has none (journal/D-new-layers), a project made
+    /// The project with a layer at least: Main given to one that has none (journal/D-013), a project made
     /// from scratch or by an import, or read from a bundle before schema 9.
     #[must_use]
     pub fn with_layers(mut self) -> Self {

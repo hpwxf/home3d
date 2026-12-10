@@ -3,7 +3,7 @@
 //! themselves, the history keeping the whole project for it (journal/D-009, R22); then every level listed from the
 //! top, the site last, one tapped shown, each with its eyes in plan and in 3D, following the level shown until one is
 //! tapped, its underlays under it, each with its eye (its hidden mark) and selected by its name (lot 9z); Import
-//! underlay… for the level shown. Under them, the project's layers (lot 9za, journal/D-new-layers): each with its
+//! underlay… for the level shown. Under them, the project's layers (lot 9za, journal/D-013): each with its
 //! eyes, one chosen for what is added, renamed, added and removed.
 
 use crate::app::typing::TypedFields as _;
@@ -115,7 +115,7 @@ impl App {
         self.project_layers_ui(ui);
     }
 
-    /// The project's layers (journal/D-new-layers), each with its eyes in plan and in 3D, under the levels' and in
+    /// The project's layers (journal/D-013), each with its eyes in plan and in 3D, under the levels' and in
     /// line with them; its name tapped choosing it, what is added going on it. Then the layer chosen's name, typed;
     /// Add a layer, and Remove this layer, greyed for the last one.
     fn project_layers_ui(&mut self, ui: &mut egui::Ui) {
@@ -321,7 +321,7 @@ impl App {
                 else {
                     return false;
                 };
-                // Its level no longer drawn, or its layer hidden in 3D (journal/D-new-layers).
+                // Its level no longer drawn, or its layer hidden in 3D (journal/D-013).
                 let level_gone = index != opened.level && !drawn.contains(&index);
                 level_gone
                     || project.levels().nth(index).is_some_and(|level| {

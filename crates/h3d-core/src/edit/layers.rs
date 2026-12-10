@@ -1,4 +1,4 @@
-//! The project's layers edited (journal/D-new-layers): added, renamed, removed, elements put on one, and what an edit
+//! The project's layers edited (journal/D-013): added, renamed, removed, elements put on one, and what an edit
 //! adds put on the layer chosen.
 
 use std::collections::HashSet;

@@ -579,7 +579,7 @@ impl App {
             level,
             element: Element::Opening(opening),
         };
-        // A copy on its source's layer, else what is put on the layer chosen (journal/D-new-layers).
+        // A copy on its source's layer, else what is put on the layer chosen (journal/D-013).
         let edit = match copied {
             Some(source) => opened.copy_of(level, source, put),
             None => put,

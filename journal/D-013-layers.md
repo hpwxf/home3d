@@ -1,8 +1,8 @@
-# D-new-layers — Layers of the project's own: named, project-wide, each element on one, shown or hidden by their eyes
+# D-013 — Layers of the project's own: named, project-wide, each element on one, shown or hidden by their eyes
 
 | | |
 |---|---|
-| **Identifier** | D-new-layers |
+| **Identifier** | D-013 |
 | **Date** | 2026-12-10 ([R0](#r0)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted |

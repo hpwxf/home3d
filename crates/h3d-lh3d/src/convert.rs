@@ -140,7 +140,7 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
         }
     }
     project.materials.clone_from(&importer.materials);
-    // One layer, Main, every element on it (journal/D-new-layers).
+    // One layer, Main, every element on it (journal/D-013).
     let project = project.with_layers();
     if importer.hangings_unread > 0 {
         importer.report.note(format!(

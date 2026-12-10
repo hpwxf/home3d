@@ -288,7 +288,7 @@ pub(super) fn underlay_to_level(
         .ok_or(EditError::NoElement(id))?;
     let underlay = level.underlays.remove(index);
     let hidden = level.hidden.remove(&id);
-    // Its layer goes with it, as its mark does (journal/D-new-layers).
+    // Its layer goes with it, as its mark does (journal/D-013).
     let on = level.layer_of.remove(&id);
     let level = level_of_mut(project, to).ok_or(EditError::NoLevel)?;
     level.underlays.push(underlay);

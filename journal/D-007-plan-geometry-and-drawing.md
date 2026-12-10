@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-10 (last revision, [R-new-families](#r-new-families)) |
+| **Date** | 2026-12-10 (last revision, [R14](#r14)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)); the drawing's layers named families, at 9za ([R-new-families](#r-new-families)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)); the drawing's layers named families, at 9za ([R14](#r14)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -100,7 +100,7 @@ What the drawing must handle:
   An **output point** is 1/72 inch on the medium that shows the drawing: a point on paper at print, a point of the
   UI on screen. It is not a pixel: the core knows no screen (D-002).
 
-  Each primitive carries its **family** ([R-new-families](#r-new-families), a layer until then) (underlays, rooms,
+  Each primitive carries its **family** ([R14](#r14), a layer until then) (underlays, rooms,
   slab openings, stairs ([R11](#r11)), walls, openings, objects, roofs with their panels' and windows' solid outlines ([R8](#r8), [R9](#r9)), dimensions, free texts
   ([R13](#r13)), identifiers, bottom first) and the
   `Id` of its element, for the families shown and for selection. Colours are chosen by the front end from the family;
@@ -214,7 +214,7 @@ What the drawing must handle:
   settle a convention for both.
 * **`rfd` behind the `Platform` trait rather than our own file input.** It gives native dialogs and the web's file
   input with one API; the trait keeps the switch to our own input local if Safari refuses it.
-* **Families rather than layers for the drawing's** ([R-new-families](#r-new-families)). The user's choice: *layer*
+* **Families rather than layers for the drawing's** ([R14](#r14)). The user's choice: *layer*
   is the word every CAD tool gives to what the user names and puts elements on, the project's layers (D-005); the
   drawing's are fixed kinds of primitive, a family each.
 
@@ -352,8 +352,8 @@ that a tap on a free text selects it; labels in points stay out of the hit test.
 stairs, free texts and identifiers. After its review: the model's size the capitals' height, a line 1/0.7 of it;
 wide glyphs and combining marks in the estimate; a text too small to be drawn not hit.
 
-<a id="r-new-families"></a>
-### R-new-families — 2026-12-10
+<a id="r14"></a>
+### R14 — 2026-12-10
 
 Lot 9za: the drawing's layers (`plan::Layer`, an item's `layer`) are named families (`plan::Family`, an item's
 `family`), the user having given the word *layer* to the layers of the project's own that they name and put elements

@@ -85,7 +85,7 @@ const PLACED_IN_3D: f64 = 0.3;
 /// What the plans were drawn for: the project opened and the versions of the level shown, the site, the other
 /// storeys the plan draws faded (each by its index) and the level under the one shown, whose stairs' voids it dashes
 /// (`None` for the site); the level; the symbols' convention; the hidden elements' look; the library's version; the
-/// layers hidden in plan (journal/D-new-layers), in order.
+/// layers hidden in plan (journal/D-013), in order.
 type PlansKey = (
     (u64, u64, u64, Vec<(usize, u64)>, Option<u64>),
     usize,
@@ -515,7 +515,7 @@ impl App {
             // Built at the opening's own step, once it is shown (lot 4m), not by whichever view asks first.
             return None;
         }
-        // What a layer hidden in 3D leaves out, every level's (journal/D-new-layers).
+        // What a layer hidden in 3D leaves out, every level's (journal/D-013).
         let hidden: std::collections::HashSet<Id> = {
             let layers = self.shown.layers_hidden(shown::View::ThreeD);
             let project = &opened.bundle.project;
@@ -709,7 +709,7 @@ impl App {
             let project = &opened.bundle.project;
             let drawing = |level: &h3d_core::model::Level| {
                 // A layer hidden in plan: its elements neither drawn nor tapped, nor in the walls' outline
-                // (journal/D-new-layers).
+                // (journal/D-013).
                 let off = shown::on_hidden_layers(project, level, layers_hidden);
                 let kept = (!off.is_empty()).then(|| shown::without(level, &off));
                 let level = kept.as_ref().unwrap_or(level);
@@ -1457,7 +1457,7 @@ impl App {
         let Some(plans) = &self.plans else {
             return false;
         };
-        // On a layer hidden in plan, of the level shown or of the site drawn under it (journal/D-new-layers).
+        // On a layer hidden in plan, of the level shown or of the site drawn under it (journal/D-013).
         if let Some(opened) = &self.opened {
             let project = &opened.bundle.project;
             let hidden = self.shown.layers_hidden(shown::View::Plan);

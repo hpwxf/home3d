@@ -395,7 +395,7 @@ fn on_every_surface(project: &mut h3d_core::Project, material: Option<Id>, windo
     for object in &mut project.site.objects {
         object.asset = Some(AssetRef::Bundle("meshes/sofa.glb".to_owned()));
     }
-    // A layer after Main, a wall on it (journal/D-new-layers).
+    // A layer after Main, a wall on it (journal/D-013).
     let layer = h3d_core::model::Layer {
         id: Id::from_u128(0xf1e1_d000 + 90),
         name: "Fixture/Electricity".to_owned(),
