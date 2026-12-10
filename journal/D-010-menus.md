@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-10 (last revision, [R-new-eyes](#r-new-eyes)) |
+| **Date** | 2026-12-10 (last revision, [R12](#r12)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)); the Storeys window under View, each level's and layer's eyes, Add and Select on the edit mode's first row, at 9y ([R-new-eyes](#r-new-eyes)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)); the Storeys window under View, each level's and layer's eyes, Add and Select on the edit mode's first row, at 9y ([R12](#r12)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -94,7 +94,7 @@ view gives it beside the side panel.
   * **Edit**: Delete the selection, Duplicate the selection (a door, a window, an opening, an object), Clean up walls,
     Align with the storey below (greyed on the site and the lowest storey, [R5](#r5)), Materials…
     ([R10](#r10));
-  * **View**: Reset views, Orbit or Walk, **Storeys…** ([R-new-eyes](#r-new-eyes)), Layers (a submenu that stays open
+  * **View**: Reset views, Orbit or Walk, **Storeys…** ([R12](#r12)), Layers (a submenu that stays open
     for several: the plan's layers), Elements…, Diagnostics…;
   * **Level: <name>**: the site or a storey, the one shown named in the menu's title; then **Import underlay…**, a
     picture made an underlay of the level shown ([R9](#r9), D-009);
@@ -115,7 +115,7 @@ view gives it beside the side panel.
   panel's first 172 points, rows of several choices going on to the next line rather than past it. The panel **folds**
   to its triangle (**Side panel**, a disclosure triangle at its top-left), at the user's tap, leaving its room to the
   views, and unfolds by the same triangle.
-* **The Storeys window** ([R8](#r8), [R-new-eyes](#r-new-eyes)), opened from View: the storey shown renamed, its
+* **The Storeys window** ([R8](#r8), [R12](#r12)), opened from View: the storey shown renamed, its
   elevation and height typed or dragged, a storey added above or under it (named `Storey N`, a name no storey has; the
   status bar saying it has no floor slab yet), or it removed (the last one kept); a name left empty refused; then
   every level from the top, the site last, a tap on its name showing it, each with **two eyes**, one for the plan and
@@ -127,7 +127,7 @@ view gives it beside the side panel.
   before. The fields and buttons come first, so that a storey more or less moves none of them.
 * **An eye** is every switch of what is shown in the Storeys and Elements windows: drawn by hand, open or shut,
   a tap turning it, named for accessibility (`Storey 1 in plan`, `Shown: walls of Ground floor`, `Shown: Wall 1a2b`),
-  its state read as a checkbox's ([R-new-eyes](#r-new-eyes)). The plan's layers keep their boxes in View > Layers.
+  its state read as a checkbox's ([R12](#r12)). The plan's layers keep their boxes in View > Layers.
 * **Windows**: the settings in a modal window, closed by Close, Escape or a tap outside; the storeys, the element list, the diagnostics, the import's report and the materials' picker
   ([R10](#r10)) in windows of their own, over the views' top right, moved, resized and closed at
   will, the element list's rows filling its window ([R11](#r11)).
@@ -137,7 +137,7 @@ view gives it beside the side panel.
 * **The edit mode's panel**, floating over the plan view's top-left ([R1](#r1)): its header, **Edit mode**, its
   triangle pointing the way the tools open, turns the mode on and unfolds the tools to its right, or off and folds
   them; the panel takes the taps between its tools. The tools in two rows beside the header
-  ([R-new-eyes](#r-new-eyes)): **Add** and **Select**, then Split and Merge with…, then Align with below, an action on
+  ([R12](#r12)): **Add** and **Select**, then Split and Merge with…, then Align with below, an action on
   the wall selected on a storey with one below, shown only then ([R5](#r5)); under them the kinds, Wall, Door, Window,
   Opening, Room, Slab opening, Slab, Object, Stair, Roof, Measure, Text. After Add, a kind tapped is the tool that
   adds it; after Select, a kind tapped narrows what Select takes to that kind (D-009), tapped again widening it back.
@@ -181,21 +181,21 @@ view gives it beside the side panel.
 * **The level in a menu rather than a list in the side panel.** The list grew with the storeys; the menu's title
   says the level shown, and the side panel stays short.
 * **The levels shown in the Storeys window rather than in the View menu or the settings** ([R5](#r5),
-  [R-new-eyes](#r-new-eyes)). They are turned on and off as the work goes and hold for the session; the settings hold
+  [R12](#r12)). They are turned on and off as the work goes and hold for the session; the settings hold
   what is set once for every project. The user asked for one place for the levels, where Every storey in 3D, the
   storey below's switch and the site's were three entries of two menus. The plan's layers stay in View > Layers, at
   the user's request: a submenu a tap away, apart from the levels.
-* **Two eyes a level rather than one** ([R-new-eyes](#r-new-eyes)). The user's choice: the plan wants one level and a
+* **Two eyes a level rather than one** ([R12](#r12)). The user's choice: the plan wants one level and a
   faint guide under it, the 3D view the house; one eye would show the same levels in both.
-* **Eyes following the level shown until one is tapped rather than a fixed set** ([R-new-eyes](#r-new-eyes)). Before
+* **Eyes following the level shown until one is tapped rather than a fixed set** ([R12](#r12)). Before
   any tap the views look as they did (the storeys up to the one shown in 3D, the storey below faint in plan); once the
   user chooses, a change of level does not undo the choice, which work under ground (a level shown, the ones above
   it hidden) needs.
 * **Add and Select as the first row's choices, the kinds under them, rather than Add's tools on a row of their own**
-  ([R-new-eyes](#r-new-eyes)). The user's request: one row of kinds serves both, adding one or selecting only those.
+  ([R12](#r12)). The user's request: one row of kinds serves both, adding one or selecting only those.
 * **Align with the storey below in Edit, beside Clean up walls, rather than in the Level menu.** It is an edit, undone
   as one, of what a level holds; the Level menu chooses the level shown.
-* **Storeys… in View rather than in Edit or Level** ([R8](#r8), [R-new-eyes](#r-new-eyes)). Its window lists the
+* **Storeys… in View rather than in Edit or Level** ([R8](#r8), [R12](#r12)). Its window lists the
   levels, shows the one tapped and what each view draws of them; its edits are of the storeys themselves, not of
   what they hold. A window rather than a submenu: a name and two lengths are typed there, a storey added or removed,
   several in a row.
@@ -255,7 +255,7 @@ view gives it beside the side panel.
 * Windows piling up on the iPad's screen: they would become panels or tabs.
 * Storeys set often enough beside the plan that a window is in the way: their fields in the side panel with the level
   shown.
-* The eyes' default (the storey below faint in plan, also outside the edit mode since [R-new-eyes](#r-new-eyes))
+* The eyes' default (the storey below faint in plan, also outside the edit mode since [R12](#r12))
   getting in the way of reading a plan: the storey below faint only in the edit mode, as before.
 * The tools over a narrow plan hiding too much of it: icons rather than names.
 
@@ -362,8 +362,8 @@ the others across sessions: the plan then draws the walls' fill translucent in t
 so that the underlay under them shows while walls are drawn or corrected over it; outside the edit mode, the plan
 looks as it did.
 
-<a id="r-new-eyes"></a>
-### R-new-eyes — 2026-12-10
+<a id="r12"></a>
+### R12 — 2026-12-10
 
 Lot 9y, the user's request after testing 9j and the Slab tool: the levels handled from one place. The Storeys window
 moves from the Level menu to View > Storeys…; it lists every level, the site too, each with an eye for the plan and

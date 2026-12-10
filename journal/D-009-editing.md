@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-10 (last revision, [R-new-kinds](#r-new-kinds)) |
+| **Date** | 2026-12-10 (last revision, [R35](#r35)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R25](#r25)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R26](#r26)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R27](#r27)); a room's floor offset, at 9x ([R28](#r28)); the Roof tool, a roof's sides set, windows placed on a slope, at 9l ([R29](#r29)); free measurements, free texts and a room's name, at 9q ([R30](#r30)); elements copied to another level, a storey's walls from the outer walls below, at 9p ([R31](#r31)); stairs moved and set once placed, a measurement's ends moved, a material from a colour, a slab's thickness set, at the user's check of 2b ([R32](#r32)); an object tilted, a solar panel laid on a slope, at 9t ([R33](#r33)); windows on a slope placed by the Window tool, the Roof tool no longer placing them, at the user's check of 9t ([R34](#r34)); Select narrowed to a kind, hidden marks set on several at once, at 9y ([R-new-kinds](#r-new-kinds)) |
+| **Changes** | lot 4a; a drag's gesture and a wall put, at 4b ([R1](#r1)); what snapping leaves out, values typed, at 4e ([R2](#r2)); the cleanup's rules, at 4f ([R3](#r3)); drawing walls, at 4g ([R4](#r4)); doors and windows, at 4h ([R5](#r5)); rooms, floors and slab openings, at 4i ([R6](#r6)); the hidden mark, at 4o ([R7](#r7)); splitting walls and rooms, merging rooms, at 4p ([R8](#r8)); Split and Merge with… on the selection, at 4r ([R9](#r9)); rooms merged across a wall, at 4t ([R10](#r10)); furniture, at 4j ([R11](#r11)); walls merged, at 4x and 4y ([R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects selected and moved from a storey's plan, at step 5 ([R14](#r14)); the snap's targets named, a direction forced, an opening fitted to its free stretch, at 9b ([R16](#r16)); where a region leaks, walls standing on a turned wall, at 9d ([R15](#r15)); walls squared as they align, at 9c ([R17](#r17)); the selection a set, several removed as one edit, at 9g ([R18](#r18)); Select tapped again for several, at the user's check ([R19](#r19)); rooms, slab openings and floor slabs following the walls that bound them, at 9s ([R20](#r20)); the gaps marked in the plan, the Slab tool saying it follows the storey below, at 9r ([R21](#r21)); storeys added, removed and set, every storey snapshotted for them, at 9i ([R22](#r22)); underlays imported and placed by two points, given to another level, at 9j ([R23](#r23)); walls drawn by a face, squared, their target shown, an undo keeping their chain, at 9n ([R24](#r24)); a surface's material set, the face a tap means, at 9k ([R25](#r25)); openings fitted by the tools, tapped in their gap, dragged onto another wall, at 9o ([R26](#r26)); a storey's floor slab selected, a category of the Elements list deleted at once, the walls see-through in the edit mode, at 9u ([R27](#r27)); a room's floor offset, at 9x ([R28](#r28)); the Roof tool, a roof's sides set, windows placed on a slope, at 9l ([R29](#r29)); free measurements, free texts and a room's name, at 9q ([R30](#r30)); elements copied to another level, a storey's walls from the outer walls below, at 9p ([R31](#r31)); stairs moved and set once placed, a measurement's ends moved, a material from a colour, a slab's thickness set, at the user's check of 2b ([R32](#r32)); an object tilted, a solar panel laid on a slope, at 9t ([R33](#r33)); windows on a slope placed by the Window tool, the Roof tool no longer placing them, at the user's check of 9t ([R34](#r34)); Select narrowed to a kind, hidden marks set on several at once, at 9y ([R35](#r35)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -179,7 +179,7 @@ What editing must handle:
 * **Select tapped again, chosen already: Select several**, its name saying so, tapped again back to one: the same,
   with no button more ([R19](#r19)).
 * **Select narrowed to a kind by the row of kinds the tools to add share, rather than a menu of its own**
-  ([R-new-kinds](#r-new-kinds)). The user's request: on a crowded storey, a door is hard to tap past its wall, a
+  ([R35](#r35)). The user's request: on a crowded storey, a door is hard to tap past its wall, a
   measurement past a room; one tap on the kind, already in view, narrows the next taps and rectangles, and Select
   alone stays as wide as ever.
 
@@ -335,7 +335,7 @@ no identifier.
 * **What the edits act on:** walls, openings, rooms, slab openings, objects, roofs, measurements and underlays
   (`Element`, the last three put whole, [R18](#r18)), storeys' floor slabs, and any
   element's hidden mark ([R7](#r7)), several elements' at once, of one level or more, as one edit
-  (`Edit::SetHiddenSeveral`, [R-new-kinds](#r-new-kinds)): the Elements list's level and category headings. A wall is cut in two, a room cut along a line or merged with a room it touches
+  (`Edit::SetHiddenSeveral`, [R35](#r35)): the Elements list's level and category headings. A wall is cut in two, a room cut along a line or merged with a room it touches
   ([R8](#r8)); two rooms whose floors lie at different heights are not merged (`FloorsDiffer`): one floor would
   move unasked ([R28](#r28)). A removal also takes measurements, underlays, panels and whole roofs, and the
   marks of what it takes; several elements, of one level or more, are removed as one edit
@@ -560,7 +560,7 @@ no identifier.
   underlays, which no tap selects; a tap on nothing clears it. A kind tapped in the edit mode's panel while Select is
   chosen narrows what a tap or a rectangle takes, in the plan and in 3D, to elements of that kind (Door: openings
   with a door; Slab: the storey's floor slab; Roof: roofs and their windows; Measure: measurements), what lies over
-  them passed by; tapped again, or Add chosen, Select takes every kind again ([R-new-kinds](#r-new-kinds)). Selecting several, one finger draws the rectangle
+  them passed by; tapped again, or Add chosen, Select takes every kind again ([R35](#r35)). Selecting several, one finger draws the rectangle
   wherever it starts and the selection shows no handles, two fingers pan; it goes back to one when the edit mode is left
   or the selection deleted. What was tapped in 3D stays selected when a plan layer hides it, each element its own.
   A storey's floor slab, held by the storey and no element of its level, is selected by its storey's identifier,
@@ -569,7 +569,7 @@ no identifier.
   storey's identifier on that storey's level. The Elements list by category deletes a category at once, its
   heading's bin asking first as a row's does: the elements of that kind the search finds, as one
   `Edit::RemoveSeveral`; ordered by storey, every level is listed from the top, its heading's eye and its categories'
-  hiding or showing at once what they list ([R-new-kinds](#r-new-kinds)), a row of another level tapped showing that
+  hiding or showing at once what they list ([R35](#r35)), a row of another level tapped showing that
   level and selecting it; doors, windows and openings have their headings, apart from their walls (the tree, an
   opening under its wall, stays in the hidden-first order).
   Delete, Backspace, the side panel's Delete and the bin of a row selected with others remove them all as one edit,
@@ -595,7 +595,7 @@ no identifier.
   The element dragged is no target for itself, nor are the walls it carries ([R2](#r2)): their old places are no
   longer theirs. The snap returns what it snapped to, which the app draws as a
   guide. On a storey with one below, the walls of the storey below are drawn faintly under the level's own while its
-  eye in plan is open (the Storeys window, D-010; by default, [R-new-kinds](#r-new-kinds)), and in the edit mode are
+  eye in plan is open (the Storeys window, D-010; by default, [R35](#r35)), and in the edit mode are
   targets too ([R13](#r13)): their ends
   and footprint corners after the level's own points, their axes and faces after its own lines, so that a wall
   drawn upstairs joins its own storey's walls, a centimetre or two off those below, before it lines up on them. Its
@@ -637,7 +637,7 @@ no identifier.
     (R13), more strongly than its walls (0.7 of their own opacity), unless the storey below's eye in plan is shut or
     View > Layers leaves out the underlays; on the lowest storey, the site's underlays stand for them, the site's eye
     open or not; outside the placing, each other storey whose eye in plan is open is drawn faded, its underlays
-    (with the underlays' layer) then its walls ([R-new-kinds](#r-new-kinds)).
+    (with the underlays' layer) then its walls ([R35](#r35)).
 * **A tap inside walls makes a room** (the Room tool): the region enclosed by the walls' joined footprints, openings
   not counting as gaps, the innermost of nested ones, a block of walls standing inside it (a pillar) not taken out; a
   tap in a region not closed, or in a wall, makes nothing and says so, the core naming where the region leaks
@@ -1498,8 +1498,8 @@ the same fields as a window on a generated roof's slope, its width and its lengt
 it would leave its slope. A drag with Select moves it along its slope, as a solar panel is,
 starting within it over what a drag would only pan.
 
-<a id="r-new-kinds"></a>
-### R-new-kinds — 2026-12-10
+<a id="r35"></a>
+### R35 — 2026-12-10
 
 Lot 9y, the user's request: Select narrowed to a kind, chosen in the row of kinds the edit mode's panel shares with
 Add (D-010), in the plan and in 3D, a tap or a rectangle taking only that kind (`Drawing::hit_by`, an element's test
