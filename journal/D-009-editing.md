@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-10 (last revision, [R-new-synthesis](#r-new-synthesis)) |
+| **Date** | 2026-12-10 (last revision, [R38](#r38)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R-new-synthesis](#r-new-synthesis)) |
+| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); D-010 (where the tools and commands sit); D-013 (layers); `docs/ui.md` (the edit mode's tools as built); `docs/plan/avancement/etape-4.md`, `etape-9.md` (the steps) |
 
 ## 1. Context
@@ -512,8 +512,8 @@ Lot 9z: an underlay's picture replaced in place, one edit, its place, width, tur
 Lot 9za (D-013): the layers' edits, their history snapshots, and `Edit::OnLayer` putting what an edit adds on the
 layer chosen.
 
-<a id="r-new-synthesis"></a>
-### R-new-synthesis — 2026-12-10
+<a id="r38"></a>
+### R38 — 2026-12-10
 
 Outside a step: the text in force restructured, no decision changed. Fields 1 to 5 state the decisions and their
 reasons; the edit mode's tools, gestures, rows, snapping targets and messages moved to `docs/ui.md`; the revisions
