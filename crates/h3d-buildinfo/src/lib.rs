@@ -1,5 +1,5 @@
 //! Computes the build identifier shown beside the version by the app and the command line
-//! (journal/D-new-build-id).
+//! (journal/D-012).
 //!
 //! Used only from the build scripts of the end crates (`h3d-app`, `h3d-cli`): each calls [`emit`], which sets two
 //! compile-time environment variables, `H3D_BUILD_ID` (the short commit hash, suffixed `-dirty` when a tracked file

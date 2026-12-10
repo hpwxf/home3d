@@ -19,5 +19,5 @@ pub use stats::mark_start;
 
 /// The version the menu bar shows: the package's, then the build identifier, the short commit hash with `-dirty`
 /// when the working tree differs from it, or the version alone outside a git checkout or without `git`
-/// (journal/D-new-build-id).
+/// (journal/D-012).
 pub const VERSION: &str = env!("H3D_VERSION");

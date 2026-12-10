@@ -1,8 +1,8 @@
-# D-new-build-id — The build identifier (short commit hash, `-dirty`) beside the version, in the app and the command line
+# D-012 — The build identifier (short commit hash, `-dirty`) beside the version, in the app and the command line
 
 | | |
 |---|---|
-| **Identifier** | D-new-build-id |
+| **Identifier** | D-012 |
 | **Date** | 2026-12-10 ([R0](#r0)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted |

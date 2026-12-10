@@ -18,7 +18,7 @@ glam.workspace = true
 image.workspace = true
 serde.workspace = true
 
-# The build identifier beside the version (journal/D-new-build-id).
+# The build identifier beside the version (journal/D-012).
 [build-dependencies]
 h3d-buildinfo.workspace = true
 

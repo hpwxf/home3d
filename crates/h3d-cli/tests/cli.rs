@@ -42,7 +42,7 @@ fn files(dir: &Path) -> Vec<String> {
     names
 }
 
-/// The version, then the build identifier (journal/D-new-build-id), which this test builds from the very tree it
+/// The version, then the build identifier (journal/D-012), which this test builds from the very tree it
 /// checks out: inside a checkout with `git` at hand, a short hash, `-dirty` or not, so a build script that cannot read
 /// this checkout fails here rather than showing the version alone; outside a checkout, or without `git`, nothing. An
 /// identifier imposed through the environment is taken as is.
