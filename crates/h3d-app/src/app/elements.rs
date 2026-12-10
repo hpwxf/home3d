@@ -9,6 +9,7 @@
 //! the site last, each under a heading whose eye hides or shows all it holds at once, its elements by category within;
 //! a row of another level tapped shows that level.
 
+use crate::app::typing::TypedFields as _;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use eframe::egui::{self, Stroke};
@@ -98,7 +99,7 @@ impl App {
             || ui.input(|input| input.modifiers.shift || input.modifiers.command);
         ui.horizontal(|ui| {
             let label = ui.label("Find");
-            ui.add(
+            ui.add_typed(
                 egui::TextEdit::singleline(query)
                     .hint_text("identifier or name")
                     .desired_width(180.0),

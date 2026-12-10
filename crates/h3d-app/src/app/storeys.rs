@@ -5,6 +5,7 @@
 //! tapped, its underlays under it, each with its eye (its hidden mark) and selected by its name (lot 9z); Import
 //! underlay… for the level shown.
 
+use crate::app::typing::TypedFields as _;
 use eframe::egui;
 use h3d_core::edit::{Edit, LevelRef};
 use h3d_core::model::{Level, Storey};
@@ -216,7 +217,7 @@ impl App {
         let response = ui
             .horizontal(|ui| {
                 let label = ui.label("Storey name");
-                ui.add(egui::TextEdit::singleline(&mut text).desired_width(140.0))
+                ui.add_typed(egui::TextEdit::singleline(&mut text).desired_width(140.0))
                     .labelled_by(label.id)
             })
             .inner;
@@ -254,7 +255,7 @@ impl App {
                 let mut value = shown;
                 let response = ui
                     .push_id(("storey value", storey.id, index), |ui| {
-                        ui.add(
+                        ui.add_typed(
                             egui::DragValue::new(&mut value)
                                 .speed(0.005)
                                 .range(least..=100.0)

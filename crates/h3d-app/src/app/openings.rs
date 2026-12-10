@@ -4,6 +4,7 @@
 //! neighbours, or onto another wall, in `editing/select.rs`. Each is kept within its wall's free stretches
 //! (`h3d_core::snap`): an opening there cuts into no other wall.
 
+use crate::app::typing::TypedFields as _;
 use std::borrow::Cow;
 
 use eframe::egui;
@@ -160,7 +161,7 @@ impl App {
                 let mut metres = value.in_metres();
                 // A field per kind and size: text being typed for a door never lands in a window's.
                 ui.push_id((name, field), |ui| {
-                    ui.add(
+                    ui.add_typed(
                         egui::DragValue::new(&mut metres)
                             .speed(0.005)
                             .range(least..=10.0)
@@ -185,7 +186,7 @@ impl App {
                 ] {
                     let label = ui.label(field);
                     ui.push_id(field, |ui| {
-                        ui.add(
+                        ui.add_typed(
                             egui::DragValue::new(value)
                                 .speed(0.005)
                                 .range(0.2..=5.0)

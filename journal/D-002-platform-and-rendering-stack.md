@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-002 |
-| **Date** | 2026-12-09 (last revision, [R6](#r6)) |
+| **Date** | 2026-12-10 (last revision, [R-new-keyboard](#r-new-keyboard)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R4](#r4)); saving on demand, saved dates and managing the projects kept, outside a step ([R5](#r5)); our assets imported, kept, at 5k ([R6](#r6)) |
+| **Changes** | the lot-0c spike (`cbc7cb92`, `spikes/`); adopted in the change that removes it; storage as built, at 4c ([R4](#r4)); saving on demand, saved dates and managing the projects kept, outside a step ([R5](#r5)); our assets imported, kept, at 5k ([R6](#r6)); the iPad's keyboard on a field's first tap, at the user's check of step 9 on the iPad ([R-new-keyboard](#r-new-keyboard)) |
 | **Relations** | D-003 (the model the stack renders and the bundle it stores); `make_sound` journal/D-007 (egui chosen there too); `pdf-shrinker` journal/D-018 (the same core in the browser, on GitHub Pages) |
 
 ## 1. Context
@@ -101,6 +101,10 @@ project kept with the date it was saved, and several removed or one renamed at o
     would be lost, asked about before another project opens (save first, export first, or go on without), and the
     page asks before its tab closes or reloads (`beforeunload`, through the `Platform` trait), which Safari on the
     iPad may not show;
+  * a tablet's keyboard brought up by the first tap on a field: Safari shows it only when an input takes the focus
+    within the touch, and eframe focuses its hidden input a frame later; each field the user types into marks the
+    frames a finger presses it (`app/typing.rs`), the app tells the page through the `Platform` trait, and the page
+    focuses eframe's hidden input as that finger lifts from a short tap ([R-new-keyboard](#r-new-keyboard));
   * a list in the app to open them again, each with the date it was last saved; a window to manage them, several
     removed at once, asked first, or one renamed, a name taken refused; the name a project is kept under is its
     name, its heading and its export's, the project open following its renaming;
@@ -253,3 +257,23 @@ the files imported (an export or a zip), so that a session imports them again as
 folder. Natively, a directory of assets named in the settings is read in place at each start, a library the user
 fills by hand, and a directory of detailed assets (`cargo xtask assets --detail`'s), which stand in for the low ones
 (lot 5m). `Platform` gains `keep_asset` and `kept_assets`, which a platform without storage leaves empty.
+
+<a id="r-new-keyboard"></a>
+### R-new-keyboard — 2026-12-10
+
+The user's check of step 9 on the iPad (9w): the keyboard did not always come up when a text or number field was
+tapped. eframe 0.38 brings it up on iOS by focusing a hidden input in its own `touchend`, but only when that input
+already has the focus: egui gives a field the focus in the frame after the touch ends, outside it, where Safari
+refuses the keyboard; a second tap brought it up. eframe's README says as much ("It doesn't always work"). The app now
+tells the page, through `Platform::text_field_pressed`, whether a finger presses a field it marked (every `DragValue`
+and `TextEdit`, added through `TypedFields`); the page's `touchend`, in the capture phase before eframe's, focuses the
+hidden input (the canvas's next sibling) for what egui counts a click (within 6 points and 0.8 s), and eframe keeps it
+focused. A drag on a number field is no tap: no keyboard. Natively and in the tests, nothing to do. Its review held that
+a number field (a `DragValue`, a button until the frame after its click) would set no IME output in the click's frame,
+so that eframe would blur the input again before the field's text edit focuses it outside the touch: a field clicked
+now says it takes the keyboard in that frame (an IME output, unless the field gave one). The user's check on the iPad
+found the keyboard on the first tap in most cases, a second tap bringing it in the configurations left, which were
+not identified; accepted so. Left as they are:
+a tap so quick that no frame runs between `touchstart` and `touchend` (a slow frame) falls back on a second tap; egui's
+own fields of the colour picker are not marked.
+

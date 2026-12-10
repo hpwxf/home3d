@@ -3,6 +3,7 @@
 //! fields of a measurement, a text and a room's name. The Select tool drags a text and a measurement's line
 //! (`app/editing/select.rs`).
 
+use crate::app::typing::TypedFields as _;
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
 use h3d_core::Id;
@@ -120,7 +121,7 @@ fn text_field(
             shown.clone_into(field);
         }
         let response = ui
-            .add_enabled(
+            .add_enabled_typed(
                 enabled,
                 egui::TextEdit::singleline(field).id(id).desired_width(96.0),
             )
@@ -295,7 +296,7 @@ impl App {
         egui::Grid::new("text tool").show(ui, |ui| {
             let label = ui.label("Text size (m)");
             let mut metres = size.in_metres();
-            ui.add(
+            ui.add_typed(
                 egui::DragValue::new(&mut metres)
                     .speed(0.005)
                     .range(0.01..=10.0)
@@ -486,7 +487,7 @@ fn angle_field(
         let mut value = degrees;
         let response = ui
             .push_id(grid, |ui| {
-                ui.add(
+                ui.add_typed(
                     egui::DragValue::new(&mut value)
                         .speed(1.0)
                         .range(-360.0..=360.0)

@@ -4,6 +4,7 @@
 //! to two points of the plan, tap by tap, the status bar saying each step and the storey below's underlays seen
 //! through meanwhile.
 
+use crate::app::typing::TypedFields as _;
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
 use h3d_core::Id;
@@ -660,7 +661,7 @@ impl App {
             egui::Grid::new("underlay distance").show(ui, |ui| {
                 let label = ui.label("Distance (m)");
                 let response = ui
-                    .add_enabled(
+                    .add_enabled_typed(
                         ready,
                         egui::TextEdit::singleline(&mut placing.distance).desired_width(80.0),
                     )
@@ -833,7 +834,7 @@ fn value_fields(
             let mut value = *shown;
             let response = ui
                 .push_id((grid, index), |ui| {
-                    ui.add(
+                    ui.add_typed(
                         egui::DragValue::new(&mut value)
                             .speed(*speed)
                             .range(range.clone())

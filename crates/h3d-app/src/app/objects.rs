@@ -2,6 +2,7 @@
 //! drags it, standing it against a wall's face, and turns it by its handle (`app/editing/select.rs`). An object
 //! laid on a slope (a solar panel, lot 9t) is laid again on the slope it is dragged over.
 
+use crate::app::typing::TypedFields as _;
 use eframe::egui;
 use glam::DVec2;
 use h3d_core::Id;
@@ -244,7 +245,7 @@ impl App {
             // One field per object, whatever the lines above it.
             let response = ui
                 .push_id(("object angle", id), |ui| {
-                    ui.add(
+                    ui.add_typed(
                         egui::DragValue::new(&mut value)
                             .speed(1.0)
                             .range(-360.0..=360.0)
@@ -343,7 +344,7 @@ fn tilt_field(ui: &mut egui::Ui, id: Id, now: Angle) -> Option<Touched> {
         let mut value = degrees;
         let response = ui
             .push_id(("object tilt", id), |ui| {
-                ui.add(
+                ui.add_typed(
                     egui::DragValue::new(&mut value)
                         .speed(1.0)
                         .range(-89.0..=89.0)
