@@ -122,20 +122,37 @@ impl App {
             Some(below) if self.below_shown() => {
                 let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
                 let hidden = below.level.hidden_ids().into_iter().filter(|_| gone);
-                let except: Vec<Id> = except.iter().copied().chain(hidden).collect();
+                // Nor what is on a layer hidden in plan (journal/D-013).
+                let layers = self.shown.layers_hidden(crate::app::shown::View::Plan);
+                let off = crate::app::shown::on_hidden_layers(
+                    &opened.bundle.project,
+                    &below.level,
+                    layers,
+                );
+                let except: Vec<Id> = except.iter().copied().chain(hidden).chain(off).collect();
                 targets.and_walls_of(&below.level, &except)
             }
             _ => targets,
         }
     }
 
-    /// The elements the plan does not draw, being hidden and set to be gone from it: nothing to snap to.
+    /// The elements the plan does not draw, being hidden and set to be gone from it, or on a layer hidden in plan
+    /// (journal/D-013): nothing to snap to.
     pub(in crate::app) fn hidden_out(&self) -> Vec<Id> {
         let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
-        match &self.opened {
-            Some(opened) if gone => opened.shown().hidden_ids().into_iter().collect(),
-            _ => Vec::new(),
+        let Some(opened) = &self.opened else {
+            return Vec::new();
+        };
+        let level = opened.shown();
+        let layers = self.shown.layers_hidden(crate::app::shown::View::Plan);
+        let mut out: Vec<Id> =
+            crate::app::shown::on_hidden_layers(&opened.bundle.project, level, layers)
+                .into_iter()
+                .collect();
+        if gone {
+            out.extend(level.hidden_ids());
         }
+        out
     }
 }
 

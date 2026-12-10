@@ -61,7 +61,7 @@ pub(super) enum Cuttable {
 }
 
 impl App {
-    /// The selection, if the Split and Merge with… tools act on it: a wall or a room of the level shown, on a layer
+    /// The selection, if the Split and Merge with… tools act on it: a wall or a room of the level shown, on a family
     /// the plan shows, not hidden.
     pub(super) fn cuttable(&self) -> Option<Cuttable> {
         let (Some(opened), Some(id)) = (&self.opened, self.shown_selection()) else {

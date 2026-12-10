@@ -47,17 +47,17 @@ fn the_menu_bar_holds_the_project_s_actions() {
     harness.get_by_label("Delete the selection").click();
     harness.run();
     assert!(ground_walls(&harness).iter().all(|wall| wall.id != south));
-    // Two layers in a row: the Layers submenu stays open.
+    // Two families in a row: the Plan content submenu stays open.
     open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
+    harness.get_by_label("Plan content").click();
     harness.run();
     harness.get_by_label("Rooms").click();
     harness.run();
     harness.get_by_label("Dimensions").click();
     harness.run();
-    for layer in ["Rooms", "Dimensions"] {
+    for family in ["Rooms", "Dimensions"] {
         assert_eq!(
-            harness.get_by_label(layer).accesskit_node().toggled(),
+            harness.get_by_label(family).accesskit_node().toggled(),
             Some(Toggled::False)
         );
     }
@@ -66,7 +66,7 @@ fn the_menu_bar_holds_the_project_s_actions() {
         "Reset views",
         "Walk",
         "Storeys…",
-        "Layers",
+        "Plan content",
         "Elements…",
         "Diagnostics…",
     ] {

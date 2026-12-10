@@ -4,6 +4,7 @@
 
 use eframe::egui::{self, Color32, Pos2, Sense, Stroke};
 use h3d_core::Id;
+use h3d_core::edit::LevelRef;
 use h3d_core::model::{FillingKind, LeafKind};
 
 use super::{App, Hidden};
@@ -151,6 +152,7 @@ impl App {
                 }
             }
         });
+        self.layer_row(ui, &[id]);
         self.wall_values(ui, id);
         self.opening_values(ui, id);
         self.object_values(ui, id);
@@ -203,6 +205,7 @@ impl App {
             ui.add_enabled(false, egui::Button::new("Hide"))
                 .on_disabled_hover_text("One element's: select it alone");
         });
+        self.layer_row(ui, &selection);
     }
 
     /// A door's or window's leaves, set by hand: their hinges, the face they open to, their count, sliding or a
@@ -402,4 +405,69 @@ pub(super) fn triangle(painter: &egui::Painter, centre: Pos2, right: bool, colou
         colour,
         Stroke::NONE,
     ));
+}
+
+impl App {
+    /// The selection's layer (journal/D-013), the same row for every kind: chosen in a list, the elements
+    /// `ids` put on it as one edit; "Several" when they are on different ones; greyed for what is on no layer (a
+    /// storey's floor slab).
+    fn layer_row(&mut self, ui: &mut egui::Ui, ids: &[Id]) {
+        let Some(opened) = &self.opened else { return };
+        let project = &opened.bundle.project;
+        let elements: Vec<(LevelRef, Id)> = ids
+            .iter()
+            .filter_map(|&id| Some((LevelRef::holding(project, id)?, id)))
+            .collect();
+        let on: Vec<Option<Id>> = elements
+            .iter()
+            .map(|&(level, id)| {
+                let level = project.levels().nth(opened.index_of(level)?)?;
+                project.layer_of(level, id)
+            })
+            .collect();
+        let current = match on.first() {
+            Some(first) if on.iter().all(|layer| layer == first) => *first,
+            _ => None,
+        };
+        let shown = match (current, elements.is_empty()) {
+            (_, true) => String::new(),
+            (Some(layer), false) => project
+                .layers
+                .iter()
+                .find(|l| l.id == layer)
+                .map_or_else(String::new, |l| l.name.clone()),
+            (None, false) => "Several".to_owned(),
+        };
+        let layers = project.layers.clone();
+        let mut chosen = current;
+        in_column(ui, |ui| {
+            ui.add_enabled_ui(!elements.is_empty(), |ui| {
+                egui::Grid::new("selection's layer").show(ui, |ui| {
+                    let label = ui.label("Layer");
+                    egui::ComboBox::from_id_salt("selection's layer")
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            for layer in &layers {
+                                ui.selectable_value(&mut chosen, Some(layer.id), &layer.name);
+                            }
+                        })
+                        .response
+                        .labelled_by(label.id);
+                    ui.end_row();
+                });
+            });
+        });
+        if let Some(layer) = chosen.filter(|&layer| Some(layer) != current) {
+            let Some(opened) = &mut self.opened else {
+                return;
+            };
+            match opened.apply(&h3d_core::edit::Edit::SetLayer { elements, layer }) {
+                Ok(levels) => {
+                    self.changed(ui.ctx(), &levels);
+                    self.forget_hidden_selection();
+                }
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+    }
 }

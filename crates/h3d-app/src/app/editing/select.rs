@@ -120,22 +120,22 @@ impl App {
     }
 
     /// Adds to the selection what the rectangle from `from` to `to` holds whole, as a tap would take it
-    /// (journal/D-009, R18): the level shown's elements on a visible layer, then the site's objects drawn
+    /// (journal/D-009, R18): the level shown's elements on a visible family, then the site's objects drawn
     /// under the storey; not underlays, which no tap selects.
     fn select_held(&mut self, from: DVec2, to: DVec2) {
         let Some(plans) = &self.plans else {
             return;
         };
         let (low, high) = (from.min(to), from.max(to));
-        let layers = &self.layers;
-        let mut held = plans.level.held(low, high, |layer| {
-            layer != h3d_core::plan::Layer::Underlays && layers.contains(&layer)
+        let families = &self.families;
+        let mut held = plans.level.held(low, high, |family| {
+            family != h3d_core::plan::Family::Underlays && families.contains(&family)
         });
         if let (Some(site), Some(drawing)) = (self.site_under_storey(), &plans.site) {
             held.extend(
                 drawing
-                    .held(low, high, |layer| {
-                        layer == h3d_core::plan::Layer::Objects && layers.contains(&layer)
+                    .held(low, high, |family| {
+                        family == h3d_core::plan::Family::Objects && families.contains(&family)
                     })
                     .into_iter()
                     .filter(|&id| site.objects.iter().any(|object| object.id == id)),
@@ -148,7 +148,7 @@ impl App {
         self.add_to_selection(&held);
     }
 
-    /// The selection, if the plan shows it on a visible layer: only then has it handles. A site's object drawn under
+    /// The selection, if the plan shows it on a visible family: only then has it handles. A site's object drawn under
     /// the storey shown counts, its handles being the storey's plan's to drag. With several selected, none: they
     /// move one by one.
     pub(in crate::app) fn shown_selection(&self) -> Option<Id> {
@@ -160,7 +160,7 @@ impl App {
             drawing
                 .items
                 .iter()
-                .any(|item| item.element == Some(id) && self.layers.contains(&item.layer))
+                .any(|item| item.element == Some(id) && self.families.contains(&item.family))
         };
         let under = self.site_under_storey().is_some_and(|site| {
             site.objects.iter().any(|object| object.id == id)
@@ -214,18 +214,18 @@ impl App {
     }
 
     /// The site's object under `point`, within `reach`, where the plan draws the site under the storey shown, its
-    /// objects' layer visible.
+    /// objects' family visible.
     pub(in crate::app) fn site_object_at(&self, point: DVec2, reach: f64) -> Option<&Object> {
         let site = self.site_under_storey()?;
-        let layers = &self.layers;
+        let families = &self.families;
         let narrowed = self.narrowed_to();
         let id = self
             .plans
             .as_ref()?
             .site
             .as_ref()?
-            .hit(point, reach, |layer| {
-                layer == h3d_core::plan::Layer::Objects && layers.contains(&layer)
+            .hit(point, reach, |family| {
+                family == h3d_core::plan::Family::Objects && families.contains(&family)
             })
             .filter(|id| narrowed.as_ref().is_none_or(|ids| ids.contains(id)))?;
         site.objects.iter().find(|object| object.id == id)
@@ -258,7 +258,7 @@ impl App {
     }
 
     /// What a drag starting at `point` grabs: a handle of the selection, else a wall, an opening or an object under
-    /// it (on a visible layer); a room's or a slab opening's inside is no handle, and pans.
+    /// it (on a visible family); a room's or a slab opening's inside is no handle, and pans.
     fn grab_at(&self, point: DVec2, reach: f64, scale: f64) -> Grab {
         let (Some(opened), Some(_)) = (&self.opened, &self.plans) else {
             return Grab::Pan;
@@ -369,7 +369,7 @@ impl App {
     }
 
     /// The roof window of `level` a drag starting at `point` takes over `found`, what lies under it in plan: none
-    /// when the roofs' layer is hidden, the window or its roof hidden (`hidden`), or `found` is no element a drag only
+    /// when the roofs' family is hidden, the window or its roof hidden (`hidden`), or `found` is no element a drag only
     /// pans (the user's check of 9t).
     fn roof_window_taking(
         &self,
@@ -379,7 +379,7 @@ impl App {
         hidden: &[Id],
     ) -> Option<Id> {
         let opened = self.opened.as_ref()?;
-        if !self.layers.contains(&h3d_core::plan::Layer::Roofs)
+        if !self.families.contains(&h3d_core::plan::Family::Roofs)
             || found.is_some_and(|under| !yields_to_a_roof_window(opened, level, under))
         {
             return None;

@@ -27,6 +27,26 @@ pub struct Project {
     /// The materials the elements name (journal/D-005, R4).
     #[serde(default)]
     pub materials: Vec<Material>,
+    /// The layers the user names and puts elements on (journal/D-013), in their order: the first holds every
+    /// element its level puts on none. At least one, Main, once made or read ([`Project::with_layers`]); absent from
+    /// bundles before schema 9.
+    #[serde(default)]
+    pub layers: Vec<Layer>,
+}
+
+/// A layer of the project's own (journal/D-013): what the user names and puts elements on (an existing
+/// state, the electricity…), shared by every level, shown or hidden at once by the views' eyes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Layer {
+    /// Its identifier, unique among the project's elements, storeys, materials and layers.
+    pub id: Id,
+    /// Its name, as the user gave it; never empty.
+    pub name: String,
+}
+
+impl Layer {
+    /// The name of the layer a project is given when it has none.
+    pub const MAIN: &'static str = "Main";
 }
 
 /// A material: what a surface is made of, as the 3D view colours it.
@@ -276,6 +296,10 @@ pub struct Level {
     /// a setting says. Absent from bundles written before the mark.
     #[serde(default)]
     pub hidden: std::collections::BTreeSet<Id>,
+    /// The layer each element is on, by its identifier (journal/D-013): an element absent from it is on the
+    /// project's first layer ([`Project::layer_of`]). Absent from bundles before schema 9.
+    #[serde(default)]
+    pub layer_of: std::collections::BTreeMap<Id, Id>,
 }
 
 /// A flat panel, as LH3D placed it (a `WallPanel`: a solar panel on a roof's slope), journal/D-005, R7.
@@ -1152,7 +1176,8 @@ impl Project {
         let mut project = Self {
             name: name.to_owned(),
             ..Self::default()
-        };
+        }
+        .with_layers();
         project.storeys.push(Storey {
             id: project.fresh_id(),
             name: "Ground floor".to_owned(),
@@ -1162,6 +1187,30 @@ impl Project {
             level: Level::default(),
         });
         project
+    }
+
+    /// The project with a layer at least: Main given to one that has none (journal/D-013), a project made
+    /// from scratch or by an import, or read from a bundle before schema 9.
+    #[must_use]
+    pub fn with_layers(mut self) -> Self {
+        if self.layers.is_empty() {
+            self.layers.push(Layer {
+                id: self.fresh_id(),
+                name: Layer::MAIN.to_owned(),
+            });
+        }
+        self
+    }
+
+    /// The layer the element `id` of `level` is on: the one its level names, else the first; `None` for a project
+    /// without layers (one built by hand, not yet [`Project::with_layers`]).
+    #[must_use]
+    pub fn layer_of(&self, level: &Level, id: Id) -> Option<Id> {
+        level
+            .layer_of
+            .get(&id)
+            .copied()
+            .or_else(|| self.layers.first().map(|layer| layer.id))
     }
 
     /// An identifier no element, storey or material of the project has: one past the greatest it holds, or, should
@@ -1174,6 +1223,7 @@ impl Project {
             .flat_map(Level::ids)
             .chain(self.storeys.iter().map(|storey| storey.id))
             .chain(self.materials.iter().map(|material| material.id))
+            .chain(self.layers.iter().map(|layer| layer.id))
             .map(Id::as_u128)
             .collect();
         let greatest = taken.iter().copied().max().unwrap_or(0);
@@ -1231,6 +1281,20 @@ impl Project {
                 });
             }
         };
+        for layer in &self.layers {
+            once(layer.id, &mut issues);
+            if layer.name.trim().is_empty() {
+                issues.push(issue(layer.id, "a layer needs a name"));
+            }
+        }
+        let layers: HashSet<Id> = self.layers.iter().map(|layer| layer.id).collect();
+        for level in self.levels() {
+            for (&element, layer) in &level.layer_of {
+                if !layers.contains(layer) {
+                    issues.push(issue(element, "it is on a layer the project does not have"));
+                }
+            }
+        }
         for material in &self.materials {
             once(material.id, &mut issues);
             if !material
@@ -1402,6 +1466,14 @@ impl Level {
                 issues.push(issue(
                     *id,
                     "it is marked hidden, and is no element of its level",
+                ));
+            }
+        }
+        for id in self.layer_of.keys() {
+            if !held.contains(id) {
+                issues.push(issue(
+                    *id,
+                    "it is put on a layer, and is no element of its level",
                 ));
             }
         }

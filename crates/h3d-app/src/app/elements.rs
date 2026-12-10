@@ -7,7 +7,10 @@
 //! those of its elements the search finds, confirmed as a row's is, and whose eye hides or shows them at once; the
 //! storey's floor slab first, under its storey's identifier (lot 9u). By storey (lot 9y), every level from the top,
 //! the site last, each under a heading whose eye hides or shows all it holds at once, its elements by category within;
-//! a row of another level tapped shows that level.
+//! a row of another level tapped shows that level. By layer (lot 9za), the level shown's, a heading a layer. A tree
+//! (the user's check of 9za): every heading and every host's row folds what is under it by a triangle (`Fold <name>`),
+//! open until folded, opened once when the selection newly lies under it; the rows past the room said in their
+//! category; a hidden element's name greyed, its eye saying it.
 
 use crate::app::typing::TypedFields as _;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -25,6 +28,8 @@ use crate::project::{Element, ElementKind};
 pub(super) enum ElementOrder {
     ByCategory,
     ByStorey,
+    /// The level shown's, by the project's layers (journal/D-013).
+    ByLayer,
     HiddenFirst,
 }
 
@@ -43,7 +48,7 @@ struct Group {
 pub(super) enum Confirming {
     /// An element's deletion, or the selection's it is one of.
     Element(Id),
-    /// A category's, all it lists, of the level of that index.
+    /// A category's, all it lists, of the section at that place.
     Category(usize, ElementKind),
 }
 
@@ -64,11 +69,13 @@ enum Ask {
     Select(Id, bool),
 }
 
-/// A level's part of the list.
+/// A level's part of the list, or of the level shown, a layer's.
 #[derive(Debug)]
 struct Section {
-    /// The level's index among the project's levels.
-    index: usize,
+    /// Its place in the list, which a category's confirmation names.
+    key: usize,
+    /// What its folding is kept by: its level's index and its layer, if any; a name may be given twice.
+    node: (usize, Option<Id>),
     /// Its name, as its heading says it; `None` for the level shown alone, which needs none.
     heading: Option<String>,
     groups: Vec<Group>,
@@ -109,6 +116,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.radio_value(order, ElementOrder::ByCategory, "By category");
             ui.radio_value(order, ElementOrder::ByStorey, "By storey");
+            ui.radio_value(order, ElementOrder::ByLayer, "By layer");
             ui.radio_value(order, ElementOrder::HiddenFirst, "Hidden first");
         });
         let order = *order;
@@ -125,6 +133,7 @@ impl App {
             adding,
             tree,
             scrolled: &mut self.elements_scrolled,
+            reached: self.elements_reached,
             confirm: &mut self.elements_confirm,
             seen: Seen::default(),
             room: ROWS,
@@ -147,6 +156,8 @@ impl App {
             seen,
             ..
         } = listing;
+        // Reached: a node folded over it now stays folded.
+        self.elements_reached = selected;
         // The selection gone from the list: scrolled to again when it comes back.
         if !seen.selection {
             *scrolled = None;
@@ -224,6 +235,8 @@ struct Listing<'a> {
     /// Whether the hidden come first, as a tree with no category headings.
     tree: bool,
     scrolled: &'a mut Option<Id>,
+    /// The selection the folded nodes last opened for.
+    reached: Option<Id>,
     confirm: &'a mut Option<Confirming>,
     /// What of them was drawn.
     seen: Seen,
@@ -232,83 +245,241 @@ struct Listing<'a> {
 }
 
 impl Listing<'_> {
-    /// A level's part of the list: by storey, its heading, whose eye hides or shows all it holds at once; its
-    /// categories' headings, unless the hidden come first; its rows, as many as the room left. What it asks, if
-    /// anything.
+    /// A level's part of the list, as a tree: by storey or by layer, its heading, whose eye hides or shows all it
+    /// holds at once, folding what is under it; its categories' headings, unless the hidden come first, each folding
+    /// its rows; a host's row folding what it holds; as many rows as the room left. What it asks, if anything.
     fn section_ui(&mut self, ui: &mut egui::Ui, section: &Section) -> Option<Ask> {
         let mut asked = None;
-        if let Some(name) = &section.heading {
-            // Open while any of its elements is not marked hidden, or it holds none: a tap marks them all hidden; all
-            // marked, shows them all.
-            let on =
-                section.ids.is_empty() || section.ids.iter().any(|id| !section.marked.contains(id));
-            if named_eye(ui, on, (name, true), &format!("Shown: {name}")).clicked()
-                && !section.ids.is_empty()
-            {
-                asked = Some(Ask::HideSeveral(section.ids.clone(), on));
+        let Some(name) = &section.heading else {
+            self.categories_ui(ui, section, &mut asked);
+            return asked;
+        };
+        // Open while any of its elements is not marked hidden, or it holds none: a tap marks them all hidden; all
+        // marked, shows them all.
+        let on =
+            section.ids.is_empty() || section.ids.iter().any(|id| !section.marked.contains(id));
+        let holds = section
+            .groups
+            .iter()
+            .any(|group| self.holds_selection(group));
+        let id = ui.make_persistent_id(("elements level", section.node));
+        let (clicked, open) = node(ui, id, (name, self.reaching(holds)), |ui| {
+            named_eye(ui, on, (name, true), &format!("Shown: {name}")).clicked()
+        });
+        if clicked && !section.ids.is_empty() {
+            asked = Some(Ask::HideSeveral(section.ids.clone(), on));
+        }
+        if open {
+            ui.indent(id, |ui| self.categories_ui(ui, section, &mut asked));
+        }
+        asked
+    }
+
+    /// Whether the selection is an element of `group`: the nodes over it open once for it.
+    fn holds_selection(&self, group: &Group) -> bool {
+        self.selected.is_some_and(|selected| {
+            std::iter::once(&group.head)
+                .chain(&group.children)
+                .any(|element| element.id == selected)
+        })
+    }
+
+    /// Whether a node holding the selection (`holds`) opens: the selection newly chosen, not yet reached; folded over
+    /// it afterwards, it stays folded.
+    fn reaching(&self, holds: bool) -> bool {
+        holds && self.reached != self.selected
+    }
+
+    /// The section's groups, by category under their headings unless the hidden come first; the rows unfolded alone
+    /// counted against the room left.
+    fn categories_ui(&mut self, ui: &mut egui::Ui, section: &Section, asked: &mut Option<Ask>) {
+        let groups = &section.groups;
+        let mut start = 0;
+        while start < groups.len() {
+            let kind = groups[start].head.kind;
+            let end = if self.tree {
+                groups.len()
+            } else {
+                (start..groups.len())
+                    .find(|&index| groups[index].head.kind != kind)
+                    .unwrap_or(groups.len())
+            };
+            let chunk = start..end;
+            start = end;
+            // A category's heading over its groups; none for the floor slab, one a storey.
+            if self.tree || kind == ElementKind::FloorSlab {
+                self.groups_ui(ui, section, chunk, asked);
+                continue;
+            }
+            let confirming = *self.confirm == Some(Confirming::Category(section.key, kind));
+            self.seen.confirm |= confirming;
+            let holds = groups[chunk.clone()]
+                .iter()
+                .any(|group| self.holds_selection(group));
+            let id = ui.make_persistent_id(("elements kind", section.node, kind));
+            // Named after its level or layer too, as its eye is: by storey, a storey's walls apart from another's.
+            let plural = match &section.heading {
+                Some(heading) => format!("{}s of {heading}", kind.name().to_lowercase()),
+                None => format!("{}s", kind.name().to_lowercase()),
+            };
+            let (ask, open) = node(ui, id, (&plural, self.reaching(holds)), |ui| {
+                category_heading(ui, section, kind, confirming)
+            });
+            if ask.is_some() {
+                *asked = ask;
+            }
+            if open {
+                ui.indent(id, |ui| self.groups_ui(ui, section, chunk, asked));
             }
         }
-        let listed = listed(&section.groups, self.selected, self.room);
+    }
+
+    /// The groups `range` of the section, as many as the room left (the selection's always): a host's row folding the
+    /// rows of what it holds, a row alone in line with them; those left out said after them.
+    fn groups_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        section: &Section,
+        range: std::ops::Range<usize>,
+        asked: &mut Option<Ask>,
+    ) {
+        let groups = &section.groups[range];
+        let listed = listed(groups, self.selected, self.room);
         self.room = self.room.saturating_sub(
-            section
-                .groups
+            groups
                 .iter()
                 .zip(&listed)
                 .filter(|(_, listed)| **listed)
                 .map(|(group, _)| 1 + group.children.len())
                 .sum(),
         );
-        let (mut skipped, mut heading) = (0, None::<ElementKind>);
-        for (group, listed) in section.groups.iter().zip(&listed) {
+        let mut skipped = 0;
+        for (group, listed) in groups.iter().zip(listed) {
             if !listed {
                 skipped += 1 + group.children.len();
                 continue;
             }
-            // Rows left out before this one: said where they are.
             if skipped > 0 {
                 ui.label(format!("{skipped} more: narrow the search"));
                 skipped = 0;
             }
-            // A category's heading over its first group listed; none for the floor slab, one a storey.
-            let kind = group.head.kind;
-            let first = heading.replace(kind) != Some(kind);
-            if !self.tree && first && kind != ElementKind::FloorSlab {
-                let confirming = *self.confirm == Some(Confirming::Category(section.index, kind));
-                self.seen.confirm |= confirming;
-                if let Some(ask) = category_heading(ui, section, kind, confirming) {
-                    asked = Some(ask);
-                }
+            if group.children.is_empty() {
+                ui.horizontal(|ui| {
+                    // In line with the rows that have a triangle.
+                    ui.add_space(FOLD.x + ui.spacing().item_spacing.x);
+                    self.row_ui(ui, section, &group.head, asked);
+                });
+                continue;
             }
-            for (depth, element) in std::iter::once((0, &group.head))
-                .chain(group.children.iter().map(|child| (1, child)))
-            {
-                let row = Row {
-                    element,
-                    depth,
-                    hidden: section.hidden.contains(&element.id),
-                    marked: section.marked.contains(&element.id),
-                    confirming: *self.confirm == Some(Confirming::Element(element.id)),
-                };
-                self.seen.confirm |= row.confirming;
-                if let Some(ask) = row.ui(
-                    ui,
-                    (self.selection, self.selected, self.adding),
-                    self.scrolled,
-                ) {
-                    asked = Some(ask);
-                }
-                self.seen.selection |= self.selected == Some(element.id);
+            let holds = group
+                .children
+                .iter()
+                .any(|child| self.selected == Some(child.id));
+            let id = ui.make_persistent_id(("elements host", group.head.id));
+            let name = format!("{} {}", group.head.kind.name(), group.head.id.short());
+            let ((), open) = node(ui, id, (&name, self.reaching(holds)), |ui| {
+                self.row_ui(ui, section, &group.head, asked);
+            });
+            if open {
+                ui.indent(id, |ui| {
+                    for child in &group.children {
+                        ui.horizontal(|ui| {
+                            ui.add_space(FOLD.x + ui.spacing().item_spacing.x);
+                            self.row_ui(ui, section, child, asked);
+                        });
+                    }
+                });
             }
         }
         if skipped > 0 {
             ui.label(format!("{skipped} more: narrow the search"));
         }
-        asked
+    }
+
+    /// The row of `element`, its eye, its name, its bin: what it asks into `asked`.
+    fn row_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        section: &Section,
+        element: &Element,
+        asked: &mut Option<Ask>,
+    ) {
+        let row = Row {
+            element,
+            hidden: section.hidden.contains(&element.id),
+            marked: section.marked.contains(&element.id),
+            confirming: *self.confirm == Some(Confirming::Element(element.id)),
+        };
+        self.seen.confirm |= row.confirming;
+        if let Some(ask) = row.ui(
+            ui,
+            (self.selection, self.selected, self.adding),
+            self.scrolled,
+        ) {
+            *asked = Some(ask);
+        }
+        self.seen.selection |= self.selected == Some(element.id);
     }
 }
 
-/// The list's sections in `order`: the level shown's alone, or every level's from the top by storey; each its groups
-/// `wanted` asks for, those the search `query` finds marked so.
+/// The place of a node's triangle, for a finger (points).
+const FOLD: egui::Vec2 = egui::vec2(18.0, 20.0);
+
+/// A node of the tree: its triangle, pointing right folded and down unfolded, a tap folding or unfolding it, named
+/// `Fold <name>` for accessibility as a disclosure triangle; then `header`, in line. Opened when `reaching` (the
+/// selection newly under it). What `header` gave, and whether its body shows; the state kept by `id`.
+fn node<R>(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    (name, reaching): (&str, bool),
+    header: impl FnOnce(&mut egui::Ui) -> R,
+) -> (R, bool) {
+    let mut open = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(true) || reaching;
+    let given = ui
+        .horizontal(|ui| {
+            let (place, response) = ui.allocate_exact_size(FOLD, egui::Sense::click());
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::accesskit::Role::DisclosureTriangle,
+                    true,
+                    format!("Fold {name}"),
+                )
+            });
+            if response.clicked() {
+                open = !open;
+            }
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_expanded(open));
+            let colour = if response.hovered() {
+                ui.visuals().strong_text_color()
+            } else {
+                ui.visuals().text_color()
+            };
+            let c = place.center();
+            let points = if open {
+                vec![
+                    c + egui::vec2(-4.0, -2.0),
+                    c + egui::vec2(4.0, -2.0),
+                    c + egui::vec2(0.0, 3.0),
+                ]
+            } else {
+                vec![
+                    c + egui::vec2(-2.0, -4.0),
+                    c + egui::vec2(3.0, 0.0),
+                    c + egui::vec2(-2.0, 4.0),
+                ]
+            };
+            ui.painter()
+                .add(egui::Shape::convex_polygon(points, colour, Stroke::NONE));
+            header(ui)
+        })
+        .inner;
+    ui.data_mut(|data| data.insert_temp(id, open));
+    (given, open)
+}
+
+/// The list's sections in `order`: the level shown's alone; every level's from the top by storey; the level shown's
+/// by layer, a section a layer; each its groups `wanted` asks for, those the search `query` finds marked so.
 fn sections(
     opened: &crate::project::Opened,
     order: ElementOrder,
@@ -316,19 +487,40 @@ fn sections(
     query: &str,
 ) -> Vec<Section> {
     let names = opened.level_names();
-    let indices: Vec<usize> = if order == ElementOrder::ByStorey {
-        (0..names.len()).rev().collect()
-    } else {
-        vec![opened.level]
+    let project = &opened.bundle.project;
+    // Each section: its level, its heading, and the layer it keeps, if any.
+    let parts: Vec<(usize, Option<String>, Option<Id>)> = match order {
+        ElementOrder::ByStorey => (0..names.len())
+            .rev()
+            .map(|index| (index, Some(names[index].clone()), None))
+            .collect(),
+        ElementOrder::ByLayer => project
+            .layers
+            .iter()
+            .map(|layer| (opened.level, Some(layer.name.clone()), Some(layer.id)))
+            .collect(),
+        ElementOrder::ByCategory | ElementOrder::HiddenFirst => vec![(opened.level, None, None)],
     };
     let tree = order == ElementOrder::HiddenFirst;
-    indices
+    parts
         .into_iter()
-        .filter_map(|index| {
-            let level = opened.bundle.project.levels().nth(index)?;
+        .enumerate()
+        .filter_map(|(key, (index, heading, layer))| {
+            let level = project.levels().nth(index)?;
+            // A storey's floor slab is on no layer: listed by storey and by category, not by layer.
+            let on = |id: Id| {
+                layer.is_none_or(|layer| {
+                    level.ids().any(|held| held == id) && project.layer_of(level, id) == Some(layer)
+                })
+            };
             let hidden = level.hidden_ids();
+            let elements = opened
+                .elements_of_level(index)
+                .into_iter()
+                .filter(|element| on(element.id))
+                .collect();
             let mut groups = arranged(
-                groups(opened.elements_of_level(index), &hosts(level, tree)),
+                groups(elements, &hosts(level, tree)),
                 &wanted,
                 tree.then_some(&hidden),
             );
@@ -336,12 +528,13 @@ fn sections(
                 group.found = group.head.matches(query);
             }
             Some(Section {
-                index,
-                heading: (order == ElementOrder::ByStorey).then(|| names[index].clone()),
+                key,
+                node: (index, layer),
+                heading,
                 groups,
                 hidden,
                 marked: level.hidden.clone(),
-                ids: level.ids().collect(),
+                ids: level.ids().filter(|&id| on(id)).collect(),
             })
         })
         .collect()
@@ -445,7 +638,7 @@ fn category_heading(
             )
             .clicked()
             {
-                asked = Some(Ask::Confirm(Confirming::Category(section.index, kind)));
+                asked = Some(Ask::Confirm(Confirming::Category(section.key, kind)));
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 // A roof window is hidden with its roof: no eye of its own.
@@ -520,10 +713,9 @@ fn listed(groups: &[Group], selected: Option<Id>, limit: usize) -> Vec<bool> {
         .collect()
 }
 
-/// A row of the list: its eye, its label indented by its depth, its bin on the right.
+/// A row of the list: its eye, its label, its bin on the right; its indent the tree's.
 struct Row<'a> {
     element: &'a Element,
-    depth: u8,
     /// Hidden, by its own mark or its host's.
     hidden: bool,
     /// Marked hidden itself.
@@ -574,7 +766,6 @@ impl Row<'_> {
                     asked = Some(Ask::Confirm(Confirming::Element(element.id)));
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add_space(18.0 * f32::from(self.depth));
                     // An eye per row: open, shown; named after the element for accessibility. Hidden with its
                     // host, greyed: showing the host shows it. A floor slab, no element of the level, has no
                     // hidden mark.
@@ -583,14 +774,11 @@ impl Row<'_> {
                     if eye(ui, shown, can_hide, &format!("Shown: {kind} {short}")).clicked() {
                         asked = Some(Ask::Hide(element.id, shown));
                     }
-                    let mark = if with_host {
-                        " (hidden with its host)"
-                    } else if self.hidden {
-                        " (hidden)"
-                    } else {
-                        ""
-                    };
-                    let text = format!("{kind} {} {short}{mark}", element.name);
+                    // Hidden, its name greyed: the eye says it, no word more (the user's check of 9za).
+                    let mut text = egui::RichText::new(format!("{kind} {} {short}", element.name));
+                    if self.hidden {
+                        text = text.weak();
+                    }
                     let is_selected = selection.contains(&element.id);
                     // A long name cut short, the row kept to the window's width.
                     let label = ui.add(egui::Button::selectable(is_selected, text).truncate());

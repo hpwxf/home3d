@@ -7,7 +7,7 @@ use glam::Vec3;
 use h3d_core::library::Library;
 use h3d_core::model::{Colour, Material, MaterialSlot, WallFace};
 use h3d_core::solid::{self, LibraryPicture, Solids, Surface};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -332,6 +332,9 @@ pub(crate) struct Scene {
     pub(crate) bounds: Option<(Vec3, Vec3)>,
     /// What building it took and what it holds, for the diagnostics (lot 3i).
     pub(crate) report: SceneReport,
+    /// The elements left out, their layer hidden in 3D (journal/D-013): every level is built again when they
+    /// change.
+    pub(crate) hidden: HashSet<Id>,
 }
 
 /// What building a scene took and what it holds, for the diagnostics: times in milliseconds, sizes in bytes.
@@ -381,6 +384,7 @@ impl Scene {
             generation,
             None,
             generation,
+            &HashSet::new(),
         )
     }
 
@@ -392,19 +396,20 @@ impl Scene {
         generation: u64,
         kept: Option<Arc<SceneTextures>>,
         opened: u64,
+        hidden: &HashSet<Id>,
     ) -> Self {
         let kept = kept.filter(|textures| textures.opened == opened);
-        Self::built(bundle, library, generation, kept, opened, None)
+        Self::built(bundle, library, generation, kept, opened, (None, hidden))
     }
 
     /// The scene again after an edit: the levels `changed` (indices) derived and packed again, the others kept, for
-    /// `versions`.
+    /// `versions`; every level, the elements `hidden` changed.
     pub(crate) fn rebuilt(
         &self,
         bundle: &Bundle,
         library: (&Library, u64),
         generation: u64,
-        changed: &[usize],
+        (changed, hidden): (&[usize], &HashSet<Id>),
         versions: Vec<u64>,
     ) -> Self {
         let textures = Some(Arc::clone(&self.textures));
@@ -415,7 +420,7 @@ impl Scene {
             generation,
             textures,
             opened,
-            Some((self, changed)),
+            (Some((self, changed)), hidden),
         );
         scene.versions = versions;
         scene
@@ -429,7 +434,7 @@ impl Scene {
         generation: u64,
         kept: Option<Arc<SceneTextures>>,
         opened: u64,
-        previous: Option<(&Scene, &[usize])>,
+        (previous, hidden): (Option<(&Scene, &[usize])>, &HashSet<Id>),
     ) -> Self {
         let begun = crate::stats::since_start_ms();
         let project = &bundle.project;
@@ -441,6 +446,7 @@ impl Scene {
                 // open (lot 9m) and its walls cut (D-008, R18).
                 .filter(|(scene, changed)| {
                     scene.solids.len() == count
+                        && scene.hidden == *hidden
                         && !changed.contains(&index)
                         && !index.checked_sub(1).is_some_and(|below| {
                             changed.contains(&below) && scene.under.get(below) != under.get(below)
@@ -449,9 +455,16 @@ impl Scene {
                 .map(|(scene, _)| scene)
         };
         let all: Vec<Solids> = (0..count)
-            .map(|index| match reused(index) {
-                Some(scene) => scene.solids[index].clone(),
-                None => level_solids(bundle, index, library),
+            .map(|index| {
+                if let Some(scene) = reused(index) {
+                    return scene.solids[index].clone();
+                }
+                // What a layer hidden in 3D holds left out (journal/D-013).
+                let mut solids = level_solids(bundle, index, library);
+                solids
+                    .parts
+                    .retain(|part| part.element.is_none_or(|id| !hidden.contains(&id)));
+                solids
             })
             .collect();
         let solids_done = crate::stats::since_start_ms();
@@ -521,6 +534,7 @@ impl Scene {
             textures,
             bounds,
             report,
+            hidden: hidden.clone(),
         }
     }
 
@@ -680,7 +694,7 @@ fn gpu_texture_bytes(layers: &[Vec<RgbaImage>]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, HashSet};
 
     use std::sync::Arc;
 
@@ -710,7 +724,7 @@ mod tests {
         let first_floor = scene.levels[2].clone();
         // A wall moved downstairs changes only the ground floor: the first floor is kept.
         bundle.project.storeys[0].level.walls[0].height_end = h3d_core::Length::metres(2.6);
-        let walled = scene.rebuilt(&bundle, library, 2, &[1], vec![0; 3]);
+        let walled = scene.rebuilt(&bundle, library, 2, (&[1], &HashSet::new()), vec![0; 3]);
         assert_eq!(walled.levels[2].vertices.len(), first_floor.vertices.len());
         assert!(floor_over(&walled));
         // A stair put on the ground floor (its level alone changed, as the edit names it): built, and the floor above
@@ -727,7 +741,7 @@ mod tests {
             materials: StairMaterials::default(),
         };
         bundle.project.storeys[0].level.stairs.push(stair.clone());
-        let stairs = walled.rebuilt(&bundle, library, 3, &[1], vec![0; 3]);
+        let stairs = walled.rebuilt(&bundle, library, 3, (&[1], &HashSet::new()), vec![0; 3]);
         assert!(stairs.solids[1].of(stair.id).count() > 0);
         assert!(
             stairs.levels[1].vertices.len() > walled.levels[1].vertices.len(),
@@ -758,7 +772,7 @@ mod tests {
             wall.height_start = high;
             wall.height_end = high;
         }
-        let raised = scene.rebuilt(&bundle, library, 2, &[1], vec![0; 3]);
+        let raised = scene.rebuilt(&bundle, library, 2, (&[1], &HashSet::new()), vec![0; 3]);
         assert!(slab(&raised) < whole - 1e-3, "{} of {whole}", slab(&raised));
     }
 
@@ -979,7 +993,7 @@ mod tests {
         bundle.project.site.objects[0].asset =
             Some(h3d_core::model::AssetRef::Library("cube".to_owned()));
         let red = library([255, 0, 0, 255]);
-        let scene = Scene::with(&bundle, (&red, 1), 1, None, 1);
+        let scene = Scene::with(&bundle, (&red, 1), 1, None, 1, &HashSet::new());
         let layers = scene.textures.pictures.len();
         assert_eq!(layers, 1, "the sample has no textured material");
         assert_eq!(
@@ -988,10 +1002,17 @@ mod tests {
         );
         assert!(scene.levels[0].vertices.iter().any(|v| v.layer == 0));
         // Built again after an edit, the picture is kept; another library's export is read again.
-        let again = scene.rebuilt(&bundle, (&red, 1), 2, &[0], vec![0; 4]);
+        let again = scene.rebuilt(&bundle, (&red, 1), 2, (&[0], &HashSet::new()), vec![0; 4]);
         assert!(Arc::ptr_eq(&again.textures, &scene.textures));
         let blue = library([0, 0, 255, 255]);
-        let other = Scene::with(&bundle, (&blue, 2), 3, Some(Arc::clone(&scene.textures)), 1);
+        let other = Scene::with(
+            &bundle,
+            (&blue, 2),
+            3,
+            Some(Arc::clone(&scene.textures)),
+            1,
+            &HashSet::new(),
+        );
         assert_eq!(other.textures.pictures.len(), 1);
         assert_eq!(
             other.textures.pictures[0][0].get_pixel(0, 0).0,
@@ -1014,7 +1035,7 @@ mod tests {
             );
             library
         };
-        let plain = Scene::with(&bundle, (&broken, 3), 4, None, 4);
+        let plain = Scene::with(&bundle, (&broken, 3), 4, None, 4, &HashSet::new());
         assert_eq!(plain.textures.pictures.len(), 0);
         let mesh = super::colour(h3d_core::solid::Surface::Mesh);
         assert!(plain.levels[0].vertices.iter().any(|v| v.colour == mesh));
@@ -1040,7 +1061,7 @@ mod tests {
         );
         bundle.project.site.objects[0].asset =
             Some(h3d_core::model::AssetRef::Library("cube".to_owned()));
-        let scene = Scene::with(&bundle, (&library, 1), 1, None, 1);
+        let scene = Scene::with(&bundle, (&library, 1), 1, None, 1, &HashSet::new());
         assert!(scene.levels[0].vertices.iter().any(|v| v.layer == 0));
         // A picture imported as a material (lot 9k), set on a ground floor's wall: that level alone changed.
         bundle.files.insert(
@@ -1074,7 +1095,13 @@ mod tests {
             },
         )
         .unwrap();
-        let again = scene.rebuilt(&bundle, (&library, 1), 2, &[1], vec![0; 4]);
+        let again = scene.rebuilt(
+            &bundle,
+            (&library, 1),
+            2,
+            (&[1], &HashSet::new()),
+            vec![0; 4],
+        );
         assert!(
             !Arc::ptr_eq(&again.textures, &scene.textures),
             "built again"

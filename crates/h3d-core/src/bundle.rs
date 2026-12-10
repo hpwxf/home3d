@@ -22,8 +22,9 @@ use crate::model::{AssetRef, Project};
 /// R13); a bundle may carry copies of our assets (`library/`), which an older reader would refuse as an
 /// unexpected file rather than as a newer schema. 7: stairs and free texts, a roof side's materials and panels, a
 /// sectional leaf, a room's floor offset (journal/D-005, R15), which an older reader would drop. 8: an object's tilt
-/// (journal/D-005, R20), which an older reader would drop, standing a panel laid on a slope upright.
-pub const SCHEMA_VERSION: u32 = 8;
+/// (journal/D-005, R20), which an older reader would drop, standing a panel laid on a slope upright. 9: the project's
+/// layers and each element's (journal/D-013), which an older reader would drop, every element then shown.
+pub const SCHEMA_VERSION: u32 = 9;
 
 /// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
 /// with defaults or migrating the one before (journal/D-003, R2). Older ones came before the user saved any
@@ -178,7 +179,11 @@ impl Bundle {
         }
         let Document { project, .. } =
             serde_json::from_value(header).map_err(BundleError::Model)?;
-        let bundle = Self { project, files };
+        // A bundle before schema 9 holds no layer: Main given (journal/D-013).
+        let bundle = Self {
+            project: project.with_layers(),
+            files,
+        };
         bundle.check_files()?;
         Ok(bundle)
     }

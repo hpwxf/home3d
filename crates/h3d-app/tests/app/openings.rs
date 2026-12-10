@@ -6,7 +6,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use h3d_app::App;
 use h3d_app::platform::{Capabilities, PickedFile};
-use h3d_core::plan::Layer;
+use h3d_core::plan::Family;
 use h3d_core::plan::Primitive;
 
 use crate::{
@@ -157,7 +157,7 @@ fn symbols_follow_the_chosen_convention() {
             .state_mut()
             .plan()
             .unwrap()
-            .on(Layer::Openings)
+            .on(Family::Openings)
             .filter(|item| matches!(item.primitive, Primitive::Line { closed: true, .. }))
             .count()
     };
@@ -616,7 +616,7 @@ fn an_opening_placed_cuts_into_no_other_wall() {
 #[test]
 fn hidden_walls_take_no_opening() {
     let mut harness = editing_the_sample();
-    crate::toggle_layer(&mut harness, "Walls");
+    crate::toggle_family(&mut harness, "Walls");
     crate::choose(&mut harness, "Door");
     harness.run();
     let count = harness.state().project().unwrap().storeys[0]

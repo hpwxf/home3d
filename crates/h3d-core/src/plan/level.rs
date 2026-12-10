@@ -11,7 +11,7 @@ use crate::library::{Library, PlanSymbol};
 use crate::model::{AssetRef, Level, Measurement, Opening, Wall};
 use crate::units::Angle;
 
-use super::drawing::{Anchor, Drawing, Layer, Primitive, Size};
+use super::drawing::{Anchor, Drawing, Family, Primitive, Size};
 use super::joins::footprints;
 use super::label::pole;
 use super::shapes::{Shape, difference};
@@ -48,7 +48,7 @@ const LABEL_PRECISION: f64 = 0.01;
 pub fn stair_voids(drawing: &mut Drawing, below: &Level) {
     for stair in &below.stairs {
         for shape in super::stair_footprint(stair) {
-            drawing.push(Layer::SlabOpenings, None, dashed(shape.outline));
+            drawing.push(Family::SlabOpenings, None, dashed(shape.outline));
         }
     }
 }
@@ -68,7 +68,7 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
     rooms(&mut drawing, level);
     for hole in &level.slab_openings {
         drawing.push(
-            Layer::SlabOpenings,
+            Family::SlabOpenings,
             Some(hole.id),
             dashed(hole.outline.points().to_vec()),
         );
@@ -85,7 +85,7 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
     objects(&mut drawing, level, library);
     for roof in &level.roofs {
         drawing.push(
-            Layer::Roofs,
+            Family::Roofs,
             Some(roof.id),
             dashed(roof.outline.points().to_vec()),
         );
@@ -94,7 +94,7 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
     // D-007, R9).
     for window in level.roofs.iter().flat_map(|roof| &roof.windows) {
         drawing.push(
-            Layer::Roofs,
+            Family::Roofs,
             Some(window.id),
             Primitive::Line {
                 points: window.outline.iter().map(|p| p.truncate()).collect(),
@@ -114,7 +114,7 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
         {
             if let Some(corners) = crate::roofing::window_outline(roof, side, window) {
                 drawing.push(
-                    Layer::Roofs,
+                    Family::Roofs,
                     Some(window.id),
                     Primitive::Line {
                         points: corners.iter().map(|p| p.truncate()).collect(),
@@ -130,7 +130,7 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
     // D-007, R8).
     for panel in &level.panels {
         drawing.push(
-            Layer::Roofs,
+            Family::Roofs,
             Some(panel.id),
             Primitive::Line {
                 points: panel.face.iter().map(|p| p.truncate()).collect(),
@@ -153,7 +153,7 @@ pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing
 fn identifiers(drawing: &mut Drawing, level: &Level) {
     let mut label = |id: Id, at: DVec2, anchor: Anchor| {
         drawing.push(
-            Layer::Identifiers,
+            Family::Identifiers,
             Some(id),
             Primitive::Text {
                 at,
@@ -197,7 +197,7 @@ fn identifiers(drawing: &mut Drawing, level: &Level) {
 fn underlays(drawing: &mut Drawing, level: &Level) {
     for underlay in &level.underlays {
         drawing.push(
-            Layer::Underlays,
+            Family::Underlays,
             Some(underlay.id),
             Primitive::Image {
                 file: underlay.image.clone(),
@@ -216,10 +216,10 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
     for room in &level.rooms {
         let outline = room.outline.points().to_vec();
         for shape in difference(std::slice::from_ref(&outline), &[]) {
-            drawing.push(Layer::Rooms, Some(room.id), Primitive::fill(shape));
+            drawing.push(Family::Rooms, Some(room.id), Primitive::fill(shape));
         }
         drawing.push(
-            Layer::Rooms,
+            Family::Rooms,
             Some(room.id),
             Primitive::line(outline.clone(), true, HAIRLINE),
         );
@@ -237,7 +237,7 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
             format!("{}\n{area}", room.name)
         };
         drawing.push(
-            Layer::Rooms,
+            Family::Rooms,
             Some(room.id),
             Primitive::Text {
                 at,
@@ -250,7 +250,7 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
     }
     for riser in crate::floors::risers(level) {
         drawing.push(
-            Layer::Rooms,
+            Family::Rooms,
             Some(riser.room),
             Primitive::line(vec![riser.from, riser.to], false, RISER),
         );
@@ -287,7 +287,7 @@ fn walls(drawing: &mut Drawing, level: &Level) {
             });
         let cuts_here: Vec<Vec<DVec2>> = own.iter().cloned().chain(theirs).collect();
         for shape in difference(std::slice::from_ref(&region), &cuts_here) {
-            drawing.push(Layer::Walls, Some(wall.id), Primitive::fill(shape));
+            drawing.push(Family::Walls, Some(wall.id), Primitive::fill(shape));
         }
         regions.push(region);
         cuts.extend(own);
@@ -295,7 +295,7 @@ fn walls(drawing: &mut Drawing, level: &Level) {
     for shape in difference(&regions, &cuts) {
         for contour in shape.contours() {
             drawing.push(
-                Layer::Walls,
+                Family::Walls,
                 None,
                 Primitive::line(contour.to_vec(), true, HAIRLINE),
             );
@@ -364,7 +364,7 @@ fn objects(drawing: &mut Drawing, level: &Level, library: &Library) {
             .collect();
         if Polygon::new(corners.clone()).area() > 0.0 {
             drawing.push(
-                Layer::Objects,
+                Family::Objects,
                 Some(object.id),
                 Primitive::fill(Shape {
                     outline: corners.clone(),
@@ -373,13 +373,13 @@ fn objects(drawing: &mut Drawing, level: &Level, library: &Library) {
             );
         }
         drawing.push(
-            Layer::Objects,
+            Family::Objects,
             Some(object.id),
             Primitive::line(corners, true, HAIRLINE),
         );
         if !object.name.is_empty() {
             drawing.push(
-                Layer::Objects,
+                Family::Objects,
                 Some(object.id),
                 Primitive::Text {
                     at: centre,
@@ -409,27 +409,27 @@ fn dimension(drawing: &mut Drawing, measurement: &Measurement) {
         let past = normal * EXTENSION_OVERSHOOT * offset.signum();
         for (from, to) in [(a, line_a), (b, line_b)] {
             drawing.push(
-                Layer::Dimensions,
+                Family::Dimensions,
                 id,
                 Primitive::line(vec![from, to + past], false, HAIRLINE),
             );
         }
     }
     drawing.push(
-        Layer::Dimensions,
+        Family::Dimensions,
         id,
         Primitive::line(vec![line_a, line_b], false, HAIRLINE),
     );
     let slash = (along + normal).normalize() * TICK;
     for end in [line_a, line_b] {
         drawing.push(
-            Layer::Dimensions,
+            Family::Dimensions,
             id,
             Primitive::line(vec![end - slash, end + slash], false, Size::Points(2.0)),
         );
     }
     drawing.push(
-        Layer::Dimensions,
+        Family::Dimensions,
         id,
         Primitive::Text {
             at: (line_a + line_b) / 2.0,
@@ -448,7 +448,7 @@ fn texts(drawing: &mut Drawing, level: &Level) {
         // Within a turn of zero first, as `upright` wants it.
         let turn = DVec2::from_angle(text.rotation.in_radians()).to_angle();
         drawing.push(
-            Layer::Texts,
+            Family::Texts,
             Some(text.id),
             Primitive::Text {
                 at: text.position,
@@ -493,12 +493,12 @@ mod tests {
     use crate::geometry::Polygon;
     use crate::model::Level;
     use crate::plan::Symbols;
-    use crate::plan::drawing::{Anchor, Layer, Primitive};
+    use crate::plan::drawing::{Anchor, Family, Primitive};
     use crate::units::Length;
 
-    fn texts(layer: Layer, level: &crate::model::Level) -> Vec<(DVec2, String)> {
+    fn texts(family: Family, level: &crate::model::Level) -> Vec<(DVec2, String)> {
         drawing(level, Symbols::French)
-            .on(layer)
+            .on(family)
             .filter_map(|item| match &item.primitive {
                 Primitive::Text { at, text, .. } => Some((*at, text.clone())),
                 _ => None,
@@ -506,9 +506,9 @@ mod tests {
             .collect()
     }
 
-    fn filled_area(layer: Layer, level: &crate::model::Level) -> f64 {
+    fn filled_area(family: Family, level: &crate::model::Level) -> f64 {
         drawing(level, Symbols::French)
-            .on(layer)
+            .on(family)
             .filter_map(|item| match &item.primitive {
                 Primitive::Fill { shape, .. } => Some(shape.area()),
                 _ => None,
@@ -537,7 +537,7 @@ mod tests {
         };
         let outline = |library: &crate::library::Library| {
             super::drawing_in(&level, Symbols::French, library)
-                .on(Layer::Objects)
+                .on(Family::Objects)
                 .find_map(|item| match &item.primitive {
                     Primitive::Line { points, .. } => Some(points.clone()),
                     _ => None,
@@ -557,7 +557,7 @@ mod tests {
         let mut level = level;
         level.objects[0].size = glam::DVec3::new(4.0, 2.0, 6.0);
         let ellipse = super::drawing_in(&level, Symbols::French, &library)
-            .on(Layer::Objects)
+            .on(Family::Objects)
             .find_map(|item| match &item.primitive {
                 Primitive::Line { points, .. } => Some(points.clone()),
                 _ => None,
@@ -578,7 +578,7 @@ mod tests {
         let project = crate::sample::house();
         let ground = &project.storeys[0].level;
         // The outer walls are 9 × 7 m, 0.25 thick around the axis; the inner wall 0.1 thick; two openings cut.
-        let walls = filled_area(Layer::Walls, ground);
+        let walls = filled_area(Family::Walls, ground);
         let solid: f64 = crate::plan::footprints(&ground.walls)
             .iter()
             .map(|f| f.outline().area())
@@ -599,7 +599,7 @@ mod tests {
         // contour runs around everything; closed, the walls show the outside and each room.
         let outlines = |level: &crate::model::Level| {
             drawing(level, Symbols::French)
-                .on(Layer::Walls)
+                .on(Family::Walls)
                 .filter(|item| item.element.is_none())
                 .count()
         };
@@ -631,7 +631,7 @@ mod tests {
         let lines: Vec<_> = drawing
             .items
             .iter()
-            .filter(|item| item.element == Some(id) && item.layer == Layer::Roofs)
+            .filter(|item| item.element == Some(id) && item.family == Family::Roofs)
             .collect();
         assert_eq!(lines.len(), 1);
         let Primitive::Line { points, closed, .. } = &lines[0].primitive else {
@@ -644,7 +644,7 @@ mod tests {
 
     #[test]
     fn a_roof_window_is_drawn_in_the_plan_and_selected_by_it() {
-        // The sample's roof, given a window on its slope: drawn by its outline seen from above, on the roofs' layer.
+        // The sample's roof, given a window on its slope: drawn by its outline seen from above, on the roofs' family.
         let mut project = crate::sample::house();
         let level = project
             .storeys
@@ -668,7 +668,7 @@ mod tests {
         let lines: Vec<_> = drawing
             .items
             .iter()
-            .filter(|item| item.element == Some(id) && item.layer == Layer::Roofs)
+            .filter(|item| item.element == Some(id) && item.family == Family::Roofs)
             .collect();
         assert_eq!(lines.len(), 1);
         let Primitive::Line { points, closed, .. } = &lines[0].primitive else {
@@ -711,7 +711,7 @@ mod tests {
         let lines: Vec<_> = drawing
             .items
             .iter()
-            .filter(|item| item.element == Some(id) && item.layer == Layer::Roofs)
+            .filter(|item| item.element == Some(id) && item.family == Family::Roofs)
             .collect();
         assert_eq!(lines.len(), 1);
         let Primitive::Line { points, closed, .. } = &lines[0].primitive else {
@@ -732,7 +732,7 @@ mod tests {
     fn rooms_are_labelled_inside_with_their_area() {
         let project = crate::sample::house();
         let ground = &project.storeys[0].level;
-        let labels = texts(Layer::Rooms, ground);
+        let labels = texts(Family::Rooms, ground);
         assert_eq!(labels.len(), ground.rooms.len());
         for (room, (at, text)) in ground.rooms.iter().zip(&labels) {
             let (low, high) = room.outline.bounds().unwrap();
@@ -745,7 +745,7 @@ mod tests {
     /// The dimensions' values: where, the text, its rotation and anchor.
     fn values(level: &crate::model::Level) -> Vec<(DVec2, String, f64, Anchor)> {
         drawing(level, Symbols::French)
-            .on(Layer::Dimensions)
+            .on(Family::Dimensions)
             .filter_map(|item| match &item.primitive {
                 Primitive::Text {
                     at,
@@ -771,7 +771,7 @@ mod tests {
         assert!(at.distance(DVec2::new(4.5, -0.8)) < 1e-9, "{at}");
         assert_eq!((*anchor, *rotation), (Anchor::Bottom, 0.0));
         let lines = drawing(&ground, Symbols::French)
-            .on(Layer::Dimensions)
+            .on(Family::Dimensions)
             .filter(|item| matches!(item.primitive, Primitive::Line { .. }))
             .count();
         assert_eq!(lines, 5, "two extension lines, the line, two ticks");
@@ -808,20 +808,20 @@ mod tests {
         ground.openings[0].outline = Polygon::rectangle(DVec2::ZERO, DVec2::new(0.0, 2.0));
         ground.measurements[0].end = ground.measurements[0].start;
         let drawing = drawing(&ground, Symbols::French);
-        let fills = |layer| {
+        let fills = |family| {
             drawing
-                .on(layer)
+                .on(family)
                 .filter(|item| matches!(item.primitive, Primitive::Fill { .. }))
                 .filter_map(|item| item.element)
                 .collect::<std::collections::BTreeSet<_>>()
         };
         assert_eq!(
-            fills(Layer::Walls).len(),
+            fills(Family::Walls).len(),
             walls,
             "the stub has no footprint"
         );
-        assert!(!fills(Layer::Rooms).contains(&ground.rooms[0].id));
-        assert_eq!(drawing.on(Layer::Dimensions).count(), 0);
+        assert!(!fills(Family::Rooms).contains(&ground.rooms[0].id));
+        assert_eq!(drawing.on(Family::Dimensions).count(), 0);
     }
 
     #[test]
@@ -835,7 +835,7 @@ mod tests {
 
     #[test]
     fn a_free_text_is_drawn_at_its_size_and_selected_by_it() {
-        // Lot 9q: on its layer, centred on its point, its letters as high as it says in the plan's metres, turned as
+        // Lot 9q: on its family, centred on its point, its letters as high as it says in the plan's metres, turned as
         // it says but upright; a tap on its letters selects it, a tap beside them does not.
         use crate::plan::drawing::Size;
         let mut level = Level::default();
@@ -848,7 +848,7 @@ mod tests {
             rotation: crate::units::Angle::degrees(270.0),
         });
         let drawing = drawing(&level, Symbols::French);
-        let items: Vec<_> = drawing.on(Layer::Texts).collect();
+        let items: Vec<_> = drawing.on(Family::Texts).collect();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].element, Some(id));
         let Primitive::Text {
@@ -879,7 +879,7 @@ mod tests {
         assert_eq!(drawing.hit(DVec2::new(3.0, 1.0), 0.01, |_| true), None);
         assert_eq!(drawing.hit(DVec2::new(2.0, 1.85), 0.01, |_| true), None);
         assert_eq!(
-            drawing.hit(DVec2::new(2.0, 1.7), 0.01, |layer| layer != Layer::Texts),
+            drawing.hit(DVec2::new(2.0, 1.7), 0.01, |family| family != Family::Texts),
             None
         );
     }
@@ -888,7 +888,7 @@ mod tests {
     fn every_element_shows_its_identifier() {
         let project = crate::sample::house();
         let ground = &project.storeys[0].level;
-        let shown = texts(Layer::Identifiers, ground);
+        let shown = texts(Family::Identifiers, ground);
         let expected =
             ground.walls.len() + ground.openings.len() + ground.rooms.len() + ground.objects.len();
         assert_eq!(shown.len(), expected);
@@ -899,7 +899,7 @@ mod tests {
         );
         // A room's identifier under its label, not over it.
         let room = ground.rooms[0].id;
-        let under = drawing(ground, Symbols::French).on(Layer::Identifiers).any(|item| {
+        let under = drawing(ground, Symbols::French).on(Family::Identifiers).any(|item| {
             item.element == Some(room)
                 && matches!(item.primitive, Primitive::Text { anchor: Anchor::Under(points), .. } if points > 0)
         });

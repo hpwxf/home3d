@@ -178,7 +178,7 @@ impl App {
     }
 
     /// The views: reset, orbit or walk; the storeys' window, where each level is shown or hidden (lot 9y); the plan's
-    /// layers; the elements and diagnostics windows.
+    /// families; the elements and diagnostics windows.
     fn view_menu(&mut self, ui: &mut egui::Ui) {
         if ui.button("Reset views").clicked() {
             self.orbit = None;
@@ -198,13 +198,13 @@ impl App {
         {
             self.windows.open(Window::Storeys);
         }
-        // Several layers in a row: the submenu stays open until a click outside it.
-        egui::containers::menu::SubMenuButton::new("Layers")
+        // Several families in a row: the submenu stays open until a click outside it.
+        egui::containers::menu::SubMenuButton::new("Plan content")
             .config(
                 egui::containers::menu::MenuConfig::new()
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
             )
-            .ui(ui, |ui| self.layers_ui(ui));
+            .ui(ui, |ui| self.families_ui(ui));
         if ui.button("Elements…").clicked() {
             self.windows.open(Window::Elements);
             // Opened, it scrolls to the selection.
@@ -308,6 +308,9 @@ impl App {
             .open(&mut open)
             .pivot(egui::Align2::RIGHT_TOP)
             .default_pos(corner)
+            // The levels, their underlays and the layers, a score of rows: all in view where the screen allows, else
+            // scrolled.
+            .default_height(680.0)
             .vscroll(true)
             .show(ctx, |ui| self.storeys_ui(ui));
         self.windows.keep(Window::Storeys, open);

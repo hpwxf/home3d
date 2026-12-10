@@ -1,4 +1,4 @@
-//! Door and window symbols (journal/D-007, R5), on the openings' layer, tied to their opening, in the convention the
+//! Door and window symbols (journal/D-007, R5), on the openings' family, tied to their opening, in the convention the
 //! front end chooses: French architectural drawing by default, or LH3D's look to compare with it. Doors and windows
 //! have one, two or three leaves, swinging or sliding; LH3D's look draws no window's swing, as LH3D does not. A
 //! sectional door draws its leaf and where it lies open.
@@ -8,7 +8,7 @@ use glam::DVec2;
 use crate::model::{FillingKind, HingeEnd, LeafKind, Opening, Wall, WallFace};
 use crate::units::Angle;
 
-use super::drawing::{Drawing, Layer, Primitive, Size};
+use super::drawing::{Drawing, Family, Primitive, Size};
 
 /// How doors and windows are drawn.
 #[derive(
@@ -67,7 +67,7 @@ pub(super) fn opening(drawing: &mut Drawing, wall: &Wall, opening: &Opening, sym
     let end = start + along * width;
     let filling = &opening.filling;
     let id = Some(opening.id);
-    let mut push = |primitive| drawing.push(Layer::Openings, id, primitive);
+    let mut push = |primitive| drawing.push(Family::Openings, id, primitive);
     if symbols == Symbols::Lh3d
         && let Some(frame) = super::level::cut(wall, opening)
     {
@@ -169,12 +169,12 @@ fn sectional(
     deep: DVec2,
 ) {
     drawing.push(
-        Layer::Openings,
+        Family::Openings,
         id,
         Primitive::line(vec![from, to], false, LEAF),
     );
     drawing.push_beyond(
-        Layer::Openings,
+        Family::Openings,
         id,
         Primitive::Line {
             points: vec![from, from + deep, to + deep, to],
@@ -256,7 +256,7 @@ mod tests {
     use crate::Id;
     use crate::geometry::Polygon;
     use crate::model::{Filling, FillingKind, HingeEnd, Leaf, Level, Opening, Wall, WallFace};
-    use crate::plan::drawing::{Item, Layer, Primitive};
+    use crate::plan::drawing::{Family, Item, Primitive};
     use crate::units::Length;
 
     /// The sample's ground floor, its first door, and the items drawn for it.
@@ -271,7 +271,7 @@ mod tests {
             .unwrap()
             .id;
         let items = crate::plan::drawing(&ground, symbols)
-            .on(Layer::Openings)
+            .on(Family::Openings)
             .filter(|item| item.element == Some(door))
             .cloned()
             .collect();
@@ -462,7 +462,7 @@ mod tests {
             for opening in &ground.openings[..2] {
                 assert_eq!(
                     drawing
-                        .on(Layer::Openings)
+                        .on(Family::Openings)
                         .filter(|i| i.element == Some(opening.id))
                         .count(),
                     0
@@ -478,7 +478,7 @@ mod tests {
         ground.openings[0].filling.kind = FillingKind::None;
         let id = ground.openings[0].id;
         let lines = crate::plan::drawing(&ground, Symbols::French)
-            .on(Layer::Openings)
+            .on(Family::Openings)
             .filter(|item| item.element == Some(id))
             .count();
         assert_eq!(lines, 2);
@@ -520,7 +520,7 @@ mod tests {
                 Level { walls: vec![wall], openings: vec![opening], ..Level::default() }
             };
             let symbol = |level: &Level| {
-                let items: Vec<Item> = crate::plan::drawing(level, Symbols::French).on(Layer::Openings).cloned().collect();
+                let items: Vec<Item> = crate::plan::drawing(level, Symbols::French).on(Family::Openings).cloned().collect();
                 (swing(&items), arc_end(&items))
             };
             let ((a, ra), ea) = symbol(&level(start, end, position, false));
@@ -545,7 +545,7 @@ mod tests {
         edit(&mut opening.filling);
         let id = opening.id;
         let items = crate::plan::drawing(&ground, symbols)
-            .on(Layer::Openings)
+            .on(Family::Openings)
             .filter(|item| item.element == Some(id))
             .cloned()
             .collect();
@@ -737,7 +737,7 @@ mod tests {
         let (low, high) = (corners[0].min(corners[1]), corners[0].max(corners[1]));
         assert!(
             drawing
-                .held(low, high, |layer| layer == Layer::Openings)
+                .held(low, high, |family| family == Family::Openings)
                 .contains(&door.id)
         );
     }
@@ -816,7 +816,7 @@ mod tests {
         let drawing = crate::plan::drawing(ground, Symbols::Lh3d);
         for opening in &ground.openings {
             let items: Vec<&Item> = drawing
-                .on(Layer::Openings)
+                .on(Family::Openings)
                 .filter(|item| item.element == Some(opening.id))
                 .collect();
             let closed = items
@@ -839,7 +839,7 @@ mod tests {
         let french = crate::plan::drawing(ground, Symbols::French);
         assert!(
             !french
-                .on(Layer::Openings)
+                .on(Family::Openings)
                 .any(|item| matches!(item.primitive, Primitive::Line { closed: true, .. }))
         );
     }

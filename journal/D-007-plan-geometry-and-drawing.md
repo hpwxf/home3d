@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-09 (last revision, [R13](#r13)) |
+| **Date** | 2026-12-10 (last revision, [R14](#r14)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)); the drawing's layers named families, at 9za ([R14](#r14)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -41,7 +41,7 @@ What the drawing must handle:
 **What the core hands over:**
 
 * finished polygons per element, each front end deciding how to draw them;
-* **a drawing**: a list of primitives (filled shapes with holes, polylines, arcs, text) tagged with their layer and
+* **a drawing**: a list of primitives (filled shapes with holes, polylines, arcs, text) tagged with their family and
   their element, plus the triangles of the filled shapes;
 * draw calls on a trait the front end implements (a canvas).
 
@@ -100,10 +100,10 @@ What the drawing must handle:
   An **output point** is 1/72 inch on the medium that shows the drawing: a point on paper at print, a point of the
   UI on screen. It is not a pixel: the core knows no screen (D-002).
 
-  Each primitive carries its **layer** (underlays, rooms, slab openings, stairs ([R11](#r11)), walls,
-  openings, objects, roofs with their panels' and windows' solid outlines ([R8](#r8), [R9](#r9)), dimensions, free texts
+  Each primitive carries its **family** ([R14](#r14), a layer until then) (underlays, rooms,
+  slab openings, stairs ([R11](#r11)), walls, openings, objects, roofs with their panels' and windows' solid outlines ([R8](#r8), [R9](#r9)), dimensions, free texts
   ([R13](#r13)), identifiers, bottom first) and the
-  `Id` of its element, for the layers panel and for selection. Colours are chosen by the front end from the layer;
+  `Id` of its element, for the families shown and for selection. Colours are chosen by the front end from the family;
   widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6
   start from it.
 * **Wall joins are derived** (D-005), in `plan::joins`, by the rules LH3D applies, as measured on the user's project
@@ -129,7 +129,7 @@ What the drawing must handle:
     spike merged four walls, cut a door and triangulated the result, with errors below 10 nm). Openings are cut from
   the footprints: each wall's by its own openings, a little beyond its faces, and by its neighbours', between their
   walls' faces ([R6](#r6)); a level's footprints are merged into shapes with holes; each shape is triangulated in the core.
-* **Door and window symbols are drawn by the core**, on the openings' layer, tied to their opening, in the
+* **Door and window symbols are drawn by the core**, on the openings' family, tied to their opening, in the
   convention the front end chooses (`plan::Symbols`) ([R5](#r5)):
   * **French** (the default): each leaf drawn open at right angles from its hinges, on the side it opens to, and
     the quarter circle it sweeps, thin for a window; a window's glazing as a double line in the middle of the wall,
@@ -141,9 +141,9 @@ What the drawing must handle:
     high, drawn and hidden with the door but no way to select it (an item's `selects`: neither a tap nor a rectangle
     finds the door by it) ([R10](#r10)).
 
-  Each element's short identifier (`Id::short`, the end of its UUID) is drawn on a layer of its own, hidden by
+  Each element's short identifier (`Id::short`, the end of its UUID) is drawn on a family of its own, hidden by
   default in the app, for the user to point at an element.
-* **A stair is drawn by the core** on the stairs' layer ([R11](#r11)): what it covers filled
+* **A stair is drawn by the core** on the stairs' family ([R11](#r11)): what it covers filled
   (its flights, its landing, a U's well), each flight's and landing's outline, a line at each riser between, and its
   way up through the middle of its flights and across its landing, from a dot at its foot to an arrow at its top;
   whole, as seen from above, with no cut line where a plan's cutting height would cross it (step 6's sections and
@@ -151,7 +151,7 @@ What the drawing must handle:
   storey above does not draw that void yet.
 * **Room labels at the pole of inaccessibility**, our own short implementation (grid refinement), with the room's
   name and area, and its floor offset after the area where it has one ([R12](#r12)).
-* **A split level's risers** ([R12](#r12)) on the rooms' layer, each a line of 2 points along the edge of a room's
+* **A split level's risers** ([R12](#r12)) on the rooms' family, each a line of 2 points along the edge of a room's
   floor or of a doorway, on its face towards the lower floor (D-005, `h3d_core::floors::risers`), tied to its room: heavier than the room's outline it runs along, selecting the
   room. No arrow up nor height written on it: the offsets in the labels say which side is higher.
 * **Dimension marks** are built in the core: extension lines, the dimension line at its offset, ticks, the value as
@@ -171,11 +171,11 @@ What the drawing must handle:
   browser answers later. A `.lhzd` is imported in the app, on bytes (D-005), and its report is shown.
 * **Selection** is a query on the drawing (`Drawing::hit`): the topmost item tied to an element whose fill holds
   the tapped point, or whose fill or line passes within a tolerance of it (metres, from a few points at the current
-  scale), on a layer shown ([R4](#r4)); a text sized in metres (a free text) within the box its letters take,
+  scale), on a family shown ([R4](#r4)); a text sized in metres (a free text) within the box its letters take,
   estimated, the core knowing no font: a letter 0.6 of a line's height wide, a wide glyph (CJK) an em, a combining
   mark nothing; at the scale the front end shows it (`Drawing::hit_at`), a text too small to be drawn is not hit; a
   label in points is not hit, the element it names being under it ([R13](#r13)).
-* **Free texts** are drawn on their layer, over the dimensions, centred on their point, turned as the model says and
+* **Free texts** are drawn on their family, over the dimensions, centred on their point, turned as the model says and
   kept upright as a dimension's value is ([R13](#r13)).
 
 ## 4. Why
@@ -214,6 +214,9 @@ What the drawing must handle:
   settle a convention for both.
 * **`rfd` behind the `Platform` trait rather than our own file input.** It gives native dialogs and the web's file
   input with one API; the trait keeps the switch to our own input local if Safari refuses it.
+* **Families rather than layers for the drawing's** ([R14](#r14)). The user's choice: *layer*
+  is the word every CAD tool gives to what the user names and puts elements on, the project's layers (D-005); the
+  drawing's are fixed kinds of primitive, a family each.
 
 ## 5. What would change our mind
 
@@ -348,3 +351,10 @@ kept upright; `Drawing::hit` takes a text sized in metres by the box its letters
 that a tap on a free text selects it; labels in points stay out of the hit test. The layers' list completed with
 stairs, free texts and identifiers. After its review: the model's size the capitals' height, a line 1/0.7 of it;
 wide glyphs and combining marks in the estimate; a text too small to be drawn not hit.
+
+<a id="r14"></a>
+### R14 — 2026-12-10
+
+Lot 9za: the drawing's layers (`plan::Layer`, an item's `layer`) are named families (`plan::Family`, an item's
+`family`), the user having given the word *layer* to the layers of the project's own that they name and put elements
+on (D-005); what a family holds and how it is drawn are unchanged.

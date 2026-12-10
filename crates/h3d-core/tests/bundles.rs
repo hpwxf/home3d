@@ -182,7 +182,8 @@ const PIXEL: &[u8] = &[
 
 /// The sample house given every optional value a bundle may hold: textures, panels, roof windows, meshes in the
 /// bundle and in the library, materials on every surface, doors that slide, a sectional door, every kind of roof
-/// side, panels and a window laid on a side, stairs of every shape, a free text, a room's floor lowered. Synthetic.
+/// side, panels and a window laid on a side, stairs of every shape, a free text, a room's floor lowered, a second
+/// layer with a wall on it. Synthetic.
 fn every_field() -> Bundle {
     let mut bundle = h3d_core::sample::bundle();
     let project = &mut bundle.project;
@@ -394,6 +395,14 @@ fn on_every_surface(project: &mut h3d_core::Project, material: Option<Id>, windo
     for object in &mut project.site.objects {
         object.asset = Some(AssetRef::Bundle("meshes/sofa.glb".to_owned()));
     }
+    // A layer after Main, a wall on it (journal/D-013).
+    let layer = h3d_core::model::Layer {
+        id: Id::from_u128(0xf1e1_d000 + 90),
+        name: "Fixture/Electricity".to_owned(),
+    };
+    let wall = project.storeys[0].level.walls[0].id;
+    project.storeys[0].level.layer_of.insert(wall, layer.id);
+    project.layers.push(layer);
 }
 
 /// Writes the current schema's bundle, once, when a schema comes: `cargo test -p h3d-core --test bundles -- --ignored`.
@@ -416,4 +425,45 @@ fn a_hidden_mark_is_kept_in_the_bundle() {
     bundle.project.storeys[0].level.hidden.insert(wall);
     let again = Bundle::read(&bundle.write().unwrap()).unwrap();
     assert!(again.project.storeys[0].level.hidden.contains(&wall));
+}
+
+#[test]
+fn an_element_s_layer_survives_the_bundle() {
+    // Lot 9za: the project's layers and each element's, written and read back; a bundle of the schema before, which
+    // holds none, read with Main alone, every element on it.
+    let mut bundle = h3d_core::sample::bundle();
+    let electricity = h3d_core::model::Layer {
+        id: bundle.project.fresh_id(),
+        name: "Electricity".to_owned(),
+    };
+    bundle.project.layers.push(electricity.clone());
+    let wall = bundle.project.storeys[0].level.walls[1].id;
+    bundle.project.storeys[0]
+        .level
+        .layer_of
+        .insert(wall, electricity.id);
+    let again = Bundle::read(&bundle.write().unwrap()).unwrap();
+    assert_eq!(again.project.layers, bundle.project.layers);
+    let level = &again.project.storeys[0].level;
+    assert_eq!(again.project.layer_of(level, wall), Some(electricity.id));
+    let other = level.walls[0].id;
+    assert_eq!(
+        again.project.layer_of(level, other),
+        Some(again.project.layers[0].id),
+        "the first layer"
+    );
+    let (_, eight) = committed()
+        .into_iter()
+        .find(|(schema, _)| *schema == 8)
+        .unwrap();
+    let old = Bundle::read(&eight).unwrap();
+    assert_eq!(
+        old.project
+            .layers
+            .iter()
+            .map(|layer| layer.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Main"]
+    );
+    assert!(old.project.levels().all(|level| level.layer_of.is_empty()));
 }

@@ -4,7 +4,7 @@
 use eframe::egui;
 use egui_kittest::kittest::Queryable as _;
 use glam::DVec2;
-use h3d_core::plan::{Layer, Primitive};
+use h3d_core::plan::{Family, Primitive};
 
 use crate::{drag_in_plan, editing_the_sample, ground_level, select_room, tap_model, type_into};
 
@@ -37,7 +37,7 @@ fn the_measurement_tool_places_one() {
         .state_mut()
         .plan()
         .unwrap()
-        .on(Layer::Dimensions)
+        .on(Family::Dimensions)
         .filter(|item| item.element == Some(made.id))
         .filter_map(|item| match &item.primitive {
             Primitive::Text { text, .. } => Some(text.clone()),
@@ -98,7 +98,7 @@ fn a_room_s_name_typed_is_drawn_in_plan() {
             .state_mut()
             .plan()
             .unwrap()
-            .on(Layer::Rooms)
+            .on(Family::Rooms)
             .filter(|item| item.element == Some(kitchen))
             .find_map(|item| match &item.primitive {
                 Primitive::Text { text, .. } => Some(text.clone()),
@@ -163,7 +163,7 @@ fn a_text_is_placed_and_edited() {
         .state_mut()
         .plan()
         .unwrap()
-        .on(Layer::Texts)
+        .on(Family::Texts)
         .filter_map(|item| match &item.primitive {
             Primitive::Text { text, .. } => Some(text.clone()),
             _ => None,

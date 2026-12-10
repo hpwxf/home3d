@@ -34,7 +34,7 @@ use typing::TypedFields as _;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind};
 use glam::Vec2;
 use h3d_core::Id;
-use h3d_core::plan::{Drawing, Layer, Symbols};
+use h3d_core::plan::{Drawing, Family, Symbols};
 
 use crate::camera::{Orbit, PlanView, Walk};
 use crate::painting::{Painting, Textures};
@@ -84,13 +84,15 @@ const PLACED_IN_3D: f64 = 0.3;
 
 /// What the plans were drawn for: the project opened and the versions of the level shown, the site, the other
 /// storeys the plan draws faded (each by its index) and the level under the one shown, whose stairs' voids it dashes
-/// (`None` for the site); the level; the symbols' convention; the hidden elements' look; the library's version.
+/// (`None` for the site); the level; the symbols' convention; the hidden elements' look; the library's version; the
+/// layers hidden in plan (journal/D-013), in order.
 type PlansKey = (
     (u64, u64, u64, Vec<(usize, u64)>, Option<u64>),
     usize,
     Symbols,
     HiddenInPlan,
     u64,
+    Vec<Id>,
 );
 
 /// The drawings of the level shown, of the site and of the other storeys the plan draws faded, kept until one of them
@@ -179,14 +181,14 @@ pub struct App {
     /// The levels each view draws besides the level shown, by their eyes in the Storeys window (lot 9y).
     shown: shown::Shown,
     textures: Textures,
-    /// The layers shown.
-    layers: BTreeSet<Layer>,
+    /// The drawing's families the plan shows (View > Plan content).
+    families: BTreeSet<Family>,
     /// The element tapped last: the selection's last, whose fields, handles and tools the panels show.
     selected: Option<Id>,
     /// The rest of the selection, in the order added, before `selected` (journal/D-009, R18): empty but
     /// for a shift or command tap, Select several in the edit mode, a rectangle, or several picked in the element list.
     also_selected: Vec<Id>,
-    /// The elements of the selection tapped in the 3D view: hiding a plan layer leaves them, as the 3D view still
+    /// The elements of the selection tapped in the 3D view: hiding a plan family leaves them, as the 3D view still
     /// shows them; each its own, in a set picked in both views.
     picked_in_3d: BTreeSet<Id>,
     /// What the element list searches for.
@@ -195,6 +197,9 @@ pub struct App {
     element_order: elements::ElementOrder,
     /// The element the list last scrolled to, to scroll again only when the selection changes.
     elements_scrolled: Option<Id>,
+    /// The selection the element list's folded nodes last opened for: they open once for a selection, and stay
+    /// folded when folded over it (the review of its tree).
+    elements_reached: Option<Id>,
     /// The element or the category whose deletion the list asks to confirm, its bin tapped once.
     elements_confirm: Option<elements::Confirming>,
     /// The graphics backend and adapter, or `None` without a GPU (the UI tests).
@@ -332,9 +337,9 @@ impl App {
             shown: shown::Shown::default(),
             textures: Textures::new(cc.wgpu_render_state.clone()),
             // Identifiers shown on demand: they crowd the plan.
-            layers: Layer::ALL
+            families: Family::ALL
                 .into_iter()
-                .filter(|&layer| layer != Layer::Identifiers)
+                .filter(|&family| family != Family::Identifiers)
                 .collect(),
             selected: None,
             also_selected: Vec::new(),
@@ -342,6 +347,7 @@ impl App {
             element_query: String::new(),
             element_order: elements::ElementOrder::ByCategory,
             elements_scrolled: None,
+            elements_reached: None,
             elements_confirm: None,
             backend,
             orbit: None,
@@ -493,8 +499,8 @@ impl App {
         self.refit();
         self.orbit = None;
         self.walk = None;
-        // The eyes chose among the levels of the project that was open.
-        self.shown.follow();
+        // The eyes chose among the levels and layers of the project that was open.
+        self.shown = shown::Shown::default();
     }
 
     /// The project in 3D: built when a project opens, its changed levels built again after an edit, kept as it was
@@ -509,8 +515,20 @@ impl App {
             // Built at the opening's own step, once it is shown (lot 4m), not by whichever view asks first.
             return None;
         }
+        // What a layer hidden in 3D leaves out, every level's (journal/D-013).
+        let hidden: std::collections::HashSet<Id> = {
+            let layers = self.shown.layers_hidden(shown::View::ThreeD);
+            let project = &opened.bundle.project;
+            project
+                .levels()
+                .flat_map(|level| shown::on_hidden_layers(project, level, layers))
+                .collect()
+        };
         match &self.scene {
-            Some(scene) if fresh(scene) && (scene.versions == self.versions || dragging) => {}
+            Some(scene)
+                if fresh(scene)
+                    && scene.hidden == hidden
+                    && (scene.versions == self.versions || dragging) => {}
             Some(scene) if fresh(scene) && scene.versions.len() == self.versions.len() => {
                 let changed: Vec<usize> = (0..self.versions.len())
                     .filter(|&index| scene.versions[index] != self.versions[index])
@@ -519,7 +537,7 @@ impl App {
                     &opened.bundle,
                     (&self.library, self.library_version),
                     self.generation,
-                    &changed,
+                    (&changed, &hidden),
                     self.versions.clone(),
                 );
                 self.scene = Some(Arc::new(rebuilt));
@@ -533,6 +551,7 @@ impl App {
                     self.generation,
                     kept,
                     self.opened_at,
+                    &hidden,
                 );
                 scene.versions.clone_from(&self.versions);
                 self.scene = Some(Arc::new(scene));
@@ -670,19 +689,42 @@ impl App {
             self.settings.symbols,
             self.settings.hidden_in_plan,
             self.library_version,
+            {
+                let mut hidden: Vec<Id> = self
+                    .shown
+                    .layers_hidden(shown::View::Plan)
+                    .iter()
+                    .copied()
+                    .collect();
+                hidden.sort();
+                hidden
+            },
         );
         if self.plans.as_ref().is_none_or(|plans| plans.key != key) {
             let began = stats::since_start_ms();
             let symbols = self.settings.symbols;
             // Hidden elements gone from the plan, as set: not drawn, so not tapped either.
             let gone = self.settings.hidden_in_plan == HiddenInPlan::Gone;
+            let layers_hidden = self.shown.layers_hidden(shown::View::Plan);
+            let project = &opened.bundle.project;
             let drawing = |level: &h3d_core::model::Level| {
+                // A layer hidden in plan: its elements neither drawn nor tapped, nor in the walls' outline
+                // (journal/D-013).
+                let off = shown::on_hidden_layers(project, level, layers_hidden);
+                let kept = (!off.is_empty()).then(|| shown::without(level, &off));
+                let level = kept.as_ref().unwrap_or(level);
                 let mut drawing = h3d_core::plan::drawing_in(level, symbols, &self.library);
                 if gone {
                     let hidden = level.hidden_ids();
                     drawing
                         .items
                         .retain(|item| item.element.is_none_or(|id| !hidden.contains(&id)));
+                }
+                // What a kept roof holds on a hidden layer (a window).
+                if !off.is_empty() {
+                    drawing
+                        .items
+                        .retain(|item| item.element.is_none_or(|id| !off.contains(&id)));
                 }
                 drawing
             };
@@ -1343,7 +1385,7 @@ impl App {
         self.also_selected = kept;
     }
 
-    /// Selects the element `id` as a tap on it in the 3D view does: hiding a plan layer then leaves it selected.
+    /// Selects the element `id` as a tap on it in the 3D view does: hiding a plan family then leaves it selected.
     pub fn select_in_3d(&mut self, id: Option<Id>) {
         self.select(id);
         self.picked_in_3d.extend(id);
@@ -1354,16 +1396,16 @@ impl App {
         self.plans().map(|plans| &plans.level)
     }
 
-    /// The plan's layers, each shown or hidden: hidden, a layer is neither drawn nor tapped, and what the plan
-    /// selected on it is forgotten. In the View menu's Layers.
-    pub(super) fn layers_ui(&mut self, ui: &mut egui::Ui) {
-        for layer in Layer::ALL {
-            let mut shown = self.layers.contains(&layer);
-            if ui.checkbox(&mut shown, layer.name()).changed() {
+    /// The plan's families, each shown or hidden: hidden, a family is neither drawn nor tapped, and what the plan
+    /// selected on it is forgotten. In the View menu's Plan content.
+    pub(super) fn families_ui(&mut self, ui: &mut egui::Ui) {
+        for family in Family::ALL {
+            let mut shown = self.families.contains(&family);
+            if ui.checkbox(&mut shown, family.name()).changed() {
                 if shown {
-                    self.layers.insert(layer);
+                    self.families.insert(family);
                 } else {
-                    self.layers.remove(&layer);
+                    self.families.remove(&family);
                     self.forget_hidden_selection();
                 }
             }
@@ -1394,7 +1436,7 @@ impl App {
         }
     }
 
-    /// Forgets a selection made in the plan when the plan drew it and draws nothing of it any more: its layer was
+    /// Forgets a selection made in the plan when the plan drew it and draws nothing of it any more: its family was
     /// hidden, or the site no longer drawn under the storey for one of the site's objects; each element of the
     /// selection alike. What was tapped in 3D stays, the 3D view showing it still; so does what the plan never drew.
     pub(super) fn forget_hidden_selection(&mut self) {
@@ -1409,12 +1451,24 @@ impl App {
         self.keep_selected(|id| !gone.contains(&id));
     }
 
-    /// Whether the plan drew the element `id` and draws nothing of it any more, its layer hidden or the site no
+    /// Whether the plan drew the element `id` and draws nothing of it any more, its family hidden or the site no
     /// longer under the storey.
     fn hidden_from_plan(&self, id: Id) -> bool {
         let Some(plans) = &self.plans else {
             return false;
         };
+        // On a layer hidden in plan, of the level shown or of the site drawn under it (journal/D-013).
+        if let Some(opened) = &self.opened {
+            let project = &opened.bundle.project;
+            let hidden = self.shown.layers_hidden(shown::View::Plan);
+            let off = |level: &h3d_core::model::Level| {
+                level.ids().any(|held| held == id)
+                    && shown::on_hidden_layers(project, level, hidden).contains(&id)
+            };
+            if off(opened.shown()) || (opened.level > 0 && off(&project.site)) {
+                return true;
+            }
+        }
         let site_object = plans.site.is_some()
             && self.opened.as_ref().is_some_and(|opened| {
                 opened.level > 0
@@ -1437,9 +1491,9 @@ impl App {
         let mut drawn = drawing
             .items
             .iter()
-            .filter(|item| item.element == Some(id) && item.layer != Layer::Identifiers)
+            .filter(|item| item.element == Some(id) && item.family != Family::Identifiers)
             .peekable();
-        drawn.peek().is_some() && !drawn.any(|item| self.layers.contains(&item.layer))
+        drawn.peek().is_some() && !drawn.any(|item| self.families.contains(&item.family))
     }
 
     /// The diagnostics: frame times, the 3D scene, the underlays on the GPU, the platform's capabilities. In a window
@@ -1678,7 +1732,7 @@ impl App {
                 painter,
                 rect,
                 view: plan,
-                layers: &self.layers,
+                families: &self.families,
                 selected: &selection,
                 opacity: SITE_UNDER,
                 hidden: &site_hidden,
@@ -1790,7 +1844,7 @@ impl App {
 struct Under {
     /// The site, under a storey: its eye in plan open.
     site: bool,
-    /// The other storeys' underlays, with the underlays' layer: not while an underlay is placed, the storey below's
+    /// The other storeys' underlays, with the underlays' family: not while an underlay is placed, the storey below's
     /// then painted more strongly (journal/D-009, R23).
     underlays: bool,
 }
@@ -1819,15 +1873,15 @@ fn paint_under(
             Some((drawing, storey.level.hidden_ids()))
         })
         .collect();
-    let mut layers = vec![Layer::Walls];
-    if under.underlays && painting.layers.contains(&Layer::Underlays) {
-        layers.insert(0, Layer::Underlays);
+    let mut families = vec![Family::Walls];
+    if under.underlays && painting.families.contains(&Family::Underlays) {
+        families.insert(0, Family::Underlays);
     }
-    for layer in layers {
-        let only = BTreeSet::from([layer]);
+    for family in families {
+        let only = BTreeSet::from([family]);
         for (drawing, hidden) in &storeys {
             Painting {
-                layers: &only,
+                families: &only,
                 selected: &[],
                 opacity: STOREY_BELOW,
                 hidden,

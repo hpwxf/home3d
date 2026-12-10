@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use glam::DVec2;
 use h3d_core::Bundle;
 use h3d_core::model::Level;
-use h3d_core::plan::{self, Anchor, Layer, Primitive, Size};
+use h3d_core::plan::{self, Anchor, Family, Primitive, Size};
 
 /// Space around the drawing, metres.
 const MARGIN: f64 = 1.0;
@@ -42,7 +42,7 @@ pub fn level(bundle: &Bundle, level: &Level, title: &str) -> String {
         size.y * 10.0
     );
     for item in &drawing.items {
-        primitive(&mut svg, bundle, item.layer, &item.primitive);
+        primitive(&mut svg, bundle, item.family, &item.primitive);
     }
     svg.push_str("</g>");
     let _ = write!(
@@ -55,20 +55,20 @@ pub fn level(bundle: &Bundle, level: &Level, title: &str) -> String {
     svg
 }
 
-/// The colours of a layer: fill, its opacity, stroke.
-fn style(layer: Layer) -> (&'static str, f64, &'static str) {
-    match layer {
-        Layer::Underlays => ("none", 0.0, "none"),
-        Layer::Rooms => ("#9fc5e8", 0.35, "#3d85c6"),
-        Layer::SlabOpenings => ("none", 0.0, "#e69138"),
-        Layer::Walls => ("#555555", 0.9, "#000000"),
-        Layer::Openings => ("none", 0.0, "#cc0000"),
-        Layer::Objects => ("#b4a7d6", 0.4, "#674ea7"),
-        Layer::Roofs => ("none", 0.0, "#6aa84f"),
-        Layer::Dimensions => ("none", 0.0, "#cc0099"),
-        Layer::Stairs => ("#d9c3a5", 0.35, "#6e5032"),
-        Layer::Texts => ("none", 0.0, "#1e1e1e"),
-        Layer::Identifiers => ("none", 0.0, "#0b8043"),
+/// The colours of a family: fill, its opacity, stroke.
+fn style(family: Family) -> (&'static str, f64, &'static str) {
+    match family {
+        Family::Underlays => ("none", 0.0, "none"),
+        Family::Rooms => ("#9fc5e8", 0.35, "#3d85c6"),
+        Family::SlabOpenings => ("none", 0.0, "#e69138"),
+        Family::Walls => ("#555555", 0.9, "#000000"),
+        Family::Openings => ("none", 0.0, "#cc0000"),
+        Family::Objects => ("#b4a7d6", 0.4, "#674ea7"),
+        Family::Roofs => ("none", 0.0, "#6aa84f"),
+        Family::Dimensions => ("none", 0.0, "#cc0099"),
+        Family::Stairs => ("#d9c3a5", 0.35, "#6e5032"),
+        Family::Texts => ("none", 0.0, "#1e1e1e"),
+        Family::Identifiers => ("none", 0.0, "#0b8043"),
     }
 }
 
@@ -79,8 +79,8 @@ fn metres(size: Size) -> f64 {
     }
 }
 
-fn primitive(svg: &mut String, bundle: &Bundle, layer: Layer, primitive: &Primitive) {
-    let (fill, opacity, stroke) = style(layer);
+fn primitive(svg: &mut String, bundle: &Bundle, family: Family, primitive: &Primitive) {
+    let (fill, opacity, stroke) = style(family);
     match primitive {
         Primitive::Fill { shape, .. } => {
             let mut path = String::new();
@@ -139,7 +139,7 @@ fn primitive(svg: &mut String, bundle: &Bundle, layer: Layer, primitive: &Primit
             rotation,
             anchor,
         } => {
-            let colour = if layer == Layer::Rooms {
+            let colour = if family == Family::Rooms {
                 "#0b5394"
             } else {
                 stroke

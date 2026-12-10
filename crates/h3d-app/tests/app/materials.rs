@@ -155,7 +155,7 @@ fn a_roof_offers_the_faces_its_sides_draw() {
     // Rooms and walls hidden, a tap on the roof's west outline, by its gable, lies on its south slope: side 1, not the
     // gable, whose edge is nearer.
     for layer in ["Rooms", "Walls"] {
-        crate::toggle_layer(&mut harness, layer);
+        crate::toggle_family(&mut harness, layer);
     }
     tap_model(&mut harness, [0.0, 3.0]);
     assert_eq!(harness.state().selected(), Some(roof));
