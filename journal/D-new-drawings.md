@@ -104,7 +104,11 @@ Proposed; settled by step 6's lots (`docs/plan/etape-6-drawings.md`), the open p
     in the painter's order; a level mark (+0.00, the elevation of each storey's floor) at the side;
   * an **elevation**: the same view without a cut, from the project's `±x` and `±y` or square to a wall chosen; a
     ground line.
-* **Dimensions**: the user's measurements as drawn; on a plan's sheet, the façades' chained dimensions generated.
+* **Dimensions**: the user's measurements as drawn; on a plan's sheet, the façades' chained dimensions generated
+  (`plan::facade_dimensions`, `sheet::plan_drawing`): a façade is a straight side of the outer outline of the walls
+  merged; its first row runs corner to corner through the sides of the openings of the walls whose outer face it is,
+  its second the whole side; a façade without an opening gets its whole side once; the rows 8 mm apart on paper at
+  every scale, tied to no element.
 * **Writers in `h3d-print`**: SVG of our own, everywhere; PDF with `krilla`, behind the crate's feature `pdf`, built
   natively only (the command line; the native app). Its texts in Ubuntu Light, egui's own font
   (`epaint_default_fonts`, the Ubuntu Font Licence 1.0), subset and embedded, centred with the font's advances; one

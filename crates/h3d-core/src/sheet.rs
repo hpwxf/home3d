@@ -9,7 +9,8 @@ use std::fmt;
 
 use glam::DVec2;
 
-use crate::plan::{Anchor, Drawing, Family, Item, Primitive, Shape, Size, Triangles};
+use crate::model::Level;
+use crate::plan::{Anchor, Drawing, Family, Item, Primitive, Shape, Size, Symbols, Triangles};
 use crate::units::Angle;
 
 /// A millimetre, metres.
@@ -35,6 +36,8 @@ const TITLE_ROWS: [(f64, f64); 4] = [
 const CELL_PADDING: f64 = 1.5 * MM;
 /// The north arrow's half length.
 const NORTH_ARROW: f64 = 6.0 * MM;
+/// How far the façades' chained dimensions stand from the walls, and their rows from each other, on paper.
+const DIMENSION_ROWS: f64 = 8.0 * MM;
 /// The frame's pen, millimetres.
 const FRAME_PEN: f64 = 0.5;
 /// The title block's inner lines' pen, millimetres.
@@ -230,6 +233,15 @@ pub fn pen(family: Family) -> Pen {
         fill,
         ink: 0.0,
     }
+}
+
+/// A level's plan as printed at `scale`: its drawing, its doors and windows in the convention `symbols`, and the
+/// façades' chained dimensions, their rows the same distance apart on paper at every scale.
+#[must_use]
+pub fn plan_drawing(level: &Level, symbols: Symbols, scale: Scale) -> Drawing {
+    let mut drawing = crate::plan::drawing(level, symbols);
+    crate::plan::facade_dimensions(&mut drawing, level, DIMENSION_ROWS / scale.ratio());
+    drawing
 }
 
 /// A level's plan, `drawing`, on a sheet laid out as `layout`, north (counter-clockwise from the plan's `+y`) shown
@@ -685,6 +697,44 @@ mod tests {
             assert!(
                 texts.iter().any(|text| text == expected),
                 "{expected} in {texts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_facades_rows_stand_8_mm_apart_on_paper() {
+        let level = Level {
+            walls: vec![wall(1, [0.0, 0.0], [4.0, 0.0])],
+            ..Level::default()
+        };
+        for scale in [50, 100] {
+            let drawing =
+                super::plan_drawing(&level, Symbols::French, Scale::new(scale).expect("above 0"));
+            let sheet =
+                plan(&drawing, a4(scale), Angle::ZERO, &title()).expect("a wall fits on A4");
+            let wall_top = sheet
+                .view
+                .items
+                .iter()
+                .filter(|item| item.family == Family::Walls)
+                .flat_map(|item| item.primitive.points())
+                .map(|p| p.y)
+                .fold(f64::NEG_INFINITY, f64::max);
+            // The lone wall's two long sides are façades: the one above it, its value written on its line.
+            let above = sheet
+                .view
+                .items
+                .iter()
+                .filter(|item| item.family == Family::Dimensions)
+                .filter_map(|item| match &item.primitive {
+                    Primitive::Text { at, .. } => Some(at.y),
+                    _ => None,
+                })
+                .fold(f64::NEG_INFINITY, f64::max);
+            assert!(
+                (above - wall_top - 0.008).abs() < 1e-6,
+                "1:{scale}: {} mm",
+                (above - wall_top) * 1000.0
             );
         }
     }

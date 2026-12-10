@@ -2,6 +2,7 @@
 //! here is stored (journal/D-003); it is recomputed when the level changes.
 
 pub mod drawing;
+mod facades;
 pub mod joins;
 pub mod label;
 mod level;
@@ -11,6 +12,7 @@ mod stairs;
 mod symbols;
 
 pub use drawing::{Anchor, CAP_HEIGHT, Drawing, Family, Item, LEAST_TEXT, Primitive, Size};
+pub use facades::facade_dimensions;
 pub use joins::{Footprint, WallEnd, footprints, untangle};
 pub(crate) use level::{cut, flush};
 pub use level::{drawing, drawing_in, stair_voids};

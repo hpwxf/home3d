@@ -256,13 +256,26 @@ fn drawing_writes_an_svg_or_a_pdf() {
     let svg = std::fs::read_to_string(dir.join("first.svg")).unwrap();
     assert!(svg.contains("width=\"297mm\""), "A3 by default, upright");
 
+    // A storey by its number from 0, as `import --svg` names them.
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--level", "0", "-o", "numbered.svg"],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("numbered.svg")).unwrap();
+    assert!(svg.contains("Level: Ground floor"));
+
     // A level that is not there names those that are; a view too large says by how much; no other format.
     let out = home3d(
         &dir,
         &["drawing", "house.h3d", "--level", "Attic", "-o", "x.svg"],
     );
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("Ground floor"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("site, 0 Ground floor"));
     let out = home3d(
         &dir,
         &["drawing", "house.h3d", "--scale", "1", "-o", "x.svg"],

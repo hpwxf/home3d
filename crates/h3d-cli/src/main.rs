@@ -35,7 +35,7 @@ enum Command {
 struct DrawingArgs {
     /// The project: a home3d bundle (.h3d) or a Live Home 3D project (.lhzd).
     project: PathBuf,
-    /// The level drawn, by its name, or `site` [default: the first storey].
+    /// The level drawn: a storey's name, `site`, or a storey's number from 0 [default: the first storey].
     #[arg(long)]
     level: Option<String>,
     /// The scale's denominator: 100 for 1:100.
@@ -210,21 +210,26 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
     };
     let bundle = open(&args.project)?;
     let project = &bundle.project;
+    let storeys = || project.storeys.iter().enumerate();
     let (name, level) = match &args.level {
-        None => project
-            .storeys
-            .first()
-            .map(|storey| (storey.name.clone(), &storey.level))
+        None => storeys()
+            .next()
+            .map(|(index, storey)| (storey_name(index, &storey.name), &storey.level))
             .context("the project has no storey; name the level, or `site`")?,
-        // A storey of that name first, so that one named `site` can be drawn too.
-        Some(wanted) => project
-            .storeys
-            .iter()
-            .find(|storey| &storey.name == wanted)
-            .map(|storey| (storey.name.clone(), &storey.level))
+        // A storey of that name first, so that one named `site` or `1` can be drawn too; then a storey's number from
+        // 0, as `import --svg` names them; then `site`, which no number reads as.
+        Some(wanted) => storeys()
+            .find(|(_, storey)| &storey.name == wanted)
+            .or_else(|| {
+                let number: usize = wanted.parse().ok()?;
+                storeys().nth(number)
+            })
+            .map(|(index, storey)| (storey_name(index, &storey.name), &storey.level))
             .or_else(|| (wanted == "site").then(|| ("Site".to_owned(), &project.site)))
             .with_context(|| {
-                let names: Vec<&str> = project.storeys.iter().map(|s| s.name.as_str()).collect();
+                let names: Vec<String> = storeys()
+                    .map(|(index, storey)| format!("{index} {}", storey.name).trim_end().to_owned())
+                    .collect();
                 format!(
                     "no level {wanted:?}; the project has: site, {}",
                     names.join(", ")
@@ -252,7 +257,7 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
         date: args.date.clone().unwrap_or_else(today),
         build: env!("H3D_VERSION").to_owned(),
     };
-    let drawing = h3d_core::plan::drawing(level, h3d_core::plan::Symbols::French);
+    let drawing = sheet::plan_drawing(level, h3d_core::plan::Symbols::French, layout.scale);
     let sheet = sheet::plan(&drawing, layout, project.north, &title)
         .with_context(|| format!("cannot draw {name}"))?;
     let bytes = if pdf {
@@ -263,6 +268,15 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
     std::fs::write(output, bytes).with_context(|| format!("cannot write {}", output.display()))?;
     println!("drawn: {}", output.display());
     Ok(())
+}
+
+/// A storey's name for a title block: its own, or its number from 0 when it has none.
+fn storey_name(index: usize, name: &str) -> String {
+    if name.is_empty() {
+        format!("Storey {index}")
+    } else {
+        name.to_owned()
+    }
 }
 
 /// A bundle, or a Live Home 3D project imported, named after its file when it has no name.
@@ -371,6 +385,12 @@ mod tests {
     #[test]
     fn the_command_line_is_consistent() {
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn a_storey_without_a_name_is_named_by_its_number() {
+        assert_eq!(super::storey_name(2, ""), "Storey 2");
+        assert_eq!(super::storey_name(0, "Ground floor"), "Ground floor");
     }
 
     #[test]
