@@ -39,7 +39,7 @@ pub enum ElementKind {
     Stair,
     /// A free text (lot 9h; drawn and selected in the plan from 9q).
     Text,
-    /// A storey's floor slab, under its storey's identifier (journal/D-009, R-new-slab).
+    /// A storey's floor slab, under its storey's identifier (journal/D-009, R27).
     FloorSlab,
 }
 
@@ -265,7 +265,7 @@ impl Opened {
         ))
     }
 
-    /// The storey whose floor slab `id` names: a storey's identifier selects its slab (journal/D-009, R-new-slab).
+    /// The storey whose floor slab `id` names: a storey's identifier selects its slab (journal/D-009, R27).
     /// `None` for any other identifier, or a storey without a slab.
     #[must_use]
     pub fn floor_slab(&self, id: Id) -> Option<&h3d_core::model::Storey> {

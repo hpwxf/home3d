@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn an_opening_slid_then_put_on_another_wall_is_one_drag() {
-        // Dragged along its wall, then onto another by a put (journal/D-009, R-new-fitting): one edit, undone at once.
+        // Dragged along its wall, then onto another by a put (journal/D-009, R26): one edit, undone at once.
         let mut house = sample::house();
         let original = house.clone();
         let level = ground(&house);

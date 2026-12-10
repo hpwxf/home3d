@@ -1,4 +1,4 @@
-//! A stair in plan (journal/D-007, R-new-stairplan): its flights and its landing laid out from its parameters
+//! A stair in plan (journal/D-007, R11): its flights and its landing laid out from its parameters
 //! (journal/D-005), the footprint they cover, which is also the void it opens in the slab above (journal/D-003,
 //! R3), and its symbol: its outline, a line at each riser, and its way up from a dot at its foot to an arrow at
 //! its top.

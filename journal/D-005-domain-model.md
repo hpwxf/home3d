@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-09 (last revision, [R-new-roofed](#r-new-roofed)) |
+| **Date** | 2026-12-09 (last revision, [R19](#r19)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R-new-rise](#r-new-rise)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R-new-floors](#r-new-floors)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R-new-roofed](#r-new-roofed)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -36,7 +36,7 @@ one, and a storey whose floor lies at several heights, rooms a riser above or be
 by the user), with what stands in them following their floor ([R15](#r15)). Applying it asks how far a room's
 floor reaches (imported rooms stop short of the walls' faces), what floor a doorway is, which floor lies beside a
 wall's face outdoors, which room an object stands in where rooms overlap or where it hangs on a wall, and what two
-rooms of different floors become merged ([R-new-floors](#r-new-floors)). Partial floors within a level joined by
+rooms of different floors become merged ([R18](#r18)). Partial floors within a level joined by
 stairs, even of one step, are wanted later, to be designed with the user: the model must not close the door on them.
 
 ## 2. Options considered
@@ -147,7 +147,7 @@ GUIDs.
     hanging are not read ([R15](#r15)), but for the face it opens to, read as the one it runs up
     to and lies under the ceiling on, the room's ([R16](#r16));
   * `Room`: a name, a floor polygon, and its **floor offset**: how far its floor lies above its storey's floor
-    (below, negative, never through its slab), zero but in a split level ([R15](#r15), [R-new-floors](#r-new-floors)); its area derived. Its floor lies over the storey's
+    (below, negative, never through its slab), zero but in a split level ([R15](#r15), [R18](#r18)); its area derived. Its floor lies over the storey's
     floor slab; it has no slab of its own;
   * `SlabOpening`: a polygon cut in its storey's floor, drawn by hand or imported (LH3D's stair voids) ([R3](#r3));
     a `Stair`'s own void is derived, not one of these (D-003);
@@ -156,13 +156,13 @@ GUIDs.
     every side `Slope` at a pitch of 0, no kind of its own); and, for an imported roof, the faces LH3D computed, as an
     **imported shape** drawn instead until the roof is edited, with its roof windows (their outline in space and their
     filling's mesh, in the level's frame), which stay in space once it is, then removed alone ([R5](#r5), [R14](#r14),
-    [R-new-roofed](#r-new-roofed)); per side also its materials and,
+    [R19](#r19)); per side also its materials and,
     optionally, a **panel layout**: a grid of panels on its slope (a panel's size, columns and rows, the gap between
     them, the grid's corner from the side's edge, measured on the slope from the roof's top face over the edge's
     first point, how far they stand off the roof, their tilt up from the slope, their thickness and materials),
     from which the panels are derived, and the **windows placed on its slope** (a corner and a size in the
     slope's frame, a mesh or our kit's), their outline derived, removed alone, unlike the imported ones
-    ([R15](#r15), [R-new-roofed](#r-new-roofed)). The **slope's frame** of a side
+    ([R15](#r15), [R19](#r19)). The **slope's frame** of a side
     (`h3d_core::roofing::frame`) has its origin on the roof's top face over the side's edge's first point as stored,
     at the roof's base; `x` along that edge from its first point to its second, whichever way the outline turns; `y`
     up the slope, square to the edge, inwards; `z` out of the roof: right-handed over a counter-clockwise outline, a
@@ -171,17 +171,17 @@ GUIDs.
     layout and windows are stored by the side's index: an edge split in two (`roofing::split_side`) keeps the side's
     kind, overhang, thickness and materials on both halves, each window going to the half holding its middle, the
     layout to the half holding its grid's first corner, each measured again from its half's first point
-    ([R-new-roofed](#r-new-roofed));
+    ([R19](#r19));
   * `Stair`: straight, L or U (which way it turns; a U's well between its flights), its flights from the foot up,
     each its count of risers, a landing between two, its width and going, where it starts (the middle of its first
     riser's foot) and the way it climbs; standing on its level, reaching the floor of the next storey up (from the
     site, the lowest storey's; from the top storey, which has none above, its own height above its floor; from the
     site of a project with no storey, or whose lowest floor lies at the ground or under it, nothing: no rise, until
-    a stair is given a rise of its own, and no stair placed there by the tool ([R-new-rise](#r-new-rise)). Its risers share
+    a stair is given a rise of its own, and no stair placed there by the tool ([R17](#r17)). Its risers share
     its rise; its void in the slab above is derived, never stored (D-003) ([R15](#r15)). Each riser
     must climb between 13 and 22 cm: outside, the stair is an issue of the model, worded for the user, so that an
     edit making it so (its risers changed, a storey raised or removed under it) is refused rather than leaving it
-    silently steeper ([R-new-rise](#r-new-rise));
+    silently steeper ([R17](#r17));
   * `Text`: a free text on the plan: what it says, its centre, the height of its letters (metres on the plan) and
     its turn ([R15](#r15));
   * `Measurement`: two end points, an offset of the dimension line, and for each end an optional binding (element and
@@ -189,7 +189,7 @@ GUIDs.
   * `Underlay`: an image in the bundle, its rectangle in plan coordinates, its rotation and opacity;
   * `Object`: a name, an asset (a mesh in the bundle or in our library), position (its box's bottom centre),
     rotation about `z`, and the size of its bounding box, onto which a library mesh is scaled ([R13](#r13)).
-* **Heights are measured from the floor an element stands on** ([R15](#r15), [R-new-floors](#r-new-floors)): an
+* **Heights are measured from the floor an element stands on** ([R15](#r15), [R18](#r18)): an
   object's height and a stair's foot from the floor at the point it stands on; a door's (an opening walked through,
   its sill under 5 cm) sill and head from its doorway's floor; another opening's (a window) from the lower of the
   floors on its wall's two sides; a stair's top reaches the floor it arrives on, found likewise on the next storey.
@@ -260,25 +260,25 @@ GUIDs.
 * **Heights from the floor stood on rather than the level's** ([R15](#r15)): a room raised takes what stands in it
   without an edit of each object, door and stair; measured from the level's floor, every one of them would be moved
   by each change of the offset, and go wrong when one is missed.
-* **A floor out to the walls' faces rather than the room's outline** ([R-new-floors](#r-new-floors)): imported rooms stop a
+* **A floor out to the walls' faces rather than the room's outline** ([R18](#r18)): imported rooms stop a
   few centimetres short of the faces; a floor ending at the outline left a trench along every wall of a raised room
   and a ledge in a lowered one, and an object against a face in no room. Only the strips between an edge and the
   wall it runs along: the whole enclosure, tried first, raised a small room's whole enclosure with it, and fell back
   to the outline, trench and all, where two rooms share one.
-* **A door from its doorway, the higher floor, rather than the lower of its sides** ([R-new-floors](#r-new-floors)), revising
+* **A door from its doorway, the higher floor, rather than the lower of its sides** ([R18](#r18)), revising
   R15's rule for doors: the doorway is a floor of its own, walked on; at the lower side's height, a door into
   a lowered room stood a riser short over the floor stepped on in the doorway, its leaf sunk into the threshold. At
   the higher, every door's head stands as high over its threshold, and one riser lies at the doorway's face, where
   the step is, whatever the wall's thickness; reading 10 cm past a room's edge, as at first, crossed a thin partition
   and put it on the wrong face. A window keeps the lower side's floor: no one steps through it, and in an outer
   wall it follows its room.
-* **The highest floor where floors overlap, the slab marking indoors for a window** ([R-new-floors](#r-new-floors)): the higher
+* **The highest floor where floors overlap, the slab marking indoors for a window** ([R18](#r18)): the higher
   floor is the one seen and walked on, so what stands there stands on it. Outdoors has no floor: a window in a
   raised room's outer wall follows the room, where reading outdoors as the storey's floor would leave it a riser too
   low; a side in no room but over the slab is a hall not drawn as a room, at the storey's floor. A doorway reads no
   slab: the plan, which has none, draws the same risers as the 3D view. A wall-mounted object reads its box rather
   than a flag it does not have.
-* **Rooms of two floors refused rather than merged at one** ([R-new-floors](#r-new-floors)): merged, one floor would move unasked,
+* **Rooms of two floors refused rather than merged at one** ([R18](#r18)): merged, one floor would move unasked,
   and what stands on it with it; the user sets them level first, one edit, then merges.
 * **A free text in metres rather than output points** ([R15](#r15)): a text is an element placed among the walls, like
   a measurement; in metres it keeps its size beside what it labels at every zoom and print scale, as a note written
@@ -475,8 +475,8 @@ to and lies open under the ceiling on, the room's; its count, its sliding and it
 door's outside is then told from its inside by the same flip as a door's, in the plan's symbol and in 3D, with no
 new field. Field 3 said the whole hanging was not read.
 
-<a id="r-new-rise"></a>
-### R-new-rise — 2026-12-09
+<a id="r17"></a>
+### R17 — 2026-12-09
 
 Lot 9m, from lot 9i's review: removing a storey makes a stair below reach the next one up, its risers silently
 higher. A stair's riser, its rise shared by its risers, must lie between 13 and 22 cm (`LOWEST_RISER`,
@@ -487,8 +487,8 @@ where it shows the refusal. A stair with no rise is not checked: from the site o
 after review, from a site whose ground lies at the lowest floor's height or above it (the sample, most imports),
 where a rise of nothing would refuse every stair with advice that cannot be followed.
 
-<a id="r-new-floors"></a>
-### R-new-floors — 2026-12-10
+<a id="r18"></a>
+### R18 — 2026-12-10
 
 Lot 9x, split levels built: the rule on heights (R15) read by the derivations, `h3d_core::floors`. What
 its row and 9h's review left open, decided: a room's floor covers its zone, out to the faces of the walls enclosing
@@ -508,8 +508,8 @@ riser on the wrong face of a thin partition, left a trench along a raised room's
 At the second review: the zone narrowed to the strips along the walls an edge runs along (a room alone in a larger
 enclosure took all of it; rooms sharing one kept their trenches), and a wall going down to a lowered room's floor.
 
-<a id="r-new-roofed"></a>
-### R-new-roofed — 2026-12-09
+<a id="r19"></a>
+### R19 — 2026-12-09
 
 Lot 9l, the roof tool: where a roof made in home3d stands (on its storey's top, at the storey's height, rather than
 on its walls' tops, which may differ from wall to wall and change under it), the slope's frame taken from a side's

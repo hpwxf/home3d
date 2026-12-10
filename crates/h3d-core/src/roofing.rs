@@ -1,4 +1,4 @@
-//! Roofs made in home3d (journal/D-009, R-new-roofs): a roof over a storey's walls or one of its rooms, its sides set
+//! Roofs made in home3d (journal/D-009, R29): a roof over a storey's walls or one of its rooms, its sides set
 //! from a shape (gable, hip, shed, flat), a pitch, an overhang and a thickness, standing on the storey's top; the
 //! slope's frame of each sloped side, in which the windows placed on it are measured (journal/D-005, R15);
 //! a side's edge split in two, saying which half keeps the side's windows and panels.

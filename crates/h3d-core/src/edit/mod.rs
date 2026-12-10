@@ -162,7 +162,7 @@ pub enum Edit {
     /// Removes several elements at once, each as [`Edit::Remove`] removes it, as one edit undone at once (lot 9g): the
     /// selection deleted. An element already taken by another of them (a wall's opening, a roof's window) is passed
     /// over; one its level does not hold refuses the whole edit. A storey's floor slab is given as its storey's
-    /// identifier on that storey's level (journal/D-009, R-new-slab).
+    /// identifier on that storey's level (journal/D-009, R27).
     RemoveSeveral {
         /// The elements, each with its level: a storey's and the site's objects drawn under it may go together.
         elements: Vec<(LevelRef, Id)>,
@@ -388,7 +388,7 @@ impl EditError {
 impl Edit {
     /// Whether `self` and `other` act on the same thing the same way (one element moved, one wall's end), so that a
     /// drag goes on from one to the other. An opening moved along its wall, then put on another, is one (journal/D-009,
-    /// R-new-fitting): the only drag that goes from one kind of edit to the other.
+    /// R26): the only drag that goes from one kind of edit to the other.
     fn same_gesture(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Put { element: a, .. }, Self::Put { element: b, .. }) => a.id() == b.id(),
@@ -547,7 +547,7 @@ pub enum EditError {
     /// Two rooms to merge whose floors lie at different heights (journal/D-005, a split level).
     #[error("the rooms' floors lie at different heights: set them level first")]
     FloorsDiffer,
-    /// A roof put without LH3D's faces that the generator does not build (journal/D-009, R-new-roofs): it would draw
+    /// A roof put without LH3D's faces that the generator does not build (journal/D-009, R29): it would draw
     /// nothing.
     #[error("the roof cannot be built")]
     RoofNotBuilt(#[source] crate::solid::Refused),

@@ -1,4 +1,4 @@
-//! The risers of a split level in 3D (journal/D-008, R-new-split): where floors of two heights meet off the walls,
+//! The risers of a split level in 3D (journal/D-008, R16): where floors of two heights meet off the walls,
 //! an upright face from the lower floor to the higher, standing over the slab's step as a room's floor stands over
 //! the slab's top ([`super::slab::FLOOR_OVER_SLAB`]), facing the lower floor.
 

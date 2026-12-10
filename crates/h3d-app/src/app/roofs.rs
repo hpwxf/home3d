@@ -1,4 +1,4 @@
-//! Roofs made in the plan (lot 9l, journal/D-009, R-new-roofs): the Roof tool puts a roof over a storey's walls (their
+//! Roofs made in the plan (lot 9l, journal/D-009, R29): the Roof tool puts a roof over a storey's walls (their
 //! outer faces) or over one of its rooms, tapped inside, its sides set from a shape, a pitch, an overhang and a
 //! thickness, standing on the storey's top; or, its third choice, places a window on the slope tapped. A roof selected
 //! shows its sides one at a time, each set in the side panel; a window on a slope, its size. The generator's refusal

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-09 (last revision, [R-new-lettering](#r-new-lettering)) |
+| **Date** | 2026-12-09 (last revision, [R13](#r13)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R-new-stairplan](#r-new-stairplan)); a split level's risers at 9x ([R-new-riser](#r-new-riser)); free texts drawn and selected at 9q ([R-new-lettering](#r-new-lettering)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -19,7 +19,7 @@ of step 1 already draws a level, without joins.
 What the model gives (D-005): wall axes with a centred thickness, openings as a position and an outline along their
 wall, rooms as polygons, measurements as two points and an offset, objects as a position, a rotation and a size,
 underlays as a picture and its rectangle. Joins are not stored: they come from geometry. Since: a room's floor
-raised or lowered within its storey (D-005), whose step a plan shows ([R-new-riser](#r-new-riser)).
+raised or lowered within its storey (D-005), whose step a plan shows ([R12](#r12)).
 
 What the drawing must handle:
 
@@ -94,15 +94,15 @@ What the drawing must handle:
     sits on its point (centred, or its bottom on it) ([R2](#r2)); a free text's in metres, so that it keeps its size
     beside what it names at every zoom and print scale; labels' in points. The height is a line's, the font's em: a
     free text's capitals stand as high as the model's size, its lines `size / 0.7` high (`plan::CAP_HEIGHT`); a line
-    under 4 output points (`plan::LEAST_TEXT`) is neither drawn nor hit ([R-new-lettering](#r-new-lettering));
+    under 4 output points (`plan::LEAST_TEXT`) is neither drawn nor hit ([R13](#r13));
   * `Image`: a picture of the bundle under its rectangle, rotated, with its opacity (underlays) ([R2](#r2)).
 
   An **output point** is 1/72 inch on the medium that shows the drawing: a point on paper at print, a point of the
   UI on screen. It is not a pixel: the core knows no screen (D-002).
 
-  Each primitive carries its **layer** (underlays, rooms, slab openings, stairs ([R-new-stairplan](#r-new-stairplan)), walls,
+  Each primitive carries its **layer** (underlays, rooms, slab openings, stairs ([R11](#r11)), walls,
   openings, objects, roofs with their panels' and windows' solid outlines ([R8](#r8), [R9](#r9)), dimensions, free texts
-  ([R-new-lettering](#r-new-lettering)), identifiers, bottom first) and the
+  ([R13](#r13)), identifiers, bottom first) and the
   `Id` of its element, for the layers panel and for selection. Colours are chosen by the front end from the layer;
   widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6
   start from it.
@@ -143,15 +143,15 @@ What the drawing must handle:
 
   Each element's short identifier (`Id::short`, the end of its UUID) is drawn on a layer of its own, hidden by
   default in the app, for the user to point at an element.
-* **A stair is drawn by the core** on the stairs' layer ([R-new-stairplan](#r-new-stairplan)): what it covers filled
+* **A stair is drawn by the core** on the stairs' layer ([R11](#r11)): what it covers filled
   (its flights, its landing, a U's well), each flight's and landing's outline, a line at each riser between, and its
   way up through the middle of its flights and across its landing, from a dot at its foot to an arrow at its top;
   whole, as seen from above, with no cut line where a plan's cutting height would cross it (step 6's sections and
   prints decide that height). What it covers is the void it opens in the floor it reaches (D-008); the plan of the
   storey above does not draw that void yet.
 * **Room labels at the pole of inaccessibility**, our own short implementation (grid refinement), with the room's
-  name and area, and its floor offset after the area where it has one ([R-new-riser](#r-new-riser)).
-* **A split level's risers** ([R-new-riser](#r-new-riser)) on the rooms' layer, each a line of 2 points along the edge of a room's
+  name and area, and its floor offset after the area where it has one ([R12](#r12)).
+* **A split level's risers** ([R12](#r12)) on the rooms' layer, each a line of 2 points along the edge of a room's
   floor or of a doorway, on its face towards the lower floor (D-005, `h3d_core::floors::risers`), tied to its room: heavier than the room's outline it runs along, selecting the
   room. No arrow up nor height written on it: the offsets in the labels say which side is higher.
 * **Dimension marks** are built in the core: extension lines, the dimension line at its offset, ticks, the value as
@@ -174,9 +174,9 @@ What the drawing must handle:
   scale), on a layer shown ([R4](#r4)); a text sized in metres (a free text) within the box its letters take,
   estimated, the core knowing no font: a letter 0.6 of a line's height wide, a wide glyph (CJK) an em, a combining
   mark nothing; at the scale the front end shows it (`Drawing::hit_at`), a text too small to be drawn is not hit; a
-  label in points is not hit, the element it names being under it ([R-new-lettering](#r-new-lettering)).
+  label in points is not hit, the element it names being under it ([R13](#r13)).
 * **Free texts** are drawn on their layer, over the dimensions, centred on their point, turned as the model says and
-  kept upright as a dimension's value is ([R-new-lettering](#r-new-lettering)).
+  kept upright as a dimension's value is ([R13](#r13)).
 
 ## 4. Why
 
@@ -202,14 +202,14 @@ What the drawing must handle:
   shares `i_overlay`'s integer core and reads its output directly.
 * **The pole of inaccessibility rather than a box centre or a centroid.** Both fall outside an L-shaped room or on
   its walls; the pole stays inside, as far from the walls as the room allows.
-* **A free text's box estimated rather than measured** ([R-new-lettering](#r-new-lettering)): measuring needs a
+* **A free text's box estimated rather than measured** ([R13](#r13)): measuring needs a
   font, which the core does not know (D-002); a tap a letter off still selects within the tolerance, and the Elements
   list reaches any text.
 * **egui's painter rather than our `wgpu` pipeline.** A storey is a few thousand triangles and a few hundred lines and
   labels: the painter draws that, with text, hit areas and clipping for free. Our pipeline is kept for 3D.
 * **`image` with two decoders rather than `png` alone or `egui_extras`.** LH3D's underlays are PNG, but a scan may be
   JPEG; `egui_extras` hides the decoded size, which we need to downscale for the iPad.
-* **A riser as a heavier line rather than a step's symbol** ([R-new-riser](#r-new-riser)): one riser between two floors is a
+* **A riser as a heavier line rather than a step's symbol** ([R12](#r12)): one riser between two floors is a
   line on a paper plan; an arrow or a hatch belongs to the stairs' symbols (lot 9m), and step 6's printed plans may
   settle a convention for both.
 * **`rfd` behind the `Platform` trait rather than our own file input.** It gives native dialogs and the web's file
@@ -325,23 +325,23 @@ overhead door's usual mark in a plan, which also shows the depth of garage it ta
 and slab openings already use for what lies above the cut. The outline selects nothing: a tap metres into the
 garage would otherwise select the door, and a rectangle round the door would have to hold where it lies open.
 
-<a id="r-new-stairplan"></a>
-### R-new-stairplan — 2026-12-09
+<a id="r11"></a>
+### R11 — 2026-12-09
 
 Lot 9m: stairs (D-005, schema 7) drawn in plan on their layer (9h's `Layer::Stairs`), their layout (flights,
 landing, a U's well) derived in `plan` once and shared with the solids and the void they open (D-008). Drawn whole,
 without the convention's cut line and dashed upper steps: a plan view has no cutting height yet; the print plans of
 step 6 may add one. The fill makes a tap anywhere on the stair select it, as a room's does.
 
-<a id="r-new-riser"></a>
-### R-new-riser — 2026-12-10
+<a id="r12"></a>
+### R12 — 2026-12-10
 
 Lot 9x, split levels: a riser, where floors of two heights meet off the walls (D-005), is drawn on the rooms' layer
 as a line twice a hairline's width along the edge of a room's floor or of a doorway, tied to its room; a room's label gives its floor offset
 after its area, so that the label keeps its two lines and its identifier's place below it.
 
-<a id="r-new-lettering"></a>
-### R-new-lettering — 2026-12-09
+<a id="r13"></a>
+### R13 — 2026-12-09
 
 Lot 9q: free texts (D-005, `Text`) drawn on their layer as a `Text` primitive whose height is in metres, centred,
 kept upright; `Drawing::hit` takes a text sized in metres by the box its letters take, estimated from their count, so

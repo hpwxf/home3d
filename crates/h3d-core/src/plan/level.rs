@@ -200,7 +200,7 @@ fn underlays(drawing: &mut Drawing, level: &Level) {
 }
 
 /// Each room's floor, then its name and area at its pole of inaccessibility, its floor offset beside the area; then
-/// the risers of a split level, each with its room (journal/D-007, R-new-riser).
+/// the risers of a split level, each with its room (journal/D-007, R12).
 fn rooms(drawing: &mut Drawing, level: &Level) {
     for room in &level.rooms {
         let outline = room.outline.points().to_vec();

@@ -17,11 +17,11 @@ use h3d_core::units::Length;
 
 use super::{App, length_fields};
 
-/// The narrowest a tool makes an opening to fit the stretch of wall tapped (journal/D-009, R-new-fitting): a stretch
+/// The narrowest a tool makes an opening to fit the stretch of wall tapped (journal/D-009, R26): a stretch
 /// narrower takes none, and the opening goes to the nearest one this wide, or its own width if less.
 const NARROWEST: Length = Length::metres(0.4);
 
-/// The openings' tools' state (journal/D-009, R-new-fitting): the sizes the Door, Window and Opening tools give the
+/// The openings' tools' state (journal/D-009, R26): the sizes the Door, Window and Opening tools give the
 /// next opening of their kind, as their fields set them, at first those such an opening usually has
 /// ([`Opening::new`]); and what a drag changed to fit an opening to another wall, said when it ends.
 #[derive(Debug, Clone, Default)]
@@ -160,7 +160,7 @@ impl App {
     }
 
     /// A tap at `point` with the Door, Window or Opening tool: an opening of `kind` on the wall under it, shown, at the
-    /// tool's size, selected once placed (journal/D-009, R-new-fitting). Its middle where tapped, in the stretch of the
+    /// tool's size, selected once placed (journal/D-009, R26). Its middle where tapped, in the stretch of the
     /// wall free of walls and openings that holds it, narrowed to that stretch; tapped where it cannot be, or on a
     /// stretch narrower than [`NARROWEST`], in the nearest stretch that wide; its head no higher than the wall. The
     /// status bar says what was changed to fit; a message why where it cannot go.
@@ -352,7 +352,7 @@ impl App {
     /// The opening `dragged` put on the wall `onto`, its middle `along` it: in the stretch free of walls and openings
     /// that holds that point, else the nearest wide enough, never narrowed; snapped to that wall's stretches and
     /// openings as along its own; its head no higher than the wall, as the tools place it (journal/D-009,
-    /// R-new-fitting). The edit, its guide, and what was changed to fit, if anything; `None` where it cannot go.
+    /// R26). The edit, its guide, and what was changed to fit, if anything; `None` where it cannot go.
     /// The level is copied, the opening on that wall, at each step of the drag over it: a few microseconds for the
     /// user's largest level (D-009's context).
     fn onto_wall(

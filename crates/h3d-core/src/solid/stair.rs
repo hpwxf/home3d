@@ -1,4 +1,4 @@
-//! Stairs in 3D (journal/D-008, R-new-stairs): each flight a solid of its steps over a waist, the sawtooth of its
+//! Stairs in 3D (journal/D-008, R14): each flight a solid of its steps over a waist, the sawtooth of its
 //! treads and risers seen from its side, laid across its width; a landing a slab as thick as the waist, its top the
 //! first flight's; their risers sharing the rise to the floor the stair reaches (journal/D-005).
 

@@ -33,7 +33,7 @@ pub(super) fn voids(level: &Level, below: Option<&Level>) -> Vec<Vec<DVec2>> {
 
 /// The floor slab under a level whose floor stands at `elevation`, as its top, its edge and its underside, each in
 /// its material; nothing when nothing is left of it. `cuts`, the level's [`voids`], go through it. Its parts carry
-/// `element`: its storey's identifier, which selects it (journal/D-009, R-new-slab), or none. Its top follows the
+/// `element`: its storey's identifier, which selects it (journal/D-009, R27), or none. Its top follows the
 /// floors of a split level, `floors`, raised or lowered over it ([`heights`]); its underside stays.
 pub(super) fn floor(
     floor: &FloorSlab,
@@ -107,7 +107,7 @@ pub(super) fn floor(
 }
 
 /// The slab's outline less `cuts`, in pieces each at one height above the storey's floor, metres (journal/D-008,
-/// R-new-split): each of `raised`'s floors ([`Floors::raised`]: doorways, then rooms' zones from the highest down)
+/// R16): each of `raised`'s floors ([`Floors::raised`]: doorways, then rooms' zones from the highest down)
 /// over what the ones before it left, the rest at the storey's floor. The whole of it at the storey's floor without
 /// them.
 fn heights(

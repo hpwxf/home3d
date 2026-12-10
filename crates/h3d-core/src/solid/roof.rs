@@ -462,7 +462,7 @@ impl Generated {
 }
 
 /// Why a roof's outline and sides give no roof: the roof then draws nothing in 3D unless it keeps LH3D's faces, and the
-/// edit that would leave it so is refused, naming this (journal/D-009, R-new-roofs).
+/// edit that would leave it so is refused, naming this (journal/D-009, R29).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Refused {
     /// Its outline is not a simple polygon, its base not a number, or it has not one side per edge.
@@ -711,7 +711,7 @@ fn generated(roof: &Roof) -> Result<Generated, Refused> {
 }
 
 /// Whether `roof`'s outline and sides give a roof, holes cut for its windows on a slope; else why not (journal/D-009,
-/// R-new-roofs): the edit that would leave a roof without imported faces refused is refused itself.
+/// R29): the edit that would leave a roof without imported faces refused is refused itself.
 ///
 /// # Errors
 ///

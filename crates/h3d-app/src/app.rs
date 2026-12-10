@@ -247,7 +247,7 @@ enum Hidden {
     /// own, and shows again with it.
     WithHost,
     /// Never hidden: a storey's floor slab, no element of a level, whose marks are its elements' (journal/D-009,
-    /// R-new-slab).
+    /// R27).
     Never,
 }
 
@@ -981,7 +981,7 @@ impl App {
     }
 
     /// Removes the elements `ids`, each with what goes with it, as one edit undone at once; or says why not. A storey's
-    /// identifier among them removes its floor slab in the same edit (journal/D-009, R-new-slab); none the project
+    /// identifier among them removes its floor slab in the same edit (journal/D-009, R27); none the project
     /// holds, nothing changes.
     fn remove_several(&mut self, ids: &[Id], ctx: &egui::Context) {
         use h3d_core::edit::LevelRef;
@@ -1006,7 +1006,7 @@ impl App {
     }
 
     /// Removes the element `id`, with what goes with it, as an edit; or says why not. A storey's identifier removes
-    /// its floor slab (journal/D-009, R-new-slab).
+    /// its floor slab (journal/D-009, R27).
     fn remove(&mut self, id: Id, ctx: &egui::Context) {
         let Some(opened) = &mut self.opened else {
             return;

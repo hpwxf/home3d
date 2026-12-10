@@ -86,7 +86,7 @@ pub struct Settings {
     /// by default, and in settings kept before it. Shown in File > In this browser, where it means something.
     pub autosave: bool,
     /// Whether the edit mode's plan draws the walls' fill see-through, their outline kept, so that the underlay under
-    /// them shows (journal/D-010, R-new-resized); on by default, and in settings kept before it.
+    /// them shows (journal/D-010, R11); on by default, and in settings kept before it.
     pub walls_see_through: bool,
 }
 

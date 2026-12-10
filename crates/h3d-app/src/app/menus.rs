@@ -277,7 +277,7 @@ impl App {
             .id(egui::Id::unique("elements"))
             .open(&mut open)
             // Resized at will, its list filling it, long names cut short to its width (journal/D-010,
-            // R-new-resized).
+            // R11).
             .resizable(true)
             .pivot(egui::Align2::RIGHT_TOP)
             .default_pos(corner)

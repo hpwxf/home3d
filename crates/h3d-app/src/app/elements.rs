@@ -102,7 +102,7 @@ impl App {
         let mut asked = None;
         let (scrolled, confirm) = (&mut self.elements_scrolled, &mut self.elements_confirm);
         let (mut shown_selection, mut shown_confirm) = (false, false);
-        // The list fills the window, resized at will (journal/D-010, R-new-resized).
+        // The list fills the window, resized at will (journal/D-010, R11).
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .id_salt("elements")

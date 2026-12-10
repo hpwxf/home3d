@@ -118,7 +118,7 @@ impl Project {
 }
 
 /// One surface of an element of a level that names its material: what the materials' picker sets (lot 9k,
-/// journal/D-009, R-new-materials). Not stored: an edit and a solid's part name it.
+/// journal/D-009, R25). Not stored: an edit and a solid's part name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaterialSlot {
     /// A wall's face on one side of its axis; the left face's material also dresses its openings' reveals.
@@ -211,7 +211,7 @@ impl Storey {
     /// The height a storey made by the user takes until set (lot 9i), as the Wall tool's walls.
     pub const DEFAULT_HEIGHT: Length = Length::metres(2.5);
 
-    /// How high a room's floor may be raised within the storey, never reached (journal/D-005, R-new-floors): its
+    /// How high a room's floor may be raised within the storey, never reached (journal/D-005, R18): its
     /// height, where the next storey begins. Not less a headroom: an imported storey may be shorter than any (LH3D
     /// models a split level as storeys a few risers apart).
     #[must_use]
@@ -691,7 +691,7 @@ pub struct Room {
     #[serde(default)]
     pub floor: Option<Id>,
     /// How far its floor lies above its storey's floor, below where negative, never through the storey's floor
-    /// slab nor up to [`Storey::highest_floor`]: a split level (journal/D-005, R15, R-new-floors). Its floor
+    /// slab nor up to [`Storey::highest_floor`]: a split level (journal/D-005, R15, R18). Its floor
     /// reaches the faces of the walls enclosing it; the objects and the stairs standing on it are measured from it,
     /// a door from its doorway's floor, a window from the lower of its wall's two sides ([`crate::floors`]). Zero in
     /// bundles before schema 7.
@@ -917,10 +917,10 @@ impl Stair {
     }
 }
 
-/// The lowest a stair's riser may be: lower, a step is a stumble rather than a step (journal/D-005, R-new-rise).
+/// The lowest a stair's riser may be: lower, a step is a stumble rather than a step (journal/D-005, R17).
 pub const LOWEST_RISER: Length = Length::metres(0.13);
 
-/// The highest a stair's riser may be: higher, it is a ladder's rung rather than a step (journal/D-005, R-new-rise).
+/// The highest a stair's riser may be: higher, it is a ladder's rung rather than a step (journal/D-005, R17).
 pub const HIGHEST_RISER: Length = Length::metres(0.22);
 
 /// The shapes of a stair, by how its flights follow each other.
@@ -1253,7 +1253,7 @@ impl Project {
     }
 
     /// The stairs whose risers, sharing the rise to the floor they reach, are too high or too low to climb
-    /// (journal/D-005, R-new-rise): a storey removed or raised under a stair says so, rather than steepening it.
+    /// (journal/D-005, R17): a storey removed or raised under a stair says so, rather than steepening it.
     fn validate_rises(&self, issues: &mut Vec<Issue>) {
         let climbable = LOWEST_RISER.in_metres()..=HIGHEST_RISER.in_metres();
         for (index, level) in self.levels().enumerate() {

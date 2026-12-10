@@ -1,4 +1,4 @@
-//! The floor an element stands on, in a split level (journal/D-005, R15, R-new-floors; lot 9x): a room's
+//! The floor an element stands on, in a split level (journal/D-005, R15, R18; lot 9x): a room's
 //! floor lies its offset above or below its storey's, out to the walls that enclose it; a doorway lies at the higher
 //! of the floors on its two sides; what stands on a floor is measured from it, and a riser lies where floors of two
 //! heights meet off the walls. All of it derived from the rooms' offsets, never stored (journal/D-003).
@@ -73,7 +73,7 @@ pub fn floor_at(level: &Level, point: DVec2) -> Option<Length> {
 /// first riser's line, which may lie on a room's edge.
 const STAIR_FOOT: f64 = 0.05;
 
-/// The floor `stair` stands on, above the storey's floor (journal/D-005, R-new-floors): the floor a few centimetres
+/// The floor `stair` stands on, above the storey's floor (journal/D-005, R18): the floor a few centimetres
 /// inside its start, along the way it climbs; the storey's floor off every room or on a level not split. Its rise is
 /// the rise to the floor it reaches less this.
 #[must_use]
@@ -136,7 +136,7 @@ impl Piece {
     }
 }
 
-/// The floors of a level (journal/D-005, R-new-floors), derived once for what stands on them:
+/// The floors of a level (journal/D-005, R18), derived once for what stands on them:
 /// * a room's **zone**: its outline, with what of the region the walls enclose around it lies within [`BESIDE`] of
 ///   both the outline and a wall: the strips an imported room leaves short of the walls' faces, never the rest of a
 ///   larger enclosure nor of one it shares; its outline alone where no region encloses it;
@@ -266,7 +266,7 @@ impl Floors {
         highest(self.pieces.iter().filter(|piece| piece.holds(point)))
     }
 
-    /// The floor `object` stands on (journal/D-005, R-new-floors): the floor at its position, else the highest its box
+    /// The floor `object` stands on (journal/D-005, R18): the floor at its position, else the highest its box
     /// reaches grown by [`BESIDE`] (a socket against a face or in its wall's thickness), else the storey's floor.
     #[must_use]
     pub fn under(&self, object: &Object) -> Length {
@@ -291,7 +291,7 @@ impl Floors {
         .map_or(Length::ZERO, |(floor, _)| floor)
     }
 
-    /// The floor `opening`'s sill and head are measured from (journal/D-005, R-new-floors): a door's, walked through,
+    /// The floor `opening`'s sill and head are measured from (journal/D-005, R18): a door's, walked through,
     /// its doorway's; another's (a window) the lower of the floors on its wall's two sides at its middle, each the
     /// floor past the face, else the storey's bare floor where `slab` lies, else none (outdoors); the storey's floor
     /// with none on either side, or when the opening's wall is not in `level`.
@@ -326,7 +326,7 @@ impl Floors {
             .unwrap_or(Length::ZERO)
     }
 
-    /// The risers (journal/D-005, R-new-floors): along every stretch of a zone's or a doorway's edge that does not lie
+    /// The risers (journal/D-005, R18): along every stretch of a zone's or a doorway's edge that does not lie
     /// along a wall (within [`BESIDE`] of a face, out of a doorway) where the floor just beside it, another zone's,
     /// a doorway's or the storey's bare floor, lies at another height. One per stretch: the higher floor's edge has
     /// it, or a lower floor's beside the bare one, which has no edge; none where a higher floor covers the edge. In

@@ -81,7 +81,7 @@ pub fn library_picture<'a>(
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
     /// The element it belongs to, or for a storey's floor slab its storey's identifier, which selects the slab
-    /// (journal/D-009, R-new-slab); `None` for a part of no element (a floor slab built without its storey).
+    /// (journal/D-009, R27); `None` for a part of no element (a floor slab built without its storey).
     pub element: Option<Id>,
     /// What it is.
     pub surface: Surface,
@@ -186,7 +186,7 @@ pub fn level(
 /// derives them, with what the levels around it give: its stairs, climbing to the floor they reach
 /// ([`Project::stair_rise`]), and the voids the stairs of the level below open in its floor slab and its rooms'
 /// floors (journal/D-003, R3); a storey's floor slab's parts carry the storey's identifier, which selects the slab, no
-/// element of its level (journal/D-009, R-new-slab). `None` past the last level.
+/// element of its level (journal/D-009, R27). `None` past the last level.
 #[must_use]
 pub fn level_at(
     project: &Project,

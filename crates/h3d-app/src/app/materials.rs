@@ -1,4 +1,4 @@
-//! The materials' picker (lot 9k, journal/D-009, R-new-materials): a window listing the project's materials, which
+//! The materials' picker (lot 9k, journal/D-009, R25): a window listing the project's materials, which
 //! sets the one of a surface of the selection (a wall's face or top, a room's floor, a generated roof's side) or of the
 //! storey's floor slab, each an edit undone alone; a picture imported as a new material's texture.
 //!
@@ -281,7 +281,7 @@ impl App {
     /// The picture `file` the picker asked for: a material of the project, set on the picker's surface. A picture
     /// the project holds already, byte for byte, gives its material again; another is kept, at most
     /// [`KEPT_SIDE`] pixels long, in the bundle's `textures/`, a new material's texture, its colour the picture's
-    /// mean. The table grows outside the history (journal/D-009, R-new-materials): an undo takes the surface's material
+    /// mean. The table grows outside the history (journal/D-009, R25): an undo takes the surface's material
     /// back, and leaves the new one in the table, unused.
     pub(super) fn picture_arrived(&mut self, file: &PickedFile, ctx: &egui::Context) {
         self.asked = None;

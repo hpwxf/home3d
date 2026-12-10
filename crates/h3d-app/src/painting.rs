@@ -82,7 +82,7 @@ const SELECTED: Color32 = Color32::from_rgb(255, 140, 0);
 /// What a hidden element is drawn in, when the plan keeps it (journal/D-005, R11): a light grey.
 const HIDDEN: Color32 = Color32::from_rgb(190, 190, 190);
 
-/// How much of the walls' fill shows when they are drawn see-through (journal/D-010, R-new-resized): enough to tell a
+/// How much of the walls' fill shows when they are drawn see-through (journal/D-010, R11): enough to tell a
 /// wall from a room, little enough for the underlay's lines under it.
 const SEE_THROUGH: f32 = 0.3;
 
@@ -305,7 +305,7 @@ pub(crate) struct Painting<'a> {
     /// The elements the user hid, with what goes with them: greyed where the drawing still holds them.
     pub(crate) hidden: &'a BTreeSet<h3d_core::Id>,
     /// Whether the walls' fill is see-through, their outline as ever: in the edit mode, as a setting says, so that the
-    /// underlay under them shows (journal/D-010, R-new-resized).
+    /// underlay under them shows (journal/D-010, R11).
     pub(crate) walls_see_through: bool,
 }
 

@@ -1,4 +1,4 @@
-//! A surface's material set (lot 9k, journal/D-009, R-new-materials): one surface of one element, its other
+//! A surface's material set (lot 9k, journal/D-009, R25): one surface of one element, its other
 //! surfaces and its shape left as they were.
 
 use crate::id::Id;

@@ -21,7 +21,7 @@ pub(super) fn put(level: &mut Level, element: Element) -> String {
         }
     }
     let kind = element.kind();
-    // An opening put on another wall is moved there (journal/D-009, R-new-fitting).
+    // An opening put on another wall is moved there (journal/D-009, R26).
     let moved = matches!(&element, Element::Opening(new)
         if level.openings.iter().any(|old| old.id == new.id && old.wall != new.wall));
     let replaced = match element {
@@ -54,7 +54,7 @@ pub(super) fn put_several(level: &mut Level, elements: &[Element]) -> String {
 }
 
 /// Whether `element` may be put: a roof without LH3D's faces only if the generator builds it, its windows on a slope
-/// within their sides' faces (journal/D-009, R-new-roofs); every other element, and a roof keeping LH3D's faces, may.
+/// within their sides' faces (journal/D-009, R29); every other element, and a roof keeping LH3D's faces, may.
 pub(super) fn built(element: &Element) -> Result<(), EditError> {
     match element {
         Element::Roof(roof) if roof.imported_faces.is_empty() => {
@@ -152,7 +152,7 @@ pub(super) fn remove_several(
     let (mut windows, mut kept) = (Vec::new(), Vec::new());
     for &(level_ref, id) in &given {
         if level_ref == LevelRef::Storey(id) {
-            // A storey's floor slab, by its storey's identifier (journal/D-009, R-new-slab).
+            // A storey's floor slab, by its storey's identifier (journal/D-009, R27).
             if !project
                 .storeys
                 .iter()
