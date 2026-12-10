@@ -1,0 +1,147 @@
+# D-new-drawings — Drawings for print: sheets derived at export, plans, sections and elevations to scale, SVG and PDF
+
+| | |
+|---|---|
+| **Identifier** | D-new-drawings |
+| **Date** | 2026-12-10 ([R0](#r0)) |
+| **Author** | Pascal Havé |
+| **Status** | proposed |
+| **Changes** | step 6's plan (`docs/plan/etape-6-drawings.md`) |
+| **Relations** | D-002 (the core knows no UI; the `Platform` trait; wasm32 first); D-003 (geometry derived, never stored); D-005 (measurements and their bindings); D-006 (the architecture rules, the definition of done); D-007 (the plan's drawing of primitives, sized in metres or output points); D-008 (the solids, tagged by element and surface) |
+
+## 1. Context
+
+Step 6 prints what the app shows: a level's plan to scale, with its dimensions, and the views the app does not have
+yet, sections and elevations, on a sheet with a frame and a title block, exported for print and for sharing. The
+user's answers (2026-12-10):
+
+* the usual French architectural conventions (NF EN ISO 128 for lines): cut walls heavy and filled (poché), what lies
+  beyond thin, chained dimensions outside the façades, a simple title block;
+* a first draft: sheets made at export, nothing stored in the project, so that no schema is changed and no layout
+  decided before it is needed;
+* PDF and SVG; DXF later;
+* sections and elevations both, hidden lines removed approximately at first.
+
+What exists:
+
+* the plan of a level as a `plan::Drawing` (D-007): fills with their triangles, lines, arcs, texts and pictures, in
+  metres with `y` up, widths and text heights in metres or in output points (1/72 inch on the medium), each tagged by
+  family and element; the app paints it with egui, `h3d_lh3d::debug_svg` writes it at a fixed 1:100, not for print;
+* the solids of a level (D-008): `solid::Solids`, parts of one surface of one element each, absolute metres, `z` up;
+  walls and slabs meant closed, not every part guaranteed so;
+* measurements (D-005): two points and an offset, with bindings to elements kept, never solved;
+* `Platform::save_file` (D-002), which writes or downloads a project's bundle only, its extension forced.
+
+## 2. Options considered
+
+* **Whether a sheet is stored**:
+  * a sheet of the project's own (views placed at their scale, a title block's fields, dimensions on it), as a
+    TechDraw page: re-exported after an edit, but a schema change, a layout editor and decisions on what a sheet
+    holds before any has been printed;
+  * **made at export from the export's settings** (view, level, scale, paper), never stored: fresh after every
+    edit, no schema; a stored sheet later keeps these settings and adds to them.
+* **What a sheet is to the writers**:
+  * each writer (egui preview, SVG, PDF) laying out the view, the frame and the title block itself;
+  * **a `plan::Drawing` in paper space**, built once by the core (metres on paper, `y` up; widths and texts in
+    points, which are paper points there): every writer paints primitives it already knows.
+* **How lines get their weight**:
+  * widths chosen in the core per primitive, as on screen: the plan's 1-point hairlines print too light for a cut
+    wall and too heavy for a hatch;
+  * **a print style by family** (and, in a section, by the cut surface): the pens of ISO 128 (0.13, 0.18, 0.25,
+    0.35, 0.5, 0.7 mm), applied when the sheet is made, the screen's style untouched.
+* **How a section is cut**:
+  * from the parametric elements (a wall's footprint, its heights and openings; a slab's outline and thickness):
+    exact, but each kind cut by its own code, roofs and stairs again;
+  * **from the solids**: the plane cuts each part's triangles into segments, chained into loops per part, filled
+    when closed; one code for every kind, as good as the meshes are closed.
+* **What lies beyond the plane** (and an elevation, which is a view without a cut):
+  * exact hidden lines: each face, front to back, less the union of the faces before it (`i_overlay`): clean lines,
+    costly to write and to run;
+  * **the painter's order**: the faces facing the viewer projected, drawn back to front, each filled white with its
+    edges drawn where it creases (an angle over about 20°) or ends: right for walls, slabs and roofs that do not
+    cross each other; the files hold hidden faces under the visible ones;
+  * edges only, nothing hidden: unreadable past one wall.
+* **Dimensions**:
+  * the user's measurements only, as the plan draws them;
+  * **those, and the façades' chained dimensions generated at export** (wall corners and openings' edges along each
+    outer face, then the overall length), derived, never stored.
+* **Where the writers live**:
+  * in `h3d-core`: one crate less, but the PDF crate and its fonts in every build of the core;
+  * in `h3d-app`: the command line could not print;
+  * **a crate of their own, `h3d-print`**, UI-free, used by the app and the command line.
+* **The PDF writer**: `printpdf`; **`krilla`** (on `pdf-writer`, Typst's exporter: fonts subset and embedded, MIT OR
+  Apache-2.0); `pdf-writer` alone (the fallback: fonts by hand).
+* **The font**: the reader's (SVG naming a family: the title block's widths unknown); **one font embedded in
+  `h3d-print`**, the one egui shows, so that the preview and the paper agree.
+* **Where a section's line comes from**: stored on its level (a schema change, a mark A–A in the plan); **placed in
+  the plan for the session** (two taps and a side), offered by the export window.
+
+## 3. Decision
+
+Proposed; settled by step 6's lots (`docs/plan/etape-6-drawings.md`), the open points below.
+
+* **Sheets are made at export, never stored** (D-003): `h3d_core::sheet` makes a `Sheet` from a view, a scale (1:20,
+  1:50, 1:100, 1:200), a paper (A4 to A1, portrait or landscape), as a `plan::Drawing` in paper space: the frame, the
+  view placed to scale, the title block (the project, the view's title, its level, the scale, the date, north for a
+  plan, the build identifier, D-012). A view too large for its paper at its scale is refused, saying by how much.
+* **A print style by family and cut surface**, ISO 128's pens: cut walls 0.5 mm and filled black, cut slabs and roofs
+  filled grey, openings 0.25 mm, what lies beyond 0.18 mm, objects and dimensions 0.13 mm (to tune at the user's
+  check). The screen's style is untouched; a `plan::Primitive` gains no field unless a hatch is wanted (then D-007 is
+  revised).
+* **Views**:
+  * a level's plan: its drawing (D-007), the stairs cut at a height the step's lots fix;
+  * a **section**: a vertical plane (two points in plan and the side looked at) cutting the solids of every level
+    shown, part by part, the segments chained into loops, filled when closed, drawn as lines otherwise; beyond it,
+    in the painter's order; a level mark (+0.00, the elevation of each storey's floor) at the side;
+  * an **elevation**: the same view without a cut, from the project's `±x` and `±y` or square to a wall chosen; a
+    ground line.
+* **Dimensions**: the user's measurements as drawn; on a plan's sheet, the façades' chained dimensions generated.
+* **Writers in `h3d-print`**: SVG of our own, PDF with `krilla`; the font embedded. `h3d-print` joins the UI-free
+  crates of `cargo xtask arch` and the wasm32 clippy step (`CI_STEPS`, `ci.yml` and `AGENTS.md` together, D-006).
+* **The app**: File > Export drawing…, a window choosing the view, the level, the scale, the paper and the format,
+  with the sheet's preview painted as the plan is; section lines placed in the plan for the session;
+  `Platform::save_file` given the file's extension and media type.
+
+Left to settle:
+
+* `krilla` on wasm32 and the size it adds to the web build (6b); `pdf-writer` alone if either fails;
+* the font: which one, its licence, its size in the build (6b);
+* whether loops cut from the user's project close (6d): a part left open is drawn as lines.
+
+## 4. Why
+
+* **Sheets made at export rather than stored**: a first draft prints today's model without deciding what a sheet
+  holds; nothing is lost, since a stored sheet later starts from the same settings.
+* **A drawing in paper space rather than a layout per writer**: the preview, the SVG and the PDF agree by
+  construction, and tests read one value.
+* **A print style rather than the screen's widths**: paper needs pens a hairline cannot give; the screen keeps its
+  look.
+* **Sections cut from the solids rather than from the elements**: one code for walls, slabs, roofs and stairs, which
+  the solids already join and cut by their openings.
+* **The painter's order rather than exact hidden lines**: PDF and SVG paint over, so it reads right for a house's
+  solids at a fraction of the work; DXF, which needs lines alone, is not wanted yet.
+* **Chained dimensions generated rather than drawn by hand**: they are the convention of a plan and follow every
+  edit without bindings to solve.
+* **A crate of its own rather than the core or the app**: the core stays light, and the command line prints too.
+* **`krilla` rather than `printpdf` or `pdf-writer` alone**: fonts subset and embedded, maintained for Typst.
+* **An embedded font rather than the reader's**: the title block is laid out with known widths, and the paper looks
+  as the preview.
+* **Section lines for the session rather than stored**: no schema change in a first draft.
+
+## 5. What would change our mind
+
+* Sheets edited after export by hand, or several views to a sheet: a stored sheet.
+* Faces crossing each other in a section or an elevation drawn wrong, or files too large: exact hidden lines.
+* A DXF asked for (by whoever takes the drawings into a CAD tool): lines alone, so exact hidden lines first.
+* `krilla` too large for the web build: PDF natively only, or `pdf-writer` alone.
+* Section lines wanted again from one session to the next: stored on their level, with their mark in the plan.
+
+## Revisions
+
+<a id="r0"></a>
+### R0 — 2026-12-10
+
+Proposed with step 6's plan: sheets made at export from a view, a scale and a paper, as a drawing in paper space;
+a print style of ISO 128's pens; plans, sections cut from the solids and elevations, beyond the cut in the painter's
+order; the façades' chained dimensions generated; SVG and PDF (`krilla`) written by a crate of their own,
+`h3d-print`; an export window in the app.
