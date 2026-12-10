@@ -739,6 +739,7 @@ mod tests {
                 height_end: Length::metres(2.5),
                 materials: crate::model::WallMaterials::default(),
                 apex: None,
+                closes: None,
             })
             .collect();
         let room = Room {
@@ -775,6 +776,7 @@ mod tests {
             height_end: Length::metres(2.5),
             materials: crate::model::WallMaterials::default(),
             apex: None,
+            closes: None,
         }
     }
 

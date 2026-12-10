@@ -109,6 +109,52 @@ fn move_ends(level: &mut Level, index: usize, start: DVec2, end: DVec2) {
     }
 }
 
+/// What a wall Close the gables raised keeps of its top as it was ([`crate::model::Closing`]), for each of its parts when
+/// cut `at` along its axis, the second part `new`: that top cut at the same place, each part keeping its own, the apex
+/// with the part it lies in; the second part a wall of its own when the gables open (Close the gables, cutting again,
+/// gives it back to the first wall).
+fn closing_cut(
+    wall: &Wall,
+    at: Length,
+    new: Id,
+) -> (Option<crate::model::Closing>, Option<crate::model::Closing>) {
+    const SLACK: f64 = 1e-9;
+    let cut = at.in_metres();
+    let before = wall
+        .closes
+        .and_then(|closing| closing.raised)
+        .map(|raised| {
+            let was = Wall {
+                height_start: raised.height_start,
+                height_end: raised.height_end,
+                apex: raised.apex,
+                ..wall.clone()
+            };
+            (raised, was.top_at(at), was.apex_within())
+        });
+    let part = |second: bool| {
+        wall.closes.map(|closing| crate::model::Closing {
+            raised: before.map(|(raised, at_cut, apex)| crate::model::Raised {
+                height_start: if second { at_cut } else { raised.height_start },
+                height_end: if second { raised.height_end } else { at_cut },
+                apex: if second {
+                    apex.filter(|apex| apex.along.in_metres() > cut + SLACK)
+                        .map(|apex| crate::model::Apex {
+                            along: apex.along - at,
+                            ..apex
+                        })
+                } else {
+                    apex.filter(|apex| apex.along.in_metres() < cut - SLACK)
+                },
+                // A cut the user makes stays when the gables open: the second part a wall of its own then.
+                from: if second { new } else { raised.from },
+            }),
+            ..closing
+        })
+    };
+    (part(false), part(true))
+}
+
 /// Cuts the wall `wall` of `level` at `at` along its axis: it runs from its start to the cut, the new wall `new` from
 /// the cut to its end, with the same thickness and materials, their heights taken along the top, the apex with the
 /// part it lies in;
@@ -170,6 +216,7 @@ pub(super) fn split_wall(
     }
     let point = first.start + first.direction() * cut;
     let height = first.top_at(at);
+    let (closes_first, closes_second) = closing_cut(&first, at, new);
     // The apex goes with the part it lies in; at the cut, the cut is the turn of both tops, and neither keeps it.
     let apex = first.apex_within();
     let second = Wall {
@@ -183,11 +230,13 @@ pub(super) fn split_wall(
                 along: apex.along - at,
                 ..apex
             }),
+        closes: closes_second,
         ..first.clone()
     };
     level.walls[index].end = point;
     level.walls[index].height_end = height;
     level.walls[index].apex = apex.filter(|apex| apex.along.in_metres() < cut - SLACK);
+    level.walls[index].closes = closes_first;
     level.walls.insert(index + 1, second);
     for opening in level.openings.iter_mut().filter(|o| o.wall == wall) {
         let after = opening
@@ -383,6 +432,8 @@ pub(super) fn merge_walls(
     (wall.start, wall.height_start) = start;
     (wall.end, wall.height_end) = end;
     wall.apex = None;
+    // Merged by the user, it closes no gable Close the gables would give back.
+    wall.closes = None;
     let merged_wall = wall.clone();
     rehome(level, &[first, second], &merged_wall);
     crate::cleanup::unbind(level, other);
@@ -620,6 +671,7 @@ mod tests {
                 along: Length::metres(3.0),
                 height: Length::metres(2.5),
             }),
+            closes: None,
         }
     }
 
@@ -674,7 +726,14 @@ mod tests {
             apex: None,
             ..gable()
         };
-        let mut pair = level(vec![gable(), beyond]);
+        let closing = crate::model::Wall {
+            closes: Some(crate::model::Closing {
+                roof: Id::from_u128(0x500),
+                raised: None,
+            }),
+            ..gable()
+        };
+        let mut pair = level(vec![closing, beyond]);
         assert_eq!(
             super::merge_walls(&mut pair, gable().id, new, false),
             Err(EditError::TopsDiffer)
@@ -682,6 +741,10 @@ mod tests {
         super::merge_walls(&mut pair, gable().id, new, true).unwrap();
         assert_eq!(pair.walls.len(), 1);
         assert_eq!(pair.walls[0].apex, None);
+        assert_eq!(
+            pair.walls[0].closes, None,
+            "merged by the user: no longer the closing's"
+        );
     }
 
     #[test]
@@ -1281,6 +1344,7 @@ mod tests {
             height_end: Length::metres(2.5),
             materials: WallMaterials::default(),
             apex: None,
+            closes: None,
         };
         let tilt = 0.5 * 0.5f64.to_radians().tan();
         let (short, long) = (0xd2_0001, 0xd2_0002);

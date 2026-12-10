@@ -137,8 +137,9 @@ Each axis lists its options, the one chosen in bold.
     cleanup); a storey's walls moved leave the slab of the storey above as drawn: an edit changes the levels it names;
   * measurements keep their points, their bindings going stale when a bound element moves, unbound when it is removed
     or when the measurement is moved whole ([R30](#r30)); dimensions that follow their elements are step 6's;
-  * an element removed takes its hidden mark and its layer, a wall its openings, a roof its windows; a roof window
-    among several removed without its roof stays ([R18](#r18));
+  * an element removed takes its hidden mark and its layer, a wall its openings, a roof its windows (and the walls
+    closing its gables are given back as they were, [R-new-gables](#r-new-gables)); a roof window among several removed
+    without its roof stays ([R18](#r18));
   * a room's floor offset is the room put (`Edit::Put`): what stands in it follows the floor as it is derived (D-005);
     two rooms of different floors are not merged ([R28](#r28));
   * a storey's top or floor that moves moves the storeys above by as much; the storey below ends at its floor when the
@@ -158,7 +159,8 @@ Each axis lists its options, the one chosen in bold.
   imported roof window goes only with its roof while that keeps LH3D's faces ([R34](#r34)). `Edit::CloseGables`
   closes a generated roof's gables with walls rising to its underside ([R-new-gables](#r-new-gables)): those standing
   along a gable raised, never lowered, others put where none stands; stored, not derived, so a roof edited later
-  leaves them, and the edit again raises them to it.
+  leaves them, and the edit again raises them to it; `Edit::TurnRidge` turns a roof's ridge, the walls closing its
+  gables following: those raised brought back down, those put removed, the new gables closed.
 * **The hidden mark is an edit** (`Edit::SetHidden`, [R7](#r7)), in the level's snapshot, set on several levels'
   elements at once (`Edit::SetHiddenSeveral`, [R35](#r35)). **Layers** (D-013, [R37](#r37)): added, renamed, removed
   (the last refused), elements put on one (`SetLayer`); `Edit::OnLayer` puts what an edit adds on the layer chosen,
@@ -529,4 +531,7 @@ Select was removed at R19.
 
 Lot 10b: `Edit::CloseGables` closes a generated roof's gables with walls rising to its underside, a wall's top turning
 at an apex under the ridge (D-005), so that a door or a window goes in a gable as in any wall. The walls are stored:
-derived walls attached to their roof are step 11's.
+derived walls attached to their roof are step 11's. Lot 10d, the user's check: `Edit::TurnRidge` turns a roof's
+ridge with those walls following, in one edit, the walls found by what they keep of the closing (D-005): those put
+removed with their openings, those raised given their top back and their parts merged again, the new gables closed;
+the same walls given back when the roof is removed (the user's check).

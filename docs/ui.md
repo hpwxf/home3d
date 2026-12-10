@@ -259,8 +259,8 @@ The Roof tool (D-009, R29; `app/roofs.rs`) has four choices in the side panel, o
   ends it keeping nothing; Backspace takes back a corner, Escape drops it; an outline crossing itself is refused,
   kept to be corrected. While it is drawn, a drag aims the next corner.
 
-Its rows set the roof to make: a shape (gable: over a convex outline the sides along its longest edge slope, or those
-square to it with the ridge turned, the others are gables; over another outline the wings' ends are gables; hip: all
+Its rows set the roof to make: a shape (gable: over a convex outline the sides along its longest edge slope, the others
+are gables, the ridge turned afterwards on the roof selected; over another outline the wings' ends are gables; hip: all
 slope; shed: the longest edge's side alone; flat: all at 0°), a pitch up to the generator's 75°, an overhang and a
 thickness. The roof stands on its storey's top (D-005), but on its floor where none of the storey's walls stands under
 it (an end, the middle or the axis of one within or across the outline; D-005, R-new-roofbase). An outline neither
@@ -351,12 +351,18 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   side and Next side (the side drawn along its edge in the plan from its first point; another roof selected shows its
   first); Sloped side or Gable side (an imported side of another kind shown as neither); its pitch, overhang and
   thickness, a drag one edit; Same for every side copies them to the others. The first such edit of an imported roof
-  drops LH3D's faces, its sides of another kind made gables, said so. **Close the gables with walls** (greyed but on
-  a generated roof with a gable, D-010; lot 10b, D-009, R-new-gables): along each gable, the walls there rise to the
-  roof's underside, never lowered, others are put where none stands (the side's thickness, from the floor, stopping a
-  centimetre above it near the eaves), a wall's top turning at an apex under the ridge; they take doors and windows as
-  any wall. Said in the status bar, with what they will not do: follow the roof if it changes (closing them again
-  raises them to it); on gables closed already, said so.
+  drops LH3D's faces, its sides of another kind made gables, said so. **Turn the ridge** (greyed but on a roof built
+  here of two slopes and two gables alternating, lot 10d; an imported roof's windows staying in space once edited): each
+  side takes what the one before it held (its kind, pitch, overhang, thickness, materials and windows), as if the roof
+  turned a quarter on its outline, a window keeping its place on its slope as a share of the edge's length and of the
+  slope's reach up to the ridge there, said if it no longer fits; the walls closing its gables follow in the same edit
+  (those Close the gables raised come back down, those it put go, the new gables are closed), said. Deleted, a roof
+  gives back the walls closing its gables as they were. **Close the gables with walls** (greyed but on a generated roof
+  with a gable, D-010; lot 10b, D-009, R-new-gables): along each gable, the walls there rise to the roof's underside,
+  never lowered, others are put where none stands (the side's thickness, from the floor, stopping a centimetre above it
+  near the eaves), a wall's top turning at an apex under the ridge; they take doors and windows as any wall. Said in the
+  status bar, with what they will not do: follow the roof if it changes (closing them again raises them to it); on
+  gables closed already, said so.
 * **Object**: Angle (°), Tilt (°, short of 90° either way, D-009, R33), height above the floor (m); Duplicate puts its
   copy beside it along its width, 10 cm apart, with its mesh, size, angle, tilt and height; Replace with….
 * **Stair** (D-009, R32): its shape and turn, its risers (shared between its flights as the Stair tool shares them),

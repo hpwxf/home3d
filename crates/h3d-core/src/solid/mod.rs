@@ -491,6 +491,7 @@ mod tests {
             height_end: Length::metres(heights[1]),
             materials: crate::model::WallMaterials::default(),
             apex: None,
+            closes: None,
         }
     }
 

@@ -402,6 +402,12 @@ fn on_every_surface(project: &mut h3d_core::Project, material: Option<Id>, windo
     };
     let wall = project.storeys[0].level.walls[0].id;
     project.storeys[0].level.layer_of.insert(wall, layer.id);
+    project.layers.push(layer);
+    gables(project);
+}
+
+/// A gable's wall on a storey and on the site: an apex, and what Close the gables raised it from.
+fn gables(project: &mut h3d_core::Project) {
     // A gable's wall, its top turning at an apex (journal/D-005, R-new-apex), on a storey and on the site.
     for gable in [
         &mut project.storeys[1].level.walls[1],
@@ -411,8 +417,17 @@ fn on_every_surface(project: &mut h3d_core::Project, material: Option<Id>, windo
             along: gable.length() / 2.0,
             height: gable.height_start + h3d_core::Length::metres(0.6),
         });
+        // Raised by Close the gables, what it was kept (journal/D-005, R-new-closes).
+        gable.closes = Some(h3d_core::model::Closing {
+            roof: Id::from_u128(0xf1e1_d000 + 95),
+            raised: Some(h3d_core::model::Raised {
+                from: gable.id,
+                height_start: gable.height_start,
+                height_end: gable.height_end,
+                apex: gable.apex,
+            }),
+        });
     }
-    project.layers.push(layer);
 }
 
 /// Writes the current schema's bundle, once, when a schema comes: `cargo test -p h3d-core --test bundles -- --ignored`.

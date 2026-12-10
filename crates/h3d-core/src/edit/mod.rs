@@ -427,6 +427,16 @@ pub enum Edit {
         /// The first new wall's identifier, the next ones after it.
         fresh: Id,
     },
+    /// Turns a roof's ridge a quarter (lot 10d, [`crate::roofing::ridge_turned`]), the walls closing its gables
+    /// following: those [`Edit::CloseGables`] raised brought back down, those it put removed, the new gables closed.
+    TurnRidge {
+        /// The level holding the roof.
+        level: LevelRef,
+        /// The roof.
+        roof: Id,
+        /// The first new wall's identifier, the next ones after it.
+        fresh: Id,
+    },
 }
 
 impl EditError {
@@ -524,7 +534,8 @@ impl Edit {
             | Self::MergeWalls { level, .. }
             | Self::PutSeveral { level, .. }
             | Self::SetMaterial { level, .. }
-            | Self::CloseGables { level, .. } => vec![*level],
+            | Self::CloseGables { level, .. }
+            | Self::TurnRidge { level, .. } => vec![*level],
             Self::CopyToLevel { to, .. } => vec![*to],
             Self::SetFloor { storey, .. }
             | Self::AlignWithBelow { storey }
@@ -678,6 +689,12 @@ pub enum EditError {
     /// set far below its level's floor.
     #[error("the roof's underside does not rise above the floor along its gables")]
     GablesUnderFloor,
+    /// A ridge turned on a roof that is not of two slopes and two gables alternating (lot 10d).
+    #[error("only a roof of two slopes and two gables has a ridge to turn")]
+    NoRidgeToTurn,
+    /// Gables closed whose walls close another roof's gables already (lot 10d): left to that roof.
+    #[error("the walls along its gables close another roof's: they are that roof's")]
+    GablesOfAnother,
 }
 
 fn describe(issues: &[Issue]) -> String {
@@ -867,6 +884,7 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         } => merge_walls(level, *keep, *other, *force),
         Edit::SetHidden { id, hidden, .. } => set_hidden(level, *id, *hidden),
         Edit::CloseGables { roof, fresh, .. } => gables::close_gables(level, *roof, *fresh),
+        Edit::TurnRidge { roof, fresh, .. } => gables::turn_ridge(level, *roof, *fresh),
         Edit::SetFloor { .. }
         | Edit::CleanUpWalls { .. }
         | Edit::RemoveSeveral { .. }

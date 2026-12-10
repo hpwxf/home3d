@@ -47,8 +47,6 @@ pub(super) struct Roofs {
     overhang: f64,
     /// Their thickness, metres.
     thickness: f64,
-    /// Whether a gable roof's ridge is turned square to the outline's longest edge.
-    turned: bool,
     /// The side of the roof selected shown in the side panel, by its index among the roof's sides.
     side: usize,
     /// The roof whose side that is: another roof selected shows its first side.
@@ -85,7 +83,6 @@ impl Default for Roofs {
             pitch: 35.0,
             overhang: 0.4,
             thickness: 0.25,
-            turned: false,
             side: 0,
             side_of: None,
             corners: Vec::new(),
@@ -418,7 +415,8 @@ impl App {
             pitch: Angle::degrees(roofs.pitch.min(STEEPEST)),
             overhang: Length::metres(roofs.overhang),
             thickness: Length::metres(roofs.thickness),
-            turned: roofs.turned,
+            // Along the longest side; turned afterwards on the roof selected (lot 10d).
+            turned: false,
         };
         let (id, level) = (project.fresh_id(), LevelRef::Storey(storey.id));
         let mut roof = roofing::over(id, outline.clone(), base, &settings);
@@ -668,11 +666,6 @@ impl App {
                 ui.radio_value(&mut roofs.shape, shape, name);
             }
         });
-        ui.add_enabled(
-            roofs.shape == RoofShape::Gable,
-            egui::Checkbox::new(&mut roofs.turned, "Turn the ridge"),
-        )
-        .on_hover_text("Over a rectangle or a square, the ridge square to the longest side");
         egui::Grid::new("roof tool").show(ui, |ui| {
             for (name, value, range, speed) in [
                 ("Pitch (°)", &mut roofs.pitch, 0.0..=STEEPEST, 0.25),
@@ -855,6 +848,7 @@ impl App {
         {
             alike(&mut changed, side);
         }
+        self.turn_ridge_button(ui, level, roof);
         self.close_gables_button(ui, level, roof);
         let values = [
             pitch,
@@ -915,6 +909,49 @@ impl App {
         self.field_edit(ui.ctx(), &edit, touched);
         self.say_made_gables(roof.id, made);
         true
+    }
+
+    /// The button turning `roof`'s ridge a quarter (lot 10d), always there, greyed but on a roof of two slopes and two
+    /// gables (journal/D-010): its windows turned with it ([`roofing::ridge_turned`]), the generator's refusal said
+    /// where one no longer fits its slope, the walls closing its gables following (`Edit::TurnRidge`).
+    fn turn_ridge_button(&mut self, ui: &mut egui::Ui, level: LevelRef, roof: &Roof) {
+        // An imported roof's windows stay in space when it is edited: turned, they would hang over a gable.
+        let turned = roofing::ridge_turned(roof).filter(|_| roof.imported_faces.is_empty());
+        if !ui
+            .add_enabled(turned.is_some(), egui::Button::new("Turn the ridge"))
+            .on_hover_text("Its slopes made gables and its gables slopes, its windows turned with them")
+            .on_disabled_hover_text(
+                "A roof built here of two slopes and two gables alternating; edit an imported roof's side first",
+            )
+            .clicked()
+        {
+            return;
+        }
+        if turned.is_none() {
+            return;
+        }
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        // The walls closing its gables follow, in the same edit (the user's check of 10d).
+        let edit = Edit::TurnRidge {
+            level,
+            roof: roof.id,
+            fresh: opened.bundle.project.fresh_id(),
+        };
+        match opened.apply(&edit) {
+            Ok(levels) => {
+                let name = opened.history.undo_name().map(str::to_owned);
+                self.changed(ui.ctx(), &levels);
+                if let Some(name) = name.filter(|name| name.contains("following")) {
+                    self.saving.notice = Some(name.replacen("turn", "Turned", 1));
+                }
+            }
+            Err(error) => {
+                let why = told(&error);
+                self.error = Some(why);
+            }
+        }
     }
 
     /// The button closing `roof`'s gables with walls, in `level` ([`App::close_gables`]).

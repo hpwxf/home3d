@@ -999,3 +999,76 @@ fn a_door_goes_under_a_gable_s_apex_and_the_apex_is_set() {
         .clone();
     assert_eq!(wall.apex.unwrap().height, h3d_core::Length::metres(1.2));
 }
+
+#[test]
+fn a_roof_s_ridge_is_turned_from_its_panel() {
+    // No such row before the roof is made: the tool makes the ridge along the longest side.
+    let mut harness = roofing();
+    assert!(
+        harness.query_by_label("Turn the ridge").is_none(),
+        "no longer the tool's"
+    );
+    tap_model(&mut harness, [3.0, 2.0]);
+    let roof = first_floor(&harness).roofs.last().unwrap().clone();
+    harness.get_by_label("Turn the ridge").click();
+    harness.run();
+    let turned = first_floor(&harness).roofs.last().unwrap().clone();
+    assert_eq!(turned.id, roof.id);
+    for (side, before) in turned.sides.iter().zip(&roof.sides) {
+        assert_ne!(
+            matches!(side.kind, RoofSideKind::Slope { .. }),
+            matches!(before.kind, RoofSideKind::Slope { .. }),
+            "slopes and gables swapped"
+        );
+    }
+    // Undone at once.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(first_floor(&harness).roofs.last().unwrap(), &roof);
+    // A window on a slope turns with the roof, onto a slope still.
+    crate::choose(&mut harness, "Window");
+    harness.run();
+    tap_model(&mut harness, [3.0, 1.5]);
+    assert_eq!(
+        first_floor(&harness)
+            .roofs
+            .last()
+            .unwrap()
+            .slope_windows()
+            .count(),
+        1
+    );
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    harness.get_by_label("Turn the ridge").click();
+    harness.run();
+    let turned = first_floor(&harness).roofs.last().unwrap().clone();
+    let side = turned
+        .sides
+        .iter()
+        .find(|side| !side.windows.is_empty())
+        .expect("its window kept");
+    assert!(matches!(side.kind, RoofSideKind::Slope { .. }));
+    assert_eq!(h3d_core::solid::generates(&turned), Ok(()));
+    // Its gables closed by walls, then the ridge turned: the walls follow, said; undone at once.
+    harness.get_by_label("Close the gables with walls").click();
+    harness.run();
+    let closed = first_floor(&harness);
+    harness.get_by_label("Turn the ridge").click();
+    harness.run();
+    harness.get_by_label_contains("the walls closing its gables following");
+    let level = first_floor(&harness);
+    let roof = level.roofs.last().unwrap();
+    assert_eq!(
+        level
+            .walls
+            .iter()
+            .filter(|w| w.closes.is_some_and(|c| c.roof == roof.id) && w.apex_within().is_some())
+            .count(),
+        2,
+        "its new gables closed"
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(first_floor(&harness), closed);
+}

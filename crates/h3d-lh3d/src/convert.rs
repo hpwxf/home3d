@@ -567,6 +567,7 @@ impl Importer<'_> {
                 top: self.slot(node, 4),
             },
             apex: None,
+            closes: None,
         };
         let corners = |name: &str| -> Option<EndCorners> {
             let connect = child(node, name)?;

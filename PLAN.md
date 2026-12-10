@@ -46,5 +46,6 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ## Pending lots
 
-Step 10, on the line `step-10` ([its plan](docs/plan/etape-10-reproduction-blockers.md)): 10c the user's check. Done: 10a, a roof drawn on any level; 10b, gables closed by walls with an apex
+Step 10, on the line `step-10` ([its plan](docs/plan/etape-10-reproduction-blockers.md)): 10c the user's check. Done:
+10a, a roof drawn on any level; 10b, gables closed by walls with an apex; 10d, the ridge turned on the roof selected
 ([progress](docs/plan/avancement/etape-10.md)).

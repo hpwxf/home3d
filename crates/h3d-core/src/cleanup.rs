@@ -588,6 +588,7 @@ mod tests {
             height_end: Length::metres(2.5),
             materials: WallMaterials::default(),
             apex: None,
+            closes: None,
         }
     }
 

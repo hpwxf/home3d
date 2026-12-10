@@ -120,6 +120,7 @@ fn the_repository_s_sectional_kit_builds_a_garage_door() {
         height_end: h3d_core::Length::metres(2.6),
         materials: h3d_core::model::WallMaterials::default(),
         apex: None,
+        closes: None,
     };
     let mut door = h3d_core::model::Opening::new(
         h3d_core::Id::from_u128(2),

@@ -351,6 +351,35 @@ pub struct Wall {
     /// (journal/D-005, R-new-apex). None in bundles before schema 10.
     #[serde(default)]
     pub apex: Option<Apex>,
+    /// The roof whose gable it closes, when Close the gables put or raised it, with what to give back when the
+    /// gables open again (journal/D-005, R-new-closes). None in bundles before schema 10.
+    #[serde(default)]
+    pub closes: Option<Closing>,
+}
+
+/// What a wall closing a roof's gable remembers (lot 10d): the roof, and, for a wall the closing raised rather than
+/// put, its top as it was and the wall it was cut from, so that turning the roof's ridge gives the walls back as they
+/// were.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Closing {
+    /// The roof whose gable it closes.
+    pub roof: Id,
+    /// Its top before it was raised; `None` for a wall the closing put, which goes when the gables open.
+    pub raised: Option<Raised>,
+}
+
+/// A wall's top before Close the gables raised it, and the wall it was cut from.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Raised {
+    /// The wall it was a part of before the closing cut it (its own identifier when not cut): parts of one wall are
+    /// merged again when the gables open.
+    pub from: Id,
+    /// Its top's height at its start, before.
+    pub height_start: Length,
+    /// Its top's height at its end, before.
+    pub height_end: Length,
+    /// Its apex, before.
+    pub apex: Option<Apex>,
 }
 
 /// The point where a wall's top turns, in the wall's plane: a gable's wall rises to it under the ridge.
@@ -1706,6 +1735,19 @@ impl Level {
         for wall in &self.walls {
             let mut numbers = vec![wall.thickness, wall.height_start, wall.height_end];
             numbers.extend(wall.apex.iter().flat_map(|apex| [apex.along, apex.height]));
+            numbers.extend(
+                wall.closes
+                    .and_then(|closing| closing.raised)
+                    .iter()
+                    .flat_map(|raised| {
+                        [raised.height_start, raised.height_end].into_iter().chain(
+                            raised
+                                .apex
+                                .iter()
+                                .flat_map(|apex| [apex.along, apex.height]),
+                        )
+                    }),
+            );
             if !finite(&[wall.start, wall.end])
                 || !numbers.iter().all(|length| length.in_metres().is_finite())
             {

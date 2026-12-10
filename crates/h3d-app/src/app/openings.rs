@@ -123,6 +123,7 @@ impl Size {
             height_end: Length::metres(3.0),
             materials: WallMaterials::default(),
             apex: None,
+            closes: None,
         };
         let extent = Opening::new(Id::from_u128(1), &wall, kind, Length::metres(5.0))
             .extent()

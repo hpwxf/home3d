@@ -260,6 +260,8 @@ fn copies(
         if let Some(apex) = &mut copy.apex {
             apex.height = heights.carried(apex.height);
         }
+        // A copy closes no gable of the level it goes to.
+        copy.closes = None;
         level.walls.push(copy);
     }
     let walls: HashMap<Id, Id> = level
@@ -342,6 +344,11 @@ mod tests {
             height: Length::metres(3.4),
         };
         wall.apex = Some(apex);
+        // Closing a gable on its level: not on the level the copy goes to.
+        wall.closes = Some(crate::model::Closing {
+            roof: Id::from_u128(0x500),
+            raised: None,
+        });
         let id = wall.id;
         let fresh = house.fresh_id();
         let edit = Edit::CopyToLevel {
@@ -358,6 +365,7 @@ mod tests {
             .find(|w| w.apex.is_some())
             .expect("the copy");
         assert_eq!(copy.apex, Some(apex));
+        assert_eq!(copy.closes, None);
     }
 
     #[test]
