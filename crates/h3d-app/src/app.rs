@@ -251,8 +251,9 @@ pub struct App {
 /// What a picture was asked of the platform's picker for (lots 9j and 9k).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asked {
-    /// An underlay of the level shown (Level > Import underlay…).
-    Underlay,
+    /// An underlay of the level shown (Import underlay…), or a new picture for the underlay named (Replace picture…,
+    /// lot 9z).
+    Underlay(Option<Id>),
     /// A material's texture (the Materials window's New from a picture…).
     Material,
 }

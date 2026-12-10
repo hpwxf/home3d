@@ -2,7 +2,8 @@
 //! lowered, made taller or shorter, a storey added above or under it, or it removed, each an edit of the storeys
 //! themselves, the history keeping the whole project for it (journal/D-009, R22); then every level listed from the
 //! top, the site last, one tapped shown, each with its eyes in plan and in 3D, following the level shown until one is
-//! tapped.
+//! tapped, its underlays under it, each with its eye (its hidden mark) and selected by its name (lot 9z); Import
+//! underlay… for the level shown.
 
 use eframe::egui;
 use h3d_core::edit::{Edit, LevelRef};
@@ -19,6 +20,45 @@ use h3d_core::Id;
 pub(super) struct State {
     /// The storey whose name is typed, and the text so far: applied on Enter or when the field is left.
     name: Option<(Id, String)>,
+}
+
+/// What an underlay's row asks for (lot 9z).
+#[derive(Debug, Clone, Copy)]
+enum UnderlayAsk {
+    /// Its hidden mark set, or taken off.
+    Hide(Id, bool),
+    /// Its level shown, it selected.
+    Select(Id),
+}
+
+/// The underlays of `level`, under its row, in line with its name: each its eye, its hidden mark, and its name, tapped
+/// to select it (`selection` highlighted). What a row asks, if anything.
+fn underlay_rows(ui: &mut egui::Ui, level: &Level, selection: &[Id]) -> Option<UnderlayAsk> {
+    let mut asked = None;
+    for underlay in &level.underlays {
+        // LH3D's underlays may come without a name: named by their identifier then, as the Elements list does.
+        let name = if underlay.name.is_empty() {
+            format!("Underlay {}", underlay.id.short())
+        } else {
+            underlay.name.clone()
+        };
+        ui.horizontal(|ui| {
+            // Under the level's name, past its two eyes.
+            ui.add_space(2.0 * (super::eye::EYE.x + ui.spacing().item_spacing.x));
+            let shown = !level.hidden.contains(&underlay.id);
+            if eye(ui, shown, true, &format!("Shown: underlay {name}"))
+                .on_hover_text("Hide this underlay, or show it: its hidden mark, an edit")
+                .clicked()
+            {
+                asked = Some(UnderlayAsk::Hide(underlay.id, shown));
+            }
+            let selected = selection.contains(&underlay.id);
+            if ui.selectable_label(selected, &name).clicked() {
+                asked = Some(UnderlayAsk::Select(underlay.id));
+            }
+        });
+    }
+    asked
 }
 
 /// Where a storey is added, beside the one shown.
@@ -75,7 +115,8 @@ impl App {
     fn levels_ui(&mut self, ui: &mut egui::Ui, names: &[String], shown: usize) {
         let Some(opened) = &self.opened else { return };
         let project = &opened.bundle.project;
-        let (mut chosen, mut toggled) = (None, None);
+        let (mut chosen, mut toggled, mut underlay) = (None, None, None);
+        let selection = self.selection();
         // Each column of eyes named over it, as the user asked: the plan, 2D, then the 3D view.
         ui.horizontal(|ui| {
             for column in ["2D", "3D"] {
@@ -101,6 +142,11 @@ impl App {
                     chosen = Some(index);
                 }
             });
+            if let Some(level) = project.levels().nth(index)
+                && let Some(asked) = underlay_rows(ui, level, &selection)
+            {
+                underlay = Some((index, asked));
+            }
         }
         let follow = ui
             .add_enabled(
@@ -111,6 +157,10 @@ impl App {
                 "In plan, the site and the storey below faint; in 3D, the storeys up to the one shown",
             )
             .clicked();
+        // An underlay of the level shown, imported here as from the Level menu (lot 9z).
+        if ui.button("Import underlay…").clicked() {
+            self.import_underlay(ui.ctx());
+        }
         if let Some((view, index)) = toggled
             && let Some(opened) = &self.opened
         {
@@ -126,6 +176,14 @@ impl App {
         }
         if let Some(index) = chosen {
             self.show_level(index);
+        }
+        match underlay {
+            Some((_, UnderlayAsk::Hide(id, hide))) => self.set_hidden(id, hide, ui.ctx()),
+            Some((index, UnderlayAsk::Select(id))) => {
+                self.show_level(index);
+                self.select(Some(id));
+            }
+            None => {}
         }
     }
 

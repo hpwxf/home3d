@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-10 (last revision, [R12](#r12)) |
+| **Date** | 2026-12-10 (last revision, [R13](#r13)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)); the Storeys window under View, each level's and layer's eyes, Add and Select on the edit mode's first row, at 9y ([R12](#r12)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)); the Storeys window under View, each level's and layer's eyes, Add and Select on the edit mode's first row, at 9y ([R12](#r12)); each level's underlays in the Storeys window, at 9z ([R13](#r13)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -120,8 +120,9 @@ view gives it beside the side panel.
   status bar saying it has no floor slab yet), or it removed (the last one kept); a name left empty refused; then
   every level from the top, the site last, a tap on its name showing it, each with **two eyes**, one for the plan and
   one for the 3D view, their columns named **2D** and **3D** over them; the level shown is in both, its eyes on and
-  greyed. Until an eye is tapped the eyes follow the
-  level shown: in plan, the site and the storey below; in 3D, the site and the storeys up to the one shown, every
+  greyed; under each level, its underlays, each with its eye, its hidden mark, and its name (else its identifier),
+  tapped to show its level and select it ([R13](#r13)), and Import underlay… for the level
+  shown. Until an eye is tapped the eyes follow the level shown: in plan, the site and the storey below; in 3D, the site and the storeys up to the one shown, every
   level when the site is shown. A tap on an eye makes the choice the user's, kept as levels change, until **Follow
   the level shown** brings the default back, as does another project opened. Walking, every level is drawn, as
   before. The fields and buttons come first, so that a storey more or less moves none of them.
@@ -373,3 +374,11 @@ back. View's Every storey in 3D goes, with Layers' switches of the storey below 
 the eyes say as much; Layers keeps the plan's layers, at the user's check. The storey below shows faint in plan outside the edit mode too, while its eye is open. Every switch of what is
 shown is an eye. In the edit mode's panel, Add and Select are the first row's choices, the kinds under them serving
 both (D-009).
+
+<a id="r13"></a>
+### R13 — 2026-12-10
+
+Lot 9z, the user's *calques* (the glossary's word for an underlay), asked with 9y: under each level of the Storeys
+window, its underlays, each with its eye (its hidden mark, as an element's in the Elements list) and its name, a tap
+showing its level and selecting it, its fields then in the side panel; Import underlay… there too, for the level
+shown, beside the Level menu's.
