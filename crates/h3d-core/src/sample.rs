@@ -242,6 +242,7 @@ fn site(ids: &mut Ids) -> Level {
         position: DVec3::new(11.5, 2.0, 0.0),
         rotation: Angle::degrees(90.0),
         size: DVec3::new(4.7, 1.85, 1.45),
+        tilt: crate::units::Angle::ZERO,
     });
 
     site

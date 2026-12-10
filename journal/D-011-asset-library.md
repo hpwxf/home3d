@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-011 |
-| **Date** | 2026-12-09 (last revision, [R3](#r3)) |
+| **Date** | 2026-12-10 (last revision, [R-new-slope](#r-new-slope)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)); a sectional door's kit and a roof window's, at step 9's G2 ([R2](#r2)); the roof window's embedded, at 9l ([R3](#r3)) |
+| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)); a sectional door's kit and a roof window's, at step 9's G2 ([R2](#r2)); the roof window's embedded, at 9l ([R3](#r3)); an export laid on a slope, the solar panel embedded, at 9t ([R-new-slope](#r-new-slope)) |
 | **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5k for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/avancement/etape-5.md` (the step) |
 
 ## 1. Context
@@ -129,7 +129,8 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   catalogue file. Other files (`MANIFEST`, `src/`, anything not a `.glb` or its picture) are ignored, so that the
   repository's `assets/`, or a `.zip` of it, is a library as it is.
 * **An export describes itself**, in its glTF scene's `extras` under `home3d`: its kind (`object`, `kit`, `tree`),
-  its label, how it is placed (`floor`, `wall` with a height above the floor, `ceiling`, `site`), its plan symbol
+  its label, how it is placed (`floor`, `wall` with a height above the floor, `ceiling`, `site`, `slope`: laid on
+  the roof's slope it is placed over, else on the floor, [R-new-slope](#r-new-slope)), its plan symbol
   (`box` or `round`), and its former names (`aliases`). An export without it is an object placed on the floor,
   labelled by its name; a value this version does not know reads as that default, so that an asset of a later
   release still draws.
@@ -142,7 +143,7 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   core reads no directory. The app holds three sources:
   * **embedded**: a few basic assets in the binary and the wasm (the door and window kits, the sectional door's
     ([R2](#r2)), a socket, a switch, a
-    ceiling light, a broadleaf tree for imported sprites), within a budget of **1 MiB** of exports and pictures
+    ceiling light, a solar panel ([R-new-slope](#r-new-slope)), a broadleaf tree for imported sprites), within a budget of **1 MiB** of exports and pictures
     together, a test failing past it;
   * **imported**: `.glb` files or a `.zip` of a tree, picked by the user, kept by the app (in a browser in
     `IndexedDB` beside the projects; natively copied into the app's data folder); natively, also a directory named
@@ -315,3 +316,18 @@ draws until the roof tool places one, is embedded by that lot.
 Lot 9l, whose roof tool places windows on a slope: the roof window's kit is embedded with the door's, the window's
 and the sectional door's, so that a window placed in a browser is drawn without the library imported first. The
 embedded assets grow by 67,995 bytes (22,676 of export, 45,319 of picture), to 439,636, within the 1 MiB budget.
+
+<a id="r-new-slope"></a>
+### R-new-slope — 2026-12-10
+
+Lot 9t: a solar panel is an asset of the library (`utility/solar-panel`, 60 cells on two rails, 1.13 by 1.72 m),
+placed `slope`: placed over a roof's top (`solid::slope_at`: its generated top, or for a roof keeping LH3D's faces
+the highest of them) of its level or of a level above, it is laid on the highest (by a tap in the 3D view, on the
+one it met), and belongs to that roof's level, its bottom's centre 1 cm over the top at the point tapped, its front
+(`-y`) down the slope, tilted at the slope's pitch (D-005, R-new-tilt); dragged over another slope, laid on that
+one; elsewhere (no roof, a window's hole, generated or imported), it stands on the floor as any object, its tilt
+then typed. A field of panels is copies (Duplicate along its width keeps it on the slope). It is embedded, every
+roof being a place for one: 117,391 bytes (its export 80,760, its picture 36,631), the embedded assets 557,027 bytes
+of the budget's 1,048,576. At the user's check of 9t: a panel placed over their imported roof stood on the floor,
+and the roof the Roof tool puts on the top storey is not the level shown when placing from below: LH3D's faces read,
+and the levels above.

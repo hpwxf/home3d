@@ -155,6 +155,7 @@ fn a_site_object_is_selected_moved_and_deleted_from_a_storey_s_plan() {
         position: glam::DVec3::new(-0.8, 3.5, 0.0),
         rotation: h3d_core::units::Angle::ZERO,
         size: glam::DVec3::new(1.0, 1.0, 1.0),
+        tilt: h3d_core::units::Angle::ZERO,
     };
     bundle.project.site.objects.push(bush.clone());
     let picked = PickedFile {
@@ -460,6 +461,7 @@ fn a_detailed_library_is_read_from_the_settings() {
         position: glam::DVec3::new(15.0, 15.0, 0.0),
         rotation: h3d_core::units::Angle::ZERO,
         size: glam::DVec3::new(6.0, 6.0, 7.0),
+        tilt: h3d_core::units::Angle::ZERO,
     });
     let picked = PickedFile {
         name: "garden.h3d".to_owned(),
@@ -498,6 +500,7 @@ fn a_detailed_library_is_read_from_the_settings() {
         position: glam::DVec3::ZERO,
         rotation: h3d_core::units::Angle::ZERO,
         size: glam::DVec3::new(6.0, 6.0, 7.0),
+        tilt: h3d_core::units::Angle::ZERO,
     };
     let level = h3d_core::model::Level {
         objects: vec![tree],

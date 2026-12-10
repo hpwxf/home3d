@@ -465,6 +465,7 @@ impl Importer<'_> {
                 .extend(place.location.z),
             rotation: Angle::radians(frame.rotation) + place.rotation,
             size,
+            tilt: h3d_core::units::Angle::ZERO,
         })
     }
 
@@ -518,6 +519,7 @@ impl Importer<'_> {
             position: local.apply(offset).extend(place.location.z),
             rotation: Angle::radians(local.rotation),
             size: crown.extend(height.unwrap_or(TREE_HEIGHT)),
+            tilt: h3d_core::units::Angle::ZERO,
         })
     }
 

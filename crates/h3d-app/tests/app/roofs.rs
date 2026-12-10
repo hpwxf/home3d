@@ -378,3 +378,162 @@ fn the_roof_tool_s_fields_stay_within_the_field_column() {
         );
     }
 }
+
+#[test]
+fn a_solar_panel_placed_on_a_slope_lies_on_it() {
+    // Lot 9t, at the user's check of 2b: a solar panel is an object of the catalogue, laid on the roof's slope it is
+    // placed over, at its pitch, its front down the slope; dragged over another slope, laid on that one.
+    let mut harness = roofing();
+    harness.get_by_label("Gable").click();
+    harness.run();
+    tap_model(&mut harness, [3.0, 2.0]);
+    let roof = first_floor(&harness).roofs.last().unwrap().clone();
+    let south = h3d_core::solid::slope_at(&roof, DVec2::new(3.0, 1.0)).expect("the south slope");
+    harness.get_by_label("Object").click();
+    harness.run();
+    type_into(&mut harness, "Search", "Solar panel");
+    harness.get_by_label("Solar panel").click();
+    harness.run();
+    tap_model(&mut harness, [3.0, 1.0]);
+    let panel = |harness: &Harness<'static, App>| {
+        first_floor(harness)
+            .objects
+            .into_iter()
+            .find(|object| {
+                object.asset == Some(h3d_core::model::AssetRef::Library("solar-panel".to_owned()))
+            })
+            .expect("a panel placed")
+    };
+    let placed = panel(&harness);
+    assert!(
+        (placed.tilt.in_radians() - south.pitch.in_radians()).abs() < 1e-9,
+        "{placed:?}"
+    );
+    assert!(
+        placed.rotation.in_degrees().abs() < 1e-9,
+        "its front down the slope, -y: {placed:?}"
+    );
+    let over = placed.position.z - south.height.in_metres();
+    assert!(over > 0.0 && over < 0.02, "just over the top: {placed:?}");
+    assert_eq!(harness.state().selected(), Some(placed.id));
+    // Dragged along the slope, then over the north one: laid on each.
+    harness.get_by_label("Select").click();
+    harness.run();
+    crate::drag_in_plan(&mut harness, [3.0, 1.0], [5.0, 1.0]);
+    let along = panel(&harness);
+    assert!(
+        along.position.truncate().distance(DVec2::new(5.0, 1.0)) < 0.01,
+        "{along:?}"
+    );
+    assert!(
+        (along.position.z - placed.position.z).abs() < 0.01,
+        "{along:?}"
+    );
+    crate::drag_in_plan(&mut harness, [5.0, 1.0], [5.0, 6.0]);
+    let north = panel(&harness);
+    assert!(
+        (north.rotation.in_degrees().abs() - 180.0).abs() < 1e-6,
+        "its front down the north slope: {north:?}"
+    );
+    assert!((north.tilt.in_radians() - south.pitch.in_radians()).abs() < 1e-9);
+    // Its tilt typed in the side panel, as any object's.
+    type_into(&mut harness, "Tilt (°)", "10");
+    assert!((panel(&harness).tilt.in_degrees() - 10.0).abs() < 1e-9);
+    // Each its edit.
+    for _ in 0..3 {
+        harness.get_by_label("Undo").click();
+        harness.run();
+    }
+    assert_eq!(panel(&harness), placed);
+}
+
+#[test]
+fn a_solar_panel_is_laid_on_an_imported_roof_from_the_storey_below() {
+    // The user's check of 9t: a panel placed over their imported roof stood on the floor. The sample's roof keeps
+    // LH3D's faces, on the first floor; the panel is placed with the ground floor shown, and goes to the roof's level.
+    let mut harness = editing_the_sample();
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    harness.run();
+    let project = harness.state().project().unwrap().clone();
+    let roof = project.storeys[1].level.roofs[0].clone();
+    assert!(
+        !roof.imported_faces.is_empty(),
+        "the sample's roof keeps LH3D's faces"
+    );
+    let at = DVec2::new(3.0, 1.0);
+    let top = h3d_core::solid::slope_at(&roof, at).expect("the sample's roof over that point");
+    harness.get_by_label("Object").click();
+    harness.run();
+    type_into(&mut harness, "Search", "Solar panel");
+    harness.get_by_label("Solar panel").click();
+    harness.run();
+    tap_model(&mut harness, [at.x, at.y]);
+    // Of the roof's level, the first floor, which draws and hides it with its roof; said, the ground floor's plan
+    // no longer drawing it.
+    let project = harness.state().project().unwrap().clone();
+    let solar = |level: &h3d_core::model::Level| {
+        level
+            .objects
+            .iter()
+            .find(|object| {
+                object.asset == Some(h3d_core::model::AssetRef::Library("solar-panel".to_owned()))
+            })
+            .cloned()
+    };
+    assert_eq!(solar(&project.storeys[0].level), None);
+    let panel = solar(&project.storeys[1].level).expect("on the first floor, its roof's");
+    harness.get_by_label_contains("Solar panel laid on a roof of the First floor");
+    // Its height from the first floor's: the roof's top there.
+    let over = panel.position.z - top.height.in_metres();
+    assert!(over > 0.0 && over < 0.02, "{panel:?}");
+    assert!(
+        (panel.tilt.in_radians() - top.pitch.in_radians()).abs() < 1e-9,
+        "{panel:?}"
+    );
+}
+
+#[test]
+fn a_solar_panel_is_placed_by_a_tap_on_the_roof_in_3d() {
+    // The user's check of 9t: a tap on a slope in the 3D view selected the roof. With the Object tool, it places
+    // there, as a tap in the plan does: on the sample's imported roof, its first floor shown.
+    let mut harness = editing_the_sample();
+    show_level(&mut harness, "First floor");
+    let project = harness.state().project().unwrap().clone();
+    let roof = project.storeys[1].level.roofs[0].clone();
+    let at = DVec2::new(3.0, 1.5);
+    let top = h3d_core::solid::slope_at(&roof, at).expect("the sample's roof over that point");
+    harness.get_by_label("Object").click();
+    harness.run();
+    type_into(&mut harness, "Search", "Solar panel");
+    harness.get_by_label("Solar panel").click();
+    harness.run();
+    let z = top.height.in_metres() + project.storeys[1].elevation.in_metres();
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "metres of a house, well within f32"
+    )]
+    let point = glam::Vec3::new(at.x as f32, at.y as f32, z as f32);
+    let pos = crate::select::in_3d_view(&harness, point);
+    crate::tap(&mut harness, pos);
+    let panel = first_floor(&harness)
+        .objects
+        .into_iter()
+        .find(|object| {
+            object.asset == Some(h3d_core::model::AssetRef::Library("solar-panel".to_owned()))
+        })
+        .expect("placed by the tap in 3D");
+    // Where the tap meets the roof, within what a pointer's pixel and the view's fit leave; laid on the roof there.
+    assert!(panel.position.truncate().distance(at) < 0.5, "{panel:?}");
+    let under = h3d_core::solid::slope_at(&roof, panel.position.truncate()).expect("on the roof");
+    let over = panel.position.z - under.height.in_metres();
+    assert!(over > 0.0 && over < 0.02, "{panel:?}");
+    assert!(
+        (panel.tilt.in_radians() - top.pitch.in_radians()).abs() < 1e-6,
+        "{panel:?}"
+    );
+    assert_eq!(
+        harness.state().selected(),
+        Some(panel.id),
+        "the panel, not the roof"
+    );
+}

@@ -47,4 +47,4 @@ Details and dependencies: `docs/plan/roadmap.md`.
 ### Step 9 — modelling from scratch
 
 Plan: [etape-9-modelling-from-scratch.md](docs/plan/etape-9-modelling-from-scratch.md). Opened 2026-12-09, worked
-before steps 6 to 8. Done: 9a to 9s, 9u, 9x, G1, G2 ([etape-9](docs/plan/avancement/etape-9.md)); the rest from `master`.
+before steps 6 to 8. Done: 9a to 9u, 9x, G1, G2 ([etape-9](docs/plan/avancement/etape-9.md)); the rest from `master`.

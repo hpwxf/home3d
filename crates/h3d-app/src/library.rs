@@ -69,6 +69,15 @@ const EMBEDDED: &[(&str, &[u8])] = &[
         "lights/ceiling-light.png",
         include_bytes!("../../../assets/lights/ceiling-light.png"),
     ),
+    // Solar panels, laid on a roof's slope (lot 9t): asked for on every roof, kept at hand.
+    (
+        "utility/solar-panel.glb",
+        include_bytes!("../../../assets/utility/solar-panel.glb"),
+    ),
+    (
+        "utility/solar-panel.png",
+        include_bytes!("../../../assets/utility/solar-panel.png"),
+    ),
     // What LH3D's trees become on import.
     (
         "garden/trees/broadleaf-tree.glb",
@@ -122,7 +131,7 @@ mod tests {
         // What LH3D's trees become on import.
         assert!(embedded().get(h3d_lh3d::TREE_ASSET).is_some());
         // The fixtures the ADR names.
-        for fixture in ["socket", "switch", "ceiling-light"] {
+        for fixture in ["socket", "switch", "ceiling-light", "solar-panel"] {
             assert!(embedded().get(fixture).is_some(), "{fixture} embedded");
         }
         // What new doors and windows are built from (journal/D-011) is always there.

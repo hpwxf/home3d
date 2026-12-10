@@ -70,6 +70,10 @@ const STOREY_BELOW: f32 = 0.3;
 /// times their own opacity: enough to pick a point on them through the one placed.
 const STOREY_BELOW_UNDERLAYS: f32 = 0.7;
 
+/// How far, metres, a tap in the 3D view reaches for the wall an object placed against a wall goes on: the point met
+/// lies on the wall's face, a few centimetres from its axis.
+const PLACED_IN_3D: f64 = 0.3;
+
 /// What the plans were drawn for: the project opened and the versions of the level shown, the site, the storey
 /// below (`None` when not drawn) and the level under the one shown, whose stairs' voids it dashes (`None` for the
 /// site); the level; the symbols' convention; the hidden elements' look; the library's version.
@@ -1482,11 +1486,26 @@ impl App {
             );
             let (origin, direction) = crate::camera::ray(view_projection, ndc);
             let shown = self.shown_levels();
-            let met = self
-                .scene()
-                .and_then(|scene| scene.pick_part(&shown, origin.as_dvec3(), direction.as_dvec3()));
+            // The Object tool places where the tap meets the model, in plan (lot 9t: a solar panel on a roof's
+            // slope, laid on it), as a tap in the plan does; nothing selected.
+            let placing = (self.editing.on && self.editing.tool() == editing::Tool::Object)
+                .then(|| {
+                    self.scene().and_then(|scene| {
+                        scene.pick_point(&shown, origin.as_dvec3(), direction.as_dvec3())
+                    })
+                })
+                .flatten();
+            let met = if let Some(point) = placing {
+                self.place_object(point.truncate(), PLACED_IN_3D, Some(point.z), ui.ctx());
+                None
+            } else {
+                self.scene().and_then(|scene| {
+                    scene.pick_part(&shown, origin.as_dvec3(), direction.as_dvec3())
+                })
+            };
             let picked = met.and_then(|(_, element, _)| element);
             match picked {
+                _ if placing.is_some() => {}
                 // A shift or command tap, or Select several, adds to the selection or takes out, as in the plan.
                 Some(id) if adding(ui) || self.editing.several() => {
                     self.toggle_selected(id);

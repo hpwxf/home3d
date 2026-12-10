@@ -482,9 +482,9 @@ impl App {
 /// zoomed out, the handle's reach covers part of the object, which a drag there moves.
 fn turn_grab(level: &Level, level_ref: LevelRef, id: Id, point: DVec2) -> Option<Grab> {
     let object = level.objects.iter().find(|object| object.id == id)?;
-    let local =
-        DVec2::from_angle(-object.rotation.in_radians()).rotate(point - object.position.truncate());
-    let half = object.size.truncate() / 2.0;
+    // Its box seen from above, a tilted one's (lot 9t).
+    let (centre, half) = object.footprint();
+    let local = DVec2::from_angle(-object.rotation.in_radians()).rotate(point - centre);
     if local.x.abs() <= half.x && local.y.abs() <= half.y {
         return None;
     }

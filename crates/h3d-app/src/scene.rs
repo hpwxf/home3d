@@ -544,6 +544,21 @@ impl Scene {
             .map(|(met, _)| met)
     }
 
+    /// Where the ray from `origin` along `direction` first meets the levels `shown`, in space (lot 9t: an object
+    /// placed by a tap in the 3D view); `None` when it meets nothing.
+    pub(crate) fn pick_point(
+        &self,
+        shown: &[usize],
+        origin: glam::DVec3,
+        direction: glam::DVec3,
+    ) -> Option<glam::DVec3> {
+        shown
+            .iter()
+            .filter_map(|&level| Some(self.solids.get(level)?.hit_part(origin, direction)?.1))
+            .min_by(f64::total_cmp)
+            .map(|distance| origin + direction * distance)
+    }
+
     /// The parts of the elements `ids` in the levels `shown`, tinted with [`SELECTION`], to draw over the scene:
     /// every triangle see-through, blended (journal/D-008). Empty when no shown level holds any of them.
     pub(crate) fn selection(&self, ids: &[Id], shown: &[usize]) -> LevelMesh {

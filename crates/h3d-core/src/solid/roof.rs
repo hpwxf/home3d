@@ -146,23 +146,108 @@ pub fn roof_sides(roof: &Roof) -> Option<Vec<SideSurfaces>> {
 #[must_use]
 pub fn roof_side_at(roof: &Roof, point: DVec2) -> Option<usize> {
     let generated = generated(roof).ok()?;
-    let holding: Vec<usize> = generated
-        .top
-        .iter()
-        .filter(|face| {
-            Polygon::new(face.shape.outline.clone()).contains(point)
-                && !face
-                    .shape
-                    .holes
-                    .iter()
-                    .any(|hole| Polygon::new(hole.clone()).contains(point))
-        })
+    let holding: Vec<usize> = holding(&generated, point)
         .map(|face| generated.sides[face.side])
         .collect();
     match holding[..] {
         [side, ..] if holding.iter().all(|&other| other == side) => Some(side),
         _ => None,
     }
+}
+
+/// The top faces of `generated` whose region holds `point`, its holes (a window's) left out.
+fn holding(generated: &Generated, point: DVec2) -> impl Iterator<Item = &Face> {
+    generated.top.iter().filter(move |face| {
+        Polygon::new(face.shape.outline.clone()).contains(point)
+            && !face
+                .shape
+                .holes
+                .iter()
+                .any(|hole| Polygon::new(hole.clone()).contains(point))
+    })
+}
+
+/// The highest of `roof`'s imported faces (LH3D's, journal/D-005) over `point` in plan, as a slope: the roof's top
+/// there, its underside and edges lying under it or standing upright (left out, as a face within [`UPRIGHT`] of
+/// vertical). `None` off them, and over one of its windows seen from above, which the 3D view cuts out of its faces
+/// (lot 9t: the user's panels on their imported roof).
+fn imported_slope_at(roof: &Roof, point: DVec2) -> Option<Slope> {
+    let over_a_window = roof.windows.iter().any(|window| {
+        window.outline.len() >= 3
+            && Polygon::new(window.outline.iter().map(|p| p.truncate()).collect()).contains(point)
+    });
+    if over_a_window {
+        return None;
+    }
+    roof.imported_faces
+        .iter()
+        .filter(|face| face.points.len() >= 3)
+        .filter_map(|face| {
+            let normal = newell_of(&face.points).normalize_or_zero();
+            if normal.z.abs() < UPRIGHT {
+                return None;
+            }
+            let plan: Vec<DVec2> = face.points.iter().map(|p| p.truncate()).collect();
+            if !Polygon::new(plan).contains(point) {
+                return None;
+            }
+            // The plane through the face: its height at `point`, and how it rises along `x` and `y`.
+            let rise = -normal.truncate() / normal.z;
+            let origin = face.points[0];
+            let height = origin.z + rise.dot(point - origin.truncate());
+            Some((height, rise))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(height, rise)| Slope {
+            height: Length::metres(height),
+            pitch: Angle::radians(rise.length().atan()),
+            down: if rise.length() > 0.0 {
+                Angle::radians((-rise.y).atan2(-rise.x))
+            } else {
+                Angle::ZERO
+            },
+        })
+}
+
+/// Under this share of its normal's length upwards, a face stands upright: an edge, a gable's wall, no top to lay on.
+const UPRIGHT: f64 = 0.05;
+
+/// A roof's top where a point lies on it, as an object laid on it takes it (lot 9t, a solar panel).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slope {
+    /// The top's height there, above the level's floor.
+    pub height: Length,
+    /// How steeply it falls: zero on a flat roof.
+    pub pitch: Angle,
+    /// The way it falls in plan, counter-clockwise from the plan's `+x`; zero on a flat roof.
+    pub down: Angle,
+}
+
+/// The top of `roof` at `point`, in plan: where an object laid on a slope goes (lot 9t). Its generated top, or for a
+/// roof keeping LH3D's faces (drawn instead), the highest of them over the point ([`imported_slope_at`]). `None` off
+/// the roof, over a window's hole, on a line where two different planes meet, or when the roof is not generated.
+#[must_use]
+pub fn slope_at(roof: &Roof, point: DVec2) -> Option<Slope> {
+    if !roof.imported_faces.is_empty() {
+        return imported_slope_at(roof, point);
+    }
+    let generated = generated(roof).ok()?;
+    let mut planes = holding(&generated, point).map(|face| face.plane);
+    let plane = planes.next()?;
+    if !planes.all(|other| other.is(plane, point)) {
+        return None;
+    }
+    let rise = plane.slope.length();
+    let down = if rise > 0.0 {
+        Angle::radians((-plane.slope.y).atan2(-plane.slope.x))
+    } else {
+        Angle::ZERO
+    };
+    Some(Slope {
+        height: Length::metres(plane.at(point)),
+        pitch: Angle::radians(rise.atan()),
+        down,
+    })
 }
 
 /// How far, metres, a window may lie off a roof face's plane and still open it. LH3D lays a window halfway through
@@ -2196,5 +2281,92 @@ mod tests {
         let (roof, _) = windowed(false, vec![window(40, [2.0, 1.0]), window(41, [3.0, 1.0])]);
         assert!(generated(&roof).is_ok());
         assert_eq!(super::generates(&roof), Ok(()));
+    }
+
+    #[test]
+    fn a_slope_under_a_point_gives_its_height_pitch_and_way_down() {
+        use super::slope_at;
+        // Sloped along `x`, gables at both ends, the eaves 0.4 m out: the south slope falls towards `-y`, the north
+        // one towards `+y`, each at 35°, the top a metre in from the south wall at its pitch's rise over the base.
+        let slope = sloped(35.0, 0.4, 0.25);
+        let gabled = roof(
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(9.0, 7.0)),
+            vec![slope.clone(), gable(0.3), slope.clone(), gable(0.3)],
+        );
+        let south = slope_at(&gabled, DVec2::new(3.0, 1.0)).expect("the south slope");
+        assert!((south.pitch.in_degrees() - 35.0).abs() < 1e-9, "{south:?}");
+        assert!((south.down.in_degrees() + 90.0).abs() < 1e-9, "{south:?}");
+        let generated = super::generated(&gabled).unwrap();
+        let top = top_at(&generated, DVec2::new(3.0, 1.0)).unwrap();
+        assert!(
+            (south.height.in_metres() - top).abs() < 1e-9,
+            "{south:?} {top}"
+        );
+        assert!(top > BASE, "above the walls' top a metre in");
+        let north = slope_at(&gabled, DVec2::new(3.0, 6.0)).expect("the north slope");
+        assert!((north.down.in_degrees() - 90.0).abs() < 1e-9, "{north:?}");
+        // Off the roof, none.
+        assert_eq!(slope_at(&gabled, DVec2::new(20.0, 3.0)), None);
+        // A flat roof: no pitch, at its base.
+        let flat = roof(
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(4.0, 4.0)),
+            vec![sloped(0.0, 0.0, 0.2); 4],
+        );
+        let on = slope_at(&flat, DVec2::new(2.0, 2.0)).expect("the flat roof");
+        assert!(on.pitch.in_radians().abs() < 1e-12, "{on:?}");
+    }
+
+    #[test]
+    fn a_slope_is_read_on_an_imported_roof_s_faces() {
+        use super::slope_at;
+        use crate::model::RoofFace;
+        // An imported lean-to, 4 × 3 m: its top rising 0.5 m per metre towards `+y` from 2.5 m, its underside 0.2 m
+        // under it, wound the other way, and an upright edge along `y = 0`; as LH3D's faces come, in space.
+        let top = |dz: f64| {
+            [[0.0, 0.0], [4.0, 0.0], [4.0, 3.0], [0.0, 3.0]]
+                .map(|[x, y]| DVec3::new(x, y, 2.5 + 0.5 * y + dz))
+                .to_vec()
+        };
+        let mut under = top(-0.2);
+        under.reverse();
+        let edge = vec![
+            DVec3::new(0.0, 0.0, 2.3),
+            DVec3::new(4.0, 0.0, 2.3),
+            DVec3::new(4.0, 0.0, 2.5),
+            DVec3::new(0.0, 0.0, 2.5),
+        ];
+        let mut imported = roof(
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(4.0, 3.0)),
+            vec![gable(0.0); 4],
+        );
+        imported.imported_faces = [top(0.0), under, edge]
+            .into_iter()
+            .map(|points| RoofFace {
+                points,
+                material: None,
+            })
+            .collect();
+        let on = slope_at(&imported, DVec2::new(1.0, 2.0)).expect("its top");
+        assert!((on.height.in_metres() - 3.5).abs() < 1e-9, "{on:?}");
+        assert!(
+            (on.pitch.in_radians() - 0.5f64.atan()).abs() < 1e-9,
+            "{on:?}"
+        );
+        assert!(
+            (on.down.in_degrees() + 90.0).abs() < 1e-9,
+            "down towards -y: {on:?}"
+        );
+        assert_eq!(slope_at(&imported, DVec2::new(5.0, 2.0)), None);
+        // Over one of its windows, which the 3D view cuts out of its faces, none.
+        imported.windows.push(crate::model::RoofWindow {
+            id: Id::from_u128(9),
+            name: String::new(),
+            outline: [[0.5, 1.5], [1.5, 1.5], [1.5, 2.5], [0.5, 2.5]]
+                .map(|[x, y]| DVec3::new(x, y, 2.5 + 0.5 * y))
+                .to_vec(),
+            asset: None,
+        });
+        assert_eq!(slope_at(&imported, DVec2::new(1.0, 2.0)), None);
+        assert!(slope_at(&imported, DVec2::new(3.0, 2.0)).is_some());
     }
 }

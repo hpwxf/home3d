@@ -76,7 +76,7 @@ translation always gives the same word. A new term goes here when an entry first
 | doorway | baie de passage | the wall's thickness under a door, a floor of its own at the higher of its two sides (D-005) |
 | free text | texte libre | a text written on a level's plan, sized in metres on the plan (`Text`, D-005) |
 | sectional (door, leaf) | sectionnelle (porte) | a leaf of horizontal sections hinged together, running up side rails to lie under the ceiling: a garage door (D-005) |
-| panel layout | calepinage (des panneaux) | a grid of solar panels laid on a roof side's slope, the panels derived from it (D-005) |
+| panel layout | calepinage (des panneaux) | a grid of solar panels laid on a roof side's slope, the panels derived from it (D-005); in the schema, unused since solar panels are objects (9t) |
 | slope frame | repère du versant | a sloped roof side's frame: along its edge as stored, up the slope, out of the roof, in which its windows and panels are placed (D-005) |
 | pitch | pente | a roof side's angle with the horizontal |
 | gable | pignon | a roof side that stays vertical |

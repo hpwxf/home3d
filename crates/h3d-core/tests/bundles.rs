@@ -235,6 +235,8 @@ fn every_field() -> Bundle {
         position: DVec3::new(2.0, 3.0, 0.0),
         rotation: Angle::degrees(90.0),
         size: DVec3::new(2.0, 0.9, 0.8),
+        // Schema 8: an object tilted (lot 9t), written only when it is.
+        tilt: Angle::degrees(20.0),
     });
     ground.objects.push(Object {
         id: id(4),
@@ -243,6 +245,7 @@ fn every_field() -> Bundle {
         position: DVec3::new(0.2, 1.0, 0.3),
         rotation: Angle::ZERO,
         size: DVec3::new(0.08, 0.04, 0.08),
+        tilt: Angle::ZERO,
     });
     ground.panels.push(Panel {
         id: id(5),

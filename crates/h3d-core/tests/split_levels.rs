@@ -146,6 +146,7 @@ fn a_box(id: Id, name: &str, at: DVec3, size: DVec3) -> Object {
         position: at,
         rotation: Angle::ZERO,
         size,
+        tilt: h3d_core::units::Angle::ZERO,
     }
 }
 

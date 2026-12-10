@@ -121,8 +121,15 @@ fn objects(
     for object in &level.objects {
         let turn = DVec2::from_angle(object.rotation.in_radians());
         let origin = object.position + DVec3::Z * floor;
-        let place = |p: DVec3| (turn.rotate(p.truncate())).extend(p.z) + origin;
-        let normal = |n: DVec3| turn.rotate(n.truncate()).extend(n.z);
+        // Tilted about its own `x` first (lot 9t), then turned and moved.
+        let place = |p: DVec3| {
+            let p = object.tilted(p);
+            turn.rotate(p.truncate()).extend(p.z) + origin
+        };
+        let normal = |n: DVec3| {
+            let n = object.tilted(n);
+            turn.rotate(n.truncate()).extend(n.z)
+        };
         if let Some(mut pieces) = pieces(object.asset.as_ref(), files, library) {
             if matches!(object.asset, Some(AssetRef::Library(_))) {
                 onto_box(&mut pieces, object.size);
@@ -929,6 +936,7 @@ mod tests {
             position,
             rotation: Angle::degrees(rotation),
             size,
+            tilt: crate::units::Angle::ZERO,
         }
     }
 
@@ -1182,5 +1190,47 @@ mod tests {
         assert!(low.distance(DVec3::new(0.0, 1.0, 2.5)) < 1e-6, "{low}");
         assert!(high.distance(DVec3::new(1.0, 3.0, 3.5)) < 1e-6, "{high}");
         assert!(parts[0].mesh.normals_agree());
+    }
+
+    #[test]
+    fn an_object_tilted_turns_about_the_middle_of_its_bottom() {
+        // Lot 9t: a box 1 × 2 m, 0.1 m thick, its bottom's middle a metre up, tilted 30°: its back (`+y`) rises, its
+        // front goes down, about that middle; then turned and moved as any object.
+        let mut tilted = object(
+            None,
+            DVec3::new(0.0, 0.0, 1.0),
+            0.0,
+            DVec3::new(1.0, 2.0, 0.1),
+        );
+        tilted.tilt = Angle::degrees(30.0);
+        let level = Level {
+            objects: vec![tilted.clone()],
+            ..Level::default()
+        };
+        let solids = solid::level(
+            &level,
+            Length::ZERO,
+            None,
+            &BTreeMap::new(),
+            &[],
+            &Library::default(),
+        );
+        let (low, high) = solids
+            .of(Id::from_u128(7))
+            .filter_map(|part| part.mesh.bounds())
+            .reduce(|(l, h), (a, b)| (l.min(a), h.max(b)))
+            .expect("its box");
+        let (sin, cos) = 30f64.to_radians().sin_cos();
+        assert!(
+            low.distance(DVec3::new(-0.5, -cos - 0.1 * sin, 1.0 - sin)) < 1e-9,
+            "{low}"
+        );
+        assert!(
+            high.distance(DVec3::new(0.5, cos, 1.0 + sin + 0.1 * cos)) < 1e-9,
+            "{high}"
+        );
+        // What the plan draws across it: the same.
+        let (least, most) = tilted.across();
+        assert!((least - low.y).abs() < 1e-9 && (most - high.y).abs() < 1e-9);
     }
 }

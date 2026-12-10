@@ -986,6 +986,7 @@ mod tests {
             position: glam::DVec3::new(3.0, 3.0, 0.0),
             rotation: crate::units::Angle::ZERO,
             size: glam::DVec3::new(6.2, 6.2, 7.7),
+            tilt: crate::units::Angle::ZERO,
         };
         let mut history = History::default();
         history

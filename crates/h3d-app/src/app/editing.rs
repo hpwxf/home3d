@@ -528,7 +528,7 @@ impl App {
                 return true;
             }
             Tool::Object => {
-                self.place_object(point, reach, ctx);
+                self.place_object(point, reach, None, ctx);
                 return true;
             }
             Tool::Underlay(method) => {

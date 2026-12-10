@@ -990,6 +990,7 @@ fn an_object_under_a_window_takes_the_tap_beside_the_wall() {
         position: glam::DVec3::new(8.8, 2.6, 0.3),
         rotation: h3d_core::units::Angle::ZERO,
         size: glam::DVec3::new(0.1, 1.0, 0.6),
+        tilt: h3d_core::units::Angle::ZERO,
     };
     let mut bundle = h3d_core::sample::bundle();
     bundle.project.storeys[0]

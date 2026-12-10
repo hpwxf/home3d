@@ -782,6 +782,7 @@ fn with_site_object_and_underlay() -> (Harness<'static, App>, h3d_core::Id, h3d_
         position: glam::DVec3::new(2.5, 5.5, 0.0),
         rotation: h3d_core::units::Angle::ZERO,
         size: glam::DVec3::new(0.8, 0.4, 0.5),
+        tilt: h3d_core::units::Angle::ZERO,
     });
     let image = bundle.project.site.underlays[0].image.clone();
     bundle.project.storeys[0]

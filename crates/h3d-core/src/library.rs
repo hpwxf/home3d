@@ -92,6 +92,9 @@ pub enum Placement {
     Ceiling,
     /// On the site's ground.
     Site,
+    /// Laid on the roof's slope it is placed over, at its pitch, its front down the slope (lot 9t: a solar panel);
+    /// elsewhere standing on the level's floor.
+    Slope,
 }
 
 /// How the plan draws an asset's object.
@@ -461,6 +464,7 @@ fn metadata(bytes: &[u8], name: &str) -> Result<Metadata, Unread> {
             },
             "ceiling" => Placement::Ceiling,
             "site" => Placement::Site,
+            "slope" => Placement::Slope,
             _ => Placement::Floor,
         },
         symbol: match described.symbol.as_str() {
@@ -742,5 +746,17 @@ mod tests {
             |issue| matches!(issue, LibraryIssue::NotGltf { path, .. } if path == "furniture/table.glb")
         ));
         assert!(issues.iter().any(|issue| matches!(issue, LibraryIssue::BadMetadata { path, .. } if path == "furniture/bench.glb")));
+    }
+
+    #[test]
+    fn an_export_laid_on_a_slope_says_so() {
+        // Lot 9t: a solar panel.
+        let (library, issues) = Library::read(files(&[(
+            "utility/solar-panel.glb",
+            described_glb(r#"{"home3d":{"label":"Solar panel","placement":"slope"}}"#),
+        )]));
+        assert!(issues.is_empty(), "{issues:?}");
+        let panel = library.get("solar-panel").expect("read");
+        assert_eq!(panel.metadata.placement, Placement::Slope);
     }
 }
