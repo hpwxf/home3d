@@ -199,8 +199,8 @@ Plan: [etape-9-modelling-from-scratch.md](../etape-9-modelling-from-scratch.md),
 * 9g: the step plan's row named two UI tests; two more cover the touch path (Several) and the Elements list. The
   UI tests were written with the code, not before it: their failure for the lot's reason was seen with the adding
   and the rectangle switched off.
-* 9s: D-009 said rooms and the floor slab stay as drawn (the user's choice at step 4, `etape-4-editing.md`'s
-  questions); step 9's plan turned it round, and field 3, field 4, field 5 and the step 4 plan's answer now say so.
+* 9s: D-009 said rooms and the floor slab stay as drawn (the user's choice at step 4, its plan's
+  questions, `git show f899643a81a2:docs/plan/etape-4-editing.md`); step 9's plan turned it round, and field 3, field 4, field 5 and the step 4 plan's answer now say so.
   The step plan's row named two tests; a third (a split wall) and a proptest were added. The reserve named floor
   slabs: treated with rooms, slab openings too, the storey above's slab left as drawn (Left to the user and to later
   lots).
