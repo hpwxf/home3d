@@ -325,17 +325,35 @@ impl App {
 
     /// The element of the level shown a tap or a drag at `point` takes, within `reach` (metres): an opening by its gap
     /// within its wall's thickness, else what the plan, shown at `scale` points a metre, draws there on a layer shown
-    /// (a text too small to be drawn there not taken, lot 9q), else an opening whose gap is within reach.
+    /// (a text too small to be drawn there not taken, lot 9q), else an opening whose gap is within reach; narrowed to a
+    /// kind, only elements of that kind.
     pub(super) fn element_at(&self, point: DVec2, reach: f64, scale: f64) -> Option<Id> {
-        self.opening_in_gap(point, 0.0)
+        // Select narrowed to a kind takes it alone, what lies over it passed by (lot 9y).
+        let narrowed = self.narrowed_to();
+        let takes = |id: &Id| narrowed.as_ref().is_none_or(|ids| ids.contains(id));
+        let gap = self.opening_in_gap(point, 0.0);
+        gap.filter(takes)
+            // Narrowed to walls, a tap in a gap takes its wall, which the plan does not draw there.
+            .or_else(|| {
+                let opened = self.opened.as_ref()?;
+                let wall = opened
+                    .shown()
+                    .openings
+                    .iter()
+                    .find(|o| Some(o.id) == gap)?
+                    .wall;
+                narrowed.is_some().then_some(wall).filter(takes)
+            })
             .or_else(|| {
                 let layers = &self.layers;
                 self.plans
                     .as_ref()?
                     .level
-                    .hit_at(point, reach, scale, |layer| layers.contains(&layer))
+                    .hit_by(point, reach, scale, |layer, id| {
+                        layers.contains(&layer) && takes(&id)
+                    })
             })
-            .or_else(|| self.opening_in_gap(point, reach))
+            .or_else(|| self.opening_in_gap(point, reach).filter(takes))
     }
 
     /// A drag starting at `point` on the opening `opening` of `level`: what it keeps; armed where it starts in the

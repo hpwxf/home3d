@@ -259,7 +259,7 @@ fn ground_opening(
 #[test]
 fn a_tap_on_a_wall_places_a_window() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     let before = harness.state().project().unwrap().storeys[0]
         .level
@@ -290,7 +290,7 @@ fn a_tap_on_a_wall_places_a_window() {
         before + 1
     );
     // A door, on the partition.
-    harness.get_by_label("Door").click();
+    crate::choose(&mut harness, "Door");
     harness.run();
     tap_model(&mut harness, [5.7, 5.0]);
     let level = harness.state().project().unwrap().storeys[0].level.clone();
@@ -387,7 +387,7 @@ fn the_hanging_an_imported_mesh_shows_is_said_in_its_panel() {
 fn a_placed_door_has_its_mesh() {
     // Built from the embedded door kit (journal/D-011): no mesh named, a mesh drawn.
     let mut harness = editing_the_sample();
-    harness.get_by_label("Door").click();
+    crate::choose(&mut harness, "Door");
     harness.run();
     tap_model(&mut harness, [5.7, 5.0]);
     let project = harness.state().project().unwrap().clone();
@@ -535,7 +535,7 @@ fn a_duplicated_window_keeps_its_mesh_and_its_leaves() {
 fn an_opening_dragged_snaps_to_its_neighbour() {
     let mut harness = editing_the_sample();
     // A second window on the east wall, from 4.5 m to 5.7 m along it.
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     tap_model(&mut harness, [9.0, 5.1]);
     let added = harness.state().selected().unwrap();
@@ -550,7 +550,7 @@ fn an_opening_dragged_snaps_to_its_neighbour() {
 #[test]
 fn an_opening_tool_s_drag_pans_and_moves_no_wall() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Door").click();
+    crate::choose(&mut harness, "Door");
     harness.run();
     let walls = ground_walls(&harness);
     let before = harness.state().plan_to_screen([0.0, 3.5]).unwrap();
@@ -566,7 +566,7 @@ fn an_opening_tool_s_drag_pans_and_moves_no_wall() {
 #[test]
 fn an_opening_placed_cuts_into_no_other_wall() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     // At the north-east corner: on the east wall, up to the north wall's inner face (7 - 0.125).
     tap_model(&mut harness, [8.99, 6.97]);
@@ -616,12 +616,8 @@ fn an_opening_placed_cuts_into_no_other_wall() {
 #[test]
 fn hidden_walls_take_no_opening() {
     let mut harness = editing_the_sample();
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
-    harness.get_by_label("Walls").click();
-    harness.run();
-    harness.get_by_label("Door").click();
+    crate::toggle_layer(&mut harness, "Walls");
+    crate::choose(&mut harness, "Door");
     harness.run();
     let count = harness.state().project().unwrap().storeys[0]
         .level
@@ -781,7 +777,7 @@ fn a_window_tapped_beside_a_door_fits_between() {
     // The south wall's stretch between the west wall's inner face (0.125 m) and the door (from 1.0 m): 0.875 m,
     // narrower than a window's 1.2 m.
     let mut harness = editing_the_sample();
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     let count = ground_level(&harness).openings.len();
     tap_model(&mut harness, [0.5, 0.0]);
@@ -813,14 +809,14 @@ fn a_door_in_a_low_wall_fits_its_height() {
     partition.height_start = h3d_core::units::Length::metres(1.8);
     partition.height_end = h3d_core::units::Length::metres(1.8);
     let mut harness = editing(&bundle);
-    harness.get_by_label("Door").click();
+    crate::choose(&mut harness, "Door");
     harness.run();
     tap_model(&mut harness, [5.7, 2.0]);
     let extent = last_extent(&harness);
     assert!(extent.sill.in_metres().abs() < 1e-9, "{extent:?}");
     assert!((extent.head.in_metres() - 1.8).abs() < 1e-9, "{extent:?}");
     harness.get_by_label_contains("lowered to 1.80 m");
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     tap_model(&mut harness, [5.7, 5.0]);
     let extent = last_extent(&harness);
@@ -834,7 +830,7 @@ fn an_opening_tool_s_sizes_are_typed_before_placing() {
     let mut harness = editing_the_sample();
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
-    harness.get_by_label("Door").click();
+    crate::choose(&mut harness, "Door");
     harness.run();
     for name in ["Door width (m)", "Door height (m)", "Door sill (m)"] {
         let rect = harness.get_by_label(name).rect();

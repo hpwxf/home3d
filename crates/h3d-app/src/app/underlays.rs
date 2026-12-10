@@ -699,7 +699,11 @@ pub(super) fn paint_beneath(
     textures: &mut Textures,
 ) -> bool {
     let project = &opened.bundle.project;
-    let beneath = match (&plans.below, &plans.site) {
+    let below = opened
+        .level
+        .checked_sub(1)
+        .and_then(|index| plans.storey(index));
+    let beneath = match (below, &plans.site) {
         (Some(below), _) => opened
             .level
             .checked_sub(2)

@@ -81,7 +81,7 @@ impl App {
             Target::Free => return None,
         };
         let below = element.is_some_and(|id| {
-            self.editing.below_shown()
+            self.below_shown()
                 && self
                     .storey_under()
                     .is_some_and(|storey| storey.level.ids().any(|held| held == id))
@@ -119,7 +119,7 @@ impl App {
         let targets = Targets::of(opened.shown(), polygons, except);
         match self.storey_under() {
             // The storey below's hidden elements gone from the plan, as set, are no targets either.
-            Some(below) if self.editing.below_shown() => {
+            Some(below) if self.below_shown() => {
                 let gone = self.settings.hidden_in_plan == crate::settings::HiddenInPlan::Gone;
                 let hidden = below.level.hidden_ids().into_iter().filter(|_| gone);
                 let except: Vec<Id> = except.iter().copied().chain(hidden).collect();

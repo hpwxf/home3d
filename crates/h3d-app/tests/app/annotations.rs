@@ -16,7 +16,7 @@ fn near(a: DVec2, b: [f64; 2], tolerance: f64) -> bool {
 #[test]
 fn the_measurement_tool_places_one() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Measure").click();
+    crate::choose(&mut harness, "Measure");
     harness.run();
     let before = ground_level(&harness).measurements.len();
     // Two taps inside the living room give its ends; nothing is put until the third gives its offset.
@@ -136,7 +136,7 @@ fn a_room_s_name_typed_is_drawn_in_plan() {
 #[test]
 fn a_text_is_placed_and_edited() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Text").click();
+    crate::choose(&mut harness, "Text");
     harness.run();
     tap_model(&mut harness, [2.0, 4.0]);
     let texts = ground_level(&harness).texts;

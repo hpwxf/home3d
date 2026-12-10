@@ -568,7 +568,7 @@ fn tap_model(harness: &mut Harness<'static, App>, at: [f64; 2]) {
 /// The sample in the edit mode, the Wall tool chosen.
 fn drawing_walls() -> Harness<'static, App> {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Wall").click();
+    choose(&mut harness, "Wall");
     harness.run();
     harness
 }
@@ -646,6 +646,56 @@ fn select_room(harness: &mut Harness<'static, App>, name: &str) {
         .id;
     harness.state_mut().select(Some(id));
     harness.run();
+}
+
+/// The tool adding `kind` chosen in the edit mode's panel: Add, unless chosen already, then the kind (lot 9y).
+fn choose(harness: &mut Harness<'_, App>, kind: &str) {
+    if !chosen_tool(harness, "Add") {
+        harness.get_by_label("Add").click();
+        harness.run();
+    }
+    harness.get_by_label(kind).click();
+    harness.run();
+}
+
+/// Shows or hides the plan's layer `name` from View > Layers, the menu closed after.
+fn toggle_layer(harness: &mut Harness<'_, App>, name: &str) {
+    open_menu(harness, "View");
+    harness.get_by_label("Layers").click();
+    harness.run();
+    harness.get_by_label(name).click();
+    harness.run();
+    close_menus(harness);
+}
+
+/// Shows or hides a level in a view by its eye in the Storeys window ("Site in plan"), opened from View for it, then
+/// closed (lot 9y).
+fn toggle_eye(harness: &mut Harness<'_, App>, name: &str) {
+    open_storeys(harness);
+    harness.get_by_label(name).click();
+    harness.run();
+    // Its own close button: another window may be open beside it.
+    let follow = harness.get_by_label("Follow the level shown").rect();
+    harness
+        .query_all_by_label("Close window")
+        .filter(|close| close.rect().top() < follow.top())
+        .min_by(|a, b| {
+            let off = |rect: egui::Rect| (rect.center().x - follow.right()).abs();
+            off(a.rect()).total_cmp(&off(b.rect()))
+        })
+        .expect("the Storeys window's close button")
+        .click();
+    harness.run();
+}
+
+/// The Storeys window opened from View, if it is not open already (lot 9y).
+fn open_storeys(harness: &mut Harness<'_, App>) {
+    if harness.query_by_label("Follow the level shown").is_none() {
+        open_menu(harness, "View");
+        harness.get_by_label("Storeys…").click();
+        harness.run();
+        close_menus(harness);
+    }
 }
 
 /// Whether the tool named `label` is the one chosen.

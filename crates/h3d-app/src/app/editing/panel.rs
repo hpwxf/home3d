@@ -1,6 +1,7 @@
 //! The edit mode's panel floating over the plan (lot 4r): its header, which turns the mode on or off, and its tools
-//! in two groups, Select's and Add's, cut into lines as wide as the plan allows; over what lies beside a plan too
-//! narrow or too short for them (lot 9f).
+//! in two groups, cut into lines as wide as the plan allows: Add and Select, then Split and Merge with…; under them the
+//! kinds, each the tool adding it after Add, the kind Select narrows to after Select (lot 9y); over what lies beside a
+//! plan too narrow or too short for them (lot 9f).
 
 use eframe::egui::{self, Color32, Rect};
 use h3d_core::model::FillingKind;
@@ -9,6 +10,7 @@ use super::{App, Picking, Tool};
 use crate::app::regions::Region;
 use crate::app::side::triangle;
 use crate::app::splits::Cuttable;
+use crate::project::ElementKind;
 
 /// `add` laid out left to right in `ui`, as wide and high as what it adds, aligned to the top: the panel's tap-taking
 /// background is as large as what it holds, and anything in it stretched across the view (a separator in a row runs
@@ -28,9 +30,9 @@ fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     );
 }
 
-/// The names of the tools acting on the selection, in their order, Select's the longer it takes: the lines laid out
-/// for it, they stay put when it changes.
-const SELECTING: [&str; 3] = [SELECT_SEVERAL, "Split", "Merge with…"];
+/// The names of the first row's tools, in their order: Add, then Select, the longer name it takes (the lines laid
+/// out for it, they stay put when it changes), then the tools acting on the selection.
+const SELECTING: [&str; 4] = ["Add", SELECT_SEVERAL, "Split", "Merge with…"];
 
 /// Select's name tapped again, chosen already: taps add to the selection, a drag draws a rectangle (journal/D-009,
 /// R19).
@@ -41,34 +43,67 @@ const SELECT_SEVERAL: &str = "Select several";
 const ALIGN_WALL: &str = "Align with below";
 
 /// [`SELECTING`] and [`ALIGN_WALL`], as the first group shows them with a wall selected upstairs.
-const SELECTING_ALL: [&str; 4] = [SELECT_SEVERAL, "Split", "Merge with…", ALIGN_WALL];
+const SELECTING_ALL: [&str; 5] = ["Add", SELECT_SEVERAL, "Split", "Merge with…", ALIGN_WALL];
 
-/// The tools that add, in their order: Object places what the catalogue chooses (lot 5f).
-const ADDING: &[(Tool, &str)] = &[
-    (Tool::Wall, "Wall"),
-    (Tool::Opening(FillingKind::Door), "Door"),
-    (Tool::Opening(FillingKind::Window), "Window"),
-    (Tool::Opening(FillingKind::None), "Opening"),
-    (Tool::Region(Region::Room), "Room"),
-    (Tool::Region(Region::SlabOpening), "Slab opening"),
-    (Tool::Region(Region::Floor), "Slab"),
-    (Tool::Object, "Object"),
-    (Tool::Stair, "Stair"),
-    (Tool::Roof, "Roof"),
-    (Tool::Measure, "Measure"),
-    (Tool::Text, "Text"),
+/// The kinds, in their order: each with the tool that adds it, chosen after Add (Object places what the catalogue
+/// chooses, lot 5f), and the kinds of elements Select takes when narrowed to it after Select (lot 9y).
+const KINDS: &[(Tool, &str, &[ElementKind])] = &[
+    (Tool::Wall, "Wall", &[ElementKind::Wall]),
+    (
+        Tool::Opening(FillingKind::Door),
+        "Door",
+        &[ElementKind::Door],
+    ),
+    (
+        Tool::Opening(FillingKind::Window),
+        "Window",
+        &[ElementKind::Window],
+    ),
+    (
+        Tool::Opening(FillingKind::None),
+        "Opening",
+        &[ElementKind::Opening],
+    ),
+    (Tool::Region(Region::Room), "Room", &[ElementKind::Room]),
+    (
+        Tool::Region(Region::SlabOpening),
+        "Slab opening",
+        &[ElementKind::SlabOpening],
+    ),
+    (
+        Tool::Region(Region::Floor),
+        "Slab",
+        &[ElementKind::FloorSlab],
+    ),
+    (
+        Tool::Object,
+        "Object",
+        &[ElementKind::Object, ElementKind::Panel],
+    ),
+    (Tool::Stair, "Stair", &[ElementKind::Stair]),
+    (
+        Tool::Roof,
+        "Roof",
+        &[ElementKind::Roof, ElementKind::RoofWindow],
+    ),
+    (Tool::Measure, "Measure", &[ElementKind::Dimension]),
+    (Tool::Text, "Text", &[ElementKind::Text]),
 ];
+
+/// The kinds of elements Select takes narrowed to the kind `tool` adds, and its name; `None` for a tool that adds
+/// none.
+pub(in crate::app) fn narrowed_kinds(tool: Tool) -> Option<(&'static str, &'static [ElementKind])> {
+    KINDS
+        .iter()
+        .find(|(kind, ..)| *kind == tool)
+        .map(|&(_, name, kinds)| (name, kinds))
+}
 
 /// The gap between the edit mode's header and its tools beside it (points).
 const HEADER_GAP: f32 = 12.0;
 
 /// How far below the plan view's top the edit mode's panel floats, clear of the view's title (points).
 const PANEL_TOP: f32 = 24.0;
-
-/// The width "Add" takes before Add's tools, its spacing with it (points).
-fn add_label(ui: &egui::Ui) -> f32 {
-    text_width(ui, "Add", &egui::TextStyle::Body) + ui.spacing().item_spacing.x
-}
 
 /// The width of the edit mode's header, its triangle with it (points).
 fn header_width(ui: &egui::Ui) -> f32 {
@@ -106,14 +141,14 @@ impl Layout {
 
     /// The panel's size unfolded, its margins with it, Align with below among the tools if `aligning` (points).
     fn size(self, ui: &egui::Ui, aligning: bool) -> egui::Vec2 {
-        let adding: Vec<&str> = ADDING.iter().map(|&(_, name)| name).collect();
+        let kinds: Vec<&str> = KINDS.iter().map(|&(_, name, _)| name).collect();
         let selecting = if aligning {
             &SELECTING_ALL[..]
         } else {
             &SELECTING[..]
         };
         let rows = lines(ui, selecting, self.room, 0.0).len()
-            + lines(ui, &adding, self.room, add_label(ui)).len()
+            + lines(ui, &kinds, self.room, 0.0).len()
             + usize::from(self.stacked);
         #[expect(clippy::cast_precision_loss, reason = "a handful of rows")]
         let rows = rows as f32;
@@ -122,7 +157,7 @@ impl Layout {
     }
 }
 
-/// The least room the tools' lines take: the widest name alone on its line, Add's after "Add", the header (points).
+/// The least room the tools' lines take: the widest name alone on its line, the header (points).
 /// Narrower, a name would run past the panel.
 fn least_room(ui: &egui::Ui) -> f32 {
     let padding = 2.0 * ui.spacing().button_padding.x;
@@ -132,8 +167,8 @@ fn least_room(ui: &egui::Ui) -> f32 {
             .fold(0.0, f32::max)
     };
     let selecting = widest(&mut SELECTING_ALL.into_iter().chain(["Force merge"]));
-    let adding = add_label(ui) + widest(&mut ADDING.iter().map(|&(_, name)| name));
-    selecting.max(adding).max(header_width(ui))
+    let kinds = widest(&mut KINDS.iter().map(|&(_, name, _)| name));
+    selecting.max(kinds).max(header_width(ui))
 }
 
 /// The band along the top of a plan view `width` points wide that the edit mode's panel takes unfolded, its offset
@@ -174,8 +209,6 @@ fn lines(ui: &egui::Ui, names: &[&str], room: f32, first: f32) -> Vec<std::ops::
         let width = text_width(ui, name, &egui::TextStyle::Body) + padding;
         if index > start && used + width > room {
             lines.push(start..index);
-            // The next lines run under "Add" too: a tool more on them, the panel a line shorter over a narrow plan
-            // (at the landing of 9m, 9l and 9q, whose Stair, Roof, Measure and Text made Add's tools a line longer).
             (start, used) = (index, 0.0);
         }
         used += width + spacing;
@@ -299,15 +332,16 @@ impl App {
         }
         if response.clicked() {
             self.editing.on = !on;
-            // Selecting several is the edit mode's: left, it goes back to one at a time.
+            // Selecting several and a kind are the edit mode's: left, it goes back to one at a time, of any kind.
             self.editing.picking = Picking::One;
+            self.editing.widen();
             self.end_gesture(ui.ctx());
             self.editing.forget_gesture();
         }
     }
 
-    /// The edit mode's tools: Select, then Split and Merge with…, greyed until the selection is one they act on; under
-    /// them, Add's. Each group fills lines `room` points wide at most, a name never cut.
+    /// The edit mode's tools: Add and Select, then Split and Merge with…, greyed until the selection is one they act
+    /// on; under them, the kinds. Each group fills lines `room` points wide at most, a name never cut.
     fn tool_rows(&mut self, ui: &mut egui::Ui, cuttable: Option<Cuttable>, room: f32) {
         // Select's name says when it selects several.
         let select = if self.editing.several() {
@@ -316,6 +350,7 @@ impl App {
             "Select"
         };
         let selecting = [
+            (Tool::Add, "Add", true),
             (Tool::Select, select, true),
             (Tool::Split, "Split", cuttable.is_some()),
             (Tool::Merge, "Merge with…", cuttable.is_some()),
@@ -343,6 +378,10 @@ impl App {
                         }
                         continue;
                     }
+                    if tool == Tool::Add {
+                        self.add_button(ui);
+                        continue;
+                    }
                     let response = self.tool_button(ui, tool, name, enabled);
                     if tool == Tool::Select {
                         response.on_hover_text(
@@ -365,26 +404,61 @@ impl App {
                 }
             });
         }
-        let label = add_label(ui);
-        for (index, line) in lines(
-            ui,
-            &ADDING.iter().map(|&(_, name)| name).collect::<Vec<_>>(),
-            room,
-            label,
-        )
-        .into_iter()
-        .enumerate()
-        {
+        let names: Vec<&str> = KINDS.iter().map(|&(_, name, _)| name).collect();
+        for line in lines(ui, &names, room, 0.0) {
             row(ui, |ui| {
-                // Add's name before the first line; the next ones under it, from the panel's start.
-                if index == 0 {
-                    ui.add(egui::Label::new("Add").extend());
-                }
-                for &(tool, name) in &ADDING[line] {
-                    self.tool_button(ui, tool, name, true);
+                for &(tool, name, _) in &KINDS[line] {
+                    self.kind_button(ui, tool, name);
                 }
             });
         }
+    }
+
+    /// Add: chosen, it waits for a kind, whose tool it then is; chosen while a kind's tool is, so that the kinds say
+    /// what a tap on them does (lot 9y).
+    fn add_button(&mut self, ui: &mut egui::Ui) {
+        let response = ui
+            .add(
+                egui::Button::selectable(self.editing.adding(), "Add")
+                    .wrap_mode(egui::TextWrapMode::Extend),
+            )
+            .on_hover_text("Then a kind, to add one");
+        if response.clicked() && !self.editing.adding() {
+            self.editing.picking = Picking::One;
+            self.editing.choose(Tool::Add);
+            self.error = None;
+        }
+    }
+
+    /// A kind's button: after Add, chosen when its tool is, which a tap chooses; after Select, Split or Merge with…,
+    /// chosen when Select is narrowed to it, which a tap does, or undoes (lot 9y).
+    fn kind_button(&mut self, ui: &mut egui::Ui, tool: Tool, name: &str) {
+        let adding = self.editing.adding();
+        let chosen = if adding {
+            self.editing.tool == tool
+        } else {
+            self.editing.narrowed() == Some(tool)
+        };
+        let response = ui.add(
+            // A name kept whole: wrapped, a narrow panel would spell it letter by letter.
+            egui::Button::selectable(chosen, name).wrap_mode(egui::TextWrapMode::Extend),
+        );
+        if !response.clicked() {
+            return;
+        }
+        if adding {
+            self.editing.picking = Picking::One;
+            self.editing.choose(tool);
+            // The Object tool places what the catalogue chooses.
+            if tool == Tool::Object {
+                self.catalogue.open = true;
+            }
+        } else {
+            self.editing.narrow((!chosen).then_some(tool));
+            // What the selection holds of other kinds stays: the narrowing is for the next taps.
+        }
+        // A refusal was the last tool's: the news is stale.
+        self.error = None;
     }
 
     /// Whether Align with below shows: a wall selected on a storey with one below.

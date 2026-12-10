@@ -5,6 +5,7 @@ mod annotations;
 mod catalogue;
 mod editing;
 mod elements;
+mod eye;
 mod kept;
 mod levels;
 mod loading;
@@ -15,6 +16,7 @@ mod openings;
 mod regions;
 mod roofs;
 mod saving;
+mod shown;
 mod side;
 mod split_levels;
 mod splits;
@@ -37,7 +39,7 @@ use crate::painting::{Painting, Textures};
 use crate::platform::{Inbox, PickedFile, Platform};
 use crate::project::Opened;
 use crate::render::{self, SceneCallback};
-use crate::scene::{Scene, shown_levels};
+use crate::scene::Scene;
 use crate::settings::{HiddenInPlan, Keyboard, Settings};
 use crate::stats::{self, FrameStats};
 
@@ -78,30 +80,42 @@ const ON_THE_ROOF: f64 = 0.5;
 /// lies on the wall's face, a few centimetres from its axis.
 const PLACED_IN_3D: f64 = 0.3;
 
-/// What the plans were drawn for: the project opened and the versions of the level shown, the site, the storey
-/// below (`None` when not drawn) and the level under the one shown, whose stairs' voids it dashes (`None` for the
-/// site); the level; the symbols' convention; the hidden elements' look; the library's version.
+/// What the plans were drawn for: the project opened and the versions of the level shown, the site, the other
+/// storeys the plan draws faded (each by its index) and the level under the one shown, whose stairs' voids it dashes
+/// (`None` for the site); the level; the symbols' convention; the hidden elements' look; the library's version.
 type PlansKey = (
-    (u64, u64, u64, Option<u64>, Option<u64>),
+    (u64, u64, u64, Vec<(usize, u64)>, Option<u64>),
     usize,
     Symbols,
     HiddenInPlan,
     u64,
 );
 
-/// The drawings of the level shown, of the site and of the storey below it, kept until one of them changes.
+/// The drawings of the level shown, of the site and of the other storeys the plan draws faded, kept until one of them
+/// changes.
 #[derive(Debug)]
 struct Plans {
-    /// The project opened, the level's, the site's and the storey below's versions (`None` when not drawn), the
-    /// level, the symbols' convention, the hidden elements' look and the library's version they were drawn for.
+    /// The project opened, the level's, the site's and the other storeys' versions, the level, the symbols'
+    /// convention, the hidden elements' look and the library's version they were drawn for.
     key: PlansKey,
     level: Drawing,
-    /// The site, when a storey is shown.
+    /// The site, when a storey is shown: drawn under it when its eye in plan is open, and read for the site's objects
+    /// and underlays meanwhile.
     site: Option<Drawing>,
-    /// The storey below, when a storey with one below it is shown and the edit mode draws it.
-    below: Option<Drawing>,
+    /// The other storeys whose eye in plan is open, each with its index in the project's levels, upwards (lot 9y).
+    storeys: Vec<(usize, Drawing)>,
     /// How long they took to draw, milliseconds: after an edit, the plan's redraw (lot 4l).
     drawn_ms: f64,
+}
+
+impl Plans {
+    /// The storey of index `index` drawn faded, if the plan draws it.
+    fn storey(&self, index: usize) -> Option<&Drawing> {
+        self.storeys
+            .iter()
+            .find(|(at, _)| *at == index)
+            .map(|(_, drawing)| drawing)
+    }
 }
 
 /// What a cleanup of the walls changed, in a sentence: each count with its noun, those of nothing left out.
@@ -160,13 +174,11 @@ pub struct App {
     plans: Option<Plans>,
     /// The project in 3D, kept until it changes (journal/D-008).
     scene: Option<Arc<Scene>>,
-    /// Whether the 3D view shows every storey, not only those up to the one chosen.
-    all_storeys: bool,
+    /// The levels each view draws besides the level shown, by their eyes in the Storeys window (lot 9y).
+    shown: shown::Shown,
     textures: Textures,
     /// The layers shown.
     layers: BTreeSet<Layer>,
-    /// Whether the site shows, faded, under a storey.
-    site_under: bool,
     /// The element tapped last: the selection's last, whose fields, handles and tools the panels show.
     selected: Option<Id>,
     /// The rest of the selection, in the order added, before `selected` (journal/D-009, R18): empty but
@@ -314,14 +326,13 @@ impl App {
             settings: Settings::default(),
             plans: None,
             scene: None,
-            all_storeys: false,
+            shown: shown::Shown::default(),
             textures: Textures::new(cc.wgpu_render_state.clone()),
             // Identifiers shown on demand: they crowd the plan.
             layers: Layer::ALL
                 .into_iter()
                 .filter(|&layer| layer != Layer::Identifiers)
                 .collect(),
-            site_under: true,
             selected: None,
             also_selected: Vec::new(),
             picked_in_3d: BTreeSet::new(),
@@ -421,7 +432,12 @@ impl App {
             );
         }
         if self.three_d_shown() {
-            parts.push(match (&self.walk, self.all_storeys) {
+            let every = self.shown_levels().len()
+                == self
+                    .opened
+                    .as_ref()
+                    .map_or(0, |o| o.bundle.project.levels().count());
+            parts.push(match (&self.walk, every) {
                 (Some(_), _) => "walk".to_owned(),
                 (None, true) => "orbit, every storey".to_owned(),
                 (None, false) => "orbit".to_owned(),
@@ -474,6 +490,8 @@ impl App {
         self.refit();
         self.orbit = None;
         self.walk = None;
+        // The eyes chose among the levels of the project that was open.
+        self.shown.follow();
     }
 
     /// The project in 3D: built when a project opens, its changed levels built again after an edit, kept as it was
@@ -524,11 +542,11 @@ impl App {
     fn shown_levels(&self) -> Vec<usize> {
         self.opened.as_ref().map_or_else(Vec::new, |opened| {
             // Walking, every storey: the one above is the ceiling, those further up are out of sight.
-            shown_levels(
-                opened.level,
-                opened.bundle.project.levels().count(),
-                self.all_storeys || self.walk.is_some(),
-            )
+            if self.walk.is_some() {
+                return (0..opened.bundle.project.levels().count()).collect();
+            }
+            self.shown
+                .levels(shown::View::ThreeD, &opened.bundle.project, opened.level)
         })
     }
 
@@ -625,7 +643,13 @@ impl App {
         self.keep_library();
         let opened = self.opened.as_ref()?;
         let version = |index: usize| self.versions.get(index).copied().unwrap_or_default();
-        let below = (opened.level > 1 && self.editing.below_shown()).then(|| opened.level - 1);
+        // The other storeys drawn faded (lot 9y); the site is drawn under any storey, painted or not as its eye says.
+        let others: Vec<usize> = self
+            .shown
+            .levels(shown::View::Plan, &opened.bundle.project, opened.level)
+            .into_iter()
+            .filter(|&index| index > 0 && index != opened.level)
+            .collect();
         // The level under the one shown: its stairs open voids the plan dashes.
         let under = opened.level.checked_sub(1);
         let key = (
@@ -633,7 +657,10 @@ impl App {
                 self.opened_at,
                 version(opened.level),
                 version(0),
-                below.map(version),
+                others
+                    .iter()
+                    .map(|&index| (index, version(index)))
+                    .collect(),
                 under.map(version),
             ),
             opened.level,
@@ -661,16 +688,20 @@ impl App {
                 h3d_core::plan::stair_voids(&mut level, under);
             }
             let site = (opened.level > 0).then(|| drawing(&opened.bundle.project.site));
-            // The level's redraw measured alone: the storey below's is drawn once per edit mode.
+            // The level's redraw measured alone: the other storeys' are drawn as their eyes or their versions change.
             let drawn_ms = stats::since_start_ms() - began;
-            let below = below
-                .and_then(|index| opened.bundle.project.storeys.get(index - 1))
-                .map(|storey| drawing(&storey.level));
+            let storeys = others
+                .iter()
+                .filter_map(|&index| {
+                    let storey = opened.bundle.project.storeys.get(index - 1)?;
+                    Some((index, drawing(&storey.level)))
+                })
+                .collect();
             self.plans = Some(Plans {
                 key,
                 level,
                 site,
-                below,
+                storeys,
                 drawn_ms,
             });
         }
@@ -858,12 +889,6 @@ impl App {
             .get(opened.level.checked_sub(2)?)
     }
 
-    /// The storey below's hidden elements, greyed in the plan as the level's own are (or gone with its drawing's).
-    fn hidden_under(&self) -> BTreeSet<Id> {
-        self.storey_under()
-            .map_or_else(BTreeSet::new, |storey| storey.level.hidden_ids())
-    }
-
     /// Lines the walls of the storey shown up on those of the storey below, as one edit (journal/D-009,
     /// R13): the Edit menu's.
     fn align_with_below(&mut self, ctx: &egui::Context) {
@@ -977,6 +1002,33 @@ impl App {
         };
         match opened.apply(&h3d_core::edit::Edit::SetHidden { level, id, hidden }) {
             Ok(levels) => self.changed(ctx, &levels),
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    /// Marks the elements `ids` hidden, or shown again, each on the level holding it, as one edit (lot 9y); or says
+    /// why not.
+    fn set_hidden_several(&mut self, ids: &[Id], hidden: bool, ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let elements: Vec<(h3d_core::edit::LevelRef, Id)> = ids
+            .iter()
+            .filter_map(|&id| {
+                let level = h3d_core::edit::LevelRef::holding(&opened.bundle.project, id)?;
+                Some((level, id))
+            })
+            .collect();
+        if elements.is_empty() {
+            return;
+        }
+        match opened.apply(&h3d_core::edit::Edit::SetHiddenSeveral { elements, hidden }) {
+            Ok(levels) => {
+                self.changed(ctx, &levels);
+                if hidden {
+                    self.forget_hidden_selection();
+                }
+            }
             Err(error) => self.error = Some(error.to_string()),
         }
     }
@@ -1174,10 +1226,57 @@ impl App {
         }
     }
 
-    /// Whether the plan draws the storey below's walls under the storey shown: in the edit mode, on a storey with one
-    /// below it, unless View > Layers leaves them out (journal/D-009, R13).
+    /// Whether the plan draws the storey below's walls under the storey shown: on a storey with one below it, while
+    /// its eye in plan is open (journal/D-009, R13; lot 9y).
     pub fn storey_below_drawn(&mut self) -> bool {
-        self.plans().is_some_and(|plans| plans.below.is_some())
+        let below = self
+            .opened
+            .as_ref()
+            .and_then(|opened| opened.level.checked_sub(1));
+        self.plans()
+            .is_some_and(|plans| below.is_some_and(|below| plans.storey(below).is_some()))
+    }
+
+    /// The levels the plan draws faded with the one shown, as indices into the project's levels, upwards.
+    pub fn levels_in_plan(&mut self) -> Vec<usize> {
+        let site = self.site_in_plan();
+        self.plans().map_or_else(Vec::new, |plans| {
+            let site = (site && plans.site.is_some()).then_some(0);
+            site.into_iter()
+                .chain(plans.storeys.iter().map(|(index, _)| *index))
+                .collect()
+        })
+    }
+
+    /// Whether the plan draws the site under the storey shown: a storey shown, the site's eye in plan open.
+    fn site_in_plan(&self) -> bool {
+        self.opened.as_ref().is_some_and(|opened| {
+            opened.level > 0
+                && self
+                    .shown
+                    .draws(shown::View::Plan, &opened.bundle.project, opened.level, 0)
+        })
+    }
+
+    /// Whether the edit mode draws the storey below and snaps to it: the mode on, the storey below's eye in plan
+    /// open (journal/D-009, R13; lot 9y).
+    pub(super) fn below_shown(&self) -> bool {
+        self.editing.on
+            && self.opened.as_ref().is_some_and(|opened| {
+                opened.level > 1
+                    && self.shown.draws(
+                        shown::View::Plan,
+                        &opened.bundle.project,
+                        opened.level,
+                        opened.level - 1,
+                    )
+            })
+    }
+
+    /// The levels the 3D view draws, as indices into the project's levels, upwards.
+    #[must_use]
+    pub fn levels_in_3d(&self) -> Vec<usize> {
+        self.shown_levels()
     }
 
     /// The element selected last, of any level, if any: the one the panels show when one alone is selected.
@@ -1252,7 +1351,8 @@ impl App {
         self.plans().map(|plans| &plans.level)
     }
 
-    /// The plan's layers, each shown or hidden; the site under the storeys. In the View menu's Layers.
+    /// The plan's layers, each shown or hidden: hidden, a layer is neither drawn nor tapped, and what the plan
+    /// selected on it is forgotten. In the View menu's Layers.
     pub(super) fn layers_ui(&mut self, ui: &mut egui::Ui) {
         for layer in Layer::ALL {
             let mut shown = self.layers.contains(&layer);
@@ -1264,19 +1364,6 @@ impl App {
                     self.forget_hidden_selection();
                 }
             }
-        }
-        if ui
-            .checkbox(&mut self.site_under, "Site under storeys")
-            .changed()
-        {
-            self.forget_hidden_selection();
-        }
-        let mut storey_below = !self.editing.without_storey_below;
-        if ui
-            .checkbox(&mut storey_below, "Storey below in the edit mode")
-            .changed()
-        {
-            self.editing.without_storey_below = !storey_below;
         }
     }
 
@@ -1336,7 +1423,7 @@ impl App {
                         .iter()
                         .any(|o| o.id == id)
             });
-        if site_object && !self.site_under {
+        if site_object && !self.site_in_plan() {
             return true;
         }
         let drawing = match &plans.site {
@@ -1522,8 +1609,14 @@ impl App {
                 self.place_in_3d(point, ui.ctx());
                 None
             } else {
+                // Select narrowed to a kind passes by the parts of the others (lot 9y).
+                let narrowed = self.narrowed_to();
                 self.scene().and_then(|scene| {
-                    scene.pick_part(&shown, origin.as_dvec3(), direction.as_dvec3())
+                    scene.pick_part(&shown, (origin.as_dvec3(), direction.as_dvec3()), |id| {
+                        narrowed
+                            .as_ref()
+                            .is_none_or(|ids| id.is_some_and(|id| ids.contains(&id)))
+                    })
                 })
             };
             let picked = met.and_then(|(_, element, _)| element);
@@ -1570,6 +1663,39 @@ impl App {
             );
         }
         view_title(&painter, rect, "3D");
+    }
+
+    /// The plan's drawings painted: what lies under the level shown, faded, then the level itself, the north arrow.
+    fn paint_plan(&mut self, painter: &egui::Painter, rect: Rect, plan: &PlanView) {
+        if let (Some(opened), Some(plans)) = (&self.opened, &self.plans) {
+            let files = &opened.bundle.files;
+            let site_hidden = opened.bundle.project.site.hidden_ids();
+            let selection = self.selection();
+            let mut painting = Painting {
+                painter,
+                rect,
+                view: plan,
+                layers: &self.layers,
+                selected: &selection,
+                opacity: SITE_UNDER,
+                hidden: &site_hidden,
+                walls_see_through: self.editing.on && self.settings.walls_see_through,
+            };
+            // Placing an underlay, the storey below's seen through beside its walls, the site's under the lowest
+            // storey (lot 9j).
+            self.editing.underlays.beneath_painted = self.underlays_beneath_shown()
+                && underlays::paint_beneath(&painting, plans, opened, files, &mut self.textures);
+            let under = Under {
+                site: self.site_in_plan(),
+                underlays: !self.editing.underlays.beneath_painted,
+            };
+            paint_under(&painting, plans, opened, under, &mut self.textures);
+            let level_hidden = opened.shown().hidden_ids();
+            painting.opacity = 1.0;
+            painting.hidden = &level_hidden;
+            painting.paint(&plans.level, files, &mut self.textures);
+            north_arrow(painter, rect, opened.bundle.project.north.in_radians());
+        }
     }
 
     fn view_plan(&mut self, ui: &mut egui::Ui, rect: Rect) {
@@ -1641,32 +1767,7 @@ impl App {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_rgb(250, 250, 246));
         grid(&painter, rect, &plan);
-        if let (Some(opened), Some(plans)) = (&self.opened, &self.plans) {
-            let files = &opened.bundle.files;
-            let site_hidden = opened.bundle.project.site.hidden_ids();
-            let selection = self.selection();
-            let mut painting = Painting {
-                painter: &painter,
-                rect,
-                view: &plan,
-                layers: &self.layers,
-                selected: &selection,
-                opacity: SITE_UNDER,
-                hidden: &site_hidden,
-                walls_see_through: self.editing.on && self.settings.walls_see_through,
-            };
-            // Placing an underlay, the storey below's seen through beside its walls, the site's under the lowest
-            // storey (lot 9j).
-            self.editing.underlays.beneath_painted = self.underlays_beneath_shown()
-                && underlays::paint_beneath(&painting, plans, opened, files, &mut self.textures);
-            let under = (self.site_under, self.hidden_under());
-            paint_under(&painting, plans, &under, files, &mut self.textures);
-            let level_hidden = opened.shown().hidden_ids();
-            painting.opacity = 1.0;
-            painting.hidden = &level_hidden;
-            painting.paint(&plans.level, files, &mut self.textures);
-            north_arrow(&painter, rect, opened.bundle.project.north.in_radians());
-        }
+        self.paint_plan(&painter, rect, &plan);
         painter.rect_stroke(
             rect,
             0.0,
@@ -1681,42 +1782,57 @@ impl App {
     }
 }
 
-/// What lies under the level shown: the site, faded, when `site_under`; the storey below's walls, its hidden
-/// elements `hidden` greyed, when the plans hold them.
+/// What the plan paints faded with the level shown, besides the other storeys it draws.
+#[derive(Debug, Clone, Copy)]
+struct Under {
+    /// The site, under a storey: its eye in plan open.
+    site: bool,
+    /// The other storeys' underlays, with the underlays' layer: not while an underlay is placed, the storey below's
+    /// then painted more strongly (journal/D-009, R23).
+    underlays: bool,
+}
+
+/// What the plan paints faded with the level shown, under it (lot 9y): the site, as `under` says; then every other
+/// storey whose eye in plan is open, its underlays first, as `under` says, then its walls, to line the level's up on
+/// (journal/D-009, R13), its hidden elements greyed (or gone with its drawing's), none selected.
 fn paint_under(
     painting: &Painting<'_>,
     plans: &Plans,
-    (site_under, hidden): &(bool, BTreeSet<Id>),
-    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    opened: &crate::project::Opened,
+    under: Under,
     textures: &mut Textures,
 ) {
-    if *site_under && let Some(site) = &plans.site {
+    let files = &opened.bundle.files;
+    if under.site
+        && let Some(site) = &plans.site
+    {
         painting.paint(site, files, textures);
     }
-    paint_storey_below(painting, plans.below.as_ref(), hidden, files, textures);
-}
-
-/// The storey below's walls, faint under the storey's own, to line them up on (journal/D-009, R13): its
-/// walls layer alone, none selected, its hidden elements `hidden` greyed. Nothing without one.
-fn paint_storey_below(
-    painting: &Painting<'_>,
-    below: Option<&Drawing>,
-    hidden: &BTreeSet<Id>,
-    files: &std::collections::BTreeMap<String, Vec<u8>>,
-    textures: &mut Textures,
-) {
-    let Some(below) = below else {
-        return;
-    };
-    let walls = BTreeSet::from([Layer::Walls]);
-    Painting {
-        layers: &walls,
-        selected: &[],
-        opacity: STOREY_BELOW,
-        hidden,
-        ..*painting
+    let storeys: Vec<(&Drawing, BTreeSet<Id>)> = plans
+        .storeys
+        .iter()
+        .filter_map(|(index, drawing)| {
+            let storey = opened.bundle.project.storeys.get(index - 1)?;
+            Some((drawing, storey.level.hidden_ids()))
+        })
+        .collect();
+    let mut layers = vec![Layer::Walls];
+    if under.underlays && painting.layers.contains(&Layer::Underlays) {
+        layers.insert(0, Layer::Underlays);
     }
-    .paint(below, files, textures);
+    for layer in layers {
+        let only = BTreeSet::from([layer]);
+        for (drawing, hidden) in &storeys {
+            Painting {
+                layers: &only,
+                selected: &[],
+                opacity: STOREY_BELOW,
+                hidden,
+                ..*painting
+            }
+            .paint(drawing, files, textures);
+        }
+    }
 }
 
 /// Whether a tap adds to the selection rather than replacing it: shift or command held (journal/D-009,

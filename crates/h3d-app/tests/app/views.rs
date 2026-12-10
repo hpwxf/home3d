@@ -119,11 +119,9 @@ fn the_3d_view_draws_the_sample_house() {
     show_level(&mut harness, "First floor");
     harness.run();
     assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles(0..3)));
-    // Every storey, from the ground floor.
+    // Every storey, from the ground floor: the first floor's eye in 3D opened (lot 9y).
     show_level(&mut harness, "Ground floor");
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Every storey in 3D").click();
-    harness.run();
+    crate::toggle_eye(&mut harness, "First floor in 3D");
     assert_eq!(harness.state_mut().triangles_in_3d(), Some(triangles(0..3)));
 }
 
@@ -458,10 +456,7 @@ fn the_diagnostics_name_the_view_measured() {
     open_menu(&mut harness, "View");
     harness.get_by_label("Orbit").click();
     harness.run();
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Every storey in 3D").click();
-    harness.run();
-    close_menus(&mut harness);
+    crate::toggle_eye(&mut harness, "First floor in 3D");
     harness.get_by_label("Measured: 3D, Ground floor, orbit, every storey");
     show_level(&mut harness, "Site");
     harness.get_by_label("Measured: 3D, Site, orbit, every storey");

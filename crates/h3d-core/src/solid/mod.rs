@@ -140,8 +140,21 @@ impl Solids {
     /// element and the surface whose material dresses it, for a tap in 3D to name a face (lot 9k).
     #[must_use]
     pub fn hit_part(&self, origin: DVec3, direction: DVec3) -> Option<(&Part, f64)> {
+        self.hit_part_by(origin, direction, |_| true)
+    }
+
+    /// As [`Solids::hit_part`], among the parts `accept` takes: the others passed by, as Select narrowed to a kind
+    /// wants (lot 9y).
+    #[must_use]
+    pub fn hit_part_by(
+        &self,
+        origin: DVec3,
+        direction: DVec3,
+        accept: impl Fn(&Part) -> bool,
+    ) -> Option<(&Part, f64)> {
         self.parts
             .iter()
+            .filter(|part| accept(part))
             .filter_map(|part| {
                 let both_faces = part.colour.is_some_and(Colour::is_see_through);
                 Some((part, part.mesh.hit(origin, direction, both_faces)?))

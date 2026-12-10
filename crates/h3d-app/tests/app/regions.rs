@@ -22,7 +22,7 @@ fn has_corner(polygon: &h3d_core::geometry::Polygon, at: [f64; 2]) -> bool {
 #[test]
 fn a_tap_inside_walls_makes_the_room_again_along_their_faces() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Room").click();
+    crate::choose(&mut harness, "Room");
     harness.run();
     let living = ground_level(&harness).rooms[0].clone();
     tap_model(&mut harness, [1.0, 1.0]);
@@ -48,7 +48,7 @@ fn a_room_drawn_corner_by_corner_closes_on_its_first() {
     let mut harness = editing_the_sample();
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
-    harness.get_by_label("Room").click();
+    crate::choose(&mut harness, "Room");
     harness.run();
     harness.get_by_label("Draw corners").click();
     harness.run();
@@ -80,7 +80,7 @@ fn a_room_drawn_corner_by_corner_closes_on_its_first() {
 #[test]
 fn escape_ends_a_region_being_drawn() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Slab opening").click();
+    crate::choose(&mut harness, "Slab opening");
     harness.run();
     for at in [[2.0, 2.0], [3.0, 2.0], [3.0, 3.0]] {
         tap_model(&mut harness, at);
@@ -95,7 +95,7 @@ fn escape_ends_a_region_being_drawn() {
 #[test]
 fn a_slab_opening_is_drawn_corner_by_corner() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Slab opening").click();
+    crate::choose(&mut harness, "Slab opening");
     harness.run();
     for at in [[2.0, 2.0], [3.0, 2.0], [3.0, 3.0], [2.0, 3.0], [2.0, 2.0]] {
         tap_model(&mut harness, at);
@@ -139,7 +139,7 @@ fn a_room_s_corner_snaps_to_a_wall_corner() {
 #[test]
 fn the_floor_tool_fills_along_the_walls_and_moves_the_floor_s_corners() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Slab").click();
+    crate::choose(&mut harness, "Slab");
     harness.run();
     tap_model(&mut harness, [2.0, 2.0]);
     let outline = harness.state().project().unwrap().storeys[0]
@@ -181,7 +181,7 @@ fn drawing_rooms() -> Harness<'static, App> {
     let mut harness = editing_the_sample();
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
-    harness.get_by_label("Room").click();
+    crate::choose(&mut harness, "Room");
     harness.run();
     harness.get_by_label("Draw corners").click();
     harness.run();
@@ -209,7 +209,7 @@ fn a_room_being_drawn_ends_with_another_tool_another_edit_or_its_last_corner() {
     }
     harness.get_by_label("Select").click();
     harness.run();
-    harness.get_by_label("Room").click();
+    crate::choose(&mut harness, "Room");
     harness.run();
     closes_nothing(&mut harness);
     // Another edit: the sample's door deleted from its panel.
@@ -283,7 +283,7 @@ fn a_floor_s_corner_snaps_to_a_wall_s_outer_corner_and_keeps_the_selection() {
     let mut harness = editing_the_sample();
     harness.state_mut().select(Some(sample_door()));
     harness.run();
-    harness.get_by_label("Slab").click();
+    crate::choose(&mut harness, "Slab");
     harness.run();
     // The sample's slab from (0, 0) to (9, 7): its corner near the walls' outer corner, at 0.125 m out.
     drag_in_plan(&mut harness, [9.0, 7.0], [9.12, 7.13]);
@@ -315,7 +315,7 @@ fn an_upper_floor_fills_over_the_walls_below_too() {
     harness.run();
     harness.get_by_label("Delete").click();
     harness.run();
-    harness.get_by_label("Slab").click();
+    crate::choose(&mut harness, "Slab");
     harness.run();
     tap_model(&mut harness, [2.0, 2.0]);
     let outline = harness.state().project().unwrap().storeys[1]
@@ -355,7 +355,7 @@ fn leaking_kitchen() -> Harness<'static, App> {
 #[test]
 fn a_failed_fill_shows_its_gap() {
     let mut harness = leaking_kitchen();
-    harness.get_by_label("Room").click();
+    crate::choose(&mut harness, "Room");
     harness.run();
     let rooms = ground_level(&harness).rooms;
     tap_model(&mut harness, [7.0, 3.0]);
@@ -382,7 +382,7 @@ fn a_failed_fill_shows_its_gap() {
     tap_model(&mut harness, [7.0, 3.0]);
     assert_eq!(harness.state().gaps_shown().len(), 1);
     // Another tool: the marker and the news gone.
-    harness.get_by_label("Slab").click();
+    crate::choose(&mut harness, "Slab");
     harness.run();
     assert_eq!(harness.state().gaps_shown(), []);
     assert!(harness.query_by_label_contains("a gap of").is_none());
@@ -397,7 +397,7 @@ fn a_failed_fill_shows_its_gap() {
     assert_eq!(harness.state().gaps_shown().len(), 1);
     harness.get_by_label_contains("a gap of 15.0 cm at (");
     // A fill that succeeds: the living room, closed, made again; the marker gone with the news.
-    harness.get_by_label("Room").click();
+    crate::choose(&mut harness, "Room");
     harness.run();
     tap_model(&mut harness, [7.0, 3.0]);
     assert_eq!(harness.state().gaps_shown().len(), 1);
@@ -412,7 +412,7 @@ fn the_floor_tool_says_it_follows_the_storey_below() {
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
     show_level(&mut harness, "First floor");
-    harness.get_by_label("Slab").click();
+    crate::choose(&mut harness, "Slab");
     harness.run();
     // In the status bar, and in the tool's panel, naming the storey.
     harness.get_by_label_contains("and of those below on Ground floor, on which it rests");
@@ -447,7 +447,7 @@ fn a_floor_filled_says_it_is_the_slab_not_a_room_s_floor() {
     harness.run();
     harness.get_by_label("Delete").click();
     harness.run();
-    harness.get_by_label("Slab").click();
+    crate::choose(&mut harness, "Slab");
     harness.run();
     tap_model(&mut harness, [2.0, 2.0]);
     let floor = harness.state().project().unwrap().storeys[1]
@@ -480,7 +480,7 @@ fn a_floor_filled_says_it_is_the_slab_not_a_room_s_floor() {
     harness.get_by_label("Redo").click();
     harness.run();
     // The floor seen: a room, over the whole storey, its walls having no partition.
-    harness.get_by_label("Room").click();
+    crate::choose(&mut harness, "Room");
     harness.run();
     tap_model(&mut harness, [2.0, 2.0]);
     let rooms = &harness.state().project().unwrap().storeys[1].level.rooms;
@@ -532,7 +532,7 @@ fn over_a_leaking_storey(upper_east: bool) -> Harness<'static, App> {
     harness.get_by_label("Edit mode").click();
     harness.run();
     show_level(&mut harness, "First floor");
-    harness.get_by_label("Slab").click();
+    crate::choose(&mut harness, "Slab");
     harness.run();
     harness
 }
@@ -571,7 +571,7 @@ fn the_slab_tool_removes_the_storey_s_slab() {
     // The user's check: the slab, which no tap selects, could not be removed.
     let mut harness = editing_the_sample();
     show_level(&mut harness, "Ground floor");
-    harness.get_by_label("Slab").click();
+    crate::choose(&mut harness, "Slab");
     harness.run();
     assert!(
         harness.state().project().unwrap().storeys[0]

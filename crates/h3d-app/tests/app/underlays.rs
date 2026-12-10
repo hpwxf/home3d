@@ -285,11 +285,7 @@ fn the_storey_below_shows_through_while_placing_an_underlay() {
     assert!(!harness.state_mut().storey_below_underlays_drawn());
     // On the lowest storey, the site's plan stands for the storey below, the site under the storeys or not.
     show_level(&mut harness, "Ground floor");
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
-    harness.get_by_label("Site under storeys").click();
-    harness.run();
+    crate::toggle_eye(&mut harness, "Site in plan");
     close_menus(&mut harness);
     let ground = harness.state().project().unwrap().storeys[0]
         .level

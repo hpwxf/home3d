@@ -1,5 +1,5 @@
 //! The menu bar over the views and the windows it opens (lot 4n, journal/D-010): the project's actions in File,
-//! the edits' in Edit, the views' in View, the level shown in Level and the storeys' window, Undo and Redo a tap away;
+//! the edits' in Edit, the views' in View with the storeys' window, the level shown in Level, Undo and Redo a tap away;
 //! the settings in a window of their own; the side panel kept for the project's state, the tool's settings and the
 //! selection.
 
@@ -19,7 +19,7 @@ enum Window {
     Diagnostics,
     /// What the LH3D import converted, approximated or left out.
     Report,
-    /// The project's storeys, added, removed and set (lot 9i).
+    /// The project's storeys, added, removed and set (lot 9i); each level shown or hidden (lot 9y).
     Storeys,
     /// The materials' picker (lot 9k).
     Materials,
@@ -177,7 +177,8 @@ impl App {
         self.copy_menu(ui);
     }
 
-    /// The views: reset, orbit or walk, every storey in 3D, the plan's layers, the elements and diagnostics windows.
+    /// The views: reset, orbit or walk; the storeys' window, where each level is shown or hidden (lot 9y); the plan's
+    /// layers; the elements and diagnostics windows.
     fn view_menu(&mut self, ui: &mut egui::Ui) {
         if ui.button("Reset views").clicked() {
             self.orbit = None;
@@ -190,11 +191,13 @@ impl App {
         if ui.radio(self.walk.is_some(), "Walk").clicked() && self.walk.is_none() {
             self.walk = Some(self.walk_in());
         }
-        ui.add_enabled(
-            self.walk.is_none(),
-            egui::Checkbox::new(&mut self.all_storeys, "Every storey in 3D"),
-        );
         ui.separator();
+        if ui
+            .add_enabled(self.opened.is_some(), egui::Button::new("Storeys…"))
+            .clicked()
+        {
+            self.windows.open(Window::Storeys);
+        }
         // Several layers in a row: the submenu stays open until a click outside it.
         egui::containers::menu::SubMenuButton::new("Layers")
             .config(
@@ -202,7 +205,6 @@ impl App {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
             )
             .ui(ui, |ui| self.layers_ui(ui));
-        ui.separator();
         if ui.button("Elements…").clicked() {
             self.windows.open(Window::Elements);
             // Opened, it scrolls to the selection.
@@ -223,7 +225,6 @@ impl App {
         let shown = opened.level;
         let title = format!("Level: {}", names.get(shown).map_or("", String::as_str));
         let mut chosen = None;
-        let mut storeys = false;
         let mut underlay = false;
         ui.menu_button(title, |ui| {
             for (index, name) in names.iter().enumerate() {
@@ -232,13 +233,9 @@ impl App {
                 }
             }
             ui.separator();
-            storeys = ui.button("Storeys…").clicked();
             // A plan's picture under the level shown, to build on (lot 9j).
             underlay = ui.button("Import underlay…").clicked();
         });
-        if storeys {
-            self.windows.open(Window::Storeys);
-        }
         if underlay {
             self.import_underlay(ui.ctx());
         }

@@ -65,13 +65,15 @@ fn the_menu_bar_holds_the_project_s_actions() {
     for item in [
         "Reset views",
         "Walk",
-        "Every storey in 3D",
+        "Storeys…",
         "Layers",
         "Elements…",
         "Diagnostics…",
     ] {
         harness.get_by_label(item);
     }
+    // What the Storeys window's eyes do now (lot 9y).
+    assert!(harness.query_by_label("Every storey in 3D").is_none());
     harness.key_press(egui::Key::Escape);
     harness.run();
     harness.state_mut().select(Some(sample_door()));

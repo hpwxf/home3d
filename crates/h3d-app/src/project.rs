@@ -241,6 +241,23 @@ impl Opened {
             .collect()
     }
 
+    /// The elements of the level `index` (0 the site, then the storeys upwards), as [`Opened::elements`] lists the
+    /// level shown's: its storey's floor slab first; none past the last level (lot 9y).
+    #[must_use]
+    pub fn elements_of_level(&self, index: usize) -> Vec<Element> {
+        let project = &self.bundle.project;
+        let Some(level) = project.levels().nth(index) else {
+            return Vec::new();
+        };
+        index
+            .checked_sub(1)
+            .and_then(|storey| project.storeys.get(storey))
+            .and_then(slab_of)
+            .into_iter()
+            .chain(elements_of(level))
+            .collect()
+    }
+
     /// The elements of the project's levels, as the element list shows them, each level's in its order: the kinds
     /// of a selection drawn from several levels (lot 9g).
     #[must_use]

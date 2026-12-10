@@ -27,8 +27,8 @@ fn the_edit_mode_unfolds_its_tools_in_two_groups() {
     for tool in ["Select", "Split", "Merge with…", "Add", "Wall", "Slab"] {
         assert!(harness.query_by_label(tool).is_none(), "{tool}");
     }
-    // Unfolded, sideways, floating over the plan, which does not move, in two rows beside the header: Select, Split
-    // and Merge with…; then Add's tools.
+    // Unfolded, sideways, floating over the plan, which does not move, in two rows beside the header: Add, Select,
+    // Split and Merge with…; then the kinds (lot 9y).
     harness.set_size(egui::vec2(1600.0, 800.0));
     harness.run();
     let corner = harness.state().plan_to_screen([0.0, 0.0]).unwrap();
@@ -53,9 +53,8 @@ fn the_edit_mode_unfolds_its_tools_in_two_groups() {
             );
         }
     };
-    row(&["Edit mode", "Select", "Split", "Merge with…"]);
+    row(&["Edit mode", "Add", "Select", "Split", "Merge with…"]);
     row(&[
-        "Add",
         "Wall",
         "Door",
         "Window",
@@ -64,8 +63,8 @@ fn the_edit_mode_unfolds_its_tools_in_two_groups() {
         "Slab opening",
         "Slab",
     ]);
-    assert!(rect("Add").top() >= rect("Select").bottom() - 0.5);
-    assert!((rect("Add").left() - rect("Select").left()).abs() < 1.0);
+    assert!(rect("Wall").top() >= rect("Select").bottom() - 0.5);
+    assert!((rect("Wall").left() - rect("Add").left()).abs() < 1.0);
     // Two rows high: nothing under the header but the second row.
     assert!(rect("Slab").bottom() - rect("Edit mode").top() < 3.0 * rect("Select").height());
     assert!(chosen_tool(&harness, "Select"));
@@ -80,7 +79,7 @@ fn the_edit_mode_unfolds_its_tools_in_two_groups() {
         )
     };
     let (first, second) = (between("Split", "Merge with…"), between("Wall", "Door"));
-    harness.get_by_label("Wall").click();
+    crate::choose(&mut harness, "Wall");
     harness.run();
     let walls = ground_walls(&harness).len();
     tap(&mut harness, first);

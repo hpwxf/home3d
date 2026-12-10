@@ -198,11 +198,24 @@ impl Drawing {
         scale: f64,
         shown: impl Fn(Layer) -> bool,
     ) -> Option<Id> {
+        self.hit_by(point, tolerance, scale, |layer, _| shown(layer))
+    }
+
+    /// As [`Drawing::hit_at`], each item tested by `accept` on its layer and its element: what it refuses is passed
+    /// by, what lies under it found, as Select narrowed to a kind wants (lot 9y).
+    #[must_use]
+    pub fn hit_by(
+        &self,
+        point: DVec2,
+        tolerance: f64,
+        scale: f64,
+        accept: impl Fn(Layer, Id) -> bool,
+    ) -> Option<Id> {
         self.items
             .iter()
             .rev()
             // The walls' merged outline, tied to no element, lies over every wall: it must not hide them.
-            .filter(|item| item.element.is_some() && item.selects && shown(item.layer))
+            .filter(|item| item.selects && item.element.is_some_and(|id| accept(item.layer, id)))
             .find(|item| match &item.primitive {
                 Primitive::Fill { shape, .. } => {
                     contains(shape, point)
