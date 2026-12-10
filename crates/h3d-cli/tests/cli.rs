@@ -302,6 +302,56 @@ fn drawing_writes_an_svg_or_a_pdf() {
 }
 
 #[test]
+fn drawing_writes_a_section() {
+    let dir = workspace("section");
+    assert!(home3d(&dir, &["import", "house.lhzd"]).status.success());
+    // By its plane's two points in plan, looking to the left of the first to the second.
+    let out = home3d(
+        &dir,
+        &[
+            "drawing",
+            "house.h3d",
+            "--section",
+            "-1,2,9,2",
+            "--scale",
+            "50",
+            "-o",
+            "section.svg",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("section.svg")).unwrap();
+    assert!(
+        svg.contains(">Section<") && svg.contains(">+0.00<"),
+        "{svg}"
+    );
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--section", "1,2,3", "-o", "x.svg"],
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("x0,y0,x1,y1"));
+    // Numbers that are not, a depth behind the plane, and a level beside a section are refused.
+    for args in [
+        &["--section", "nan,0,1,0"][..],
+        &["--section", "0,0,1,0", "--depth", "-1"],
+        &["--section", "0,0,1,0", "--level", "0"],
+    ] {
+        let mut all = vec!["drawing", "house.h3d", "-o", "x.svg"];
+        all.extend_from_slice(args);
+        let out = home3d(&dir, &all);
+        assert!(!out.status.success(), "{args:?}");
+    }
+    assert!(!dir.join("x.svg").exists());
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn mistakes_are_errors() {
     let dir = workspace("errors");
     assert!(!home3d(&dir, &[]).status.success());

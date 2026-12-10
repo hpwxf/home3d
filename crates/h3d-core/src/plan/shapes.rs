@@ -73,6 +73,27 @@ fn overlay(regions: &[Vec<DVec2>], others: &[Vec<DVec2>], rule: OverlayRule) -> 
         .collect()
 }
 
+/// The region `contours` enclose as they turn: counter-clockwise ones add, clockwise ones take away (the non-zero
+/// rule on contours kept as given), as shapes with holes: a section's loops, whose holes turn the other way.
+#[must_use]
+pub fn wound(contours: &[Vec<DVec2>]) -> Vec<Shape> {
+    let subject: Vec<Vec<[f64; 2]>> = contours.iter().map(|c| to_arrays(c)).collect();
+    let none: Vec<Vec<[f64; 2]>> = Vec::new();
+    subject
+        .overlay(&none, OverlayRule::Subject, FillRule::NonZero)
+        .into_iter()
+        .filter_map(|contours| {
+            let mut contours = contours
+                .into_iter()
+                .map(|contour| contour.into_iter().map(DVec2::from).collect::<Vec<_>>());
+            Some(Shape {
+                outline: contours.next()?,
+                holes: contours.collect(),
+            })
+        })
+        .collect()
+}
+
 /// The union of `regions`.
 #[must_use]
 pub fn union(regions: &[Vec<DVec2>]) -> Vec<Shape> {

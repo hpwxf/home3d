@@ -1,0 +1,68 @@
+---
+source: crates/h3d-print/tests/svg.rs
+expression: "h3d_print::svg::write(&sheet)"
+---
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
+<rect width="420" height="297" fill="#ffffff"/>
+<g font-family="sans-serif" stroke-linejoin="round" stroke-linecap="round">
+<path d="M105.5 156.88 L105.5 206.88 L110.5 206.88 L110.5 156.88 Z" fill="#ffffff" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.1"/>
+<path d="M105.5 156.88 L105.5 206.88 L110.5 206.88 L110.5 156.88 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M285.5 156.88 L285.5 206.88 L290.5 206.88 L290.5 156.88 Z" fill="#ffffff" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.1"/>
+<path d="M285.5 156.88 L285.5 206.88 L290.5 206.88 L290.5 156.88 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M105.5 106.88 L105.5 152.88 L110.5 152.88 L110.5 106.88 Z" fill="#ffffff" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.1"/>
+<path d="M105.5 106.88 L105.5 152.88 L110.5 152.88 L110.5 106.88 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M285.5 106.88 L285.5 152.88 L290.5 152.88 L290.5 106.88 Z" fill="#ffffff" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.1"/>
+<path d="M285.5 106.88 L285.5 152.88 L290.5 152.88 L290.5 106.88 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M110.5 156.88 L110.5 206.88 L285.5 206.88 L285.5 156.88 Z" fill="#ffffff" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.1"/>
+<path d="M110.5 156.88 L110.5 206.88 L285.5 206.88 L285.5 156.88 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M110.5 106.88 L110.5 152.88 L285.5 152.88 L285.5 106.88 Z" fill="#ffffff" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.1"/>
+<path d="M110.5 106.88 L110.5 152.88 L285.5 152.88 L285.5 106.88 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M200 152.88 L200 156.88 L220 156.88 L220 152.88 Z" fill="#ffffff" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.1"/>
+<path d="M200 152.88 L200 156.88 L220 156.88 L220 152.88 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M97.5 56.12 L97.5 112.48 L298.5 112.48 L298.5 56.12 Z" fill="#ffffff" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.1"/>
+<path d="M97.5 56.12 L97.5 112.48 L298.5 112.48 L298.5 56.12 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M97.5 56.12 L97.5 63.12 L298.5 63.12 L298.5 56.12 Z" fill="#ffffff" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.1"/>
+<path d="M97.5 56.12 L97.5 63.12 L298.5 63.12 L298.5 56.12 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M285.5 163.88 L285.5 188.88 L290.5 188.88 L290.5 163.88 Z" fill="#ffffff" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.1"/>
+<path d="M285.5 163.88 L285.5 188.88 L290.5 188.88 L290.5 163.88 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M285.5 188.88 L285.5 206.88 L290.5 206.88 L290.5 188.88 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M285.5 188.88 L285.5 206.88 L290.5 206.88 L290.5 188.88 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
+<path d="M285.5 156.88 L285.5 163.88 L290.5 163.88 L290.5 156.88 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M285.5 156.88 L285.5 163.88 L290.5 163.88 L290.5 156.88 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
+<path d="M105.5 156.88 L105.5 206.88 L110.5 206.88 L110.5 156.88 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M105.5 156.88 L105.5 206.88 L110.5 206.88 L110.5 156.88 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
+<path d="M221 156.88 L221 206.88 L223 206.88 L223 156.88 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M221 156.88 L221 206.88 L223 206.88 L223 156.88 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
+<path d="M220.5 206.78 L173.83 206.78 L110.5 206.78" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M285.5 206.78 L258.98 206.78 L223 206.78" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M285.5 106.88 L285.5 152.88 L290.5 152.88 L290.5 106.88 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M285.5 106.88 L285.5 152.88 L290.5 152.88 L290.5 106.88 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
+<path d="M105.5 106.88 L105.5 152.88 L110.5 152.88 L110.5 106.88 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<path d="M105.5 106.88 L105.5 152.88 L110.5 152.88 L110.5 106.88 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
+<path d="M198.5 152.78 L161.02 152.78 L110.5 152.78" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M298.5 63.12 L122.47 63.12 L97.5 63.12" fill="none" stroke="#000000" stroke-width="0.35"/>
+<path d="M105.5 63.12 L105.5 106.88" fill="none" stroke="#000000" stroke-width="0.35"/>
+<path d="M290.5 106.88 L290.5 63.12" fill="none" stroke="#000000" stroke-width="0.35"/>
+<path d="M319.5 177.88 L319.5 206.88 L356.5 206.88 L356.5 177.88 Z" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M108 206.88 L108 210.88 L288 210.88 L288 206.88 Z" fill="#999999" fill-rule="evenodd" stroke="#999999" stroke-width="0.1"/>
+<path d="M108 206.88 L108 210.88 L288 210.88 L288 206.88 Z" fill="none" stroke="#000000" stroke-width="0.35"/>
+<path d="M108 152.88 L108 156.88 L288 156.88 L288 152.88 Z" fill="#999999" fill-rule="evenodd" stroke="#999999" stroke-width="0.1"/>
+<path d="M108 152.88 L108 156.88 L288 156.88 L288 152.88 Z" fill="none" stroke="#000000" stroke-width="0.35"/>
+<path d="M73.5 206.88 L85.5 206.88" fill="none" stroke="#000000" stroke-width="0.13"/>
+<text transform="translate(79.5 206.88) rotate(0)" font-size="3.18" fill="#000000" text-anchor="middle"><tspan x="0" dy="-0.64">+0.00</tspan></text>
+<path d="M73.5 152.88 L85.5 152.88" fill="none" stroke="#000000" stroke-width="0.13"/>
+<text transform="translate(79.5 152.88) rotate(0)" font-size="3.18" fill="#000000" text-anchor="middle"><tspan x="0" dy="-0.64">+2.70</tspan></text>
+<path d="M20 287 L410 287 L410 10 L20 10 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
+<path d="M290 287 L410 287 L410 257 L290 257 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
+<path d="M290 267 L410 267" fill="none" stroke="#000000" stroke-width="0.25"/>
+<text transform="translate(350 262) rotate(0)" font-size="4.23" fill="#000000" text-anchor="middle"><tspan x="0" dy="1.48">Sample house</tspan></text>
+<path d="M290 274 L410 274" fill="none" stroke="#000000" stroke-width="0.25"/>
+<text transform="translate(350 270.5) rotate(0)" font-size="3.53" fill="#000000" text-anchor="middle"><tspan x="0" dy="1.23">Section A</tspan></text>
+<path d="M290 281 L410 281" fill="none" stroke="#000000" stroke-width="0.25"/>
+<path d="M350 281 L350 274" fill="none" stroke="#000000" stroke-width="0.25"/>
+<text transform="translate(380 277.5) rotate(0)" font-size="3.18" fill="#000000" text-anchor="middle"><tspan x="0" dy="1.11">Scale 1:50</tspan></text>
+<text transform="translate(320 284) rotate(0)" font-size="2.82" fill="#000000" text-anchor="middle"><tspan x="0" dy="0.99">2026-12-10</tspan></text>
+<path d="M350 287 L350 281" fill="none" stroke="#000000" stroke-width="0.25"/>
+<text transform="translate(380 284) rotate(0)" font-size="2.82" fill="#000000" text-anchor="middle"><tspan x="0" dy="0.99">test</tspan></text>
+</g>
+</svg>

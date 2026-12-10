@@ -48,12 +48,11 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 Step 6, on the line `step-6` (`docs/plan/etape-6-drawings.md`):
 
-* **6d** — sections cut from the solids
 * **6e** — elevations
 * **6f** — File > Export drawing…, its preview, section lines in the plan
 * **6g** — measurements following the walls they are bound to
 * **6h** — the user's check
 
-Done: 6a, a plan's sheet in SVG; 6b, PDF natively; 6c, the façades' chained dimensions ([progress](docs/plan/avancement/etape-6.md)).
+Done: 6a, a plan's sheet in SVG; 6b, PDF natively; 6c, the façades' chained dimensions; 6d, sections ([progress](docs/plan/avancement/etape-6.md)).
 
 Step 11, roofs, to design with the user (`docs/plan/roadmap.md`).

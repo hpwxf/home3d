@@ -19,6 +19,7 @@ h3d-lh3d.workspace = true
 # PDF too: the command line is native (journal/D-new-drawings).
 h3d-print = { workspace = true, features = ["pdf"] }
 clap.workspace = true
+glam.workspace = true
 
 # The build identifier beside the version (journal/D-012).
 [build-dependencies]

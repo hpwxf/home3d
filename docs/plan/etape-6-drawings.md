@@ -63,7 +63,7 @@ step reads the solids without changing them. Files both lines touch, text only: 
 
 From the roadmap's step 6 row: sheets with scale and title block; dimensions bound to the elements they measure
 (6c generates the façades' and 6g makes bound ones follow walls); plan, elevation and section by cutting the 3D model
-with a plane; PDF and SVG export (DXF moved to "later"). From D-007: the stairs' cut height in plan (6d).
+with a plane; PDF and SVG export (DXF moved to "later"). From D-007: the stairs' cut height in plan (6d; not done there, routed to the roadmap's step 6 row: a plan's drawing knows no riser height).
 
 ## Risks
 

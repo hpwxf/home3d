@@ -50,6 +50,18 @@ struct DrawingArgs {
     /// The date in the title block [default: today's, in UTC].
     #[arg(long)]
     date: Option<String>,
+    /// A section instead of a plan: its plane's two points in plan, metres, `x0,y0,x1,y1`, looking to the left of the
+    /// first to the second (the first on the paper's left).
+    #[arg(
+        long,
+        value_name = "x0,y0,x1,y1",
+        allow_hyphen_values = true,
+        conflicts_with = "level"
+    )]
+    section: Option<String>,
+    /// How far beyond its plane a section sees, metres [default: everything].
+    #[arg(long, value_name = "METRES", requires = "section")]
+    depth: Option<f64>,
     /// The file to write; its extension says the format: .svg or .pdf.
     #[arg(short, long, value_name = "FILE")]
     output: PathBuf,
@@ -208,34 +220,13 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
             output.display()
         ),
     };
+    let plane = args
+        .section
+        .as_deref()
+        .map(|text| cut_plane(text, args.depth))
+        .transpose()?;
     let bundle = open(&args.project)?;
     let project = &bundle.project;
-    let storeys = || project.storeys.iter().enumerate();
-    let (name, level) = match &args.level {
-        None => storeys()
-            .next()
-            .map(|(index, storey)| (storey_name(index, &storey.name), &storey.level))
-            .context("the project has no storey; name the level, or `site`")?,
-        // A storey of that name first, so that one named `site` or `1` can be drawn too; then a storey's number from
-        // 0, as `import --svg` names them; then `site`, which no number reads as.
-        Some(wanted) => storeys()
-            .find(|(_, storey)| &storey.name == wanted)
-            .or_else(|| {
-                let number: usize = wanted.parse().ok()?;
-                storeys().nth(number)
-            })
-            .map(|(index, storey)| (storey_name(index, &storey.name), &storey.level))
-            .or_else(|| (wanted == "site").then(|| ("Site".to_owned(), &project.site)))
-            .with_context(|| {
-                let names: Vec<String> = storeys()
-                    .map(|(index, storey)| format!("{index} {}", storey.name).trim_end().to_owned())
-                    .collect();
-                format!(
-                    "no level {wanted:?}; the project has: site, {}",
-                    names.join(", ")
-                )
-            })?,
-    };
     let layout = Layout {
         paper: match args.paper {
             PaperArg::A4 => Paper::A4,
@@ -250,15 +241,63 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
         },
         scale: Scale::new(args.scale).context("the scale's denominator must be above 0")?,
     };
-    let title = Title {
-        project: project.name.clone(),
-        view: "Plan".to_owned(),
-        level: name.clone(),
-        date: args.date.clone().unwrap_or_else(today),
-        build: env!("H3D_VERSION").to_owned(),
+    let date = args.date.clone().unwrap_or_else(today);
+    let (name, drawing, title, north) = if let Some(plane) = &plane {
+        let drawing = sheet::section_drawing(
+            project,
+            &bundle.files,
+            &h3d_core::library::Library::default(),
+            plane,
+        );
+        let title = Title {
+            project: project.name.clone(),
+            view: "Section".to_owned(),
+            level: String::new(),
+            date,
+            build: env!("H3D_VERSION").to_owned(),
+        };
+        ("the section".to_owned(), drawing, title, None)
+    } else {
+        // The level is looked for only for a plan: a section cuts every level.
+        let storeys = || project.storeys.iter().enumerate();
+        let (name, level) = match &args.level {
+            None => storeys()
+                .next()
+                .map(|(index, storey)| (storey_name(index, &storey.name), &storey.level))
+                .context("the project has no storey; name the level, or `site`")?,
+            // A storey of that name first, so that one named `site` or `1` can be drawn too; then a storey's number from
+            // 0, as `import --svg` names them; then `site`, which no number reads as.
+            Some(wanted) => storeys()
+                .find(|(_, storey)| &storey.name == wanted)
+                .or_else(|| {
+                    let number: usize = wanted.parse().ok()?;
+                    storeys().nth(number)
+                })
+                .map(|(index, storey)| (storey_name(index, &storey.name), &storey.level))
+                .or_else(|| (wanted == "site").then(|| ("Site".to_owned(), &project.site)))
+                .with_context(|| {
+                    let names: Vec<String> = storeys()
+                        .map(|(index, storey)| {
+                            format!("{index} {}", storey.name).trim_end().to_owned()
+                        })
+                        .collect();
+                    format!(
+                        "no level {wanted:?}; the project has: site, {}",
+                        names.join(", ")
+                    )
+                })?,
+        };
+        let drawing = sheet::plan_drawing(level, h3d_core::plan::Symbols::French, layout.scale);
+        let title = Title {
+            project: project.name.clone(),
+            view: "Plan".to_owned(),
+            level: name.clone(),
+            date,
+            build: env!("H3D_VERSION").to_owned(),
+        };
+        (name, drawing, title, Some(project.north))
     };
-    let drawing = sheet::plan_drawing(level, h3d_core::plan::Symbols::French, layout.scale);
-    let sheet = sheet::plan(&drawing, layout, project.north, &title)
+    let sheet = sheet::view(&drawing, layout, north, &title)
         .with_context(|| format!("cannot draw {name}"))?;
     let bytes = if pdf {
         h3d_print::pdf::write(&sheet).with_context(|| format!("cannot draw {name} as PDF"))?
@@ -268,6 +307,31 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
     std::fs::write(output, bytes).with_context(|| format!("cannot write {}", output.display()))?;
     println!("drawn: {}", output.display());
     Ok(())
+}
+
+/// A section's plane from `x0,y0,x1,y1`, metres in plan, two distinct points.
+fn cut_plane(text: &str, depth: Option<f64>) -> Result<h3d_core::section::CutPlane> {
+    let numbers: Vec<f64> = text
+        .split(',')
+        .map(|number| number.trim().parse::<f64>())
+        .collect::<Result<_, _>>()
+        .with_context(|| format!("--section {text:?}: four numbers, x0,y0,x1,y1"))?;
+    let [x0, y0, x1, y1] = numbers[..] else {
+        bail!("--section {text:?}: four numbers, x0,y0,x1,y1");
+    };
+    if numbers.iter().any(|number| !number.is_finite()) {
+        bail!("--section {text:?}: four finite numbers, x0,y0,x1,y1");
+    }
+    if let Some(depth) = depth
+        && !(depth.is_finite() && depth >= 0.0)
+    {
+        bail!("--depth {depth}: a distance beyond the plane, 0 or more");
+    }
+    let (from, to) = (glam::DVec2::new(x0, y0), glam::DVec2::new(x1, y1));
+    if from.distance(to) < 1e-6 {
+        bail!("--section {text:?}: its two points are one");
+    }
+    Ok(h3d_core::section::CutPlane { from, to, depth })
 }
 
 /// A storey's name for a title block: its own, or its number from 0 when it has none.

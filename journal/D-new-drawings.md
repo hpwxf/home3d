@@ -98,10 +98,19 @@ Proposed; settled by step 6's lots (`docs/plan/etape-6-drawings.md`), the open p
   (to tune at the user's check). Cut slabs and roofs, in a section, filled grey. The screen's style is untouched; a
   `plan::Primitive` gains no field unless a hatch is wanted (then D-007 is revised).
 * **Views**:
-  * a level's plan: its drawing (D-007), the stairs cut at a height the step's lots fix;
-  * a **section**: a vertical plane (two points in plan and the side looked at) cutting the solids of every level
-    shown, part by part, the segments chained into loops, filled when closed, drawn as lines otherwise; beyond it,
-    in the painter's order; a level mark (+0.00, the elevation of each storey's floor) at the side;
+  * a level's plan: its drawing (D-007), its stairs whole for now: cutting them at a height needs a stair's riser
+    height in the plan's drawing (the roadmap's step 6 row);
+  * a **section** (`section::drawing`, `sheet::section_drawing`): a vertical plane by two points in plan, looking
+    to the left of the first to the second (the first on the paper's left), within a depth or not, cutting the
+    solids of every level (`solid::project`), each element's parts together: each triangle's segment directed so
+    that its solid lies on its left, an edge on the plane counted only when triangles on both sides have it (a solid
+    touching the plane by a face is not cut), opposite pairs cancelled; the segments chained into loops (on a
+    micrometre grid) and merged as they turn (`shapes::wound`: holes kept), walls filled black, slabs, roofs and
+    stairs grey, what does not close drawn as lines each once (an imported roof's faces, which LH3D gives open);
+    rooms' floors and meshes outlined thin; beyond the plane, each part's faces turned to the viewer clipped to what
+    is seen, merged plane by plane (a mesh's part whole, as its outline), filled white and outlined, far first (the
+    painter's order); each storey's floor marked with its elevation (+0.00) at the left; its families
+    `Family::SECTION` (D-007);
   * an **elevation**: the same view without a cut, from the project's `±x` and `±y` or square to a wall chosen; a
     ground line.
 * **Dimensions**: the user's measurements as drawn; on a plan's sheet, the façades' chained dimensions generated
@@ -121,7 +130,8 @@ Proposed; settled by step 6's lots (`docs/plan/etape-6-drawings.md`), the open p
 
 Left to settle:
 
-* whether loops cut from the user's project close (6d): a part left open is drawn as lines.
+* the user's check of the sheets on paper (6h). (6d settled the cut's loops: every wall and slab of the user's project
+  a section crosses closes; an imported roof's faces, which LH3D gives open, are drawn as lines.)
 
 ## 4. Why
 

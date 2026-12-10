@@ -219,7 +219,9 @@ pub fn printed(family: Family) -> bool {
 #[must_use]
 pub fn pen(family: Family) -> Pen {
     let (width, fill) = match family {
-        Family::Walls => (0.5, Some(0.0)),
+        Family::Walls | Family::Cut => (0.5, Some(0.0)),
+        Family::CutSlab => (0.35, Some(0.6)),
+        Family::Beyond => (0.18, Some(1.0)),
         Family::Openings | Family::Stairs | Family::SlabOpenings | Family::Roofs => (0.18, None),
         Family::Rooms
         | Family::Objects
@@ -235,6 +237,19 @@ pub fn pen(family: Family) -> Pen {
     }
 }
 
+/// The section of `project` by `plane` as printed: [`crate::section::drawing`] of the solids `solid::project` derives,
+/// with `files` (the bundle's) and `library` for the meshes.
+#[must_use]
+pub fn section_drawing(
+    project: &crate::model::Project,
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    library: &crate::library::Library,
+    plane: &crate::section::CutPlane,
+) -> Drawing {
+    let solids = crate::solid::project(project, files, library);
+    crate::section::drawing(project, &solids, plane)
+}
+
 /// A level's plan as printed at `scale`: its drawing, its doors and windows in the convention `symbols`, and the
 /// façades' chained dimensions, their rows the same distance apart on paper at every scale.
 #[must_use]
@@ -245,8 +260,7 @@ pub fn plan_drawing(level: &Level, symbols: Symbols, scale: Scale) -> Drawing {
 }
 
 /// A level's plan, `drawing`, on a sheet laid out as `layout`, north (counter-clockwise from the plan's `+y`) shown
-/// by an arrow beside the title block. The view is centred in the room the frame and the title block leave it; a view
-/// too large for it at its scale is refused, saying by how much. Only the families [`printed`] are put on it.
+/// by an arrow beside the title block: [`view`] with its north.
 ///
 /// # Errors
 ///
@@ -255,6 +269,23 @@ pub fn plan(
     drawing: &Drawing,
     layout: Layout,
     north: Angle,
+    title: &Title,
+) -> Result<Sheet, SheetError> {
+    view(drawing, layout, Some(north), title)
+}
+
+/// A view, `drawing` (a plan, a section), on a sheet laid out as `layout`, its north shown by an arrow beside the
+/// title block when it has one (a plan; a section has none). The view is centred in the room the frame and the title
+/// block leave it; a view too large for it at its scale is refused, saying by how much. Only the families [`printed`]
+/// are put on it.
+///
+/// # Errors
+///
+/// [`SheetError::TooLarge`] when the view does not fit.
+pub fn view(
+    drawing: &Drawing,
+    layout: Layout,
+    north: Option<Angle>,
     title: &Title,
 ) -> Result<Sheet, SheetError> {
     let size = layout.size();
@@ -311,15 +342,17 @@ pub fn plan(
         title,
         layout.scale,
     );
-    let block_left = (frame_high.x - TITLE_WIDTH).max(frame_low.x);
-    north_arrow(
-        &mut frame,
-        DVec2::new(
-            block_left - NORTH_ARROW * 2.0,
-            frame_low.y + title_height / 2.0,
-        ),
-        north,
-    );
+    if let Some(north) = north {
+        let block_left = (frame_high.x - TITLE_WIDTH).max(frame_low.x);
+        north_arrow(
+            &mut frame,
+            DVec2::new(
+                block_left - NORTH_ARROW * 2.0,
+                frame_low.y + title_height / 2.0,
+            ),
+            north,
+        );
+    }
     Ok(Sheet {
         size,
         scale: layout.scale,

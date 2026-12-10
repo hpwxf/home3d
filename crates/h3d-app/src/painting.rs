@@ -72,6 +72,10 @@ fn style(family: Family) -> Style {
             Color32::from_rgb(10, 120, 60),
             Color32::from_rgb(10, 120, 60),
         ),
+        // A section's (journal/D-new-drawings): what lies beyond white, what is cut black or grey, as printed.
+        Family::Beyond => (Color32::WHITE, Color32::BLACK, Color32::BLACK),
+        Family::Cut => (Color32::BLACK, Color32::BLACK, Color32::BLACK),
+        Family::CutSlab => (Color32::from_gray(153), Color32::BLACK, Color32::BLACK),
     };
     Style { fill, stroke, text }
 }

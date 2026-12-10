@@ -62,6 +62,7 @@ translation always gives the same word. A new term goes here when an entry first
 | cut plane | plan de coupe | the vertical plane a section cuts the solids with, placed by two points in plan and the side looked at |
 | section line | trait de coupe | the cut plane's trace in the plan, named A, B…, its arrows to the side looked at |
 | chained dimensions | cotation chaînée | dimensions end to end along a façade, through its corners and its openings' edges, then its overall length |
+| seen beyond (in a section) | vu au-delà | what a section shows past its cut plane, not cut, drawn thin over a white fill (D-new-drawings) |
 | level mark | cote de niveau | a storey's floor elevation written beside a section or an elevation (+0.00) |
 | technical network | réseau technique | electricity, water, telecom, drainage, heating, ventilation… as a graph of runs |
 | run | tronçon | a segment of a technical network between two nodes |
