@@ -773,3 +773,28 @@ fn a_roof_window_is_dragged_along_its_slope_with_select() {
     harness.run();
     assert_eq!(ours(&harness), placed, "one edit");
 }
+
+#[test]
+fn an_object_going_to_the_site_is_not_said_placed_on_a_roof() {
+    // The reproduction of 9v: the car (here a tree, which the app embeds), placed with a storey shown, goes to the site
+    // as it should, and the status bar said it was placed on a roof of the site, a solar panel's notice.
+    let mut harness = editing_the_sample();
+    crate::choose(&mut harness, "Object");
+    harness.run();
+    type_into(&mut harness, "Search", "Broadleaf tree");
+    harness.get_by_label("Broadleaf tree").click();
+    harness.run();
+    let before = harness.state().project().unwrap().site.objects.len();
+    tap_model(&mut harness, [4.5, 3.5]);
+    assert_eq!(
+        harness.state().project().unwrap().site.objects.len(),
+        before + 1,
+        "on the site"
+    );
+    assert!(
+        harness
+            .query_by_label_contains("placed on a roof")
+            .is_none(),
+        "no solar panel's notice"
+    );
+}

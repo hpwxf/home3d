@@ -131,6 +131,9 @@ Plan: [etape-9-modelling-from-scratch.md](../etape-9-modelling-from-scratch.md),
 
 ## Corrected
 
+* After 9t, found by 9v's reproduction: the notice saying a solar panel was kept on another level's roof was said of
+  any object placed elsewhere than the level shown, a tree or the car going to the site ("placed on a roof of the
+  site"). Said of an asset placed `slope` alone now (`an_object_going_to_the_site_is_not_said_placed_on_a_roof`).
 * 9z: its row named `an_underlay_hidden_from_the_storeys_window_leaves_the_plan`: an underlay hidden is drawn or not
   as the hidden elements' look says (D-005, R11), so the test asserts its mark, as it is named
   (`an_underlay_hidden_from_the_storeys_window_is_marked_hidden`). Its row was first written for named layers of
