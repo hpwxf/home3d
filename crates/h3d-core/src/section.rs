@@ -402,6 +402,51 @@ pub fn drawing(project: &Project, solids: &[Solids], plane: &CutPlane) -> Drawin
     drawing
 }
 
+/// The elevation of `project` seen looking along `look`, a direction in plan (`(0, 1)`, north, for its south façade;
+/// any other, square to a wall): what `solids` hold seen from a plane before them all, none cut, in the painter's order
+/// as [`drawing`] draws what lies beyond a section; the ground a heavy line at the project's zero, under what is drawn
+/// and a metre past it either side; each storey's floor marked. Empty for a direction of no length, or no solids.
+#[must_use]
+pub fn elevation(project: &Project, solids: &[Solids], look: DVec2) -> Drawing {
+    let mut drawing = Drawing::default();
+    let Some(look) = look.try_normalize() else {
+        return drawing;
+    };
+    // The plane a metre before the nearest corner, running so that it looks along `look`.
+    let nearest = solids
+        .iter()
+        .flat_map(|solids| &solids.parts)
+        .flat_map(|part| part.mesh.positions.iter())
+        .map(|p| p.truncate().dot(look))
+        .fold(f64::INFINITY, f64::min);
+    if !nearest.is_finite() {
+        return drawing;
+    }
+    let along = -look.perp();
+    let from = look * (nearest - 1.0);
+    let Some(frame) = Frame::new(&CutPlane {
+        from,
+        to: from + along,
+        depth: None,
+    }) else {
+        return drawing;
+    };
+    beyond(&mut drawing, solids, &frame);
+    if let Some((low, high)) = drawing.bounds() {
+        drawing.items.push(item(
+            Family::Walls,
+            None,
+            Primitive::line(
+                vec![DVec2::new(low.x - 1.0, 0.0), DVec2::new(high.x + 1.0, 0.0)],
+                false,
+                HAIRLINE,
+            ),
+        ));
+    }
+    marks(&mut drawing, project);
+    drawing
+}
+
 fn item(family: Family, element: Option<Id>, primitive: Primitive) -> Item {
     Item {
         family,
@@ -451,10 +496,13 @@ fn beyond(drawing: &mut Drawing, solids: &[Solids], frame: &Frame) {
                 element: part.element,
                 polygons: Vec::new(),
                 distance: 0.0,
+                nearest: f64::INFINITY,
                 corners: 0,
             });
             for &corner in &clipped {
-                seen.distance += frame.beyond(corner);
+                let distance = frame.beyond(corner);
+                seen.distance += distance;
+                seen.nearest = seen.nearest.min(distance);
                 seen.corners += 1;
             }
             seen.polygons
@@ -462,8 +510,13 @@ fn beyond(drawing: &mut Drawing, solids: &[Solids], frame: &Frame) {
         }
     }
     let mut faces: Vec<Seen> = groups.into_values().collect();
-    // Far first, by their mean distance; the sort keeps the groups' fixed order between equals.
-    faces.sort_by(|a, b| b.mean().total_cmp(&a.mean()));
+    // Far first, by their nearest corner, then their mean distance: a roof's eave before a wall's face is drawn over
+    // it, though most of the roof lies beyond; the sort keeps the groups' fixed order between equals.
+    faces.sort_by(|a, b| {
+        b.nearest
+            .total_cmp(&a.nearest)
+            .then_with(|| b.mean().total_cmp(&a.mean()))
+    });
     for seen in faces {
         for shape in union(&seen.polygons) {
             let contours: Vec<Vec<DVec2>> = shape.contours().map(<[DVec2]>::to_vec).collect();
@@ -481,12 +534,14 @@ fn beyond(drawing: &mut Drawing, solids: &[Solids], frame: &Frame) {
     }
 }
 
-/// A group of faces seen beyond the plane: whose, on the plane, and how far beyond it its corners lie in all.
+/// A group of faces seen beyond the plane: whose, on the plane, how far beyond it its corners lie in all, and its
+/// nearest.
 #[derive(Debug)]
 struct Seen {
     element: Option<Id>,
     polygons: Vec<Vec<DVec2>>,
     distance: f64,
+    nearest: f64,
     corners: u32,
 }
 
@@ -550,6 +605,95 @@ fn marks(drawing: &mut Drawing, project: &Project) {
     }
 }
 
+/// A point of the compass, as a façade faces it (journal/D-new-drawings): its name titles an elevation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Wind {
+    /// North.
+    North,
+    /// North-east.
+    NorthEast,
+    /// East.
+    East,
+    /// South-east.
+    SouthEast,
+    /// South.
+    South,
+    /// South-west.
+    SouthWest,
+    /// West.
+    West,
+    /// North-west.
+    NorthWest,
+}
+
+impl Wind {
+    /// Every point, clockwise from north.
+    pub const ALL: [Wind; 8] = [
+        Wind::North,
+        Wind::NorthEast,
+        Wind::East,
+        Wind::SouthEast,
+        Wind::South,
+        Wind::SouthWest,
+        Wind::West,
+        Wind::NorthWest,
+    ];
+
+    /// Its name, capitalised, as a title starts: `South-west`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Wind::North => "North",
+            Wind::NorthEast => "North-east",
+            Wind::East => "East",
+            Wind::SouthEast => "South-east",
+            Wind::South => "South",
+            Wind::SouthWest => "South-west",
+            Wind::West => "West",
+            Wind::NorthWest => "North-west",
+        }
+    }
+}
+
+/// The direction in plan the compass gives `wind`, `north` the project's (counter-clockwise from the plan's `+y`).
+#[must_use]
+pub fn compass(north: Angle, wind: Wind) -> DVec2 {
+    let index = Wind::ALL
+        .iter()
+        .position(|&point| point == wind)
+        .unwrap_or(0);
+    let eighths = f64::from(u32::try_from(index).unwrap_or(0));
+    // Clockwise from north by eighths of a turn.
+    DVec2::from_angle(
+        north.in_radians() + std::f64::consts::FRAC_PI_2 - eighths * std::f64::consts::FRAC_PI_4,
+    )
+}
+
+/// The point of the compass `facing` (a direction in plan) faces, to the nearest of eight, `north` the project's.
+#[must_use]
+pub fn wind(north: Angle, facing: DVec2) -> Wind {
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
+    // Clockwise from north to `facing`, in eighths of a turn.
+    let bearing = (north.in_radians() + FRAC_PI_2 - facing.to_angle()).rem_euclid(TAU);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a bearing in eighths of a turn, 0 to 8"
+    )]
+    let eighth = (bearing / FRAC_PI_4).round() as usize % 8;
+    Wind::ALL[eighth]
+}
+
+/// The plan's axis (`±x`, `±y`) nearest `direction`: a house is drawn square to its plan, whatever the compass says.
+#[must_use]
+pub fn nearest_axis(direction: DVec2) -> DVec2 {
+    if direction.x.abs() >= direction.y.abs() {
+        DVec2::new(direction.x.signum(), 0.0)
+    } else {
+        DVec2::new(0.0, direction.y.signum())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -563,6 +707,7 @@ mod tests {
     use crate::model::{
         FillingKind, FloorSlab, Level, Opening, Project, Storey, Wall, WallMaterials,
     };
+    use crate::plan::{Family, Primitive};
     use crate::units::Length;
 
     fn wall(id: u128, start: [f64; 2], end: [f64; 2]) -> Wall {
@@ -745,6 +890,86 @@ mod tests {
                     .all(|piece| piece.shapes.is_empty() && piece.open.is_empty()),
                 "{plane:?}: {found:?}"
             );
+        }
+    }
+
+    #[test]
+    fn an_elevation_shows_a_window_at_its_sill_and_size() {
+        let south = wall(1, [0.0, 0.0], [4.0, 0.0]);
+        // 1.2 m wide, its middle 2 m along: from 1.4 m to 2.6 m, from a sill at 0.9 m to a head at 2.15 m.
+        let window = Opening::new(
+            Id::from_u128(2),
+            &south,
+            FillingKind::Window,
+            Length::metres(2.0),
+        );
+        let level = Level {
+            walls: vec![south],
+            openings: vec![window],
+            ..Level::default()
+        };
+        let project = project(level, None);
+        let solids = crate::solid::project(&project, &BTreeMap::new(), &Library::default());
+        // The south façade, looking north: `x` runs left to right on the paper.
+        let drawing = super::elevation(&project, &solids, DVec2::new(0.0, 1.0));
+        let holes: Vec<(DVec2, DVec2)> = drawing
+            .items
+            .iter()
+            .filter(|item| item.family == Family::Beyond)
+            .filter_map(|item| match &item.primitive {
+                Primitive::Fill { shape, .. } => Some(shape.holes.iter().map(|hole| extent(hole))),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let window = holes
+            .iter()
+            .find(|(size, _)| (size.x - 1.2).abs() < 1e-6 && (size.y - 1.25).abs() < 1e-6)
+            .unwrap_or_else(|| panic!("the window's opening in the wall's face: {holes:?}"));
+        assert!(
+            (window.1.x - 1.4).abs() < 1e-6 && (window.1.y - 0.9).abs() < 1e-6,
+            "{window:?}"
+        );
+        // Nothing cut; the ground a heavy line at 0, the storey's floor marked.
+        assert!(
+            drawing
+                .items
+                .iter()
+                .all(|item| !matches!(item.family, Family::Cut | Family::CutSlab))
+        );
+        let ground = drawing.items.iter().any(|item| {
+            item.family == Family::Walls
+                && matches!(&item.primitive, Primitive::Line { points, .. } if points.iter().all(|p| p.y.abs() < 1e-9))
+        });
+        assert!(ground, "a ground line");
+        assert!(drawing.items.iter().any(
+            |item| matches!(&item.primitive, Primitive::Text { text, .. } if text == "+0.00")
+        ));
+    }
+
+    #[test]
+    fn facades_are_named_by_the_compass() {
+        use super::{Wind, compass, nearest_axis, wind};
+        use crate::units::Angle;
+        let north = Angle::ZERO;
+        assert_eq!(wind(north, DVec2::new(0.0, -1.0)), Wind::South);
+        assert_eq!(wind(north, DVec2::new(1.0, 0.0)), Wind::East);
+        assert_eq!(wind(north, DVec2::new(1.0, 1.0)), Wind::NorthEast);
+        // North a third of a quarter turn counter-clockwise from `+y`: the plan's `-y` faces south-west, its `+x`
+        // south-east; the façade asked for as south is the plan's nearest axis to the compass's south.
+        let turned = Angle::degrees(30.0);
+        assert_eq!(wind(turned, DVec2::new(0.0, -1.0)), Wind::SouthWest);
+        assert_eq!(wind(turned, DVec2::new(1.0, 0.0)), Wind::SouthEast);
+        assert_eq!(
+            nearest_axis(compass(turned, Wind::South)),
+            DVec2::new(0.0, -1.0)
+        );
+        assert_eq!(
+            nearest_axis(compass(turned, Wind::East)),
+            DVec2::new(1.0, 0.0)
+        );
+        for point in Wind::ALL {
+            assert_eq!(wind(turned, compass(turned, point)), point);
         }
     }
 

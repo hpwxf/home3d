@@ -108,11 +108,16 @@ Proposed; settled by step 6's lots (`docs/plan/etape-6-drawings.md`), the open p
     micrometre grid) and merged as they turn (`shapes::wound`: holes kept), walls filled black, slabs, roofs and
     stairs grey, what does not close drawn as lines each once (an imported roof's faces, which LH3D gives open);
     rooms' floors and meshes outlined thin; beyond the plane, each part's faces turned to the viewer clipped to what
-    is seen, merged plane by plane (a mesh's part whole, as its outline), filled white and outlined, far first (the
-    painter's order); each storey's floor marked with its elevation (+0.00) at the left; its families
+    is seen, merged plane by plane (a mesh's part whole, as its outline), filled white and outlined, far first by
+    their nearest corner, then their mean distance (the painter's order: an eave before a wall over it); each storey's floor marked with its elevation (+0.00) at the left; its families
     `Family::SECTION` (D-007);
-  * an **elevation**: the same view without a cut, from the project's `±x` and `±y` or square to a wall chosen; a
-    ground line.
+  * an **elevation** (`section::elevation`, `sheet::elevation_drawing`): the same view without a cut, looking along
+    any direction in plan (the plan's axis nearest a point of the compass, so that the house stands square on the
+    paper; square to a wall chosen), from a plane a metre before the nearest corner; titled by the point of the
+    compass it faces, to the nearest of eight, the project's north given (`section::wind`), the model's frame
+    untouched (D-005); the ground a heavy line at the project's zero; the storeys' level marks;
+  * the site's elements (fences, trees, cars, which may stand far before or beyond the house) in a section or an
+    elevation only when asked;
 * **Dimensions**: the user's measurements as drawn; on a plan's sheet, the façades' chained dimensions generated
   (`plan::facade_dimensions`, `sheet::plan_drawing`): a façade is a straight side of the outer outline of the walls
   merged; its first row runs corner to corner through the sides of the openings of the walls whose outer face it is,

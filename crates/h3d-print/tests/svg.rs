@@ -40,6 +40,7 @@ fn sample_section_a3_1_50() {
         &bundle.files,
         &h3d_core::library::Library::default(),
         &plane,
+        false,
     );
     let layout = Layout {
         paper: Paper::A3,
@@ -55,5 +56,34 @@ fn sample_section_a3_1_50() {
     };
     let sheet = sheet::view(&drawing, layout, None, &title)
         .expect("the sample's section fits on A3 at 1:50");
+    insta::assert_snapshot!(h3d_print::svg::write(&sheet));
+}
+
+#[test]
+fn sample_elevation_south_a3_1_100() {
+    let bundle = h3d_core::sample::bundle();
+    let project = &bundle.project;
+    // The south façade, looking north; the site (its fence before the house, its car) left out.
+    let drawing = sheet::elevation_drawing(
+        project,
+        &bundle.files,
+        &h3d_core::library::Library::default(),
+        glam::DVec2::new(0.0, 1.0),
+        false,
+    );
+    let layout = Layout {
+        paper: Paper::A3,
+        orientation: Orientation::Landscape,
+        scale: Scale::new(100).expect("a scale above 0"),
+    };
+    let title = Title {
+        project: project.name.clone(),
+        view: "South elevation".to_owned(),
+        level: String::new(),
+        date: "2026-12-10".to_owned(),
+        build: "test".to_owned(),
+    };
+    let sheet = sheet::view(&drawing, layout, None, &title)
+        .expect("the sample's elevation fits on A3 at 1:100");
     insta::assert_snapshot!(h3d_print::svg::write(&sheet));
 }

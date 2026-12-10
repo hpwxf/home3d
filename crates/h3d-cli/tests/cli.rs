@@ -352,6 +352,47 @@ fn drawing_writes_a_section() {
 }
 
 #[test]
+fn drawing_writes_an_elevation() {
+    let dir = workspace("elevation");
+    assert!(home3d(&dir, &["import", "house.lhzd"]).status.success());
+    // The façade facing south, the site's elements with it: titled by the point it faces, the fixture's north being
+    // turned (its plan's `-y` faces south-west).
+    let out = home3d(
+        &dir,
+        &[
+            "drawing",
+            "house.h3d",
+            "--elevation",
+            "south",
+            "--site",
+            "-o",
+            "south.svg",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("south.svg")).unwrap();
+    assert!(
+        svg.contains(">South-west elevation<") && svg.contains(">+0.00<"),
+        "{svg}"
+    );
+    // Not with a section or a level; `--site` not for a plan.
+    for args in [
+        &["--elevation", "south", "--section", "0,0,1,0"][..],
+        &["--elevation", "south", "--level", "0"],
+        &["--site"],
+    ] {
+        let mut all = vec!["drawing", "house.h3d", "-o", "x.svg"];
+        all.extend_from_slice(args);
+        assert!(!home3d(&dir, &all).status.success(), "{args:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn mistakes_are_errors() {
     let dir = workspace("errors");
     assert!(!home3d(&dir, &[]).status.success());

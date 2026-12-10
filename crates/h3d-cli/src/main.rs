@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use anyhow::{Context as _, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use h3d_core::Bundle;
+use h3d_core::section::{Wind, compass, nearest_axis, wind};
 use h3d_lh3d::{Import, Lh3dFile, debug_svg, joins};
 
 /// home3d on the command line: import Live Home 3D projects, inspect bundles, print drawings.
@@ -27,7 +28,8 @@ enum Command {
         /// The bundle to describe.
         bundle: PathBuf,
     },
-    /// Draws a level's plan to scale on a sheet, with its frame and its title block, as SVG or PDF.
+    /// Draws a level's plan, a section or an elevation to scale on a sheet, with its frame and its title block, as SVG
+    /// or PDF.
     Drawing(DrawingArgs),
 }
 
@@ -59,12 +61,39 @@ struct DrawingArgs {
         conflicts_with = "level"
     )]
     section: Option<String>,
+    /// An elevation instead of a plan: the façade facing that way by the project's compass, square to the plan's
+    /// nearest axis, seen from before it; titled by the point it faces.
+    #[arg(long, value_enum, conflicts_with_all = ["level", "section"])]
+    elevation: Option<Facing>,
+    /// The site's elements too (its fences, trees, cars) in a section or an elevation, which leave them out otherwise.
+    #[arg(long)]
+    site: bool,
     /// How far beyond its plane a section sees, metres [default: everything].
     #[arg(long, value_name = "METRES", requires = "section")]
     depth: Option<f64>,
     /// The file to write; its extension says the format: .svg or .pdf.
     #[arg(short, long, value_name = "FILE")]
     output: PathBuf,
+}
+
+/// The façade an elevation shows, by the compass point it faces, the project's north given.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Facing {
+    North,
+    South,
+    East,
+    West,
+}
+
+impl Facing {
+    fn wind(self) -> Wind {
+        match self {
+            Facing::North => Wind::North,
+            Facing::South => Wind::South,
+            Facing::East => Wind::East,
+            Facing::West => Wind::West,
+        }
+    }
 }
 
 /// A paper of the A series.
@@ -220,6 +249,9 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
             output.display()
         ),
     };
+    if args.site && args.section.is_none() && args.elevation.is_none() {
+        bail!("--site is for a section or an elevation: a plan draws its level");
+    }
     let plane = args
         .section
         .as_deref()
@@ -248,6 +280,7 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
             &bundle.files,
             &h3d_core::library::Library::default(),
             plane,
+            args.site,
         );
         let title = Title {
             project: project.name.clone(),
@@ -257,36 +290,27 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
             build: env!("H3D_VERSION").to_owned(),
         };
         ("the section".to_owned(), drawing, title, None)
-    } else {
-        // The level is looked for only for a plan: a section cuts every level.
-        let storeys = || project.storeys.iter().enumerate();
-        let (name, level) = match &args.level {
-            None => storeys()
-                .next()
-                .map(|(index, storey)| (storey_name(index, &storey.name), &storey.level))
-                .context("the project has no storey; name the level, or `site`")?,
-            // A storey of that name first, so that one named `site` or `1` can be drawn too; then a storey's number from
-            // 0, as `import --svg` names them; then `site`, which no number reads as.
-            Some(wanted) => storeys()
-                .find(|(_, storey)| &storey.name == wanted)
-                .or_else(|| {
-                    let number: usize = wanted.parse().ok()?;
-                    storeys().nth(number)
-                })
-                .map(|(index, storey)| (storey_name(index, &storey.name), &storey.level))
-                .or_else(|| (wanted == "site").then(|| ("Site".to_owned(), &project.site)))
-                .with_context(|| {
-                    let names: Vec<String> = storeys()
-                        .map(|(index, storey)| {
-                            format!("{index} {}", storey.name).trim_end().to_owned()
-                        })
-                        .collect();
-                    format!(
-                        "no level {wanted:?}; the project has: site, {}",
-                        names.join(", ")
-                    )
-                })?,
+    } else if let Some(facing) = args.elevation {
+        // The plan's axis nearest the compass's point: the house square on the paper.
+        let faces = nearest_axis(compass(project.north, facing.wind()));
+        let drawing = sheet::elevation_drawing(
+            project,
+            &bundle.files,
+            &h3d_core::library::Library::default(),
+            -faces,
+            args.site,
+        );
+        let title = Title {
+            project: project.name.clone(),
+            view: format!("{} elevation", wind(project.north, faces).name()),
+            level: String::new(),
+            date,
+            build: env!("H3D_VERSION").to_owned(),
         };
+        ("the elevation".to_owned(), drawing, title, None)
+    } else {
+        // The level is looked for only for a plan: a section or an elevation draws every level.
+        let (name, level) = level_of(project, args.level.as_deref())?;
         let drawing = sheet::plan_drawing(level, h3d_core::plan::Symbols::French, layout.scale);
         let title = Title {
             project: project.name.clone(),
@@ -307,6 +331,41 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
     std::fs::write(output, bytes).with_context(|| format!("cannot write {}", output.display()))?;
     println!("drawn: {}", output.display());
     Ok(())
+}
+
+/// The level `wanted` names in `project`, with its name for a title block: a storey of that name first, so that one
+/// named `site` or `1` can be drawn too; then a storey's number from 0, as `import --svg` names them; then `site`,
+/// which no number reads as. The first storey when none is named.
+fn level_of<'a>(
+    project: &'a h3d_core::Project,
+    wanted: Option<&str>,
+) -> Result<(String, &'a h3d_core::model::Level)> {
+    let storeys = || project.storeys.iter().enumerate();
+    match wanted {
+        None => storeys()
+            .next()
+            .map(|(index, storey)| (storey_name(index, &storey.name), &storey.level))
+            .context("the project has no storey; name the level, or `site`"),
+        // A storey of that name first, so that one named `site` or `1` can be drawn too; then a storey's number from
+        // 0, as `import --svg` names them; then `site`, which no number reads as.
+        Some(wanted) => storeys()
+            .find(|(_, storey)| storey.name == wanted)
+            .or_else(|| {
+                let number: usize = wanted.parse().ok()?;
+                storeys().nth(number)
+            })
+            .map(|(index, storey)| (storey_name(index, &storey.name), &storey.level))
+            .or_else(|| (wanted == "site").then(|| ("Site".to_owned(), &project.site)))
+            .with_context(|| {
+                let names: Vec<String> = storeys()
+                    .map(|(index, storey)| format!("{index} {}", storey.name).trim_end().to_owned())
+                    .collect();
+                format!(
+                    "no level {wanted:?}; the project has: site, {}",
+                    names.join(", ")
+                )
+            }),
+    }
 }
 
 /// A section's plane from `x0,y0,x1,y1`, metres in plan, two distinct points.

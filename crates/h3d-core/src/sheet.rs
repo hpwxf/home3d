@@ -237,17 +237,45 @@ pub fn pen(family: Family) -> Pen {
     }
 }
 
+/// The solids a section or an elevation of `project` draws: every storey's, and the site's (its fences, its trees,
+/// its cars, which may stand far before or beyond the house) when `site` says so.
+fn solids(
+    project: &crate::model::Project,
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    library: &crate::library::Library,
+    site: bool,
+) -> Vec<crate::solid::Solids> {
+    // The site is the first level (`Project::levels`), the storeys after it.
+    let first = usize::from(!site);
+    (first..project.levels().count())
+        .filter_map(|index| crate::solid::level_at(project, index, files, library))
+        .collect()
+}
+
 /// The section of `project` by `plane` as printed: [`crate::section::drawing`] of the solids `solid::project` derives,
-/// with `files` (the bundle's) and `library` for the meshes.
+/// with `files` (the bundle's) and `library` for the meshes, the site's with them when `site` says so.
 #[must_use]
 pub fn section_drawing(
     project: &crate::model::Project,
     files: &std::collections::BTreeMap<String, Vec<u8>>,
     library: &crate::library::Library,
     plane: &crate::section::CutPlane,
+    site: bool,
 ) -> Drawing {
-    let solids = crate::solid::project(project, files, library);
-    crate::section::drawing(project, &solids, plane)
+    crate::section::drawing(project, &solids(project, files, library, site), plane)
+}
+
+/// The elevation of `project` looking along `look` as printed: [`crate::section::elevation`], as
+/// [`section_drawing`] takes its solids.
+#[must_use]
+pub fn elevation_drawing(
+    project: &crate::model::Project,
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    library: &crate::library::Library,
+    look: DVec2,
+    site: bool,
+) -> Drawing {
+    crate::section::elevation(project, &solids(project, files, library, site), look)
 }
 
 /// A level's plan as printed at `scale`: its drawing, its doors and windows in the convention `symbols`, and the
@@ -769,6 +797,62 @@ mod tests {
                 "1:{scale}: {} mm",
                 (above - wall_top) * 1000.0
             );
+        }
+    }
+
+    /// Where `drawing` draws `element`: its first and last item.
+    fn drawn(drawing: &crate::plan::Drawing, element: crate::Id) -> (usize, usize) {
+        let at: Vec<usize> = drawing
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.element == Some(element))
+            .map(|(k, _)| k)
+            .collect();
+        (at[0], at[at.len() - 1])
+    }
+
+    #[test]
+    fn an_eave_before_a_wall_is_drawn_over_it() {
+        let bundle = crate::sample::bundle();
+        let project = &bundle.project;
+        let library = crate::library::Library::default();
+        let drawing = super::elevation_drawing(
+            project,
+            &bundle.files,
+            &library,
+            DVec2::new(0.0, 1.0),
+            false,
+        );
+        let upper = &project.storeys[1].level;
+        // The first floor's south wall, and its roof, whose eave stands before it and over its top.
+        let (wall, roof) = (upper.walls[0].id, upper.roofs[0].id);
+        // The roof's last faces drawn, its south slope's (its eave the nearest of all), after the wall's: the north
+        // slope's underside, behind, may come before.
+        let (_, wall_last) = drawn(&drawing, wall);
+        let (_, roof_last) = drawn(&drawing, roof);
+        assert!(
+            roof_last > wall_last,
+            "the roof until {roof_last}, the wall until {wall_last}"
+        );
+    }
+
+    #[test]
+    fn the_site_is_drawn_only_when_asked() {
+        let bundle = crate::sample::bundle();
+        let project = &bundle.project;
+        let library = crate::library::Library::default();
+        let car = project.site.objects[0].id;
+        for site in [false, true] {
+            let drawing = super::elevation_drawing(
+                project,
+                &bundle.files,
+                &library,
+                DVec2::new(0.0, 1.0),
+                site,
+            );
+            let drawn = drawing.items.iter().any(|item| item.element == Some(car));
+            assert_eq!(drawn, site, "with the site: {site}");
         }
     }
 
