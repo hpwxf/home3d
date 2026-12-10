@@ -171,30 +171,18 @@ fn hidden_layers_are_not_selected() {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open the sample house").click();
     harness.run();
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
-    harness.get_by_label("Rooms").click();
-    harness.run();
+    crate::toggle_layer(&mut harness, "Rooms");
     // The menu closed first: a tap that closes it selects nothing.
     close_menus(&mut harness);
     let centre = plan_centre(&harness);
     tap(&mut harness, centre);
     assert!(harness.query_by_label_contains("Area: ").is_none());
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
-    harness.get_by_label("Rooms").click();
-    harness.run();
+    crate::toggle_layer(&mut harness, "Rooms");
     close_menus(&mut harness);
     tap(&mut harness, centre);
     harness.get_by_label_contains("Area: ");
     // Hidden again, the room is no longer drawn: neither selected nor described.
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
-    harness.get_by_label("Rooms").click();
-    harness.run();
+    crate::toggle_layer(&mut harness, "Rooms");
     assert!(harness.query_by_label_contains("Area: ").is_none());
 }
 
@@ -248,28 +236,16 @@ fn hiding_a_layer_keeps_a_selection_made_in_3d() {
         show_level(&mut harness, storey);
         harness.state_mut().select_in_3d(Some(sample_door()));
         harness.run();
-        open_menu(&mut harness, "View");
-        harness.get_by_label("Layers").click();
-        harness.run();
-        harness.get_by_label("Doors and windows").click();
-        harness.run();
+        crate::toggle_layer(&mut harness, "Doors and windows");
         harness.get_by_label(&id);
-        open_menu(&mut harness, "View");
-        harness.get_by_label("Layers").click();
-        harness.run();
-        harness.get_by_label("Doors and windows").click();
-        harness.run();
+        crate::toggle_layer(&mut harness, "Doors and windows");
     }
     // Made in the plan, it goes with its layer.
     show_level(&mut harness, "Ground floor");
     harness.run();
     harness.state_mut().select(Some(sample_door()));
     harness.run();
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
-    harness.get_by_label("Doors and windows").click();
-    harness.run();
+    crate::toggle_layer(&mut harness, "Doors and windows");
     assert!(harness.query_by_label(&id).is_none());
 }
 
@@ -715,7 +691,7 @@ fn select_tapped_again_selects_several_until_a_delete_or_leaving_the_edit_mode()
     // Chosen from another tool, Select selects one at a time.
     harness.get_by_label("Select").click();
     harness.run();
-    harness.get_by_label("Wall").click();
+    crate::choose(&mut harness, "Wall");
     harness.run();
     harness.get_by_label("Select").click();
     harness.run();
@@ -846,4 +822,93 @@ fn select_several_moves_no_tool_and_the_status_bar_tells_a_finger() {
     harness.run();
     assert!(crate::chosen_tool(&harness, "Select several"));
     assert_eq!(harness.get_by_label("Split").rect(), split);
+}
+
+/// The edit mode's kind `label`, not the side panel's heading of the same name ("Wall" for a wall selected).
+fn kind<'h>(harness: &'h Harness<'static, App>, label: &'h str) -> egui_kittest::Node<'h> {
+    harness
+        .query_all_by_label(label)
+        .find(|node| node.accesskit_node().role() != egui::accesskit::Role::Label)
+        .unwrap()
+}
+
+/// Whether the edit mode's kind `label` is chosen.
+fn kind_chosen(harness: &Harness<'static, App>, label: &str) -> bool {
+    kind(harness, label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+}
+
+#[test]
+fn select_narrowed_to_a_kind_takes_only_that_kind() {
+    // Select chosen, a kind tapped narrows it (lot 9y): the tap in the door's gap, which takes the door (lot 9o), takes
+    // its wall when narrowed to walls.
+    let mut harness = editing_the_sample();
+    let door = sample_door();
+    let wall = ground_level(&harness).openings[0].wall;
+    harness.get_by_label("Wall").click();
+    harness.run();
+    assert!(crate::chosen_tool(&harness, "Select"), "still Select");
+    assert!(kind_chosen(&harness, "Wall"));
+    crate::tap_model(&mut harness, [1.45, 0.05]);
+    assert_eq!(harness.state().selected(), Some(wall));
+    // Narrowed to doors: a tap in a room takes nothing; in the gap, the door.
+    kind(&harness, "Door").click();
+    harness.run();
+    assert!(!kind_chosen(&harness, "Wall"), "one kind at a time");
+    crate::tap_model(&mut harness, [2.5, 3.0]);
+    assert_eq!(harness.state().selected(), None);
+    crate::tap_model(&mut harness, [1.45, 0.05]);
+    assert_eq!(harness.state().selected(), Some(door));
+    // A rectangle over the whole storey, Select tapped again for several: its doors alone.
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(None);
+    harness.run();
+    drag_in_plan(&mut harness, [9.6, 7.5], [-0.4, -0.4]);
+    let doors: Vec<h3d_core::Id> = ground_level(&harness)
+        .openings
+        .iter()
+        .filter(|o| o.filling.kind == h3d_core::model::FillingKind::Door)
+        .map(|o| o.id)
+        .collect();
+    let mut selection = harness.state().selection();
+    selection.sort();
+    let mut expected = doors.clone();
+    expected.sort();
+    assert_eq!(selection, expected);
+    // Back to one at a time, then Door tapped again: Select takes every kind again.
+    harness.get_by_label("Select several").click();
+    harness.run();
+    kind(&harness, "Door").click();
+    harness.run();
+    assert!(!kind_chosen(&harness, "Door"));
+    crate::tap_model(&mut harness, [2.5, 3.0]);
+    harness.get_by_label_contains("Area: ");
+}
+
+#[test]
+fn select_narrowed_in_3d_passes_by_the_other_kinds() {
+    // Narrowed to the slab (lot 9y), a tap in 3D on the living room's floor passes by the room's floor over it and
+    // takes the storey's slab, by its storey's identifier.
+    let mut harness = editing_the_sample();
+    let house = h3d_core::sample::house();
+    let storey = &house.storeys[0];
+    let room = storey
+        .level
+        .rooms
+        .iter()
+        .find(|room| room.name == "Living room")
+        .unwrap();
+    let points = room.outline.points();
+    #[expect(clippy::cast_precision_loss, reason = "a handful of points")]
+    let middle = points.iter().sum::<glam::DVec2>() / points.len() as f64;
+    let floor = middle
+        .extend(storey.elevation.in_metres() + 0.005)
+        .as_vec3();
+    let pos = in_3d_view(&harness, floor);
+    tap(&mut harness, pos);
+    assert_eq!(harness.state().selected(), Some(room.id), "not narrowed");
+    kind(&harness, "Slab").click();
+    harness.run();
+    tap(&mut harness, pos);
+    assert_eq!(harness.state().selected(), Some(storey.id));
 }

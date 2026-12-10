@@ -47,7 +47,7 @@ fn a_room_is_cut_from_a_wall_s_end_to_the_opposite_wall() {
     for at in [[0.0, 4.0], [2.0, 4.0], [2.0, 4.0]] {
         tap_model(&mut harness, at);
     }
-    harness.get_by_label("Room").click();
+    crate::choose(&mut harness, "Room");
     harness.run();
     tap_model(&mut harness, [1.0, 1.0]);
     let rooms = ground_level(&harness).rooms.len();
@@ -324,11 +324,7 @@ fn a_cut_under_way_goes_with_its_room_and_escape_ends_it_first() {
 #[test]
 fn split_stays_greyed_for_a_wall_the_plan_does_not_show() {
     let mut harness = editing_the_sample();
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
-    harness.get_by_label("Walls").click();
-    harness.run();
+    crate::toggle_layer(&mut harness, "Walls");
     close_menus(&mut harness);
     // Selected as the 3D view selects, the Walls layer off in the plan.
     harness.state_mut().select(Some(ground_wall(2)));
@@ -433,7 +429,7 @@ fn a_merge_of_walls_out_of_line_asks_to_be_forced() {
     harness.run();
     assert!(harness.query_by_label("Force merge").is_none(), "Escape");
     ask(&mut harness);
-    harness.get_by_label("Door").click();
+    crate::choose(&mut harness, "Door");
     harness.run();
     assert!(
         harness.query_by_label("Force merge").is_none(),

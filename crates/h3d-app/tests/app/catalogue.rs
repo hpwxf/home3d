@@ -64,7 +64,7 @@ fn editing_with_an_import(asset: PickedFile, capabilities: Capabilities) -> Harn
 
 /// The Object tool chosen, and in the catalogue the asset labelled `label`.
 fn choose_in_catalogue(harness: &mut Harness<'static, App>, label: &str) {
-    harness.get_by_label("Object").click();
+    crate::choose(harness, "Object");
     harness.run();
     // Searched first: a long catalogue scrolls, and a tap reaches only what is shown.
     type_into(harness, "Search", label);
@@ -75,7 +75,7 @@ fn choose_in_catalogue(harness: &mut Harness<'static, App>, label: &str) {
 #[test]
 fn the_catalogue_lists_its_categories_and_searches() {
     let mut harness = editing_with_an_import(socket(), Capabilities::default());
-    harness.get_by_label("Object").click();
+    crate::choose(&mut harness, "Object");
     harness.run();
     // The embedded tree under its category, the socket imported under its own; no kit, which no one places.
     harness.get_by_label("garden / trees");
@@ -191,20 +191,12 @@ fn a_site_object_is_selected_moved_and_deleted_from_a_storey_s_plan() {
     );
     assert_eq!(harness.state().selected(), Some(bush.id));
     // The site no longer drawn under the storey: nothing of it to select, and the selection goes.
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
-    harness.get_by_label("Site under storeys").click();
-    harness.run();
+    crate::toggle_eye(&mut harness, "Site in plan");
     assert_eq!(harness.state().selected(), None);
     close_menus(&mut harness);
     tap_model(&mut harness, [-1.8, 3.0]);
     assert_eq!(harness.state().selected(), None);
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
-    harness.get_by_label("Site under storeys").click();
-    harness.run();
+    crate::toggle_eye(&mut harness, "Site in plan");
     close_menus(&mut harness);
     tap_model(&mut harness, [-1.8, 3.0]);
     assert_eq!(harness.state().selected(), Some(bush.id));
@@ -330,7 +322,7 @@ fn a_project_using_an_imported_asset_opens_without_it() {
     );
     again.get_by_label("Edit mode").click();
     again.run();
-    again.get_by_label("Object").click();
+    crate::choose(&mut again, "Object");
     again.run();
     again.get_by_label("Test lamp");
 }
@@ -352,7 +344,7 @@ fn an_imported_asset_is_listed_in_the_next_session() {
         next.run();
         next.get_by_label("Edit mode").click();
         next.run();
-        next.get_by_label("Object").click();
+        crate::choose(&mut next, "Object");
         next.run();
         next.get_by_label("Test socket");
     }
@@ -382,7 +374,7 @@ fn a_directory_of_assets_is_read_at_start() {
     first.run();
     first.get_by_label("Edit mode").click();
     first.run();
-    first.get_by_label("Object").click();
+    crate::choose(&mut first, "Object");
     first.run();
     first.get_by_label("Test lamp");
     let mut storage = MemoryStorage::default();
@@ -406,7 +398,7 @@ fn a_directory_of_assets_is_read_at_start() {
     next.run();
     next.get_by_label("Edit mode").click();
     next.run();
-    next.get_by_label("Object").click();
+    crate::choose(&mut next, "Object");
     next.run();
     next.get_by_label("lights");
     next.get_by_label("Test lamp");

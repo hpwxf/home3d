@@ -154,14 +154,9 @@ fn a_roof_offers_the_faces_its_sides_draw() {
     let roof = h3d_core::sample::house().storeys[1].level.roofs[0].id;
     // Rooms and walls hidden, a tap on the roof's west outline, by its gable, lies on its south slope: side 1, not the
     // gable, whose edge is nearer.
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
     for layer in ["Rooms", "Walls"] {
-        harness.get_by_label(layer).click();
-        harness.run();
+        crate::toggle_layer(&mut harness, layer);
     }
-    crate::close_menus(&mut harness);
     tap_model(&mut harness, [0.0, 3.0]);
     assert_eq!(harness.state().selected(), Some(roof));
     open_materials(&mut harness);

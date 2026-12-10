@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-10 (last revision, [R19](#r19)) |
+| **Date** | 2026-12-10 (last revision, [R20](#r20)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)); any set of levels shown by their eyes, at 9y ([R20](#r20)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -250,8 +250,10 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
   above the chosen storey's floor, looking round by a drag, moving on the floor (keys on the desktop; on the iPad,
   two fingers, the user's choice ([R1](#r1))), through walls (no collision); walking shows every storey, the one
   above as the ceiling ([R8](#r8)).
-* **The storey chosen and those below it show**, the site always; showing all storeys is an option of the view; the
-  site chosen shows every level, the house whole seen from it. The user's choice ([R1](#r1)).
+* **The storey chosen and those below it show**, and the site, until the user chooses otherwise; the site chosen
+  shows every level, the house whole seen from it. The user's choice ([R1](#r1)). Each level has its eye in 3D, in the
+  Storeys window (D-010): a tap makes the levels drawn the user's choice, any set of them, the level chosen always among
+  them ([R20](#r20)).
 * **The ground grid** is drawn a centimetre under the project's zero, so that a floor at zero hides it rather than
   flickers with it ([R1](#r1)).
 
@@ -548,3 +550,11 @@ At the user's check of 9t: a window the Window tool places on a roof keeping LH3
 faces as LH3D's do (within 25 cm of their plane), and is built from the roof window kit
 (`meshes::spatial_roof_window`) in the frame of its outline: from its first corner, along its first edge, up its
 last, out of the roof, at the size its edges give.
+
+<a id="r20"></a>
+### R20 — 2026-12-10
+
+Lot 9y: Every storey in 3D gives way to an eye in 3D for each level, in the Storeys window (D-010): until one is
+tapped, the 3D view shows what it did (the site and the storeys up to the one chosen, every level from the site);
+once tapped, the levels drawn are the user's choice, the site's eye too, the level chosen always drawn. Walking still
+draws every level.

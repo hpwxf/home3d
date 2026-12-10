@@ -1,13 +1,16 @@
-//! The Storeys window (lot 9i, journal/D-010, R8): the project's storeys listed from the top, one chosen to
-//! show; the storey shown renamed, raised or lowered, made taller or shorter, a storey added above or under it, or it
-//! removed. Each is an edit of the storeys themselves, the history keeping the whole project for it (journal/D-009,
-//! R22).
+//! The Storeys window (lot 9i, journal/D-010, R8), opened from View (lot 9y): the storey shown renamed, raised or
+//! lowered, made taller or shorter, a storey added above or under it, or it removed, each an edit of the storeys
+//! themselves, the history keeping the whole project for it (journal/D-009, R22); then every level listed from the
+//! top, the site last, one tapped shown, each with its eyes in plan and in 3D, following the level shown until one is
+//! tapped.
 
 use eframe::egui;
 use h3d_core::edit::{Edit, LevelRef};
 use h3d_core::model::{Level, Storey};
 use h3d_core::units::Length;
 
+use super::eye::eye;
+use super::shown::View;
 use super::{App, Touched};
 use h3d_core::Id;
 
@@ -26,9 +29,9 @@ enum Beside {
 }
 
 impl App {
-    /// The window's content: the storey shown set, a storey added beside it or it removed, then the storeys to
-    /// choose from, under the fields and buttons so that a storey more or less in the list moves none of them (as the
-    /// side panel's, lot 9f).
+    /// The window's content: the storey shown set, a storey added beside it or it removed, then the levels to choose
+    /// from with their eyes: under the fields and buttons, so that a storey more or less in the list moves none of them
+    /// (as the side panel's, lot 9f).
     pub(super) fn storeys_ui(&mut self, ui: &mut egui::Ui) {
         let Some(opened) = &self.opened else { return };
         let names = opened.level_names();
@@ -63,16 +66,87 @@ impl App {
             ui.label("The site is shown: choose a storey to set it.");
         }
         ui.separator();
-        let mut chosen = None;
-        // From the top down, as the building reads.
-        for index in (1..names.len()).rev() {
-            if ui.selectable_label(index == shown, &names[index]).clicked() {
-                chosen = Some(index);
+        self.levels_ui(ui, &names, shown);
+    }
+
+    /// The levels from the top down, as the building reads, the site last, under a row naming the eyes' columns (2D,
+    /// 3D): each with its eye in plan and in 3D (the level shown's on and greyed), its name tapped to show it; then
+    /// Follow the level shown, greyed while both views follow it.
+    fn levels_ui(&mut self, ui: &mut egui::Ui, names: &[String], shown: usize) {
+        let Some(opened) = &self.opened else { return };
+        let project = &opened.bundle.project;
+        let (mut chosen, mut toggled) = (None, None);
+        // Each column of eyes named over it, as the user asked: the plan, 2D, then the 3D view.
+        ui.horizontal(|ui| {
+            for column in ["2D", "3D"] {
+                ui.add_sized(
+                    super::eye::EYE,
+                    egui::Label::new(egui::RichText::new(column).small().weak()),
+                );
             }
+        });
+        for index in (0..names.len()).rev() {
+            ui.horizontal(|ui| {
+                for view in [View::Plan, View::ThreeD] {
+                    let on = self.shown.draws(view, project, shown, index);
+                    let name = format!("{} in {}", names[index], view.name());
+                    if eye(ui, on, index != shown, &name)
+                        .on_hover_text(format!("Show {name}, or hide it"))
+                        .clicked()
+                    {
+                        toggled = Some((view, index));
+                    }
+                }
+                if ui.selectable_label(index == shown, &names[index]).clicked() {
+                    chosen = Some(index);
+                }
+            });
+        }
+        let follow = ui
+            .add_enabled(
+                !self.shown.following(),
+                egui::Button::new("Follow the level shown"),
+            )
+            .on_hover_text(
+                "In plan, the site and the storey below faint; in 3D, the storeys up to the one shown",
+            )
+            .clicked();
+        if let Some((view, index)) = toggled
+            && let Some(opened) = &self.opened
+        {
+            self.shown
+                .toggle(view, &opened.bundle.project, opened.level, index);
+            self.forget_hidden_selection();
+            self.forget_unseen();
+        }
+        if follow {
+            self.shown.follow();
+            self.forget_hidden_selection();
+            self.forget_unseen();
         }
         if let Some(index) = chosen {
             self.show_level(index);
         }
+    }
+
+    /// Forgets what was picked in 3D on a level neither the level shown nor drawn in 3D any more: Delete would remove
+    /// what no view shows (the review of 9y).
+    fn forget_unseen(&mut self) {
+        let Some(opened) = &self.opened else { return };
+        let project = &opened.bundle.project;
+        let drawn = self.shown_levels();
+        let gone: Vec<Id> = self
+            .picked_in_3d
+            .iter()
+            .copied()
+            .filter(|&id| {
+                LevelRef::holding(project, id)
+                    .or_else(|| opened.floor_slab(id).map(|_| LevelRef::Storey(id)))
+                    .and_then(|level| opened.index_of(level))
+                    .is_some_and(|index| index != opened.level && !drawn.contains(&index))
+            })
+            .collect();
+        self.keep_selected(|id| !gone.contains(&id));
     }
 
     /// The storey's name, typed, applied as an edit on Enter or when the field is left.

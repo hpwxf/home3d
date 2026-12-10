@@ -7,7 +7,7 @@ use crate::{editing_the_sample, ground_level, tap_model};
 #[test]
 fn the_stair_tool_places_a_straight_stair() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Stair").click();
+    crate::choose(&mut harness, "Stair");
     harness.run();
     // Its rows shown at once, the ground floor's 2.7 m shared by 15 risers of 18 cm unless told otherwise.
     harness.get_by_label("Stair tool");
@@ -82,7 +82,7 @@ fn the_stair_tool_places_a_straight_stair() {
 #[test]
 fn an_l_stair_takes_its_turn_and_risers_from_the_panel() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Stair").click();
+    crate::choose(&mut harness, "Stair");
     harness.run();
     harness.get_by_label("L").click();
     harness.run();
@@ -120,7 +120,7 @@ fn an_l_stair_takes_its_turn_and_risers_from_the_panel() {
 #[test]
 fn a_stair_needs_a_floor_above_and_its_risers_follow_the_level() {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Stair").click();
+    crate::choose(&mut harness, "Stair");
     harness.run();
     // Risers typed on the ground floor, then the first floor shown: its own 2.5 m asks its own count, 14 of 17.9 cm.
     crate::type_into(&mut harness, "Risers", "8");
@@ -156,7 +156,7 @@ fn a_stair_started_in_a_raised_room_climbs_from_its_floor() {
     harness.run();
     harness.get_by_label("Edit mode").click();
     harness.run();
-    harness.get_by_label("Stair").click();
+    crate::choose(&mut harness, "Stair");
     harness.run();
     // Before a start, the storey's floor: 15 risers of 18 cm.
     harness.get_by_label("Riser: 18.0 cm");
@@ -173,7 +173,7 @@ fn a_stair_started_in_a_raised_room_climbs_from_its_floor() {
 fn escape_drops_a_stair_s_start() {
     // The user's check of 2b: Escape left the start tapped, the next tap placing a stair from it.
     let mut harness = editing_the_sample();
-    harness.get_by_label("Stair").click();
+    crate::choose(&mut harness, "Stair");
     harness.run();
     tap_model(&mut harness, [1.0, 3.0]);
     harness.get_by_label_contains("tap the way it climbs");
@@ -202,7 +202,7 @@ fn a_stair_placed() -> (
     h3d_core::model::Stair,
 ) {
     let mut harness = editing_the_sample();
-    harness.get_by_label("Stair").click();
+    crate::choose(&mut harness, "Stair");
     harness.run();
     tap_model(&mut harness, [1.0, 3.0]);
     tap_model(&mut harness, [3.0, 3.1]);

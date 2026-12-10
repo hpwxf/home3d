@@ -141,6 +141,10 @@ impl App {
                     .filter(|&id| site.objects.iter().any(|object| object.id == id)),
             );
         }
+        // Narrowed to a kind, the rest passed by (lot 9y).
+        if let Some(ids) = self.narrowed_to() {
+            held.retain(|id| ids.contains(id));
+        }
         self.add_to_selection(&held);
     }
 
@@ -165,11 +169,48 @@ impl App {
         (drawn(&plans.level) || under).then_some(id)
     }
 
+    /// The elements Select takes while narrowed to a kind (lot 9y): those of that kind on every level, floor slabs
+    /// by their storey's identifier; `None` while it takes every kind.
+    pub(in crate::app) fn narrowed_to(&self) -> Option<std::collections::HashSet<Id>> {
+        let (_, kinds) = super::panel::narrowed_kinds(self.editing.narrowed()?)?;
+        let opened = self.opened.as_ref()?;
+        Some(
+            opened
+                .all_elements()
+                .into_iter()
+                .filter(|element| kinds.contains(&element.kind))
+                .map(|element| element.id)
+                .collect(),
+        )
+    }
+
+    /// The kind Select is narrowed to, with its article, for the status bar ("a door"); empty while it is not.
+    pub(in crate::app) fn narrowed_name(&self) -> String {
+        let Some((name, _)) = self
+            .editing
+            .narrowed()
+            .and_then(super::panel::narrowed_kinds)
+        else {
+            return String::new();
+        };
+        let name = match name {
+            "Measure" => "measurement".to_owned(),
+            "Slab" => "floor slab".to_owned(),
+            name => name.to_lowercase(),
+        };
+        let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) {
+            "an"
+        } else {
+            "a"
+        };
+        format!("{article} {name}")
+    }
+
     /// The site, when the plan shows a storey with the site drawn under it: its objects are the storey's plan's to
     /// select, move and delete too, a tree or the car going on the site whatever the storey shown.
     fn site_under_storey(&self) -> Option<&Level> {
         let opened = self.opened.as_ref()?;
-        (self.site_under && opened.level > 0).then_some(&opened.bundle.project.site)
+        self.site_in_plan().then_some(&opened.bundle.project.site)
     }
 
     /// The site's object under `point`, within `reach`, where the plan draws the site under the storey shown, its
@@ -177,6 +218,7 @@ impl App {
     pub(in crate::app) fn site_object_at(&self, point: DVec2, reach: f64) -> Option<&Object> {
         let site = self.site_under_storey()?;
         let layers = &self.layers;
+        let narrowed = self.narrowed_to();
         let id = self
             .plans
             .as_ref()?
@@ -184,7 +226,8 @@ impl App {
             .as_ref()?
             .hit(point, reach, |layer| {
                 layer == h3d_core::plan::Layer::Objects && layers.contains(&layer)
-            })?;
+            })
+            .filter(|id| narrowed.as_ref().is_none_or(|ids| ids.contains(id)))?;
         site.objects.iter().find(|object| object.id == id)
     }
 
@@ -281,8 +324,10 @@ impl App {
         // over what the drag would only pan (a room's inside, a slab, its roof) takes it (the user's check of 9t); an
         // object, a wall or a stair under it keeps it.
         let found = self.element_at(point, reach, scale);
+        let narrowed = self.narrowed_to();
         let Some(id) = self
             .roof_window_taking(level, point, found, &hidden)
+            .filter(|id| narrowed.as_ref().is_none_or(|ids| ids.contains(id)))
             .or(found)
         else {
             return self.site_grab(point, reach);

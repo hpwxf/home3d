@@ -13,10 +13,7 @@ fn storeys_window() -> Harness<'static, App> {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open the sample house").click();
     harness.run();
-    open_menu(&mut harness, "Level: Ground floor");
-    harness.get_by_label("Storeys…").click();
-    harness.run();
-    close_menus(&mut harness);
+    crate::open_storeys(&mut harness);
     harness
 }
 
@@ -238,4 +235,136 @@ fn walking_follows_the_storey_s_floor_when_it_moves() {
     type_into(&mut harness, "Storey elevation (m)", "3");
     let eye = harness.state().walking_eye().unwrap();
     assert!((f64::from(eye[2]) - 3.0 - 1.6).abs() < 1e-4, "{eye:?}");
+}
+
+/// Whether the eye or the box named `name` is on.
+fn on(harness: &Harness<'static, App>, name: &str) -> bool {
+    harness.get_by_label(name).accesskit_node().toggled()
+        == Some(eframe::egui::accesskit::Toggled::True)
+}
+
+#[test]
+fn the_storeys_window_opens_from_view() {
+    let mut harness = harness(desktop());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    // No longer in the Level menu, which keeps the levels and Import underlay… (lot 9y).
+    open_menu(&mut harness, "Level: Ground floor");
+    assert!(harness.query_by_label("Storeys…").is_none());
+    harness.get_by_label("Import underlay…");
+    close_menus(&mut harness);
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Storeys…").click();
+    harness.run();
+    close_menus(&mut harness);
+    harness.get_by_label("Storey name");
+    // Every level, the site too, an eye for the plan and one for 3D, under the columns' names (the user's check); the
+    // level shown in both, its eyes greyed.
+    let (plan, three_d) = (
+        harness.get_by_label("2D").rect(),
+        harness.get_by_label("3D").rect(),
+    );
+    let eye = |name: &str| harness.get_by_label(name).rect();
+    assert!((plan.center().x - eye("Site in plan").center().x).abs() < 1.0);
+    assert!((three_d.center().x - eye("Site in 3D").center().x).abs() < 1.0);
+    assert!(plan.bottom() <= eye("First floor in plan").top());
+    for level in ["Site", "Ground floor", "First floor"] {
+        for view in ["plan", "3D"] {
+            harness.get_by_label(&format!("{level} in {view}"));
+        }
+    }
+    for view in ["plan", "3D"] {
+        let eye = format!("Ground floor in {view}");
+        assert!(on(&harness, &eye), "{eye}");
+        assert!(harness.get_by_label(&eye).accesskit_node().is_disabled());
+    }
+    // By default, the plan shows the site under the ground floor, the 3D view the site.
+    assert!(on(&harness, "Site in plan") && on(&harness, "Site in 3D"));
+    assert!(!on(&harness, "First floor in plan") && !on(&harness, "First floor in 3D"));
+    // The plan's layers stay in View > Layers.
+    assert!(harness.query_by_label("Rooms").is_none());
+}
+
+#[test]
+fn a_storey_hidden_in_3d_leaves_the_scene() {
+    let mut harness = storeys_window();
+    let bundle = h3d_core::sample::bundle();
+    let solids =
+        h3d_core::solid::project(&bundle.project, &bundle.files, h3d_app::library::embedded());
+    let triangles =
+        |levels: &[usize]| -> usize { levels.iter().map(|&level| solids[level].triangles()).sum() };
+    harness.get_by_label("First floor").click();
+    harness.run();
+    assert_eq!(harness.state().levels_in_3d(), [0, 1, 2]);
+    harness.get_by_label("Ground floor in 3D").click();
+    harness.run();
+    assert_eq!(harness.state().levels_in_3d(), [0, 2]);
+    assert_eq!(
+        harness.state_mut().triangles_in_3d(),
+        Some(triangles(&[0, 2]))
+    );
+    // The choice kept as the level shown changes, the level shown drawn whatever its eye said, the first floor kept.
+    harness.get_by_label("Ground floor").click();
+    harness.run();
+    assert_eq!(harness.state().levels_in_3d(), [0, 1, 2]);
+    // Under ground: the storey above and the site left out.
+    harness.get_by_label("First floor in 3D").click();
+    harness.run();
+    harness.get_by_label("Site in 3D").click();
+    harness.run();
+    assert_eq!(harness.state().levels_in_3d(), [1]);
+    // Following the level shown again: the storeys up to it.
+    harness.get_by_label("Follow the level shown").click();
+    harness.run();
+    assert_eq!(harness.state().levels_in_3d(), [0, 1]);
+    harness.get_by_label("First floor").click();
+    harness.run();
+    assert_eq!(harness.state().levels_in_3d(), [0, 1, 2]);
+}
+
+#[test]
+fn a_storey_shown_in_plan_is_drawn_faded() {
+    let mut harness = storeys_window();
+    // On the first floor, by default, the site and the ground floor under it, faded, the edit mode off.
+    harness.get_by_label("First floor").click();
+    harness.run();
+    assert_eq!(harness.state_mut().levels_in_plan(), [0, 1]);
+    assert!(harness.state_mut().storey_below_drawn());
+    harness.get_by_label("Ground floor in plan").click();
+    harness.run();
+    assert_eq!(harness.state_mut().levels_in_plan(), [0]);
+    assert!(!harness.state_mut().storey_below_drawn());
+    // From the ground floor, the first floor over it, faded too, then the site left out.
+    harness.get_by_label("Ground floor").click();
+    harness.run();
+    assert_eq!(harness.state_mut().levels_in_plan(), [0]);
+    harness.get_by_label("First floor in plan").click();
+    harness.run();
+    harness.get_by_label("Site in plan").click();
+    harness.run();
+    assert_eq!(harness.state_mut().levels_in_plan(), [2]);
+    harness.get_by_label("Follow the level shown").click();
+    harness.run();
+    assert_eq!(harness.state_mut().levels_in_plan(), [0]);
+}
+
+#[test]
+fn another_project_opened_follows_the_level_shown_again() {
+    // The eyes' choice is of the project's levels (the review of 9y): another project opened, the views follow its
+    // level shown, its storeys drawn.
+    let mut harness = storeys_window();
+    harness.get_by_label("Site in 3D").click();
+    harness.run();
+    assert_eq!(harness.state().levels_in_3d(), [1]);
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    assert_eq!(harness.state().levels_in_3d(), [0, 1]);
+    assert!(
+        harness
+            .get_by_label("Follow the level shown")
+            .accesskit_node()
+            .is_disabled()
+    );
 }

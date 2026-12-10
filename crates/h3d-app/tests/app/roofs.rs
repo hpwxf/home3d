@@ -23,7 +23,7 @@ fn roofing() -> Harness<'static, App> {
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
     show_level(&mut harness, "First floor");
-    harness.get_by_label("Roof").click();
+    crate::choose(&mut harness, "Roof");
     harness.run();
     harness
 }
@@ -80,7 +80,7 @@ fn a_window_placed_on_a_slope_is_removed_alone() {
     tap_model(&mut harness, [3.0, 2.0]);
     let roof = first_floor(&harness).roofs.last().unwrap().id;
     // The Window tool, off any wall (the user's check of 9t: the Roof tool no longer places them).
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     harness.get_by_label_contains("tap a wall, or a roof's slope");
     // On the slope rising from y = -0.125, its middle where tapped.
@@ -167,7 +167,7 @@ fn roofing_bundle(bundle: &h3d_core::Bundle) -> Harness<'static, App> {
     harness.get_by_label("Edit mode").click();
     harness.run();
     show_level(&mut harness, "First floor");
-    harness.get_by_label("Roof").click();
+    crate::choose(&mut harness, "Roof");
     harness.run();
     harness
 }
@@ -388,7 +388,7 @@ fn a_solar_panel_placed_on_a_slope_lies_on_it() {
     tap_model(&mut harness, [3.0, 2.0]);
     let roof = first_floor(&harness).roofs.last().unwrap().clone();
     let south = h3d_core::solid::slope_at(&roof, DVec2::new(3.0, 1.0)).expect("the south slope");
-    harness.get_by_label("Object").click();
+    crate::choose(&mut harness, "Object");
     harness.run();
     type_into(&mut harness, "Search", "Solar panel");
     harness.get_by_label("Solar panel").click();
@@ -461,7 +461,7 @@ fn a_solar_panel_is_laid_on_an_imported_roof_from_the_storey_below() {
     );
     let at = DVec2::new(3.0, 1.0);
     let top = h3d_core::solid::slope_at(&roof, at).expect("the sample's roof over that point");
-    harness.get_by_label("Object").click();
+    crate::choose(&mut harness, "Object");
     harness.run();
     type_into(&mut harness, "Search", "Solar panel");
     harness.get_by_label("Solar panel").click();
@@ -501,7 +501,7 @@ fn a_solar_panel_is_placed_by_a_tap_on_the_roof_in_3d() {
     let roof = project.storeys[1].level.roofs[0].clone();
     let at = DVec2::new(3.0, 1.5);
     let top = h3d_core::solid::slope_at(&roof, at).expect("the sample's roof over that point");
-    harness.get_by_label("Object").click();
+    crate::choose(&mut harness, "Object");
     harness.run();
     type_into(&mut harness, "Search", "Solar panel");
     harness.get_by_label("Solar panel").click();
@@ -543,7 +543,7 @@ fn gable_roof_alone() -> (Harness<'static, App>, h3d_core::model::Roof) {
     // The window's first size kept: the 3D view's fit, made at the first frame, is the one `in_3d_view` reckons.
     let mut harness = editing_the_sample();
     show_level(&mut harness, "First floor");
-    harness.get_by_label("Roof").click();
+    crate::choose(&mut harness, "Roof");
     harness.run();
     let imported = first_floor(&harness).roofs[0].id;
     harness.state_mut().select(Some(imported));
@@ -564,7 +564,7 @@ fn a_roof_window_is_placed_by_the_window_tool_from_the_storey_below() {
     // level taking it.
     let (mut harness, roof) = gable_roof_alone();
     show_level(&mut harness, "Ground floor");
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     // Inside the house, off any wall of the ground floor.
     tap_model(&mut harness, [3.0, 1.5]);
@@ -581,7 +581,7 @@ fn a_roof_window_is_placed_by_the_window_tool_from_the_storey_below() {
 #[test]
 fn a_roof_window_is_placed_by_a_tap_on_the_roof_in_3d() {
     let (mut harness, roof) = gable_roof_alone();
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     let at = DVec2::new(3.0, 1.5);
     let top = h3d_core::solid::slope_at(&roof, at).expect("its south slope");
@@ -611,7 +611,7 @@ fn in_3d_the_window_tool_takes_a_wall_under_an_imported_roof_or_the_roof() {
     // its face's plane as LH3D's own, dressed by the roof window kit, and removed alone.
     let mut harness = editing_the_sample();
     show_level(&mut harness, "First floor");
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     let project = harness.state().project().unwrap().clone();
     let elevation = project.storeys[1].elevation.in_metres();
@@ -703,7 +703,7 @@ fn a_roof_window_is_dragged_along_its_slope_with_select() {
         corners.iter().map(|p| p.truncate()).sum::<DVec2>() / 4.0
     };
     let (mut harness, _) = gable_roof_alone();
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     tap_model(&mut harness, [3.0, 1.5]);
     let placed = first_floor(&harness).roofs[0].clone();
@@ -721,7 +721,7 @@ fn a_roof_window_is_dragged_along_its_slope_with_select() {
     harness.run();
     assert_eq!(first_floor(&harness).roofs[0], placed, "one edit");
     // An object under the window keeps a drag starting on it: the window takes only what would pan.
-    harness.get_by_label("Object").click();
+    crate::choose(&mut harness, "Object");
     harness.run();
     type_into(&mut harness, "Search", "Ceiling light");
     harness.get_by_label("Ceiling light").click();
@@ -745,7 +745,7 @@ fn a_roof_window_is_dragged_along_its_slope_with_select() {
 
     let mut harness = editing_the_sample();
     show_level(&mut harness, "First floor");
-    harness.get_by_label("Window").click();
+    crate::choose(&mut harness, "Window");
     harness.run();
     tap_model(&mut harness, [3.0, 1.5]);
     let ours = |harness: &Harness<'static, App>| {

@@ -99,6 +99,7 @@ translation always gives the same word. A new term goes here when an entry first
 | rail | rail | the track a sliding leaf runs on |
 | pole of inaccessibility | pôle d'inaccessibilité | the point inside a polygon farthest from its outline, where a room's label goes |
 | layer (of a drawing) | couche | a family of primitives shown or hidden together: walls, rooms, dimensions… (not an underlay, « calque ») |
+| eye | œil | the switch of what is shown, open or shut: a level's in plan (2D) and in 3D, an element's or a group's in the Elements window |
 | reference object | objet de référence | an object placed to size a space (the car in the garage) |
 | reveal | embrasure | the faces of a wall around an opening, across its thickness: jambs, sill and head (D-008) |
 | sill, head | appui, linteau | the bottom and the top of an opening |

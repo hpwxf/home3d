@@ -7,8 +7,8 @@ use h3d_app::App;
 use h3d_app::platform::PickedFile;
 
 use crate::{
-    Disk, close_menus, desktop, drag_in_plan, drawing_walls, editing_the_sample, ground_walls,
-    harness_on, open_menu, show_level, tap_model,
+    Disk, desktop, drag_in_plan, drawing_walls, editing_the_sample, ground_walls, harness_on,
+    open_menu, show_level, tap_model,
 };
 
 #[test]
@@ -271,16 +271,9 @@ fn a_wall_drawn_upstairs_snaps_to_the_storey_below() {
         "{:?}",
         walls[before].start
     );
-    // Left out from View > Layers: neither drawn nor snapped to. Near the partition's head, at (5.7, 7), the first
-    // floor's own north wall taken instead.
-    open_menu(&mut harness, "View");
-    harness.get_by_label("Layers").click();
-    harness.run();
-    harness
-        .get_by_label("Storey below in the edit mode")
-        .click();
-    harness.run();
-    close_menus(&mut harness);
+    // Its eye shut in the Storeys window: neither drawn nor snapped to. Near the partition's head, at (5.7, 7), the
+    // first floor's own north wall taken instead.
+    crate::toggle_eye(&mut harness, "Ground floor in plan");
     assert!(!harness.state_mut().storey_below_drawn());
     for at in [[5.72, 6.98], [5.0, 4.0], [5.0, 4.0]] {
         tap_model(&mut harness, at);
@@ -467,7 +460,7 @@ fn the_chain_ends_with_escape_another_level_or_tool() {
     tap_model(&mut harness, [1.0, 2.0]);
     harness.get_by_label("Select").click();
     harness.run();
-    harness.get_by_label("Wall").click();
+    crate::choose(&mut harness, "Wall");
     harness.run();
     starts_afresh(&mut harness);
     // An undo of an edit not the chain's: a chain only started has drawn nothing to take back.

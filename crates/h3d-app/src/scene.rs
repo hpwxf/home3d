@@ -524,20 +524,24 @@ impl Scene {
         }
     }
 
-    /// What a ray from `origin` along `direction` meets first among the levels `shown`: the level's index, the
+    /// What a ray from `origin` along `direction` meets first among the levels `shown`, of the parts whose element
+    /// `accept` takes (lot 9y): the level's index, the
     /// element (a storey's identifier for its floor slab, lot 9u; `None` for a part of no element, which hides what is
     /// behind it) and the surface whose material dresses the part, for the materials' picker; `None` when it meets
     /// nothing.
     pub(crate) fn pick_part(
         &self,
         shown: &[usize],
-        origin: glam::DVec3,
-        direction: glam::DVec3,
+        (origin, direction): (glam::DVec3, glam::DVec3),
+        accept: impl Fn(Option<Id>) -> bool,
     ) -> Option<(usize, Option<Id>, Option<MaterialSlot>)> {
         shown
             .iter()
             .filter_map(|&level| {
-                let (part, distance) = self.solids.get(level)?.hit_part(origin, direction)?;
+                let (part, distance) =
+                    self.solids
+                        .get(level)?
+                        .hit_part_by(origin, direction, |part| accept(part.element))?;
                 Some(((level, part.element, part.slot), distance))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -674,17 +678,6 @@ fn gpu_texture_bytes(layers: &[Vec<RgbaImage>]) -> usize {
     crate::render::array_layers(layers.len()) * chain
 }
 
-/// The levels the 3D view shows when `chosen` is the one chosen (journal/D-008): the site, then the storeys up to
-/// the chosen one; every level when `all` is asked, or when the site itself is chosen, the house seen whole from it.
-pub(crate) fn shown_levels(chosen: usize, levels: usize, all: bool) -> Vec<usize> {
-    let top = if all || chosen == 0 {
-        levels
-    } else {
-        (chosen + 1).min(levels)
-    };
-    (0..top).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -693,7 +686,7 @@ mod tests {
 
     use h3d_core::model::Colour;
 
-    use super::{Scene, shown_levels};
+    use super::Scene;
 
     #[test]
     fn a_stair_put_downstairs_opens_the_floor_above_in_the_scene() {
@@ -767,15 +760,6 @@ mod tests {
         }
         let raised = scene.rebuilt(&bundle, library, 2, &[1], vec![0; 3]);
         assert!(slab(&raised) < whole - 1e-3, "{} of {whole}", slab(&raised));
-    }
-
-    #[test]
-    fn the_storeys_up_to_the_chosen_one_show() {
-        assert_eq!(shown_levels(1, 4, false), [0, 1]);
-        assert_eq!(shown_levels(3, 4, false), [0, 1, 2, 3]);
-        assert_eq!(shown_levels(1, 4, true), [0, 1, 2, 3]);
-        assert_eq!(shown_levels(0, 4, false), [0, 1, 2, 3]);
-        assert_eq!(shown_levels(9, 2, false), [0, 1]);
     }
 
     #[test]

@@ -111,7 +111,7 @@ fn a_hidden_element_is_greyed_or_gone_in_plan_as_set() {
     toggle_hidden(&mut harness, ground_wall(0), "Hide");
     assert!(!door_drawn(&mut harness));
     // Nothing to place a door on there.
-    harness.get_by_label("Door").click();
+    crate::choose(&mut harness, "Door");
     harness.run();
     let openings = harness.state().project().unwrap().storeys[0]
         .level
@@ -185,10 +185,11 @@ fn the_elements_list_sorts_by_category_or_by_the_mark() {
         harness
             .query_all_by_label_contains("Shown: ")
             .filter(|node| {
-                !node
-                    .accesskit_node()
-                    .label()
-                    .is_some_and(|label| label.starts_with("Shown: Floor slab"))
+                // A row's eye: not the floor slab's, nor a category's ("Shown: walls", lot 9y).
+                node.accesskit_node().label().is_some_and(|label| {
+                    !label.starts_with("Shown: Floor slab")
+                        && label["Shown: ".len()..].starts_with(char::is_uppercase)
+                })
             })
             .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
             .and_then(|node| node.accesskit_node().label())
@@ -883,4 +884,73 @@ fn wall_paint(harness: &Harness<'_, App>) -> (usize, usize, usize) {
         }
     }
     (opaque, see_through, outlines)
+}
+
+#[test]
+fn a_storey_s_elements_hidden_at_once_from_elements() {
+    // Ordered by storey (lot 9y): every level from the top, its heading's eye and its categories' hiding or showing
+    // what they list at once, as one edit.
+    let mut harness = harness(Capabilities::default());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Elements…").click();
+    harness.run();
+    crate::close_menus(&mut harness);
+    harness.get_by_label("By storey").click();
+    harness.run();
+    let heading = |harness: &Harness<'_, App>, level: &str| {
+        harness
+            .get_by_label(&format!("Shown: {level}"))
+            .rect()
+            .top()
+    };
+    let (first, ground, site) = (
+        heading(&harness, "First floor"),
+        heading(&harness, "Ground floor"),
+        heading(&harness, "Site"),
+    );
+    assert!(first < ground && ground < site, "from the top");
+    // The walls alone listed, in view; the ground floor's hidden at once, one undo showing them again.
+    crate::type_into(&mut harness, "Find", "Wall");
+    let walls: Vec<h3d_core::Id> = ground_walls(&harness).iter().map(|w| w.id).collect();
+    harness.get_by_label("Shown: walls of Ground floor").click();
+    harness.run();
+    let hidden = ground_level(&harness).hidden;
+    assert!(walls.iter().all(|id| hidden.contains(id)), "{hidden:?}");
+    assert_eq!(
+        harness
+            .get_by_label("Shown: walls of Ground floor")
+            .accesskit_node()
+            .toggled(),
+        Some(Toggled::False)
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!(ground_level(&harness).hidden.is_empty());
+    // The whole ground floor at once, then shown again at once.
+    harness.get_by_label("Shown: Ground floor").click();
+    harness.run();
+    let level = ground_level(&harness);
+    assert_eq!(level.hidden, level.ids().collect());
+    harness.get_by_label("Shown: Ground floor").click();
+    harness.run();
+    assert!(ground_level(&harness).hidden.is_empty());
+    // A row of another level tapped: that level shown, its element selected.
+    let roof = h3d_core::sample::house().storeys[1].level.roofs[0].id;
+    let short = roof.short();
+    crate::type_into(&mut harness, "Find", &short);
+    let row = harness
+        .query_all_by_label_contains(&short)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with("Roof "))
+        })
+        .unwrap();
+    row.click();
+    harness.run();
+    harness.get_by_label("Level: First floor");
+    assert_eq!(harness.state().selected(), Some(roof));
 }

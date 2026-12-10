@@ -253,6 +253,14 @@ pub enum Edit {
         /// Whether it is hidden.
         hidden: bool,
     },
+    /// Marks several elements hidden, or shown again, as one edit undone at once (lot 9y): a heading of the Elements
+    /// list. One its level does not hold refuses the whole edit; one marked already as asked is left as it is.
+    SetHiddenSeveral {
+        /// The elements, each with its level.
+        elements: Vec<(LevelRef, Id)>,
+        /// Whether they are hidden.
+        hidden: bool,
+    },
     /// Cleans up the walls of `levels` (journal/D-009, [`crate::cleanup`]): walls drawn twice merged, jogs
     /// shorter than their thickness removed, ends a hair apart joined, runs nearly straight put in line; openings kept
     /// where they are in plan, or slid back within a wall shortened past them.
@@ -461,7 +469,7 @@ impl Edit {
             Self::AddStorey { storey } => vec![LevelRef::Storey(storey.id)],
             Self::UnderlayToLevel { from, to, .. } => vec![*from, *to],
             Self::CleanUpWalls { levels } => levels.clone(),
-            Self::RemoveSeveral { elements } => {
+            Self::RemoveSeveral { elements } | Self::SetHiddenSeveral { elements, .. } => {
                 let mut levels: Vec<LevelRef> = Vec::new();
                 for (level, _) in elements {
                     if !levels.contains(level) {
@@ -598,6 +606,9 @@ pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
     // Several removed at once span levels: theirs, apart from the edits of one; so do copies, read from another.
     let changed = match edit {
         Edit::RemoveSeveral { elements } => remove_several(project, elements),
+        Edit::SetHiddenSeveral { elements, hidden } => {
+            set_hidden_several(project, elements, *hidden)
+        }
         // Two levels: apart from the edits of one.
         Edit::UnderlayToLevel { underlay, from, to } => {
             underlay_to_level(project, *underlay, *from, *to)
@@ -746,6 +757,7 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         Edit::SetFloor { .. }
         | Edit::CleanUpWalls { .. }
         | Edit::RemoveSeveral { .. }
+        | Edit::SetHiddenSeveral { .. }
         | Edit::AlignWithBelow { .. }
         | Edit::AlignWallWithBelow { .. }
         | Edit::AddStorey { .. }
@@ -775,6 +787,34 @@ fn set_hidden(level: &mut Level, id: Id, hidden: bool) -> Result<String, EditErr
         level.hidden.remove(&id);
         Ok("show an element".to_owned())
     }
+}
+
+/// Marks the `elements` hidden, or shown again, each on its level, as one edit; names what it did. Refused, the
+/// project left as it was, when a level does not hold its element.
+fn set_hidden_several(
+    project: &mut Project,
+    elements: &[(LevelRef, Id)],
+    hidden: bool,
+) -> Result<String, EditError> {
+    for &(level, id) in elements {
+        let level = level_of(project, level).ok_or(EditError::NoLevel)?;
+        if !level.ids().any(|held| held == id) {
+            return Err(EditError::NoElement(id));
+        }
+    }
+    for &(level, id) in elements {
+        let level = level_of_mut(project, level).expect("every level was found above");
+        if hidden {
+            level.hidden.insert(id);
+        } else {
+            level.hidden.remove(&id);
+        }
+    }
+    let verb = if hidden { "hide" } else { "show" };
+    Ok(match elements.len() {
+        1 => format!("{verb} an element"),
+        count => format!("{verb} {count} elements"),
+    })
 }
 
 fn level_of(project: &Project, level: LevelRef) -> Option<&Level> {
@@ -982,6 +1022,60 @@ mod tests {
             .unwrap();
         assert!(house.storeys[0].level.hidden.is_empty());
         assert_eq!(house.validate(), Vec::new());
+    }
+
+    #[test]
+    fn several_elements_hidden_as_one_edit_undone_at_once() {
+        // The Elements list's heading tapped (lot 9y): the ground floor's walls and the site's car, over two levels.
+        let mut house = sample::house();
+        let original = house.clone();
+        let (level, site) = (ground(&house), LevelRef::Site);
+        let walls: Vec<Id> = house.storeys[0].level.walls.iter().map(|w| w.id).collect();
+        let car = house.site.objects[0].id;
+        let mut elements: Vec<(LevelRef, Id)> = walls.iter().map(|&id| (level, id)).collect();
+        elements.push((site, car));
+        let count = elements.len();
+        let hide = |elements: &[(LevelRef, Id)], hidden| Edit::SetHiddenSeveral {
+            elements: elements.to_vec(),
+            hidden,
+        };
+        let mut history = History::default();
+        let changed = history.apply(&mut house, &hide(&elements, true)).unwrap();
+        assert_eq!(changed, vec![level, site]);
+        assert!(
+            walls
+                .iter()
+                .all(|id| house.storeys[0].level.hidden.contains(id))
+        );
+        assert!(house.site.hidden.contains(&car));
+        assert_eq!(
+            history.undo_name(),
+            Some(format!("hide {count} elements").as_str())
+        );
+        // One undo shows them all again; one redo hides them all.
+        history.undo(&mut house);
+        assert_eq!(house, original);
+        history.redo(&mut house);
+        assert_eq!(house.storeys[0].level.hidden.len(), walls.len());
+        // Shown again at once, one of them shown already: the rest shown, none refused.
+        history
+            .apply(&mut house, &hide(&elements[1..2], false))
+            .unwrap();
+        history.apply(&mut house, &hide(&elements, false)).unwrap();
+        assert_eq!(
+            history.undo_name(),
+            Some(format!("show {count} elements").as_str())
+        );
+        assert_eq!(house, original);
+        // An element its level does not hold refuses the whole edit.
+        let nothing = Id::from_u128(999_999);
+        let mut wrong = elements.clone();
+        wrong.push((level, nothing));
+        assert_eq!(
+            history.apply(&mut house, &hide(&wrong, true)),
+            Err(EditError::NoElement(nothing))
+        );
+        assert_eq!(house, original);
     }
 
     #[test]

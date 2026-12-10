@@ -43,18 +43,18 @@ fn the_status_bar_says_what_the_tool_does() {
     // The Wall tool, before and during a chain; nothing selected, the selection's title no tool's name.
     harness.state_mut().select(None);
     harness.run();
-    harness.get_by_label("Wall").click();
+    crate::choose(&mut harness, "Wall");
     harness.run();
     harness.get_by_label_contains("Wall: tap where the wall starts");
     tap_model(&mut harness, [1.0, 2.0]);
     harness.get_by_label_contains("Wall: tap where it ends");
-    harness.get_by_label("Door").click();
+    crate::choose(&mut harness, "Door");
     harness.run();
     harness.get_by_label_contains("Door: tap a wall to place a door there");
-    harness.get_by_label("Room").click();
+    crate::choose(&mut harness, "Room");
     harness.run();
     harness.get_by_label_contains("Room: tap in a space walls enclose");
-    harness.get_by_label("Slab opening").click();
+    crate::choose(&mut harness, "Slab opening");
     harness.run();
     harness.get_by_label_contains("Slab opening: tap its corners");
     tap_model(&mut harness, [1.0, 1.0]);
@@ -138,7 +138,7 @@ fn the_status_bar_carries_the_news() {
     harness.run();
     tap_model(&mut harness, [0.0, 3.0]);
     assert!(in_the_status_bar(&harness, "not on the selected wall"));
-    harness.get_by_label("Door").click();
+    crate::choose(&mut harness, "Door");
     harness.run();
     assert!(
         harness

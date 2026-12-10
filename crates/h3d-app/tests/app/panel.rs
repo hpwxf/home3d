@@ -33,7 +33,7 @@ fn the_wall_tool_s_fields_stay_put_after_a_save() {
     let door = sample_door_selected(&mut harness);
     harness.get_by_label("Edit mode").click();
     harness.run();
-    harness.get_by_label("Wall").click();
+    crate::choose(&mut harness, "Wall");
     harness.run();
     harness.state_mut().select(Some(door));
     harness.run();
@@ -157,8 +157,10 @@ const TOOLS: [&str; 15] = [
     "Text",
 ];
 
-/// The tools a tap chooses with nothing selected: Split and Merge with… wait for a selection.
-const CHOSEN: [&str; 12] = [
+/// The tools a tap chooses with nothing selected, Add first, so that each kind is its tool rather than narrowing
+/// Select (lot 9y): Split and Merge with… wait for a selection.
+const CHOSEN: [&str; 13] = [
+    "Add",
     "Stair",
     "Wall",
     "Door",
@@ -330,7 +332,7 @@ fn the_edit_mode_s_panel_covers_no_field_in_the_narrowest_split_view() {
         &["Replace with…", "Duplicate"],
         &["Angle (°)", "Above floor (m)"],
     );
-    harness.get_by_label("Wall").click();
+    crate::choose(&mut harness, "Wall");
     harness.run();
     fields_clear(
         &mut harness,
@@ -391,7 +393,7 @@ fn the_edit_mode_s_tools_scroll_by_touch_in_a_window_shorter_than_them() {
     }
     harness.run();
     assert!(plan.contains_rect(floor(&harness)), "{:?}", floor(&harness));
-    harness.get_by_label("Text").click();
+    crate::choose(&mut harness, "Text");
     harness.run();
     assert!(chosen_tool(&harness, "Text"));
 }
@@ -402,7 +404,7 @@ fn the_wall_tool_s_fields_are_named_apart_from_the_selection_s() {
     let mut harness = furnished();
     harness.set_size(egui::vec2(1280.0, 1400.0));
     harness.run();
-    harness.get_by_label("Wall").click();
+    crate::choose(&mut harness, "Wall");
     harness.run();
     harness.state_mut().select(Some(ground_wall(0)));
     harness.run();
@@ -487,4 +489,41 @@ fn the_wheel_scrolls_the_edit_mode_s_tools_in_a_short_window() {
         after.top() < before.top() - 20.0,
         "{before:?} then {after:?}"
     );
+}
+
+#[test]
+fn add_then_wall_chooses_the_wall_tool() {
+    // Add and Select first, the kinds under them (lot 9y): Add chosen waits for a kind, which is then the tool.
+    let mut harness = editing_the_sample();
+    assert!(chosen_tool(&harness, "Select"));
+    harness.get_by_label("Add").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Add"));
+    assert!(!chosen_tool(&harness, "Select"));
+    harness.get_by_label_contains("Add: choose what to add");
+    harness.get_by_label("Wall").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Add") && chosen_tool(&harness, "Wall"));
+    harness.get_by_label_contains("Wall: tap where the wall starts");
+    // Another kind: its tool, Add still chosen.
+    harness.get_by_label("Door").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Door") && !chosen_tool(&harness, "Wall"));
+    // Select again: no kind narrows it.
+    harness.get_by_label("Select").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Select"));
+    for kind in ["Add", "Wall", "Door"] {
+        assert!(!chosen_tool(&harness, kind), "{kind}");
+    }
+    // Add and Select on one row, before Split and the kinds under them.
+    let (add, select, split, wall) = (
+        harness.get_by_label("Add").rect(),
+        harness.get_by_label("Select").rect(),
+        harness.get_by_label("Split").rect(),
+        harness.get_by_label("Wall").rect(),
+    );
+    assert!((add.center().y - select.center().y).abs() < 1.0);
+    assert!(add.right() < select.left() && select.right() < split.left());
+    assert!(wall.top() > add.bottom());
 }

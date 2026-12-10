@@ -42,14 +42,14 @@ pub(super) use panel::tools_band;
 pub(super) struct Editing {
     /// Whether the plan is in the edit mode.
     pub(super) on: bool,
-    /// Whether the storey below's walls are left out of the edit mode: neither drawn under the storey's nor snapped
-    /// to (journal/D-009, R13); shown by default.
-    pub(super) without_storey_below: bool,
     /// The tool a tap or a drag in the plan uses.
     tool: Tool,
     /// What a tap with Select does to the selection: several, Select tapped again, for a finger (journal/D-009,
     /// R18).
     pub(super) picking: Picking,
+    /// The kind Select is narrowed to, named by the tool that adds it, tapped in the panel's kinds while Select is
+    /// chosen (lot 9y); `None`, every kind.
+    narrowed: Option<Tool>,
     /// What the drag under way moves, if any.
     grab: Option<Grab>,
     /// Where the drag's point snapped last, for its guide.
@@ -90,20 +90,13 @@ pub(super) struct Editing {
     pub(super) annotations: Annotations,
 }
 
-impl Editing {
-    /// Whether the plan draws the storey below's walls, and snaps to them: in the edit mode, unless left out.
-    pub(super) fn below_shown(&self) -> bool {
-        self.on && !self.without_storey_below
-    }
-}
-
 impl Default for Editing {
     fn default() -> Self {
         Self {
             on: false,
-            without_storey_below: false,
             tool: Tool::Select,
             picking: Picking::One,
+            narrowed: None,
             grab: None,
             snapped: None,
             chain: None,
@@ -134,8 +127,10 @@ impl Default for Editing {
 /// The tools of the edit mode (journal/D-009).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tool {
-    /// A drag moves what it starts on; a tap selects.
+    /// A drag moves what it starts on; a tap selects, only the kind chosen when narrowed (lot 9y).
     Select,
+    /// Add chosen, the kind to add not yet (lot 9y): a tap does nothing, a drag pans.
+    Add,
     /// With a room selected, a tap on a room touching it merges that one in (lot 4r); with a wall, a tap on a wall in
     /// line with it, end to end (lot 4x).
     Merge,
@@ -263,10 +258,46 @@ impl Editing {
         self.annotations.end();
     }
 
-    /// `tool` chosen, the gesture under way forgotten.
+    /// `tool` chosen, the gesture under way forgotten; any tool but Select takes every kind again.
     pub(super) fn choose(&mut self, tool: Tool) {
         self.tool = tool;
+        if tool != Tool::Select {
+            self.narrowed = None;
+        }
         self.forget_gesture();
+    }
+
+    /// Select narrowed to the kind `kind` adds, or to every kind again (`None`), Select chosen (lot 9y).
+    pub(super) fn narrow(&mut self, kind: Option<Tool>) {
+        self.choose(Tool::Select);
+        self.narrowed = kind;
+    }
+
+    /// The kind Select is narrowed to, by the tool that adds it, while the mode is on and Select chosen.
+    pub(super) fn narrowed(&self) -> Option<Tool> {
+        self.narrowed
+            .filter(|_| self.on && self.tool == Tool::Select)
+    }
+
+    /// Whether the tools that add are chosen: Add, then a kind or not. Placing an underlay is neither Add nor Select.
+    pub(super) fn adding(&self) -> bool {
+        matches!(
+            self.tool,
+            Tool::Add
+                | Tool::Wall
+                | Tool::Opening(_)
+                | Tool::Region(_)
+                | Tool::Object
+                | Tool::Stair
+                | Tool::Roof
+                | Tool::Measure
+                | Tool::Text
+        )
+    }
+
+    /// Select takes every kind again: the edit mode left, as selecting several does (journal/D-009, R19).
+    pub(super) fn widen(&mut self) {
+        self.narrowed = None;
     }
 
     /// The tool chosen.
@@ -520,6 +551,8 @@ impl App {
         }
         match self.editing.tool {
             Tool::Select => return false,
+            // A kind to choose first.
+            Tool::Add => return true,
             Tool::Opening(kind) => {
                 self.place_opening(kind, point, reach, None, ctx);
                 return true;
@@ -598,7 +631,7 @@ impl App {
                 }
                 return;
             }
-            Tool::Text => return,
+            Tool::Text | Tool::Add => return,
             _ => {}
         }
         self.wall_hover(ui, point, reach);
@@ -621,6 +654,7 @@ impl App {
             Tool::Wall => return self.editing.chain.is_none(),
             // Placing openings or merging, nothing is drawn: a drag pans, a tap that slips moving no wall.
             Tool::Opening(_)
+            | Tool::Add
             | Tool::Merge
             | Tool::Object
             | Tool::Underlay(_)
