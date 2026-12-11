@@ -56,8 +56,8 @@ impl App {
         self.windows.is_open(Window::Settings)
     }
 
-    /// The menu bar: File, Edit, View, Level, then Undo and Redo; home3d's version, the platform and the renderer's
-    /// backend on the right.
+    /// The menu bar: File, Edit, View, Level, then Undo and Redo; home3d's name, a link to its repository, its
+    /// version, the platform and the renderer's backend on the right.
     pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| self.file_menu(ui));
@@ -78,7 +78,14 @@ impl App {
                 ui.label(self.platform.name());
                 ui.separator();
                 ui.label(format!("v{}", crate::VERSION));
-                ui.strong("home3d");
+                // A new tab: in the browser, the same tab would leave the app and its unsaved changes.
+                ui.add(
+                    egui::Hyperlink::from_label_and_url(
+                        egui::RichText::new("home3d").strong(),
+                        crate::REPOSITORY,
+                    )
+                    .open_in_new_tab(true),
+                );
             });
         });
     }

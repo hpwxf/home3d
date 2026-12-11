@@ -26,6 +26,23 @@ fn the_top_bar_names_the_version_and_the_platform() {
 }
 
 #[test]
+fn the_name_in_the_top_bar_opens_the_repository_in_a_new_tab() {
+    let mut harness = harness(Capabilities::default());
+    harness.get_by_label("home3d").click();
+    harness.step();
+    assert!(
+        harness
+            .output()
+            .platform_output
+            .commands
+            .contains(&egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab(
+                "https://github.com/hpwxf/home3d"
+            ))),
+        "a new tab, so that the browser keeps the app and its unsaved changes"
+    );
+}
+
+#[test]
 fn without_a_gpu_the_3d_view_says_so() {
     let harness = harness(Capabilities::default());
     harness.get_by_label_contains("needs a GPU");
