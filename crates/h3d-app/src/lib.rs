@@ -21,3 +21,6 @@ pub use stats::mark_start;
 /// when the working tree differs from it, or the version alone outside a git checkout or without `git`
 /// (journal/D-012).
 pub const VERSION: &str = env!("H3D_VERSION");
+
+/// Where the name in the menu bar leads: the workspace's `repository`, in the root `Cargo.toml`.
+pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");

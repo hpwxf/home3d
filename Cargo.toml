@@ -8,6 +8,7 @@ edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
 authors = ["Pascal Havé"]
+repository = "https://github.com/hpwxf/home3d"
 
 [workspace.dependencies]
 h3d-core = { path = "crates/h3d-core" }
@@ -33,7 +34,8 @@ thiserror = "2"
 toml = "1"
 unicode-normalization = "0.1"
 # `clipboard`: the system clipboard on the desktop (without it, egui keeps copies to itself).
-eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "clipboard", "persistence"] }
+# `links`: a link opened in the desktop's browser (the browser build opens it by itself).
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "clipboard", "persistence", "links"] }
 egui_kittest = { version = "0.38", features = ["eframe"] }
 bytemuck = { version = "1", features = ["derive"] }
 glam = { version = "0.34", features = ["serde"] }

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-10 (last revision, [R17](#r17)) |
+| **Date** | 2026-12-11 (last revision, [R18](#r18)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)); the Storeys window under View, each level's and layer's eyes, Add and Select on the edit mode's first row, at 9y ([R12](#r12)); each level's underlays in the Storeys window, at 9z ([R13](#r13)); View's Layers named Plan content, at 9za ([R14](#r14)); the project's layers in the Storeys window, an element's layer in the side panel, at 9za ([R15](#r15)); the element list a tree that folds, at the user's check of 9za ([R16](#r16)); File > Export drawing…, at 6f ([R17](#r17)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)); the Storeys window under View, each level's and layer's eyes, Add and Select on the edit mode's first row, at 9y ([R12](#r12)); each level's underlays in the Storeys window, at 9z ([R13](#r13)); View's Layers named Plan content, at 9za ([R14](#r14)); the project's layers in the Storeys window, an element's layer in the side panel, at 9za ([R15](#r15)); the element list a tree that folds, at the user's check of 9za ([R16](#r16)); File > Export drawing…, at 6f ([R17](#r17)); home3d's name a link to its repository, outside a step ([R18](#r18)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -98,7 +98,8 @@ view gives it beside the side panel.
     for several: the drawing's families, Layers until [R14](#r14)), Elements…, Diagnostics…;
   * **Level: <name>**: the site or a storey, the one shown named in the menu's title; then **Import underlay…**, a
     picture made an underlay of the level shown ([R9](#r9), D-009);
-  * **Undo** and **Redo** as buttons on the bar; home3d's version, the platform and the renderer's backend on its
+  * **Undo** and **Redo** as buttons on the bar; home3d's name, a link to its repository opened in a new tab
+    ([R18](#r18)), its version, the platform and the renderer's backend on its
     right.
 * **The side panel** keeps the project's name and state (saved in the browser and when, changes not saved, Save again
   after a failure), the tool's settings and the selection; the news of the last action is the status bar's
@@ -422,3 +423,10 @@ is tapped): the view (the level shown's plan, a section line placed this session
 compass or square to the wall selected), the scale, the paper and its orientation, the site's elements for a section
 or an elevation, the format (PDF where the platform writes one), its Export button before the sheet's preview, painted
 as printed, or why the view does not fit. Its section lines are drawn in the plan while it is open (D-014).
+
+<a id="r18"></a>
+### R18 — 2026-12-11
+
+Outside a step, with the first release published on GitHub Pages: home3d's name on the menu bar becomes a link to its
+repository (the workspace's `repository` in the root `Cargo.toml`), opened in a new tab, since the same tab would
+leave the app and its unsaved changes in a browser. eframe's `links` feature opens it in the desktop's browser.
