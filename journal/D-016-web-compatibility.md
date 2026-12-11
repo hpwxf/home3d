@@ -1,8 +1,8 @@
-# D-new-web-compatibility — Browsers claimed: a minimum estimated from the build, versions confirmed by runs
+# D-016 — Browsers claimed: a minimum estimated from the build, versions confirmed by runs
 
 | | |
 |---|---|
-| **Identifier** | D-new-web-compatibility |
+| **Identifier** | D-016 |
 | **Date** | 2026-12-11 ([R0](#r0)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted |

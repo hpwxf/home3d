@@ -208,7 +208,7 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
   and `main.rs` (`cargo xtask arch` checks it). A native-only feature may add, never be required to read or edit a
   project.
 * **The web build's browser minimum moves with the toolchain and the dependencies**
-  (journal/D-new-web-compatibility). A change that may move it (the toolchain; a crate that depends on `web-sys` or
+  (journal/D-016). A change that may move it (the toolchain; a crate that depends on `web-sys` or
   `js-sys`: eframe, egui, wgpu, `wasm-bindgen`, rfd…; a WebAssembly target feature or flag; a `web-sys` feature, or
   JavaScript in the page or its script; CSS in `index.html`) estimates it again as `docs/web-compatibility.md` says,
   and updates that file and `docs/web-compatibility-imports.txt`, and the README's line when the minimum moves. A

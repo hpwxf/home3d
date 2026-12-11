@@ -1,7 +1,7 @@
 # Web compatibility
 
 Which browsers the web build runs in: a minimum **estimated** from what the build requires, and the versions
-**confirmed** by a run. The two are kept apart, and how each is made is journal/D-new-web-compatibility. The
+**confirmed** by a run. The two are kept apart, and how each is made is journal/D-016. The
 README's top repeats the minimum: a change that moves it updates both.
 
 Above the minimum, the build is expected to run, not promised to. Below it, the build is known to fail, without
@@ -97,7 +97,7 @@ module for any instruction it lacks, and counting them all is the safe side.
 
 ## Estimating again
 
-In the change that may move the minimum (journal/D-new-web-compatibility): a toolchain upgrade; an upgrade of a crate
+In the change that may move the minimum (journal/D-016): a toolchain upgrade; an upgrade of a crate
 that reaches the browser (one that depends on `web-sys` or `js-sys`: eframe, egui, wgpu, `wasm-bindgen`, rfd, winit,
 `webbrowser`…), its changelog read for the Web APIs it starts to call; a WebAssembly target feature or flag; a
 `web-sys` feature, or JavaScript added to the page or its script; CSS in `index.html`. On a fresh
