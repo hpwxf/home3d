@@ -1,7 +1,7 @@
 name: Release
 
 # A release is a tag `vX.Y.Z` pushed on a commit of `master` whose CI has
-# passed, X.Y.Z being the workspace's version (journal/D-new-releases). This
+# passed, X.Y.Z being the workspace's version (journal/D-015). This
 # workflow does not replay the definition of done: it checks that `ci.yml`
 # ran it successfully on that commit. It builds the app for the browser,
 # attaches the bundle to a GitHub release and publishes it on GitHub Pages;

@@ -1,8 +1,8 @@
-# D-new-releases — Releases by a version tag on `master`, the web build attached and published on GitHub Pages
+# D-015 — Releases by a version tag on `master`, the web build attached and published on GitHub Pages
 
 | | |
 |---|---|
-| **Identifier** | D-new-releases |
+| **Identifier** | D-015 |
 | **Date** | 2026-12-11 ([R0](#r0)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted |
