@@ -1,4 +1,4 @@
-//! The façades' chained dimensions (journal/D-new-drawings): derived from a level's walls and openings when a plan is
+//! The façades' chained dimensions (journal/D-014): derived from a level's walls and openings when a plan is
 //! printed, never stored (journal/D-003).
 
 use glam::DVec2;

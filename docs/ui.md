@@ -428,7 +428,7 @@ refused. A storey shown that is removed gives way to the one below it. The proje
 
 ## Exporting a drawing
 
-File > Export drawing… (D-new-drawings, D-010) opens a window over the views' top left. It makes a sheet of the
+File > Export drawing… (D-014, D-010) opens a window over the views' top left. It makes a sheet of the
 project at a scale on a paper, previews it as printed, and writes it where the user chooses (natively) or as a
 download (in a browser, into Files on the iPad). Nothing of it is kept in the project.
 

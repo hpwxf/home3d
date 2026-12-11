@@ -1,4 +1,4 @@
-//! A sheet for print (journal/D-new-drawings): a view placed to scale on a paper, with its frame and its title
+//! A sheet for print (journal/D-014): a view placed to scale on a paper, with its frame and its title
 //! block, as primitives in paper space that every writer paints (the preview, SVG, PDF). Made at export from its
 //! layout, never stored (journal/D-003).
 //!
@@ -195,7 +195,7 @@ pub enum SheetError {
     },
 }
 
-/// How a family prints (journal/D-new-drawings): the pens of ISO 128, apart from the screen's colours.
+/// How a family prints (journal/D-014): the pens of ISO 128, apart from the screen's colours.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pen {
     /// The width of a line the screen draws a point wide (a hairline), millimetres; a line twice as wide on screen

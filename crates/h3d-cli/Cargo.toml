@@ -16,7 +16,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 h3d-core.workspace = true
 h3d-lh3d.workspace = true
-# PDF too: the command line is native (journal/D-new-drawings).
+# PDF too: the command line is native (journal/D-014).
 h3d-print = { workspace = true, features = ["pdf"] }
 clap.workspace = true
 glam.workspace = true

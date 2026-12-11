@@ -72,7 +72,7 @@ fn style(family: Family) -> Style {
             Color32::from_rgb(10, 120, 60),
             Color32::from_rgb(10, 120, 60),
         ),
-        // A section's (journal/D-new-drawings): what lies beyond white, what is cut black or grey, as printed.
+        // A section's (journal/D-014): what lies beyond white, what is cut black or grey, as printed.
         Family::Beyond => (Color32::WHITE, Color32::BLACK, Color32::BLACK),
         Family::Cut => (Color32::BLACK, Color32::BLACK, Color32::BLACK),
         Family::CutSlab => (Color32::from_gray(153), Color32::BLACK, Color32::BLACK),
@@ -327,7 +327,7 @@ pub(crate) struct Painting<'a> {
     /// Whether the walls' fill is see-through, their outline as ever: in the edit mode, as a setting says, so that the
     /// underlay under them shows (journal/D-010, R11).
     pub(crate) walls_see_through: bool,
-    /// Whether the drawing is a sheet in paper space, previewed as printed (journal/D-new-drawings): each family in
+    /// Whether the drawing is a sheet in paper space, previewed as printed (journal/D-014): each family in
     /// its pen's greys, its points the paper's, scaled with the view.
     pub(crate) print: bool,
 }

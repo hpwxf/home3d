@@ -1,4 +1,4 @@
-//! A sheet as PDF (journal/D-new-drawings), written with `krilla`: a page of the paper's size, in points with `y`
+//! A sheet as PDF (journal/D-014), written with `krilla`: a page of the paper's size, in points with `y`
 //! down as `krilla`'s page has it, each family in the ink and the fill of the print style (`h3d_core::sheet::pen`),
 //! the frame in black. The texts are in Ubuntu Light, the font egui draws with (`epaint_default_fonts`), subset and
 //! embedded, so that the paper looks as the preview and needs no font of the reader's.

@@ -1,8 +1,8 @@
-# D-new-drawings — Drawings for print: sheets derived at export, plans, sections and elevations to scale, SVG and PDF
+# D-014 — Drawings for print: sheets derived at export, plans, sections and elevations to scale, SVG and PDF
 
 | | |
 |---|---|
-| **Identifier** | D-new-drawings |
+| **Identifier** | D-014 |
 | **Date** | 2026-12-11 (last revision, [R1](#r1)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |

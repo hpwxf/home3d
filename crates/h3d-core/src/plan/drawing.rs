@@ -54,7 +54,7 @@ pub enum Family {
     Texts,
     /// Each element's short identifier, for pointing at it (`Id::short`).
     Identifiers,
-    /// In a section, what lies beyond the plane: faces filled white, outlined (journal/D-new-drawings).
+    /// In a section, what lies beyond the plane: faces filled white, outlined (journal/D-014).
     Beyond,
     /// In a section, the walls the plane cuts: filled black.
     Cut,
@@ -78,7 +78,7 @@ impl Family {
         Family::Identifiers,
     ];
 
-    /// The families a section draws, bottom first (journal/D-new-drawings).
+    /// The families a section draws, bottom first (journal/D-014).
     pub const SECTION: [Family; 3] = [Family::Beyond, Family::Cut, Family::CutSlab];
 
     /// The family's name, as the View menu's Plan content shows it.

@@ -1,5 +1,5 @@
 //! Rooms, slab openings and floor slabs following the walls an edit moved (journal/D-009, R20); measurements' ends
-//! bound to a wall following it (R-new-bound).
+//! bound to a wall following it (R40).
 //!
 //! An edge of an outline that lay on a wall's face or axis before the edit lies on it after, moved and turned with
 //! it; an edge along several walls in line is cut where one gives way to the next, when they no longer share a line.

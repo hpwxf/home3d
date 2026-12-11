@@ -31,7 +31,7 @@ eframe = { workspace = true, features = ["x11", "wayland"] }
 # browser's console, as JavaScript values.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 anyhow.workspace = true
-# PDF natively only (journal/D-new-drawings): its writer would weigh on the web build.
+# PDF natively only (journal/D-014): its writer would weigh on the web build.
 h3d-print = { workspace = true, features = ["pdf"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

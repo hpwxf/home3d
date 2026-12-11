@@ -1,4 +1,4 @@
-//! Sections (journal/D-new-drawings): the solids of a project cut by a vertical plane, what it cuts filled (poché) and
+//! Sections (journal/D-014): the solids of a project cut by a vertical plane, what it cuts filled (poché) and
 //! what lies beyond drawn in the painter's order, as a drawing in the plane's own frame: metres along the plane, `y` the
 //! height above the project's zero. Derived at export, never stored (journal/D-003).
 
@@ -605,7 +605,7 @@ fn marks(drawing: &mut Drawing, project: &Project) {
     }
 }
 
-/// A point of the compass, as a façade faces it (journal/D-new-drawings): its name titles an elevation.
+/// A point of the compass, as a façade faces it (journal/D-014): its name titles an elevation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Wind {
     /// North.

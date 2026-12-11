@@ -14,7 +14,7 @@ use unicode_normalization::UnicodeNormalization as _;
 use crate::repo::{output, tracked_files, unpushed_messages};
 
 /// The crates that must know no UI and no browser API (journal/D-002): the model, the importer and the drawings for
-/// print (journal/D-new-drawings) build for any front end.
+/// print (journal/D-014) build for any front end.
 const UI_FREE_CRATES: &[&str] = &["h3d-core", "h3d-lh3d", "h3d-print"];
 
 /// Crates that would tie a UI-free crate to egui and its types, the renderer, a window or the browser's APIs.

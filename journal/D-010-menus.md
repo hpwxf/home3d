@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-010 |
-| **Date** | 2026-12-10 (last revision, [R-new-export](#r-new-export)) |
+| **Date** | 2026-12-10 (last revision, [R17](#r17)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)); the Storeys window under View, each level's and layer's eyes, Add and Select on the edit mode's first row, at 9y ([R12](#r12)); each level's underlays in the Storeys window, at 9z ([R13](#r13)); View's Layers named Plan content, at 9za ([R14](#r14)); the project's layers in the Storeys window, an element's layer in the side panel, at 9za ([R15](#r15)); the element list a tree that folds, at the user's check of 9za ([R16](#r16)); File > Export drawing…, at 6f ([R-new-export](#r-new-export)) |
+| **Changes** | lot 4n; the edit mode's panel and a status bar, at 4r, 4u and 4w ([R1](#r1)); the news in the status bar, at 4s ([R2](#r2)); the views chosen, at 4v ([R3](#r3)); the projects kept managed, outside a step ([R4](#r4)); the storey below, outside a step ([R5](#r5)); the side panel's fields in fixed places, the panel folding, the edit mode's tools past a narrow or short plan, at 9f ([R6](#r6)); what the Slab tool's fill follows said under its choice, at 9r ([R7](#r7)); File > New, the Storeys window, the plan's framing kept per level, at 9i ([R8](#r8)); Import underlay… in the Level menu, an underlay's fields in the side panel, at 9j ([R9](#r9)); the Materials window, at 9k ([R10](#r10)); the element list's window resized, the walls see-through in the edit mode as a setting, at 9u ([R11](#r11)); the Storeys window under View, each level's and layer's eyes, Add and Select on the edit mode's first row, at 9y ([R12](#r12)); each level's underlays in the Storeys window, at 9z ([R13](#r13)); View's Layers named Plan content, at 9za ([R14](#r14)); the project's layers in the Storeys window, an element's layer in the side panel, at 9za ([R15](#r15)); the element list a tree that folds, at the user's check of 9za ([R16](#r16)); File > Export drawing…, at 6f ([R17](#r17)) |
 | **Relations** | D-002 (egui, one crate for native and web, the iPad by touch); D-009 (the edit mode's panel at the plan view's top-left, its tools, their settings in the side panel); `docs/plan/avancement/etape-4.md` (the step) |
 
 ## 1. Context
@@ -90,7 +90,7 @@ view gives it beside the side panel.
     [R8](#r8)), Open…, Open the sample house, In this browser (Autosave, the projects kept with the date each was
     saved, each opened, and Manage…, a window removing several or renaming one, [R4](#r4)),
     Save and Save as… where projects are files, else Save (kept in the browser) and Export…, Export drawing… (a
-    window, D-new-drawings, [R-new-export](#r-new-export)), Import report… after an LH3D import, Settings…;
+    window, D-014, [R17](#r17)), Import report… after an LH3D import, Settings…;
   * **Edit**: Delete the selection, Duplicate the selection (a door, a window, an opening, an object), Clean up walls,
     Align with the storey below (greyed on the site and the lowest storey, [R5](#r5)), Materials…
     ([R10](#r10));
@@ -414,11 +414,11 @@ At the user's check of 9za ("a view that shows the tree more, as a menu tree"; "
 element list's levels, layers, categories and hosts fold by a triangle each, what they hold indented under a line;
 a hidden element's row loses its "(hidden)" and "(hidden with its host)", its eye saying it, its name greyed.
 
-<a id="r-new-export"></a>
-### R-new-export — 2026-12-10
+<a id="r17"></a>
+### R17 — 2026-12-10
 
 Lot 6f: File > Export drawing…, a window over the views' top left (clear of the plan's middle, where a section line
 is tapped): the view (the level shown's plan, a section line placed this session, an elevation by a point of the
 compass or square to the wall selected), the scale, the paper and its orientation, the site's elements for a section
 or an elevation, the format (PDF where the platform writes one), its Export button before the sheet's preview, painted
-as printed, or why the view does not fit. Its section lines are drawn in the plan while it is open (D-new-drawings).
+as printed, or why the view does not fit. Its section lines are drawn in the plan while it is open (D-014).

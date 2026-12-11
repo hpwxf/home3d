@@ -1,4 +1,4 @@
-//! A sheet as SVG (journal/D-new-drawings): in millimetres on paper, `y` down as SVG has it, each family in the ink
+//! A sheet as SVG (journal/D-014): in millimetres on paper, `y` down as SVG has it, each family in the ink
 //! and the fill the print style gives it (`h3d_core::sheet::pen`), the frame in black.
 //!
 //! Pictures (the underlays) are not written: the sheet prints none.

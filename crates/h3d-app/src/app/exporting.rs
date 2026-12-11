@@ -1,4 +1,4 @@
-//! File > Export drawing… (journal/D-new-drawings, lot 6f): a sheet of the level shown, of a section placed in the
+//! File > Export drawing… (journal/D-014, lot 6f): a sheet of the level shown, of a section placed in the
 //! plan or of an elevation, laid out on a paper at a scale, previewed as printed, written as SVG everywhere and as PDF
 //! where the platform writes one. Nothing of it is kept in the project: its section lines last the session.
 
@@ -177,7 +177,7 @@ impl App {
         }
         ui.horizontal(|ui| {
             ui.selectable_value(&mut export.format, Format::Svg, Format::Svg.label());
-            // PDF where the platform writes one: natively (journal/D-new-drawings); a browser prints the SVG.
+            // PDF where the platform writes one: natively (journal/D-014); a browser prints the SVG.
             if pdf {
                 ui.selectable_value(&mut export.format, Format::Pdf, Format::Pdf.label());
             }

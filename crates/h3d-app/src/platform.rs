@@ -23,11 +23,11 @@ pub struct Capabilities {
     /// The app can open several windows (the plan on one screen, the 3D view on another).
     pub multiple_windows: bool,
     /// Drawings are written as PDF too ([`Platform::write_pdf`]), natively: a PDF writer would weigh on the web
-    /// build, whose browser prints the SVG to a PDF itself (journal/D-new-drawings).
+    /// build, whose browser prints the SVG to a PDF itself (journal/D-014).
     pub pdf: bool,
 }
 
-/// The format a drawing is exported in (journal/D-new-drawings).
+/// The format a drawing is exported in (journal/D-014).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Format {
     /// SVG, everywhere.

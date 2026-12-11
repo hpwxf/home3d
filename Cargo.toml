@@ -19,7 +19,7 @@ clap = { version = "4.6", features = ["derive"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 # glTF meshes from the bundle and our library (journal/D-008): the accessors only, no file system or images.
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "extras"] }
-# PDF for print (journal/D-new-drawings): no system fonts, no raster images, no SVG.
+# PDF for print (journal/D-014): no system fonts, no raster images, no SVG.
 krilla = { version = "0.8.2", default-features = false }
 # The font egui draws with, embedded in a printed sheet too, so the preview and the paper agree.
 epaint_default_fonts = "0.38"

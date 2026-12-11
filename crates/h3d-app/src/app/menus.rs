@@ -23,7 +23,7 @@ enum Window {
     Storeys,
     /// The materials' picker (lot 9k).
     Materials,
-    /// File > Export drawing… (journal/D-new-drawings, lot 6f).
+    /// File > Export drawing… (journal/D-014, lot 6f).
     Export,
 }
 

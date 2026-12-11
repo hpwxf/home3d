@@ -1,4 +1,4 @@
-//! Sections of the user's house (journal/D-new-drawings, lot 6d): every wall and slab a plane through its middle
+//! Sections of the user's house (journal/D-014, lot 6d): every wall and slab a plane through its middle
 //! crosses closes, so that it is filled; an imported roof's faces, which LH3D gives as faces that do not close a
 //! volume, and rooms' floors, surfaces, are drawn as lines and left out. Skips without `projects/`; it needs no
 //! expected value.

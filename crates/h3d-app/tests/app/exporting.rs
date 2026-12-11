@@ -1,4 +1,4 @@
-//! File > Export drawing… (journal/D-new-drawings, lot 6f): a sheet of the level shown, a section placed in the plan
+//! File > Export drawing… (journal/D-014, lot 6f): a sheet of the level shown, a section placed in the plan
 //! or an elevation, previewed, written as SVG everywhere and as PDF where the platform writes one.
 
 use egui_kittest::Harness;
