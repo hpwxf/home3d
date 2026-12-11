@@ -1,6 +1,18 @@
 # Step 10 — the reproduction's blockers
 
-Plan, while the step is open: `docs/plan/etape-10-reproduction-blockers.md`.
+Plan, removed at the step's close: `git show 0da649f8f385:docs/plan/etape-10-reproduction-blockers.md`.
+
+## Summary
+
+**10** — the reproduction's blockers (2026-12-11): ✅ what the reproduction of 9v found impossible made possible with the
+least, on the roofs: a roof drawn on any level, as a rectangle or corner by corner, standing on its storey's floor where
+no wall of the storey stands under it, its elevation set (D-005); gables closed by walls rising to the roof's underside,
+a wall's top turning at an apex (D-005, schema 10), so that a door or a window goes in a gable as in any wall, the walls
+the closing put or raised keeping what it changed, given back when the roof's ridge is turned or the roof removed
+(D-009); the ridge turned on the roof selected, its windows with it; a roof over regions chosen, out to the walls' faces
+and stopping at a wall shared with a region left out. Studied beforehand: how Live Home 3D designs roofs
+(`docs/research/lh3d-roofs.md`), for step 11, roofs as a whole. Each lot reviewed by a fresh context; the user checked
+the roofs in the web build (10c). What stayed open went to step 11's row of the roadmap.
 
 ## Done
 
