@@ -80,27 +80,6 @@ impl Family {
 
     /// The families a section draws, bottom first (journal/D-014).
     pub const SECTION: [Family; 3] = [Family::Beyond, Family::Cut, Family::CutSlab];
-
-    /// The family's name, as the View menu's Plan content shows it.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Family::Underlays => "Underlays",
-            Family::Rooms => "Rooms",
-            Family::SlabOpenings => "Slab openings",
-            Family::Stairs => "Stairs",
-            Family::Walls => "Walls",
-            Family::Openings => "Doors and windows",
-            Family::Objects => "Objects",
-            Family::Roofs => "Roofs",
-            Family::Dimensions => "Dimensions",
-            Family::Texts => "Texts",
-            Family::Identifiers => "Identifiers",
-            Family::Beyond => "Beyond the cut",
-            Family::Cut => "Walls cut",
-            Family::CutSlab => "Slabs cut",
-        }
-    }
 }
 
 /// A length on the drawing: in the plan's metres, scaled with it, or in output points, constant while zooming and

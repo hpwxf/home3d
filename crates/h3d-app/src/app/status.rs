@@ -4,6 +4,7 @@
 
 use eframe::egui;
 use h3d_core::model::FillingKind;
+use h3d_l10n::t;
 
 use super::App;
 use super::editing::Tool;
@@ -70,7 +71,8 @@ impl App {
             self.saving.news_open = false;
         }
         let mut open = self.saving.news_open;
-        egui::Window::new("Message")
+        egui::Window::new(t!("window-message"))
+            .id(egui::Id::unique("message"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -92,15 +94,13 @@ impl App {
     /// under way.
     fn status(&self) -> String {
         if self.opened.is_none() {
-            return "Open a project from the File menu, or the sample house".to_owned();
+            return t!("status-no-project");
         }
         if !self.plan_shown() {
-            return "3D view: drag to turn, two fingers or a right drag to pan, pinch or scroll to zoom; tap to select"
-                .to_owned();
+            return t!("status-3d");
         }
         if !self.editing.on {
-            return "In the plan, tap to select, drag to pan, pinch or scroll to zoom; Edit mode to change it"
-                .to_owned();
+            return t!("status-plan");
         }
         let cuttable = self.cuttable();
         match self.editing.tool() {

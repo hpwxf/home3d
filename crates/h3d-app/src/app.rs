@@ -36,6 +36,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind};
 use glam::Vec2;
 use h3d_core::Id;
 use h3d_core::plan::{Drawing, Family, Symbols};
+use h3d_l10n::t;
 
 use crate::camera::{Orbit, PlanView, Walk};
 use crate::painting::{Painting, Textures};
@@ -1247,14 +1248,18 @@ impl App {
         );
         ui.horizontal(|ui| {
             let button = ui
-                .add_enabled(undo.is_some(), egui::Button::new("Undo"))
-                .on_hover_text(undo.map_or_else(String::new, |name| format!("Undo: {name}")));
+                .add_enabled(undo.is_some(), egui::Button::new(t!("history-undo")))
+                .on_hover_text(
+                    undo.map_or_else(String::new, |name| t!("history-undo-named", edit = name)),
+                );
             if button.clicked() {
                 self.undo(ui.ctx());
             }
             let button = ui
-                .add_enabled(redo.is_some(), egui::Button::new("Redo"))
-                .on_hover_text(redo.map_or_else(String::new, |name| format!("Redo: {name}")));
+                .add_enabled(redo.is_some(), egui::Button::new(t!("history-redo")))
+                .on_hover_text(
+                    redo.map_or_else(String::new, |name| t!("history-redo-named", edit = name)),
+                );
             if button.clicked() {
                 self.redo(ui.ctx());
             }
@@ -1439,7 +1444,7 @@ impl App {
     pub(super) fn families_ui(&mut self, ui: &mut egui::Ui) {
         for family in Family::ALL {
             let mut shown = self.families.contains(&family);
-            if ui.checkbox(&mut shown, family.name()).changed() {
+            if ui.checkbox(&mut shown, family_name(family)).changed() {
                 if shown {
                     self.families.insert(family);
                 } else {
@@ -2154,6 +2159,26 @@ fn drop_veil(ctx: &egui::Context) {
         egui::FontId::proportional(24.0),
         Color32::WHITE,
     );
+}
+
+/// A family of the plan's drawing, as View > Plan content lists it, in the thread's language.
+fn family_name(family: Family) -> String {
+    match family {
+        Family::Underlays => t!("family-underlays"),
+        Family::Rooms => t!("family-rooms"),
+        Family::SlabOpenings => t!("family-slab-openings"),
+        Family::Stairs => t!("family-stairs"),
+        Family::Walls => t!("family-walls"),
+        Family::Openings => t!("family-openings"),
+        Family::Objects => t!("family-objects"),
+        Family::Roofs => t!("family-roofs"),
+        Family::Dimensions => t!("family-dimensions"),
+        Family::Texts => t!("family-texts"),
+        Family::Identifiers => t!("family-identifiers"),
+        Family::Beyond => t!("family-beyond"),
+        Family::Cut => t!("family-cut"),
+        Family::CutSlab => t!("family-cut-slab"),
+    }
 }
 
 impl eframe::App for App {

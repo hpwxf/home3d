@@ -2,6 +2,7 @@
 //! between them dragged to share the room; chosen by three icons on the menu bar.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
+use h3d_l10n::t;
 
 use super::App;
 
@@ -76,11 +77,11 @@ impl App {
     /// The three icons on the menu bar: the 3D view, the plan, both.
     pub(super) fn view_buttons(&mut self, ui: &mut egui::Ui) {
         for (shown, label) in [
-            (Shown::ThreeD, "3D view"),
-            (Shown::Plan, "Plan view"),
-            (Shown::Both, "3D and plan"),
+            (Shown::ThreeD, t!("views-3d")),
+            (Shown::Plan, t!("views-plan")),
+            (Shown::Both, t!("views-both")),
         ] {
-            if view_button(ui, shown, self.views.shown == shown, label).clicked() {
+            if view_button(ui, shown, self.views.shown == shown, &label).clicked() {
                 self.views.shown = shown;
             }
         }

@@ -7,7 +7,7 @@ use h3d_app::App;
 use h3d_app::platform::Capabilities;
 use h3d_app::settings::Language;
 
-use crate::{Disk, FakePlatform, MemoryStorage, open_menu};
+use crate::{Disk, FakePlatform, MemoryStorage, close_menus, open_menu};
 
 /// The app on a platform preferring `languages`, as a browser lists them, from the settings `storage` holds.
 fn preferring(languages: &[&str], storage: Option<MemoryStorage>) -> Harness<'static, App> {
@@ -31,9 +31,16 @@ fn preferring(languages: &[&str], storage: Option<MemoryStorage>) -> Harness<'st
     harness
 }
 
-/// Opens the settings from File, its item named `item` in the language shown.
+/// Opens the settings from File, its item named `item` in the language shown, which names the menu too.
 fn open_settings(harness: &mut Harness<'_, App>, item: &str) {
-    open_menu(harness, "File");
+    open_menu(
+        harness,
+        if item == "Settings…" {
+            "File"
+        } else {
+            "Fichier"
+        },
+    );
     harness.get_by_label(item).click();
     harness.run();
 }
@@ -120,5 +127,45 @@ fn a_language_kept_with_its_region_shows_as_its_pack() {
     assert_eq!(
         next.get_by_label("Français").accesskit_node().toggled(),
         Some(eframe::egui::accesskit::Toggled::True)
+    );
+}
+
+#[test]
+fn the_menus_read_in_french() {
+    let mut harness = preferring(&["fr-FR"], None);
+    open_menu(&mut harness, "Fichier");
+    harness.get_by_label("Nouveau");
+    harness.get_by_label("Ouvrir…");
+    harness.get_by_label("Ouvrir la maison exemple").click();
+    harness.run();
+    open_menu(&mut harness, "Fichier");
+    harness.get_by_label("Enregistrer");
+    harness.get_by_label("Exporter un dessin…");
+    open_menu(&mut harness, "Édition");
+    harness.get_by_label("Supprimer la sélection");
+    harness.get_by_label("Nettoyer les murs");
+    harness.get_by_label("Copier les murs de l'étage du dessous");
+    open_menu(&mut harness, "Affichage");
+    harness.get_by_label("Réinitialiser les vues");
+    harness.get_by_label("Orbite");
+    harness.get_by_label("Contenu du plan");
+    close_menus(&mut harness);
+    harness.get_by_label("Défaire");
+    harness.get_by_label("Refaire");
+    harness.get_by_label("Vue en plan");
+    let ground = harness.state().project().unwrap().storeys[0].name.clone();
+    harness.get_by_label(&format!("Niveau\u{a0}: {ground}"));
+}
+
+#[test]
+fn the_status_bar_reads_in_french() {
+    let mut harness = preferring(&["fr"], None);
+    harness.get_by_label("Ouvrez un projet depuis le menu Fichier, ou la maison exemple");
+    open_menu(&mut harness, "Fichier");
+    harness.get_by_label("Ouvrir la maison exemple").click();
+    harness.run();
+    harness.get_by_label(
+        "Dans le plan, touchez pour sélectionner, glissez pour déplacer la vue, pincez ou faites défiler pour \
+         zoomer\u{a0}; le mode édition pour le modifier",
     );
 }

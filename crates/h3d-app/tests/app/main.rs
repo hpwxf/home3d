@@ -225,6 +225,10 @@ impl Store for FakeStore {
         ctx: &egui::Context,
     ) {
         if let Some(why) = self.failing.lock().unwrap().clone() {
+            let why = h3d_app::platform::Failure::NotKept {
+                name: name.to_owned(),
+                cause: why,
+            };
             self.answer(inbox, ctx, Delivery::NotKept { ticket, why });
             return;
         }
@@ -274,7 +278,10 @@ impl Store for FakeStore {
                 Delivery::NotRenamed {
                     ticket,
                     from: from.to_owned(),
-                    why: format!("{to} is taken"),
+                    why: h3d_app::platform::Failure::NotRenamed {
+                        name: from.to_owned(),
+                        cause: format!("{to} is taken"),
+                    },
                 }
             } else if let Some(project) = kept.remove(from) {
                 kept.insert(to.to_owned(), project);
@@ -287,7 +294,10 @@ impl Store for FakeStore {
                 Delivery::NotRenamed {
                     ticket,
                     from: from.to_owned(),
-                    why: format!("{from} is not kept"),
+                    why: h3d_app::platform::Failure::NotRenamed {
+                        name: from.to_owned(),
+                        cause: format!("{from} is not kept"),
+                    },
                 }
             }
         };

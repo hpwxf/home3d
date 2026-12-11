@@ -76,6 +76,164 @@ pub(crate) struct Call {
     pub(crate) arguments: BTreeSet<String>,
 }
 
+/// The app's files migrated to `t!` (step 12, lot by lot): a widget there takes no literal text.
+pub(crate) const MIGRATED: &[&str] = &[
+    "crates/h3d-app/src/settings.rs",
+    "crates/h3d-app/src/app/kept.rs",
+    "crates/h3d-app/src/app/levels.rs",
+    "crates/h3d-app/src/app/loading.rs",
+    "crates/h3d-app/src/app/menus.rs",
+    "crates/h3d-app/src/app/saving.rs",
+    "crates/h3d-app/src/app/views.rs",
+];
+
+/// The calls that put text on screen: egui's widgets and their hints, after a `.` or a `::`.
+const WIDGET_CALLS: &[&str] = &[
+    "label",
+    "button",
+    "heading",
+    "strong",
+    "weak",
+    "small",
+    "checkbox",
+    "radio",
+    "radio_value",
+    "selectable_label",
+    "selectable_value",
+    "colored_label",
+    "menu_button",
+    "small_button",
+    "collapsing",
+    "selected_text",
+    "text",
+    "hint_text",
+    "on_hover_text",
+    "on_disabled_hover_text",
+    "Window::new",
+    "Button::new",
+    "Checkbox::new",
+    "Label::new",
+    "RichText::new",
+    "SubMenuButton::new",
+    "CollapsingHeader::new",
+    "ComboBox::from_label",
+];
+
+/// What marks a literal kept as it is, on its line or the line before: a name that is no text (`home3d`).
+const AS_IS: &str = "l10n: as is";
+
+/// The literal texts a migrated `source` gives a widget: each string literal holding a letter (outside a format
+/// string's `{…}` and its escapes) among a widget call's arguments, outside a `t!`, on a line that is not a comment
+/// and not marked [`AS_IS`]. It does not see text held in a variable or an array before the call, a message put in
+/// `self.error` or `self.saving.notice`, text handed to a helper of ours (`cut_short`), nor text painted
+/// (`painter.text`): those are migrated by reading, and checked by the UI tests in French.
+pub(crate) fn literal_breaches(path: &str, source: &str) -> Vec<String> {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut breaches = Vec::new();
+    for call in WIDGET_CALLS {
+        let pattern = format!("{call}(");
+        let mut from = 0;
+        while let Some(found) = source[from..].find(&pattern) {
+            let start = from + found;
+            from = start + pattern.len();
+            let before = source[..start].chars().next_back();
+            if !matches!(before, Some('.' | ':')) {
+                continue;
+            }
+            let line = source[..start].matches('\n').count();
+            let marked = |index: usize| lines.get(index).is_some_and(|l| l.contains(AS_IS));
+            if lines[line].trim_start().starts_with("//")
+                || marked(line)
+                || (line > 0 && marked(line - 1))
+            {
+                continue;
+            }
+            for literal in literals_outside_t(&source[from..]) {
+                if has_text(&literal) {
+                    breaches.push(format!(
+                        "{path}:{}: {call}(\"{literal}\") shows a literal text: write it in the packs, read it with t!",
+                        line + 1
+                    ));
+                }
+            }
+        }
+    }
+    breaches
+}
+
+/// The string literals among a call's arguments, up to its closing parenthesis, those within a `t!(…)` left out.
+fn literals_outside_t(after: &str) -> Vec<String> {
+    let bytes = after.as_bytes();
+    let mut literals = Vec::new();
+    let (mut depth, mut t_depth) = (0_usize, None);
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            // A character literal (`')'`, `'"'`, `'\\''`), not a lifetime: skipped whole.
+            b'\'' if bytes.get(at + 2) == Some(&b'\'') && bytes[at + 1] != b'\\' => {
+                at += 3;
+                continue;
+            }
+            b'\'' if bytes.get(at + 1) == Some(&b'\\') && bytes.get(at + 3) == Some(&b'\'') => {
+                at += 4;
+                continue;
+            }
+            b'"' => {
+                let mut end = at + 1;
+                while end < bytes.len() && bytes[end] != b'"' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+                }
+                if t_depth.is_none() {
+                    literals.push(after[at + 1..end.min(bytes.len())].to_owned());
+                }
+                at = end + 1;
+                continue;
+            }
+            b'(' | b'[' | b'{' => {
+                // `t!(`, not `format!(`: no identifier's character before the `t`.
+                let t_call = at >= 2
+                    && &bytes[at - 2..at] == b"t!"
+                    && (at == 2
+                        || !(bytes[at - 3].is_ascii_alphanumeric() || bytes[at - 3] == b'_'));
+                if bytes[at] == b'(' && t_call && t_depth.is_none() {
+                    t_depth = Some(depth);
+                }
+                depth += 1;
+            }
+            b')' | b']' | b'}' => {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+                if t_depth == Some(depth) {
+                    t_depth = None;
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    literals
+}
+
+/// Whether a literal reads as text: a letter outside a format string's `{…}` and its escapes (`\n`).
+fn has_text(literal: &str) -> bool {
+    let mut braces = 0_usize;
+    let mut chars = literal.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '{' => braces += 1,
+            '}' => braces = braces.saturating_sub(1),
+            _ if braces == 0 && c.is_alphabetic() => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The `t!` calls of a Rust source whose message is a string literal (the macro takes nothing else): `t!("id")`,
 /// `t!("id", name = value, …)`. Comments and strings are read too, so a doc example must name a real message; a raw
 /// string (`t!(r"id")`), which the macro accepts, is not seen: write plain literals.
@@ -182,7 +340,10 @@ pub(crate) fn message_breaches(english: &str, sources: &[(String, String)]) -> V
 mod tests {
     use std::fs;
 
-    use super::{ENGLISH_PACK, calls, is_scanned, message_breaches, pack_messages};
+    use super::{
+        ENGLISH_PACK, MIGRATED, calls, is_scanned, literal_breaches, message_breaches,
+        pack_messages,
+    };
     use crate::repo::{in_git_work_tree, tracked_files};
     use crate::workspace_root;
 
@@ -249,6 +410,57 @@ count-walls = { $count ->
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].id, "settings-title");
         assert_eq!(found[1].arguments.iter().collect::<Vec<_>>(), ["n", "s"]);
+    }
+
+    #[test]
+    fn a_literal_label_is_refused_in_a_migrated_file() {
+        for text in [
+            "ui.label(\"Keyboard:\");",
+            "ui.add(egui::Button::new(\"Save\").small());",
+            "ui.checkbox(&mut on, \"Autosave\")",
+            "x.on_hover_text(format!(\"Undo: {name}\"))",
+            "ui.button(if a { \"Delete projects\" } else { t!(\"x\") })",
+            "ui.add(egui::Slider::new(&mut v, 0.0..=1.0).text(\"Opacity\"))",
+            "egui::ComboBox::from_label(\"Level\")",
+            "ui.label(if c == '\"' { \"quote\" } else { b })",
+        ] {
+            assert_eq!(literal_breaches("a.rs", text).len(), 1, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_t_call_is_accepted() {
+        for text in [
+            "ui.label(t!(\"settings-keyboard\"));",
+            "ui.button(t!(\"kept-delete-button\", count = names.len()))",
+            "ui.label(format!(\"{seconds:.1}\"));",
+            "ui.label(name);",
+            "// ui.label(\"commented\")",
+            "// l10n: as is, the app's name.\negui::RichText::new(\"home3d\")",
+            "Id::unique(\"settings\"); my_label(\"x\")",
+            "ui.label(format!(\"{a}\\n{b}\"))",
+            "ui.label(if c == ')' { a } else { b })",
+        ] {
+            assert_eq!(
+                literal_breaches("a.rs", text),
+                Vec::<String>::new(),
+                "{text}"
+            );
+        }
+    }
+
+    /// The migrated files of the tree show no literal text.
+    #[test]
+    fn the_tree_s_migrated_files_show_no_literal_text() {
+        let root = workspace_root();
+        if !in_git_work_tree(&root) {
+            return;
+        }
+        let breaches: Vec<String> = MIGRATED
+            .iter()
+            .flat_map(|path| literal_breaches(path, &fs::read_to_string(root.join(path)).unwrap()))
+            .collect();
+        assert_eq!(breaches, Vec::<String>::new());
     }
 
     /// The check on the tree itself, so that `cargo test` alone sees a call the English pack lacks.

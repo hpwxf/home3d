@@ -573,6 +573,23 @@ mod tests {
     }
 
     #[test]
+    fn french_counts_zero_and_one_as_singular() {
+        let french = Catalogue::built_in().localizer(&tags(&["fr"]));
+        let english = Catalogue::built_in().localizer(&tags(&["en"]));
+        let copied = |localizer: &Localizer, count: u32| {
+            let mut args = FluentArgs::new();
+            args.set("count", count);
+            args.set("level", "Grenier");
+            localizer.text("news-copied", Some(&args))
+        };
+        assert_eq!(copied(&french, 0), "0 élément copié vers Grenier");
+        assert_eq!(copied(&french, 1), "1 élément copié vers Grenier");
+        assert_eq!(copied(&french, 2), "2 éléments copiés vers Grenier");
+        assert_eq!(copied(&english, 0), "Copied 0 elements to Grenier");
+        assert_eq!(copied(&english, 1), "Copied 1 element to Grenier");
+    }
+
+    #[test]
     fn t_formats_with_the_thread_s_language() {
         let catalogue = Catalogue::built_in();
         assert_eq!(language().to_string(), "en", "English until installed");

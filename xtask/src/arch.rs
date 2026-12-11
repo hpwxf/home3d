@@ -11,7 +11,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow};
 use unicode_normalization::UnicodeNormalization as _;
 
-use crate::messages::{ENGLISH_PACK, is_scanned, message_breaches};
+use crate::messages::{ENGLISH_PACK, MIGRATED, is_scanned, literal_breaches, message_breaches};
 use crate::repo::{output, tracked_files, unpushed_messages};
 
 /// The crates that must know no UI and no browser API (journal/D-002): the model, the importer, the drawings for
@@ -59,7 +59,7 @@ const PRIVATE_TERMS: &str = "projects/private-terms.txt";
 /// A shorter term would match hashes, UUIDs and binary files by chance.
 const MIN_TERM_CHARS: usize = 4;
 
-/// Runs the four checks, reporting every breach before failing.
+/// Runs the five checks, reporting every breach before failing.
 pub(crate) fn run(root: &Path) -> Result<()> {
     let mut breaches = Vec::new();
 
@@ -106,6 +106,16 @@ pub(crate) fn run(root: &Path) -> Result<()> {
         sources.push((file.clone(), text));
     }
     breaches.extend(message_breaches(&english, &sources));
+    eprintln!(
+        "==> arch: no literal text in the widgets of the {} files migrated",
+        MIGRATED.len()
+    );
+    for (file, text) in sources
+        .iter()
+        .filter(|(file, _)| MIGRATED.contains(&file.as_str()))
+    {
+        breaches.extend(literal_breaches(file, text));
+    }
 
     match fs::read(root.join(PRIVATE_TERMS)) {
         Err(error) if error.kind() == ErrorKind::NotFound => {

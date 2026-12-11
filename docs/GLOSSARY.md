@@ -28,6 +28,28 @@ translation always gives the same word. A new term goes here when an entry first
 | fallback | repli | English, read for any message the language chosen lacks or fails to format |
 | automatic (language) | automatique | the setting following the browser's preferred languages, the system's natively |
 
+## The app
+
+The words the app shows, as the French pack writes them (`crates/h3d-l10n/locales/fr/home3d.ftl`).
+
+| English | French | Meaning |
+|---|---|---|
+| settings | réglages | what holds across projects, in File > Settings… |
+| edit mode | mode édition | the plan's mode where tools change the model (D-009) |
+| tool | outil | what a tap does in the edit mode |
+| selection | sélection | the elements selected, a set (D-009) |
+| undo, redo | défaire, refaire | the history's two ways; « annuler » is kept for Cancel |
+| cancel | annuler | closes a question without doing it |
+| save | enregistrer | writes the project: a file, or kept in the browser |
+| keep (in the browser) | garder | a project held in the browser's storage, listed in File > In this browser |
+| autosave | enregistrement automatique | the browser keeps the project after every edit |
+| export, import | exporter, importer | a file written for elsewhere, or read from elsewhere (a drawing, assets, an LH3D project) |
+| sample house | maison exemple | the synthetic house the app opens from File |
+| plan content | contenu du plan | the families the plan draws, chosen in View |
+| orbit, walk | orbite, visite | the 3D view's two cameras; « caméra de visite » for the walk camera |
+| diagnostics | diagnostics | the window of figures about the app and the project |
+| import report | rapport d'import | what an LH3D import kept, changed or skipped |
+
 ## Assets
 
 | English | French | Meaning |

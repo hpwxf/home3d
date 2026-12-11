@@ -49,7 +49,6 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 Step 12, on the line `step-12` (`docs/plan/etape-12-localisation.md`):
 
-* **12b** — the frame: menus, status bar, windows' titles, File's dialogs; literals refused in migrated files
 * **12c** — the edit mode and its tools
 * **12d** — the side panel and the windows
 * **12e** — the core's messages
