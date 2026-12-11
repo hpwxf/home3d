@@ -643,3 +643,369 @@ status-wall-on-below = { $base }. At ({ $x }, { $y }) m, on { $target ->
         [square] a right angle, by the centimetre
        *[step] a step of 15° and 1 cm
     }, on the storey below
+
+## The project, its levels and elements
+
+project-new = New project
+# A bundle's file name, when the project has none.
+project-file-stem = project
+project-not-one = { $file }: not a project (a .{ $extension } bundle or a Live Home 3D .lhzd)
+no-project-open = No project open.
+level-site-name = Site
+# A storey without a name: its number, its elevation (signed metres, written already).
+level-storey-unnamed = Storey { $number } ({ $elevation } m)
+# `kind`: an element's kind, as the element list and the side panel name it.
+element-kind = { $kind ->
+        [wall] Wall
+        [door] Door
+        [window] Window
+        [opening] Opening
+        [room] Room
+        [slab-opening] Slab opening
+        [roof] Roof
+        [roof-window] Roof window
+        [object] Object
+        [dimension] Dimension
+        [panel] Panel
+        [underlay] Underlay
+        [stair] Stair
+        [text] Text
+       *[floor-slab] Floor slab
+    }
+element-kinds = { $kind ->
+        [wall] Walls
+        [door] Doors
+        [window] Windows
+        [opening] Openings
+        [room] Rooms
+        [slab-opening] Slab openings
+        [roof] Roofs
+        [roof-window] Roof windows
+        [object] Objects
+        [dimension] Dimensions
+        [panel] Panels
+        [underlay] Underlays
+        [stair] Stairs
+        [text] Texts
+       *[floor-slab] Floor slabs
+    }
+# `why`: the importer's words.
+report-left-out = { $count } × { $why }: left out
+report-wall-joins = Wall joins: { $within } of { $corners } corners within 1 cm of LH3D's
+
+## What the side panel says of the selection
+
+# Lengths with their unit, numbers written already.
+describe-area = Area: { $area } m²
+describe-length = Length: { $length }
+describe-thickness = Thickness: { $thickness }
+describe-height = Height: { $height }
+describe-height-apex = { $start } up to { $apex } then { $end }
+describe-height-range = { $start } to { $end }
+describe-width = Width: { $width }
+describe-sill = Sill: { $sill }
+describe-size-3 = Size: { $x } × { $y } × { $z } m
+describe-size-2 = Size: { $x } × { $y } m
+describe-sectional = Sectional leaf
+describe-leaves = Leaves: { $count }{ $sliding ->
+        [yes] , sliding
+       *[no] {""}
+    }
+describe-hinges = Hinges: { $end ->
+        [start] start side
+       *[end] end side
+    }
+describe-opens = Opens to: { $face ->
+        [left] left face
+       *[right] right face
+    }
+describe-picture = Picture: { $file }
+describe-risers = Risers: { $flights }
+describe-riser-height = Riser height: { $height } cm of a { $rise } m rise
+describe-free-text = Free text
+describe-letters = Letters: { $size } m high
+describe-lh3d-shape = Shaped as Live Home 3D drew it, until a side changes
+describe-not-built = Not built: { $refused }
+describe-on-slope = On its slope: { $width } by { $length } m
+
+## The side panel
+
+side-no-project = No project yet: open a .h3d or a Live Home 3D .lhzd from File, or drop one here.
+side-id = Id: { $id }
+side-delete = Delete
+side-copy-id = Copy id
+side-hide = Hide
+side-show = Show
+side-hidden-with-host = Hidden with its host
+side-slab-not-hidden = The floor slab: no element to hide
+side-elements = { $count } elements
+# `count` elements of the `kind`.
+side-kind-count = { $count } × { $kind }
+side-one-element = One element's: select it alone
+side-flip-hinges = Flip hinges
+side-sectional-no-hinges = A sectional leaf has no hinges
+side-sliding-no-hinges = Sliding leaves have no hinges
+side-two-leaves = Two leaves hang from both jambs
+side-flip-side = Flip side
+side-sliding-no-face = Sliding leaves open to neither face
+side-leaves = { $count ->
+        [one] 1 leaf
+       *[other] { $count } leaves
+    }
+side-sectional-one = A sectional leaf is one
+side-mesh-hanging = The 3D shows this hanging
+side-mesh-hanging-hint = Say that the mesh in 3D hangs as set here, so that flips turn it too
+side-sliding = Sliding
+side-sectional-runs-up = A sectional leaf runs up, not along
+side-sectional = Sectional
+side-sectional-hint = A garage door of horizontal sections, running up under the ceiling
+side-sectional-door-only = Only a door has a sectional leaf
+side-panel = Side panel
+side-show-panel = Show the side panel
+side-fold-panel = Fold the side panel, leaving its room to the views
+side-several-layers = Several
+side-layer = Layer
+
+## The Elements window
+
+elements-no-project = No project.
+elements-find = Find
+elements-find-hint = identifier or name
+elements-by-category = By category
+elements-by-storey = By storey
+elements-by-layer = By layer
+elements-hidden-first = Hidden first
+# `kinds`: a kind's plural, in lower case; `level`: the level's or the layer's name.
+elements-kinds-of = { $kinds } of { $level }
+elements-shown-kinds = Shown: { $kinds }
+elements-shown-kinds-of = Shown: { $kinds } of { $level }
+elements-heading = { $count ->
+        [one] { $kind }
+       *[other] { $kinds }
+    } ({ $count })
+elements-delete-kind = Delete the { $count } { $count ->
+        [one] { $kind }
+       *[other] { $kinds }
+    }
+elements-delete-selected = Delete the { $count } selected
+elements-delete-one = Delete { $kind } { $id }
+elements-shown-one = Shown: { $kind } { $id }
+elements-sure = Sure ?
+# Accessible names: a level's or a layer's eye, a group's fold.
+elements-shown-level = Shown: { $level }
+elements-fold = Fold { $name }
+elements-more = { $count } more: narrow the search
+
+## The Storeys window
+
+storeys-underlay-unnamed = Underlay { $id }
+storeys-underlay-shown = Shown: underlay { $name }
+storeys-underlay-hint = Hide this underlay, or show it: its hidden mark, an edit
+storeys-add-above = Add a storey above
+storeys-add-under = Add a storey under
+storeys-remove = Remove this storey
+storeys-remove-hint = With all it holds; the storeys above come down. Undo brings it back.
+storeys-site-shown = The site is shown: choose a storey to set it.
+storeys-layers = Layers
+# An eye's name: `view` the plan or the 3D view.
+storeys-layer-in = Layer { $layer } in { $view ->
+        [plan] plan
+       *[three-d] 3D
+    }
+storeys-level-in = { $level } in { $view ->
+        [plan] plan
+       *[three-d] 3D
+    }
+storeys-show-or-hide = Show { $name }, or hide it
+storeys-layer-chosen-hint = What is added goes on the layer chosen
+storeys-add-layer = Add a layer
+storeys-remove-layer = Remove this layer
+storeys-remove-layer-hint = Its elements go to the first layer. Undo brings it back.
+storeys-one-layer = A project keeps one layer
+storeys-layer-name = Layer name
+storeys-layer-needs-name = A layer needs a name: it keeps its own
+storeys-new-layer = Layer { $number }
+storeys-follow = Follow the level shown
+storeys-follow-hint = In plan, the site and the storey below faint; in 3D, the storeys up to the one shown
+storeys-storey-name = Storey name
+storeys-storey-needs-name = A storey needs a name: it keeps its own
+storeys-elevation = Storey elevation (m)
+storeys-height = Storey height (m)
+storeys-new-storey = Storey { $number }
+storeys-added = Storey added, with no floor slab yet: draw one with the edit mode's Slab tool
+
+## The Materials window
+
+materials-select = Select a wall, a room or a roof to set its materials.
+materials-palette = The palette's colour
+materials-from-colour = New from this colour
+materials-from-colour-hint = A plain material of the colour beside, set on the surface
+materials-from-picture = New from a picture…
+materials-from-picture-hint = A PNG or JPEG picture, repeated every metre over the surface
+materials-added = Material { $name } added
+materials-roof-imported = This roof keeps Live Home 3D's faces and their materials until it is edited: its sides' materials show once it is generated.
+materials-roof-none = This roof's outline and sides give no roof to dress.
+materials-side-gable = Side { $side } (gable)
+materials-side-slope-of = Side { $side } (its slope is side { $carrier }'s)
+materials-side = Side { $side }
+materials-roof-side = Roof side
+# A surface, as its radio button names it.
+materials-slot = { $slot ->
+        [left-face] Left face
+        [right-face] Right face
+        [top] Top
+        [floor] Floor
+        [slab-top] Slab top
+        [slab-under] Slab underside
+        [slab-edge] Slab edge
+        [roof-top] Roof top
+        [roof-under] Roof underside
+        [roof-edge] Roof edge
+        [treads] Treads
+        [risers] Risers
+       *[stair-sides] Stair sides
+    }
+# A plain material's name: `code`, its sRGB hex code.
+materials-colour-name = Colour { $code }
+# A material made from a picture whose file has no name.
+materials-picture = Picture
+materials-picture-too-large = a picture too large to read
+materials-not-a-picture = not a picture this app reads
+materials-not-smaller = a picture that could not be made smaller
+
+## The Export drawing window
+
+export-view = View
+# A section line placed, named by its letter.
+export-section = Section { $letter }
+export-plan = Plan
+# `point`: the point of the compass the façade faces.
+export-elevation = { $point ->
+        [north] North
+        [north-east] North-east
+        [east] East
+        [south-east] South-east
+        [south] South
+        [south-west] South-west
+        [west] West
+       *[north-west] North-west
+    } elevation
+export-square-to-wall = Elevation square to the wall
+export-placing = Tap the section line's two points in the plan; it looks to the left of the first to the second.
+export-place-line = Place a section line
+export-landscape = Landscape
+export-with-site = With the site
+export-button = Export the drawing…
+export-no-scale = No scale.
+export-no-line = No such section line.
+export-no-wall = No wall selected.
+export-pdf-failed = The drawing cannot be written as PDF: { $why }
+export-no-pdf = This platform writes no PDF: export the SVG, which prints to a PDF.
+
+## The catalogue
+
+catalogue-window = Catalogue
+catalogue-imported = Imported
+catalogue-assets-imported = { $file }: { $count } assets imported
+catalogue-assets-hidden = ; hidden by those already there: { $names }
+catalogue-keep-size = Keep its size
+# `issue`: the library's words.
+catalogue-directory-issue = the assets directory: { $issue }
+catalogue-detailed-issue = the detailed assets: { $issue }
+catalogue-gone = { $name }: no longer in the catalogue
+catalogue-search = Search
+catalogue-search-hint = a name, a category
+catalogue-nothing-found = Nothing found
+# `object`: the asset's own label.
+catalogue-ceiling = the { $object } goes under a storey's ceiling: show a storey
+catalogue-on-a-wall = tap on a wall to place the { $object } there
+failure-asset-not-kept = { $name }: not kept for the next session: { $cause }
+failure-asset-no-folder = { $name }: not kept for the next session: no folder for the app's data
+failure-asset-unreadable = an asset kept cannot be read: { $cause }
+failure-assets-unreadable = the assets kept cannot be read: { $cause }
+failure-directory = { $directory }: { $cause }
+
+## The walls cleaned up or aligned
+
+# `what`: what the cleanup did, `count` times.
+cleanup-part = { $count } { $what ->
+        [joined] { $count ->
+            [one] wall end joined
+           *[other] wall ends joined
+        }
+        [aligned] { $count ->
+            [one] joint put in line
+           *[other] joints put in line
+        }
+        [merged] { $count ->
+            [one] wall merged
+           *[other] walls merged
+        }
+        [removed] { $count ->
+            [one] stub removed
+           *[other] stubs removed
+        }
+       *[slid] { $count ->
+            [one] opening slid back
+           *[other] openings slid back
+        }
+    }
+cleanup-done = Cleaned up: { $parts }
+cleanup-clean-already = The walls are clean already
+align-walls-already = The walls are aligned with the storey below already
+align-wall-already = The wall is aligned with the storey below already
+align-not-squared = Some walls could not be squared: nothing moved
+align-done = Aligned with the storey below: { $count } { $count ->
+        [one] wall
+       *[other] walls
+    } moved{ $unsquared ->
+        [yes] ; some walls could not be squared
+       *[no] {""}
+    }
+
+## The views
+
+view-needs-gpu = The 3D view needs a GPU.
+view-title-3d = 3D
+view-title-plan = Plan
+# The north arrow's letter.
+north-letter = N
+drop-to-open = Drop a project to open it
+dialog-projects = Projects
+dialog-assets = Assets
+dialog-pictures = Pictures
+dialog-all-files = All files
+dialog-home3d-project = home3d project
+
+## The diagnostics
+
+diagnostics-views = { $views ->
+        [three-d] 3D
+        [plan] plan
+       *[both] 3D and plan
+    }
+diagnostics-walk = walk
+diagnostics-orbit = orbit
+diagnostics-orbit-every = orbit, every storey
+diagnostics-first-frame = First frame: { $ms } ms
+diagnostics-frame = Frame: { $mean } ms mean, { $p95 } ms p95 ({ $fps } fps)
+diagnostics-measured = Measured: { $what }
+diagnostics-plan-drawn = Plan drawn in { $ms } ms
+diagnostics-continuous = Redraw continuously
+diagnostics-textures-kept = textures kept
+diagnostics-textures = textures { $ms }
+diagnostics-scene = 3D scene: built in { $ms } ms (solids { $solids }, { $textures }, packing { $packing }), { $triangles } triangles
+diagnostics-memory = {"  "}GPU { $gpu } MB (buffers { $gpu_buffers }, textures { $gpu_textures }); CPU { $cpu } MB (solids { $solids }, buffers { $buffers }, textures { $cpu_textures })
+diagnostics-underlays = Underlays: { $count } read, GPU limit { $limit } px
+diagnostics-underlay-undecoded = {"  "}{ $file }: cannot be decoded
+diagnostics-mipmaps = , mipmaps { $ms } ms
+diagnostics-underlay = {"  "}{ $size } px, on the GPU { $gpu }, decoded { $ms } ms{ $mipmaps }
+diagnostics-capability = { $what ->
+        [files] Files
+        [pdf] PDF
+        [tools] External tools
+       *[windows] Several windows
+    }: { $value ->
+        [yes] yes
+       *[no] no
+    }

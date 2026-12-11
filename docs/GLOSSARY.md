@@ -53,6 +53,8 @@ The words the app shows, as the French pack writes them (`crates/h3d-l10n/locale
 | force merge | forcer la fusion | merging walls out of line, confirmed |
 | gap (in the walls) | interstice | where a fill leaks; « jour » is a stair's well |
 | overhang | débord | how far a roof side runs past its eaves' line |
+| edge (of a slab, of a roof side) | chant (d'une dalle), rive (d'un toit) | the face across a slab's or a roof side's thickness |
+| host (of an opening, a roof window) | support | the wall or roof an element lies in, hidden with it |
 | backspace, escape, shift, delete (keys) | Retour arrière, Échap, Maj, Suppr | the keys as a French keyboard names them |
 
 ## Assets

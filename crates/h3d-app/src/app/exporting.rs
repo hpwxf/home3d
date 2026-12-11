@@ -11,6 +11,7 @@ use h3d_core::model::Project;
 use h3d_core::plan::{Drawing, Family, Item};
 use h3d_core::section::{CutPlane, Wind, compass, nearest_axis, wind};
 use h3d_core::sheet::{self, Layout, Orientation, Paper, Scale, Sheet, Title};
+use h3d_l10n::t;
 
 use super::App;
 use crate::camera::PlanView;
@@ -123,15 +124,15 @@ impl App {
     /// File > Export drawing…'s window's content.
     pub(super) fn export_ui(&mut self, ui: &mut egui::Ui) {
         if self.opened.is_none() {
-            ui.label("No project open.");
+            ui.label(t!("no-project-open"));
             return;
         }
         let wall = self.single_wall();
         let pdf = self.platform.capabilities().pdf;
         let export = &mut self.exporting;
-        ui.label("View");
+        ui.label(t!("export-view"));
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut export.view, View::Plan, "Plan");
+            ui.selectable_value(&mut export.view, View::Plan, t!("export-plan"));
             for (index, line) in export.lines.iter().enumerate() {
                 ui.selectable_value(&mut export.view, View::Section(index), &line.name);
             }
@@ -141,23 +142,23 @@ impl App {
                 ui.selectable_value(
                     &mut export.view,
                     View::Elevation(point),
-                    format!("{} elevation", point.name()),
+                    elevation_name(point),
                 );
             }
             ui.add_enabled_ui(wall.is_some(), |ui| {
                 ui.selectable_value(
                     &mut export.view,
                     View::SquareToWall,
-                    "Elevation square to the wall",
+                    t!("export-square-to-wall"),
                 );
             });
         });
         if export.placing.is_some() {
-            ui.label("Tap the section line's two points in the plan; it looks to the left of the first to the second.");
-            if ui.button("Cancel").clicked() {
+            ui.label(t!("export-placing"));
+            if ui.button(t!("cancel")).clicked() {
                 export.placing = None;
             }
-        } else if ui.button("Place a section line").clicked() {
+        } else if ui.button(t!("export-place-line")).clicked() {
             export.placing = Some(Vec::new());
         }
         ui.separator();
@@ -170,10 +171,10 @@ impl App {
             for paper in Paper::ALL {
                 ui.selectable_value(&mut export.paper, paper, paper.name());
             }
-            ui.checkbox(&mut export.landscape, "Landscape");
+            ui.checkbox(&mut export.landscape, t!("export-landscape"));
         });
         if export.view != View::Plan {
-            ui.checkbox(&mut export.site, "With the site");
+            ui.checkbox(&mut export.site, t!("export-with-site"));
         }
         ui.horizontal(|ui| {
             ui.selectable_value(&mut export.format, Format::Svg, Format::Svg.label());
@@ -194,7 +195,7 @@ impl App {
         match self.exporting.preview.as_ref().map(|(_, made)| made) {
             Some(Ok(made)) => {
                 // The button before the preview: in reach whatever the window's height.
-                export = ui.button("Export the drawing…").clicked();
+                export = ui.button(t!("export-button")).clicked();
                 let files = self.opened.as_ref().map(|opened| &opened.bundle.files);
                 preview(ui, &made.sheet, files, &mut self.textures);
             }
@@ -256,10 +257,10 @@ impl App {
     }
 
     fn make_sheet(&self, key: &Key, wall: Option<&h3d_core::model::Wall>) -> Result<Made, String> {
-        let opened = self.opened.as_ref().ok_or("No project open.")?;
+        let opened = self.opened.as_ref().ok_or_else(|| t!("no-project-open"))?;
         let project = &opened.bundle.project;
         let files = &opened.bundle.files;
-        let scale = Scale::new(key.scale).ok_or("No scale.")?;
+        let scale = Scale::new(key.scale).ok_or_else(|| t!("export-no-scale"))?;
         let layout = Layout {
             paper: key.paper,
             orientation: if key.landscape {
@@ -272,7 +273,7 @@ impl App {
         let elevation = |faces: DVec2| {
             (
                 sheet::elevation_drawing(project, files, &self.library, -faces, key.site),
-                format!("{} elevation", wind(project.north, faces).name()),
+                elevation_name(wind(project.north, faces)),
             )
         };
         let (drawing, view, level, north) = match key.view {
@@ -280,13 +281,13 @@ impl App {
                 let drawing = sheet::plan_drawing(opened.shown(), self.settings.symbols, scale);
                 (
                     drawing,
-                    "Plan".to_owned(),
+                    t!("export-plan"),
                     level_name(project, opened.level),
                     Some(project.north),
                 )
             }
             View::Section(_) => {
-                let line = key.line.as_ref().ok_or("No such section line.")?;
+                let line = key.line.as_ref().ok_or_else(|| t!("export-no-line"))?;
                 let plane = CutPlane {
                     from: line.from,
                     to: line.to,
@@ -301,7 +302,7 @@ impl App {
                 (drawing, view, String::new(), None)
             }
             View::SquareToWall => {
-                let wall = wall.ok_or("No wall selected.")?;
+                let wall = wall.ok_or_else(|| t!("export-no-wall"))?;
                 // Its right: an outer wall's outside, its walls running counter-clockwise (journal/D-005).
                 let (drawing, view) = elevation(-wall.direction().perp());
                 (drawing, view, String::new(), None)
@@ -338,19 +339,17 @@ impl App {
             Format::Svg => Ok(h3d_print::svg::write(&made.sheet).into_bytes()),
             Format::Pdf => match self.platform.write_pdf(&made.sheet) {
                 Some(Ok(bytes)) => Ok(bytes),
-                Some(Err(why)) => Err(format!("The drawing cannot be written as PDF: {why}")),
-                None => Err(
-                    "This platform writes no PDF: export the SVG, which prints to a PDF."
-                        .to_owned(),
-                ),
+                Some(Err(why)) => Err(t!("export-pdf-failed", why = why)),
+                None => Err(t!("export-no-pdf")),
             },
         };
         let project = self
             .opened
             .as_ref()
             .map_or("", |opened| opened.bundle.project.name.trim());
+        let fallback = t!("project-file-stem");
         let stem = if project.is_empty() {
-            "project"
+            fallback.as_str()
         } else {
             project
         };
@@ -379,7 +378,7 @@ impl App {
         if let [from, to] = points[..] {
             export.placing = None;
             if from.distance(to) > 1e-3 {
-                let name = format!("Section {}", letter(export.lines.len()));
+                let name = t!("export-section", letter = letter(export.lines.len()));
                 export.lines.push(SectionLine { name, from, to });
                 export.view = View::Section(export.lines.len() - 1);
             }
@@ -432,16 +431,31 @@ impl App {
     }
 }
 
+/// An elevation's name, by the point of the compass its façade faces, as the window and the title block say it.
+fn elevation_name(point: Wind) -> String {
+    let key = match point {
+        Wind::North => "north",
+        Wind::NorthEast => "north-east",
+        Wind::East => "east",
+        Wind::SouthEast => "south-east",
+        Wind::South => "south",
+        Wind::SouthWest => "south-west",
+        Wind::West => "west",
+        Wind::NorthWest => "north-west",
+    };
+    t!("export-elevation", point = key)
+}
+
 /// The name of the level at `index` among `project`'s (0 the site), as a title block writes it.
 fn level_name(project: &Project, index: usize) -> String {
     match index.checked_sub(1) {
-        None => "Site".to_owned(),
+        None => t!("level-site-name"),
         Some(storey) => project
             .storeys
             .get(storey)
             .map(|storey| storey.name.clone())
             .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| format!("Storey {storey}")),
+            .unwrap_or_else(|| t!("storeys-new-storey", number = storey)),
     }
 }
 

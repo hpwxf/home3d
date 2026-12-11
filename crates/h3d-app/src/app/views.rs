@@ -50,12 +50,13 @@ const DIVIDER: f32 = 10.0;
 
 impl App {
     /// The views shown, as the diagnostics name them.
-    pub(super) fn views_named(&self) -> &'static str {
-        match self.views.shown {
-            Shown::ThreeD => "3D",
+    pub(super) fn views_named(&self) -> String {
+        let key = match self.views.shown {
+            Shown::ThreeD => "three-d",
             Shown::Plan => "plan",
-            Shown::Both => "3D and plan",
-        }
+            Shown::Both => "both",
+        };
+        t!("diagnostics-views", views = key)
     }
 
     /// Whether the 3D view is shown.

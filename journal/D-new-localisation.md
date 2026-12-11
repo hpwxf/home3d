@@ -91,6 +91,10 @@ Constraints:
 * Text from the UI-free crates: an error keeps its English `Display` (logs, the command line); the app shows its own
   message for each variant. The drawings' text, once translated, reads through `h3d-l10n`, a UI-free dependency of
   the core.
+* **Names the app gives the model** (a new project's, a storey's or a layer's added, a plain colour's material, a
+  picture's material without a name, a new free text's content) are written in the language of the session that
+  makes them, and stay so: they are the user's data from then on, as names typed are. Uniqueness is checked
+  against the names stored, so names in two languages never collide.
 * **Packs fetched on demand** (later, not in this step): the same `Catalogue::add` from text fetched by `Platform`
   from the site the release deploys, under a manifest per release, kept by the browser; the per-message fallback
   covers a pack older than the app.

@@ -225,3 +225,50 @@ fn select_narrowed_to_a_kind_reads_in_french() {
     harness.run();
     harness.get_by_label_contains("Sélectionner\u{a0}: touchez une porte, le reste est ignoré");
 }
+
+/// The sample open in French, the edit mode off.
+fn sample_in_french() -> Harness<'static, App> {
+    let mut harness = preferring(&["fr"], None);
+    open_menu(&mut harness, "Fichier");
+    harness.get_by_label("Ouvrir la maison exemple").click();
+    harness.run();
+    harness
+}
+
+#[test]
+fn the_side_panel_reads_in_french() {
+    let mut harness = sample_in_french();
+    harness.state_mut().select(Some(crate::sample_door()));
+    harness.run();
+    harness.get_by_label("Porte");
+    harness.get_by_label("Inverser les paumelles");
+    harness.get_by_label("Coulissant");
+    harness.get_by_label("Masquer");
+    harness.get_by_label("Calque");
+    harness.get_by_label_contains("Largeur\u{a0}: ");
+}
+
+#[test]
+fn the_windows_read_in_french() {
+    let mut harness = sample_in_french();
+    open_menu(&mut harness, "Affichage");
+    harness.get_by_label("Éléments…").click();
+    harness.run();
+    harness.get_by_label("Par catégorie");
+    harness.get_by_label("Chercher");
+    open_menu(&mut harness, "Affichage");
+    harness.get_by_label("Étages…").click();
+    harness.run();
+    harness.get_by_label("Ajouter un étage au-dessus");
+    harness.get_by_label("Ajouter un calque");
+    open_menu(&mut harness, "Affichage");
+    harness.get_by_label("Diagnostics…").click();
+    harness.run();
+    harness.get_by_label("Redessiner en continu");
+    open_menu(&mut harness, "Fichier");
+    harness.get_by_label("Exporter un dessin…").click();
+    harness.run();
+    harness.get_by_label("Exporter le dessin…");
+    harness.get_by_label("Élévation sud");
+    harness.get_by_label("Placer un trait de coupe");
+}

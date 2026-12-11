@@ -11,7 +11,9 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow};
 use unicode_normalization::UnicodeNormalization as _;
 
-use crate::messages::{ENGLISH_PACK, MIGRATED, is_scanned, literal_breaches, message_breaches};
+use crate::messages::{
+    ENGLISH_PACK, MIGRATED, is_migrated, is_scanned, literal_breaches, message_breaches,
+};
 use crate::repo::{output, tracked_files, unpushed_messages};
 
 /// The crates that must know no UI and no browser API (journal/D-002): the model, the importer, the drawings for
@@ -106,14 +108,8 @@ pub(crate) fn run(root: &Path) -> Result<()> {
         sources.push((file.clone(), text));
     }
     breaches.extend(message_breaches(&english, &sources));
-    eprintln!(
-        "==> arch: no literal text in the widgets of the {} files migrated",
-        MIGRATED.len()
-    );
-    for (file, text) in sources
-        .iter()
-        .filter(|(file, _)| MIGRATED.contains(&file.as_str()))
-    {
+    eprintln!("==> arch: no literal text in the widgets of {MIGRATED}");
+    for (file, text) in sources.iter().filter(|(file, _)| is_migrated(file)) {
         breaches.extend(literal_breaches(file, text));
     }
 

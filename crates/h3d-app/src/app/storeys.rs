@@ -11,6 +11,7 @@ use eframe::egui;
 use h3d_core::edit::{Edit, LevelRef};
 use h3d_core::model::{Level, Storey};
 use h3d_core::units::Length;
+use h3d_l10n::t;
 
 use super::eye::eye;
 use super::shown::View;
@@ -42,7 +43,7 @@ fn underlay_rows(ui: &mut egui::Ui, level: &Level, selection: &[Id]) -> Option<U
     for underlay in &level.underlays {
         // LH3D's underlays may come without a name: named by their identifier then, as the Elements list does.
         let name = if underlay.name.is_empty() {
-            format!("Underlay {}", underlay.id.short())
+            t!("storeys-underlay-unnamed", id = underlay.id.short())
         } else {
             underlay.name.clone()
         };
@@ -50,9 +51,14 @@ fn underlay_rows(ui: &mut egui::Ui, level: &Level, selection: &[Id]) -> Option<U
             // Under the level's name, past its two eyes.
             ui.add_space(2.0 * (super::eye::EYE.x + ui.spacing().item_spacing.x));
             let shown = !level.hidden.contains(&underlay.id);
-            if eye(ui, shown, true, &format!("Shown: underlay {name}"))
-                .on_hover_text("Hide this underlay, or show it: its hidden mark, an edit")
-                .clicked()
+            if eye(
+                ui,
+                shown,
+                true,
+                &t!("storeys-underlay-shown", name = name.as_str()),
+            )
+            .on_hover_text(t!("storeys-underlay-hint"))
+            .clicked()
             {
                 asked = Some(UnderlayAsk::Hide(underlay.id, shown));
             }
@@ -89,25 +95,23 @@ impl App {
             self.storey_name(ui, &storey);
             self.storey_values(ui, &storey);
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Add a storey above").clicked() {
+                if ui.button(t!("storeys-add-above")).clicked() {
                     self.add_storey(&storey, Beside::Above, ui.ctx());
                 }
-                if ui.button("Add a storey under").clicked() {
+                if ui.button(t!("storeys-add-under")).clicked() {
                     self.add_storey(&storey, Beside::Under, ui.ctx());
                 }
             });
             // The last storey stays: a project keeps one (lot 9i).
             if ui
-                .add_enabled(count > 1, egui::Button::new("Remove this storey"))
-                .on_hover_text(
-                    "With all it holds; the storeys above come down. Undo brings it back.",
-                )
+                .add_enabled(count > 1, egui::Button::new(t!("storeys-remove")))
+                .on_hover_text(t!("storeys-remove-hint"))
                 .clicked()
             {
                 self.storey_edit(&Edit::RemoveStorey { storey: storey.id }, ui.ctx());
             }
         } else {
-            ui.label("The site is shown: choose a storey to set it.");
+            ui.label(t!("storeys-site-shown"));
         }
         ui.separator();
         self.levels_ui(ui, &names, shown);
@@ -123,14 +127,18 @@ impl App {
         let layers = opened.bundle.project.layers.clone();
         let chosen = opened.layer_chosen();
         let (mut toggled, mut picked) = (None, None);
-        ui.label("Layers");
+        ui.label(t!("storeys-layers"));
         for layer in &layers {
             ui.horizontal(|ui| {
                 for view in [View::Plan, View::ThreeD] {
                     let on = !self.shown.layers_hidden(view).contains(&layer.id);
-                    let name = format!("Layer {} in {}", layer.name, view.name());
+                    let name = t!(
+                        "storeys-layer-in",
+                        layer = layer.name.as_str(),
+                        view = view.key()
+                    );
                     if eye(ui, on, true, &name)
-                        .on_hover_text(format!("Show {name}, or hide it"))
+                        .on_hover_text(t!("storeys-show-or-hide", name = name.as_str()))
                         .clicked()
                     {
                         toggled = Some((view, layer.id));
@@ -138,7 +146,7 @@ impl App {
                 }
                 if ui
                     .selectable_label(chosen == Some(layer.id), &layer.name)
-                    .on_hover_text("What is added goes on the layer chosen")
+                    .on_hover_text(t!("storeys-layer-chosen-hint"))
                     .clicked()
                 {
                     picked = Some(layer.id);
@@ -148,11 +156,14 @@ impl App {
         if let Some(layer) = layers.iter().find(|layer| Some(layer.id) == chosen) {
             self.layer_name(ui, layer);
         }
-        let add = ui.button("Add a layer").clicked();
+        let add = ui.button(t!("storeys-add-layer")).clicked();
         let remove = ui
-            .add_enabled(layers.len() > 1, egui::Button::new("Remove this layer"))
-            .on_hover_text("Its elements go to the first layer. Undo brings it back.")
-            .on_disabled_hover_text("A project keeps one layer")
+            .add_enabled(
+                layers.len() > 1,
+                egui::Button::new(t!("storeys-remove-layer")),
+            )
+            .on_hover_text(t!("storeys-remove-layer-hint"))
+            .on_disabled_hover_text(t!("storeys-one-layer"))
             .clicked();
         if let Some((view, layer)) = toggled {
             self.shown.toggle_layer(view, layer);
@@ -183,7 +194,7 @@ impl App {
         };
         let response = ui
             .horizontal(|ui| {
-                let label = ui.label("Layer name");
+                let label = ui.label(t!("storeys-layer-name"));
                 ui.add(egui::TextEdit::singleline(&mut text).desired_width(140.0))
                     .labelled_by(label.id)
             })
@@ -191,7 +202,7 @@ impl App {
         if response.lost_focus() {
             self.storeys.layer_name = None;
             if text.trim().is_empty() {
-                self.error = Some("A layer needs a name: it keeps its own".to_owned());
+                self.error = Some(t!("storeys-layer-needs-name"));
             } else if text != layer.name {
                 let edit = Edit::RenameLayer {
                     layer: layer.id,
@@ -210,7 +221,7 @@ impl App {
         let project = &opened.bundle.project;
         let count = project.layers.len();
         let name = (count + 1..=2 * count + 1)
-            .map(|n| format!("Layer {n}"))
+            .map(|n| t!("storeys-new-layer", number = n))
             .find(|name| project.layers.iter().all(|other| &other.name != name))
             .expect("among more names than layers, one is free");
         let layer = h3d_core::model::Layer {
@@ -235,6 +246,7 @@ impl App {
         let selection = self.selection();
         // Each column of eyes named over it, as the user asked: the plan, 2D, then the 3D view.
         ui.horizontal(|ui| {
+            // l10n: as is, the views' short names.
             for column in ["2D", "3D"] {
                 ui.add_sized(
                     super::eye::EYE,
@@ -246,9 +258,13 @@ impl App {
             ui.horizontal(|ui| {
                 for view in [View::Plan, View::ThreeD] {
                     let on = self.shown.draws(view, project, shown, index);
-                    let name = format!("{} in {}", names[index], view.name());
+                    let name = t!(
+                        "storeys-level-in",
+                        level = names[index].as_str(),
+                        view = view.key()
+                    );
                     if eye(ui, on, index != shown, &name)
-                        .on_hover_text(format!("Show {name}, or hide it"))
+                        .on_hover_text(t!("storeys-show-or-hide", name = name.as_str()))
                         .clicked()
                     {
                         toggled = Some((view, index));
@@ -267,14 +283,12 @@ impl App {
         let follow = ui
             .add_enabled(
                 !self.shown.following(),
-                egui::Button::new("Follow the level shown"),
+                egui::Button::new(t!("storeys-follow")),
             )
-            .on_hover_text(
-                "In plan, the site and the storey below faint; in 3D, the storeys up to the one shown",
-            )
+            .on_hover_text(t!("storeys-follow-hint"))
             .clicked();
         // An underlay of the level shown, imported here as from the Level menu (lot 9z).
-        if ui.button("Import underlay…").clicked() {
+        if ui.button(t!("level-import-underlay")).clicked() {
             self.import_underlay(ui.ctx());
         }
         if let Some((view, index)) = toggled
@@ -340,7 +354,7 @@ impl App {
         };
         let response = ui
             .horizontal(|ui| {
-                let label = ui.label("Storey name");
+                let label = ui.label(t!("storeys-storey-name"));
                 ui.add_typed(egui::TextEdit::singleline(&mut text).desired_width(140.0))
                     .labelled_by(label.id)
             })
@@ -349,7 +363,7 @@ impl App {
             self.storeys.name = None;
             if text.trim().is_empty() {
                 // A storey without a name would be a blank line in the Level menu.
-                self.error = Some("A storey needs a name: it keeps its own".to_owned());
+                self.error = Some(t!("storeys-storey-needs-name"));
             } else if text != storey.name {
                 let edit = Edit::SetStorey {
                     storey: storey.id,
@@ -370,8 +384,8 @@ impl App {
         let mut touched = None;
         egui::Grid::new(("storey values", storey.id)).show(ui, |ui| {
             let fields = [
-                ("Storey elevation (m)", storey.elevation, -100.0),
-                ("Storey height (m)", storey.height, 0.01),
+                (t!("storeys-elevation"), storey.elevation, -100.0),
+                (t!("storeys-height"), storey.height, 0.01),
             ];
             for (index, (name, shown, least)) in fields.into_iter().enumerate() {
                 let label = ui.label(name);
@@ -436,7 +450,7 @@ impl App {
         // A name no storey has: after a removal, `Storey 4` may be taken while there are three.
         let count = project.storeys.len();
         let name = (count + 1..=2 * count + 1)
-            .map(|n| format!("Storey {n}"))
+            .map(|n| t!("storeys-new-storey", number = n))
             .find(|name| project.storeys.iter().all(|other| &other.name != name))
             .expect("among more names than storeys, one is free");
         let new = Storey {
@@ -459,10 +473,7 @@ impl App {
         {
             self.show_level(index);
             // Its floor slab is drawn with the Slab tool: until then, the storey below is open in 3D.
-            self.saving.notice = Some(
-                "Storey added, with no floor slab yet: draw one with the edit mode's Slab tool"
-                    .to_owned(),
-            );
+            self.saving.notice = Some(t!("storeys-added"));
         }
     }
 

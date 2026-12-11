@@ -222,6 +222,30 @@ pub enum Failure {
         /// Why.
         cause: String,
     },
+    /// An asset imported was not kept for the next session: `cause`, or no folder for the app's data.
+    AssetNotKept {
+        /// The file's name.
+        name: String,
+        /// Why; `None` where the platform has no folder for the app's data.
+        cause: Option<String>,
+    },
+    /// One of the assets kept does not read.
+    AssetUnreadable {
+        /// Why.
+        cause: String,
+    },
+    /// The assets kept do not read.
+    AssetsUnreadable {
+        /// Why.
+        cause: String,
+    },
+    /// A directory of assets the settings name gave an error.
+    DirectoryUnreadable {
+        /// The directory.
+        directory: String,
+        /// Why.
+        cause: String,
+    },
     /// The browser could not read back the project it keeps under `name`.
     NotReadBack {
         /// The project's name.
@@ -297,9 +321,9 @@ pub enum Delivery {
         /// Its `model.json`, newer than the bundle's.
         model: Vec<u8>,
     },
-    /// Something about our assets the user should know (one not kept, one kept that does not read), which ends no
+    /// What went wrong with our assets (one not kept, one kept that does not read), the app wording it, which ends no
     /// opening under way.
-    AssetsNews(String),
+    AssetsNews(Vec<Failure>),
     /// The assets kept from earlier sessions, each as the user imported it (an export or a zip), and those of the
     /// settings' directory, each as its path below it and its bytes (journal/D-011).
     Assets {
@@ -546,10 +570,13 @@ impl Platform for Native {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         ask_path(
             &[
-                ("Projects", &[h3d_core::bundle::EXTENSION, "lhzd"]),
-                ("Assets", &["glb", "zip"]),
-                ("Pictures", &PICTURES),
-                ("All files", &["*"]),
+                (
+                    &h3d_l10n::t!("dialog-projects"),
+                    &[h3d_core::bundle::EXTENSION, "lhzd"],
+                ),
+                (&h3d_l10n::t!("dialog-assets"), &["glb", "zip"]),
+                (&h3d_l10n::t!("dialog-pictures"), &PICTURES),
+                (&h3d_l10n::t!("dialog-all-files"), &["*"]),
             ],
             None,
             move |picked| {
@@ -566,7 +593,10 @@ impl Platform for Native {
     fn pick_picture(&self, inbox: &Inbox, ctx: &egui::Context) {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         ask_path(
-            &[("Pictures", &PICTURES), ("All files", &["*"])],
+            &[
+                (&h3d_l10n::t!("dialog-pictures"), &PICTURES),
+                (&h3d_l10n::t!("dialog-all-files"), &["*"]),
+            ],
             None,
             move |picked| {
                 match picked {
@@ -598,7 +628,10 @@ impl Platform for Native {
         }
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         ask_path(
-            &[("home3d project", &[h3d_core::bundle::EXTENSION])],
+            &[(
+                &h3d_l10n::t!("dialog-home3d-project"),
+                &[h3d_core::bundle::EXTENSION],
+            )],
             Some(name),
             move |chosen| {
                 if let Some(path) = chosen {
@@ -680,20 +713,20 @@ impl Platform for Native {
             kept_assets_folder(),
             std::path::Path::new(&file.name).file_name(),
         ) else {
-            inbox.deliver(Delivery::AssetsNews(format!(
-                "{}: not kept for the next session: no folder for the app's data",
-                file.name
-            )));
+            inbox.deliver(Delivery::AssetsNews(vec![Failure::AssetNotKept {
+                name: file.name.clone(),
+                cause: None,
+            }]));
             ctx.request_repaint();
             return;
         };
         let written = std::fs::create_dir_all(&folder)
             .and_then(|()| write_whole(&folder.join(name), &file.bytes));
         if let Err(error) = written {
-            inbox.deliver(Delivery::AssetsNews(format!(
-                "{}: not kept for the next session: {error}",
-                file.name
-            )));
+            inbox.deliver(Delivery::AssetsNews(vec![Failure::AssetNotKept {
+                name: file.name.clone(),
+                cause: Some(error.to_string()),
+            }]));
             ctx.request_repaint();
         }
     }
@@ -727,13 +760,17 @@ impl Platform for Native {
                             Ok(Some(file)) => kept.push(file),
                             Ok(None) => {}
                             Err(error) => {
-                                news.push(format!("an asset kept cannot be read: {error}"));
+                                news.push(Failure::AssetUnreadable {
+                                    cause: error.to_string(),
+                                });
                             }
                         }
                     }
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => news.push(format!("the assets kept cannot be read: {error}")),
+                Err(error) => news.push(Failure::AssetsUnreadable {
+                    cause: error.to_string(),
+                }),
             }
         }
         // By name: of two claiming one name, the same wins at every start.
@@ -743,7 +780,10 @@ impl Platform for Native {
             if let Some(directory) = directory {
                 let root = std::path::Path::new(directory);
                 for error in files_below(root, root, 0, &mut read) {
-                    news.push(format!("{directory}: {error}"));
+                    news.push(Failure::DirectoryUnreadable {
+                        directory: directory.to_owned(),
+                        cause: error.clone(),
+                    });
                 }
                 read.sort_by(|a: &(String, Vec<u8>), b| a.0.cmp(&b.0));
             }
@@ -752,7 +792,7 @@ impl Platform for Native {
         let read = walk(directory);
         let detailed = walk(detailed);
         if !news.is_empty() {
-            inbox.deliver(Delivery::AssetsNews(news.join("; ")));
+            inbox.deliver(Delivery::AssetsNews(news));
         }
         inbox.deliver(Delivery::Assets {
             kept,
@@ -1136,9 +1176,10 @@ impl Platform for Web {
         let promise = h3d_keep_asset(&name, &file.bytes);
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(why) = settled(promise).await {
-                inbox.deliver(Delivery::AssetsNews(format!(
-                    "{name}: not kept for the next session: {why}"
-                )));
+                inbox.deliver(Delivery::AssetsNews(vec![Failure::AssetNotKept {
+                    name,
+                    cause: Some(why),
+                }]));
                 ctx.request_repaint();
             }
         });
@@ -1166,9 +1207,9 @@ impl Platform for Web {
                     })
                     .collect(),
                 Err(why) => {
-                    inbox.deliver(Delivery::AssetsNews(format!(
-                        "the assets kept cannot be read: {why}"
-                    )));
+                    inbox.deliver(Delivery::AssetsNews(vec![Failure::AssetsUnreadable {
+                        cause: why,
+                    }]));
                     Vec::new()
                 }
             };

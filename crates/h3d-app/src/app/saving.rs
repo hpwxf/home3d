@@ -103,7 +103,10 @@ impl App {
                     detailed,
                 } => self.assets_kept(&kept, directory, detailed),
                 // About our assets: no opening under way ends for it.
-                Delivery::AssetsNews(news) => self.saving.notice = Some(news),
+                Delivery::AssetsNews(news) => {
+                    let news: Vec<String> = news.iter().map(failure).collect();
+                    self.saving.notice = Some(news.join(&t!("list-separator")));
+                }
                 // A drawing written (journal/D-014): said, the project's own state untouched.
                 Delivery::Exported(name) => {
                     self.saving.notice = Some(t!("news-exported", file = name));
@@ -551,6 +554,28 @@ pub(super) fn failure(failure: &Failure) -> String {
                 cause = cause.as_str()
             )
         }
+        Failure::AssetNotKept {
+            name,
+            cause: Some(cause),
+        } => t!(
+            "failure-asset-not-kept",
+            name = name.as_str(),
+            cause = cause.as_str()
+        ),
+        Failure::AssetNotKept { name, cause: None } => {
+            t!("failure-asset-no-folder", name = name.as_str())
+        }
+        Failure::AssetUnreadable { cause } => {
+            t!("failure-asset-unreadable", cause = cause.as_str())
+        }
+        Failure::AssetsUnreadable { cause } => {
+            t!("failure-assets-unreadable", cause = cause.as_str())
+        }
+        Failure::DirectoryUnreadable { directory, cause } => t!(
+            "failure-directory",
+            directory = directory.as_str(),
+            cause = cause.as_str()
+        ),
         Failure::NotReadBack { name, cause } => {
             t!(
                 "failure-not-read-back",
@@ -578,7 +603,7 @@ mod tests {
     use crate::platform::Failure;
 
     #[test]
-    fn a_file_not_written_says_so_in_french() {
+    fn a_failure_says_so_in_french() {
         let written = Failure::Written {
             file: "/x/house.h3d".to_owned(),
             cause: "Permission denied".to_owned(),
@@ -593,5 +618,21 @@ mod tests {
             failure(&written),
             "/x/house.h3d\u{a0}: écriture impossible\u{a0}: Permission denied"
         );
+        let not_kept = Failure::AssetNotKept {
+            name: "chair.glb".to_owned(),
+            cause: None,
+        };
+        assert_eq!(
+            failure(&not_kept),
+            "chair.glb\u{a0}: non gardé pour la prochaine session\u{a0}: pas de dossier pour les données de \
+             l'application"
+        );
+        let directory = Failure::DirectoryUnreadable {
+            directory: "/assets".to_owned(),
+            cause: "denied".to_owned(),
+        };
+        assert_eq!(failure(&directory), "/assets\u{a0}: denied");
+        // Back to English: the thread may run another test next.
+        h3d_l10n::install(catalogue.localizer(&[]));
     }
 }

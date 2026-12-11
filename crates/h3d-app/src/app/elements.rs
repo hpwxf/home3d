@@ -17,6 +17,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use eframe::egui::{self, Stroke};
 use h3d_core::Id;
+use h3d_l10n::t;
 
 use super::App;
 use super::eye::{eye, named_eye};
@@ -93,7 +94,7 @@ impl App {
         /// The most rows listed at once: the search narrows the rest; the selection's group is listed all the same.
         const ROWS: usize = 200;
         let Some(opened) = &self.opened else {
-            ui.label("No project.");
+            ui.label(t!("elements-no-project"));
             return;
         };
         let selection = self.selection();
@@ -105,19 +106,23 @@ impl App {
         let adding = self.editing.several()
             || ui.input(|input| input.modifiers.shift || input.modifiers.command);
         ui.horizontal(|ui| {
-            let label = ui.label("Find");
+            let label = ui.label(t!("elements-find"));
             ui.add_typed(
                 egui::TextEdit::singleline(query)
-                    .hint_text("identifier or name")
+                    .hint_text(t!("elements-find-hint"))
                     .desired_width(180.0),
             )
             .labelled_by(label.id);
         });
         ui.horizontal_wrapped(|ui| {
-            ui.radio_value(order, ElementOrder::ByCategory, "By category");
-            ui.radio_value(order, ElementOrder::ByStorey, "By storey");
-            ui.radio_value(order, ElementOrder::ByLayer, "By layer");
-            ui.radio_value(order, ElementOrder::HiddenFirst, "Hidden first");
+            ui.radio_value(order, ElementOrder::ByCategory, t!("elements-by-category"));
+            ui.radio_value(order, ElementOrder::ByStorey, t!("elements-by-storey"));
+            ui.radio_value(order, ElementOrder::ByLayer, t!("elements-by-layer"));
+            ui.radio_value(
+                order,
+                ElementOrder::HiddenFirst,
+                t!("elements-hidden-first"),
+            );
         });
         let order = *order;
         let tree = order == ElementOrder::HiddenFirst;
@@ -264,7 +269,13 @@ impl Listing<'_> {
             .any(|group| self.holds_selection(group));
         let id = ui.make_persistent_id(("elements level", section.node));
         let (clicked, open) = node(ui, id, (name, self.reaching(holds)), |ui| {
-            named_eye(ui, on, (name, true), &format!("Shown: {name}")).clicked()
+            named_eye(
+                ui,
+                on,
+                (name, true),
+                &t!("elements-shown-level", level = name),
+            )
+            .clicked()
         });
         if clicked && !section.ids.is_empty() {
             asked = Some(Ask::HideSeveral(section.ids.clone(), on));
@@ -318,9 +329,10 @@ impl Listing<'_> {
                 .any(|group| self.holds_selection(group));
             let id = ui.make_persistent_id(("elements kind", section.node, kind));
             // Named after its level or layer too, as its eye is: by storey, a storey's walls apart from another's.
+            let kinds = kind.plural().to_lowercase();
             let plural = match &section.heading {
-                Some(heading) => format!("{}s of {heading}", kind.name().to_lowercase()),
-                None => format!("{}s", kind.name().to_lowercase()),
+                Some(heading) => t!("elements-kinds-of", kinds = kinds, level = heading.as_str()),
+                None => kinds,
             };
             let (ask, open) = node(ui, id, (&plural, self.reaching(holds)), |ui| {
                 category_heading(ui, section, kind, confirming)
@@ -360,7 +372,7 @@ impl Listing<'_> {
                 continue;
             }
             if skipped > 0 {
-                ui.label(format!("{skipped} more: narrow the search"));
+                ui.label(t!("elements-more", count = skipped));
                 skipped = 0;
             }
             if group.children.is_empty() {
@@ -392,7 +404,7 @@ impl Listing<'_> {
             }
         }
         if skipped > 0 {
-            ui.label(format!("{skipped} more: narrow the search"));
+            ui.label(t!("elements-more", count = skipped));
         }
     }
 
@@ -442,7 +454,7 @@ fn node<R>(
                 egui::WidgetInfo::labeled(
                     egui::accesskit::Role::DisclosureTriangle,
                     true,
-                    format!("Fold {name}"),
+                    t!("elements-fold", name = name),
                 )
             });
             if response.clicked() {
@@ -612,14 +624,18 @@ fn category_heading(
         .collect();
     let count = ids.len();
     let mut asked = None;
-    let name = kind.name();
     // The heading and its bin agree: "Door (1)", "Delete the 1 door".
-    let plural = if count == 1 { "" } else { "s" };
+    let (name, names) = (kind.name(), kind.plural());
     // Its eye named after the kind and, by storey, the level: "Shown: walls of Ground floor".
-    let lower = name.to_lowercase();
-    let eye_name = match &section.heading {
-        Some(level) => format!("Shown: {lower}s of {level}"),
-        None => format!("Shown: {lower}s"),
+    let lower = names.to_lowercase();
+    let eye_name = if let Some(level) = &section.heading {
+        t!(
+            "elements-shown-kinds-of",
+            kinds = lower.as_str(),
+            level = level.as_str()
+        )
+    } else {
+        t!("elements-shown-kinds", kinds = lower.as_str())
     };
     // By the elements' own marks: a door hidden only with its wall is marked by none, and a tap marks it.
     let on = ids.iter().any(|id| !section.marked.contains(id));
@@ -627,14 +643,19 @@ fn category_heading(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if confirming {
                 ui.add_space(BIN.x);
-                if ui.button("Sure ?").clicked() {
+                if ui.button(t!("elements-sure")).clicked() {
                     asked = Some(Ask::DeleteSeveral(ids.clone()));
                 }
             } else if kind == ElementKind::RoofWindow || count == 0 {
                 ui.add_space(BIN.x);
             } else if bin(
                 ui,
-                &format!("Delete the {count} {}{plural}", name.to_lowercase()),
+                &t!(
+                    "elements-delete-kind",
+                    count = count,
+                    kind = name.to_lowercase(),
+                    kinds = lower.as_str()
+                ),
             )
             .clicked()
             {
@@ -649,7 +670,13 @@ fn category_heading(
                 }
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(format!("{name}{plural} ({count})")).strong(),
+                        egui::RichText::new(t!(
+                            "elements-heading",
+                            count = count,
+                            kind = name.as_str(),
+                            kinds = names.as_str()
+                        ))
+                        .strong(),
                     )
                     .truncate(),
                 );
@@ -748,7 +775,7 @@ impl Row<'_> {
                 // window goes only with its roof (journal/D-005): no bin.
                 if self.confirming {
                     ui.add_space(BIN.x);
-                    if ui.button("Sure ?").clicked() {
+                    if ui.button(t!("elements-sure")).clicked() {
                         asked = Some(Ask::Delete(element.id));
                     }
                 } else if element.kind == ElementKind::RoofWindow {
@@ -756,9 +783,13 @@ impl Row<'_> {
                 } else if bin(
                     ui,
                     &if selection.len() > 1 && selection.contains(&element.id) {
-                        format!("Delete the {} selected", selection.len())
+                        t!("elements-delete-selected", count = selection.len())
                     } else {
-                        format!("Delete {kind} {short}")
+                        t!(
+                            "elements-delete-one",
+                            kind = kind.as_str(),
+                            id = short.as_str()
+                        )
                     },
                 )
                 .clicked()
@@ -771,7 +802,12 @@ impl Row<'_> {
                     // hidden mark.
                     let shown = !self.hidden;
                     let can_hide = !with_host && element.kind != ElementKind::FloorSlab;
-                    if eye(ui, shown, can_hide, &format!("Shown: {kind} {short}")).clicked() {
+                    let eye_name = t!(
+                        "elements-shown-one",
+                        kind = kind.as_str(),
+                        id = short.as_str()
+                    );
+                    if eye(ui, shown, can_hide, &eye_name).clicked() {
                         asked = Some(Ask::Hide(element.id, shown));
                     }
                     // Hidden, its name greyed: the eye says it, no word more (the user's check of 9za).

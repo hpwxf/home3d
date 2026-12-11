@@ -605,3 +605,354 @@ status-wall-on-below = { $base }. En ({ $x }, { $y }) m, sur { $target ->
         [square] un angle droit, au centimètre
        *[step] un pas de 15° et 1 cm
     }, à l'étage du dessous
+
+## The project, its levels and elements
+
+project-new = Nouveau projet
+project-file-stem = projet
+project-not-one = { $file } : ce n'est pas un projet (un paquet .{ $extension } ou un .lhzd de Live Home 3D)
+no-project-open = Aucun projet ouvert.
+level-site-name = Terrain
+level-storey-unnamed = Étage { $number } ({ $elevation } m)
+element-kind = { $kind ->
+        [wall] Mur
+        [door] Porte
+        [window] Fenêtre
+        [opening] Ouverture
+        [room] Pièce
+        [slab-opening] Trémie
+        [roof] Toit
+        [roof-window] Fenêtre de toit
+        [object] Objet
+        [dimension] Cote
+        [panel] Panneau
+        [underlay] Image de fond
+        [stair] Escalier
+        [text] Texte
+       *[floor-slab] Dalle de plancher
+    }
+element-kinds = { $kind ->
+        [wall] Murs
+        [door] Portes
+        [window] Fenêtres
+        [opening] Ouvertures
+        [room] Pièces
+        [slab-opening] Trémies
+        [roof] Toits
+        [roof-window] Fenêtres de toit
+        [object] Objets
+        [dimension] Cotes
+        [panel] Panneaux
+        [underlay] Images de fond
+        [stair] Escaliers
+        [text] Textes
+       *[floor-slab] Dalles de plancher
+    }
+report-left-out = { $count } × { $why } : laissé de côté
+report-wall-joins = Raccords de murs : { $within } angles sur { $corners } à moins de 1 cm de ceux de LH3D
+
+## What the side panel says of the selection
+
+describe-area = Surface : { $area } m²
+describe-length = Longueur : { $length }
+describe-thickness = Épaisseur : { $thickness }
+describe-height = Hauteur : { $height }
+describe-height-apex = { $start } jusqu'à { $apex } puis { $end }
+describe-height-range = { $start } à { $end }
+describe-width = Largeur : { $width }
+describe-sill = Allège : { $sill }
+describe-size-3 = Dimensions : { $x } × { $y } × { $z } m
+describe-size-2 = Dimensions : { $x } × { $y } m
+describe-sectional = Vantail sectionnel
+describe-leaves = Vantaux : { $count }{ $sliding ->
+        [yes] , coulissants
+       *[no] {""}
+    }
+describe-hinges = Paumelles : { $end ->
+        [start] côté début
+       *[end] côté fin
+    }
+describe-opens = S'ouvre vers : { $face ->
+        [left] la face gauche
+       *[right] la face droite
+    }
+describe-picture = Image : { $file }
+describe-risers = Contremarches : { $flights }
+describe-riser-height = Hauteur de contremarche : { $height } cm pour une montée de { $rise } m
+describe-free-text = Texte libre
+describe-letters = Lettres : { $size } m de haut
+describe-lh3d-shape = Forme dessinée par Live Home 3D, jusqu'à ce qu'un pan change
+describe-not-built = Non construit : { $refused }
+describe-on-slope = Dans son versant : { $width } par { $length } m
+
+## The side panel
+
+side-no-project = Pas encore de projet : ouvrez un .h3d ou un .lhzd de Live Home 3D depuis Fichier, ou déposez-en un ici.
+side-id = Id : { $id }
+side-delete = Supprimer
+side-copy-id = Copier l'id
+side-hide = Masquer
+side-show = Afficher
+side-hidden-with-host = Masqué avec son support
+side-slab-not-hidden = La dalle de plancher : aucun élément à masquer
+side-elements = { $count } éléments
+side-kind-count = { $count } × { $kind }
+side-one-element = Pour un seul élément : sélectionnez-le seul
+side-flip-hinges = Inverser les paumelles
+side-sectional-no-hinges = Un vantail sectionnel n'a pas de paumelles
+side-sliding-no-hinges = Des vantaux coulissants n'ont pas de paumelles
+side-two-leaves = Deux vantaux pendent aux deux tableaux
+side-flip-side = Inverser le côté
+side-sliding-no-face = Des vantaux coulissants ne s'ouvrent vers aucune face
+side-leaves = { $count ->
+        [one] 1 vantail
+       *[other] { $count } vantaux
+    }
+side-sectional-one = Un vantail sectionnel est unique
+side-mesh-hanging = La 3D montre cette pose
+side-mesh-hanging-hint = Indiquer que le maillage en 3D est posé comme réglé ici, pour que les inversions le tournent aussi
+side-sliding = Coulissant
+side-sectional-runs-up = Un vantail sectionnel monte, il ne coulisse pas
+side-sectional = Sectionnel
+side-sectional-hint = Une porte de garage à sections horizontales, qui remonte sous le plafond
+side-sectional-door-only = Seule une porte a un vantail sectionnel
+side-panel = Panneau latéral
+side-show-panel = Afficher le panneau latéral
+side-fold-panel = Replier le panneau latéral, en laissant sa place aux vues
+side-several-layers = Plusieurs
+side-layer = Calque
+
+## The Elements window
+
+elements-no-project = Aucun projet.
+elements-find = Chercher
+elements-find-hint = identifiant ou nom
+elements-by-category = Par catégorie
+elements-by-storey = Par étage
+elements-by-layer = Par calque
+elements-hidden-first = Masqués d'abord
+elements-kinds-of = { $kinds } de { $level }
+elements-shown-kinds = Visibles : { $kinds }
+elements-shown-kinds-of = Visibles : { $kinds } de { $level }
+elements-heading = { $count ->
+        [one] { $kind }
+       *[other] { $kinds }
+    } ({ $count })
+elements-delete-kind = Supprimer { $count ->
+        [one] : { $kind }
+       *[other] les { $count } { $kinds }
+    }
+elements-delete-selected = Supprimer les { $count } sélectionnés
+elements-delete-one = Supprimer { $kind } { $id }
+elements-shown-one = Visible : { $kind } { $id }
+elements-sure = Confirmer ?
+elements-shown-level = Visible : { $level }
+elements-fold = Replier { $name }
+elements-more = { $count } de plus : affinez la recherche
+
+## The Storeys window
+
+storeys-underlay-unnamed = Image de fond { $id }
+storeys-underlay-shown = Affichée : image de fond { $name }
+storeys-underlay-hint = Masquer cette image de fond, ou l'afficher : sa marque de masquage, une modification
+storeys-add-above = Ajouter un étage au-dessus
+storeys-add-under = Ajouter un étage en dessous
+storeys-remove = Supprimer cet étage
+storeys-remove-hint = Avec tout ce qu'il contient ; les étages au-dessus descendent. Défaire le rétablit.
+storeys-site-shown = Le terrain est affiché : choisissez un étage pour le régler.
+storeys-layers = Calques
+storeys-layer-in = Calque { $layer } { $view ->
+        [plan] en plan
+       *[three-d] en 3D
+    }
+storeys-level-in = { $level } { $view ->
+        [plan] en plan
+       *[three-d] en 3D
+    }
+storeys-show-or-hide = Afficher { $name }, ou le masquer
+storeys-layer-chosen-hint = Ce qui est ajouté va sur le calque choisi
+storeys-add-layer = Ajouter un calque
+storeys-remove-layer = Supprimer ce calque
+storeys-remove-layer-hint = Ses éléments vont sur le premier calque. Défaire le rétablit.
+storeys-one-layer = Un projet garde au moins un calque
+storeys-layer-name = Nom du calque
+storeys-layer-needs-name = Un calque a besoin d'un nom : il garde le sien
+storeys-new-layer = Calque { $number }
+storeys-follow = Suivre le niveau affiché
+storeys-follow-hint = En plan, le terrain et l'étage du dessous estompés ; en 3D, les étages jusqu'à celui affiché
+storeys-storey-name = Nom de l'étage
+storeys-storey-needs-name = Un étage a besoin d'un nom : il garde le sien
+storeys-elevation = Élévation de l'étage (m)
+storeys-height = Hauteur de l'étage (m)
+storeys-new-storey = Étage { $number }
+storeys-added = Étage ajouté, encore sans dalle de plancher : dessinez-en une avec l'outil Dalle du mode édition
+
+## The Materials window
+
+materials-select = Sélectionnez un mur, une pièce ou un toit pour régler ses matériaux.
+materials-palette = La couleur de la palette
+materials-from-colour = Nouveau d'après cette couleur
+materials-from-colour-hint = Un matériau uni de la couleur à côté, posé sur la surface
+materials-from-picture = Nouveau d'après une image…
+materials-from-picture-hint = Une image PNG ou JPEG, répétée chaque mètre sur la surface
+materials-added = Matériau { $name } ajouté
+materials-roof-imported = Ce toit garde les faces de Live Home 3D et leurs matériaux jusqu'à sa modification : les matériaux de ses pans apparaissent une fois qu'il est généré.
+materials-roof-none = Le contour et les pans de ce toit ne donnent aucun toit à habiller.
+materials-side-gable = Pan { $side } (pignon)
+materials-side-slope-of = Pan { $side } (sa pente est celle du pan { $carrier })
+materials-side = Pan { $side }
+materials-roof-side = Pan de toit
+materials-slot = { $slot ->
+        [left-face] Face gauche
+        [right-face] Face droite
+        [top] Dessus
+        [floor] Sol
+        [slab-top] Dessus de dalle
+        [slab-under] Sous-face de dalle
+        [slab-edge] Chant de dalle
+        [roof-top] Dessus du toit
+        [roof-under] Sous-face du toit
+        [roof-edge] Rive du toit
+        [treads] Dessus de marches
+        [risers] Contremarches
+       *[stair-sides] Côtés de l'escalier
+    }
+materials-colour-name = Couleur { $code }
+materials-picture = Image
+materials-picture-too-large = une image trop grande pour être lue
+materials-not-a-picture = ce n'est pas une image que cette application lit
+materials-not-smaller = une image qui n'a pas pu être réduite
+
+## The Export drawing window
+
+export-view = Vue
+export-section = Coupe { $letter }
+export-plan = Plan
+export-elevation = Élévation { $point ->
+        [north] nord
+        [north-east] nord-est
+        [east] est
+        [south-east] sud-est
+        [south] sud
+        [south-west] sud-ouest
+        [west] ouest
+       *[north-west] nord-ouest
+    }
+export-square-to-wall = Élévation face au mur
+export-placing = Touchez les deux points du trait de coupe dans le plan ; il regarde à gauche, du premier vers le second.
+export-place-line = Placer un trait de coupe
+export-landscape = Paysage
+export-with-site = Avec le terrain
+export-button = Exporter le dessin…
+export-no-scale = Pas d'échelle.
+export-no-line = Pas de tel trait de coupe.
+export-no-wall = Aucun mur sélectionné.
+export-pdf-failed = Le dessin ne peut pas être écrit en PDF : { $why }
+export-no-pdf = Cette plateforme n'écrit pas de PDF : exportez le SVG, qui s'imprime en PDF.
+
+## The catalogue
+
+catalogue-window = Catalogue
+catalogue-imported = Importés
+catalogue-assets-imported = { $file } : { $count ->
+        [one] { $count } asset importé
+       *[other] { $count } assets importés
+    }
+catalogue-assets-hidden = ; masqués par ceux déjà présents : { $names }
+catalogue-keep-size = Garder sa taille
+catalogue-directory-issue = le dossier des assets : { $issue }
+catalogue-detailed-issue = les assets détaillés : { $issue }
+catalogue-gone = { $name } : n'est plus dans le catalogue
+catalogue-search = Chercher
+catalogue-search-hint = un nom, une catégorie
+catalogue-nothing-found = Rien trouvé
+catalogue-ceiling = l'objet « { $object } » va sous le plafond d'un étage : affichez un étage
+catalogue-on-a-wall = touchez un mur pour y placer l'objet « { $object } »
+failure-asset-not-kept = { $name } : non gardé pour la prochaine session : { $cause }
+failure-asset-no-folder = { $name } : non gardé pour la prochaine session : pas de dossier pour les données de l'application
+failure-asset-unreadable = un asset gardé est illisible : { $cause }
+failure-assets-unreadable = les assets gardés sont illisibles : { $cause }
+failure-directory = { $directory } : { $cause }
+
+## The walls cleaned up or aligned
+
+cleanup-part = { $what ->
+        [joined] { $count ->
+            [one] { $count } extrémité de mur raccordée
+           *[other] { $count } extrémités de murs raccordées
+        }
+        [aligned] { $count ->
+            [one] { $count } raccord mis dans l'alignement
+           *[other] { $count } raccords mis dans l'alignement
+        }
+        [merged] { $count ->
+            [one] { $count } mur fusionné
+           *[other] { $count } murs fusionnés
+        }
+        [removed] { $count ->
+            [one] { $count } bout de mur retiré
+           *[other] { $count } bouts de murs retirés
+        }
+       *[slid] { $count ->
+            [one] { $count } ouverture replacée
+           *[other] { $count } ouvertures replacées
+        }
+    }
+cleanup-done = Nettoyé : { $parts }
+cleanup-clean-already = Les murs sont déjà propres
+align-walls-already = Les murs sont déjà alignés sur l'étage du dessous
+align-wall-already = Le mur est déjà aligné sur l'étage du dessous
+align-not-squared = Certains murs n'ont pas pu être mis d'équerre : rien n'a bougé
+align-done = Aligné sur l'étage du dessous : { $count ->
+        [one] { $count } mur déplacé
+       *[other] { $count } murs déplacés
+    }{ $unsquared ->
+        [yes] ; certains murs n'ont pas pu être mis d'équerre
+       *[no] {""}
+    }
+
+## The views
+
+view-needs-gpu = La vue 3D a besoin d'un GPU.
+view-title-3d = 3D
+view-title-plan = Plan
+north-letter = N
+drop-to-open = Déposez un projet pour l'ouvrir
+dialog-projects = Projets
+dialog-assets = Assets
+dialog-pictures = Images
+dialog-all-files = Tous les fichiers
+dialog-home3d-project = Projet home3d
+
+## The diagnostics
+
+diagnostics-views = { $views ->
+        [three-d] 3D
+        [plan] plan
+       *[both] 3D et plan
+    }
+diagnostics-walk = visite
+diagnostics-orbit = orbite
+diagnostics-orbit-every = orbite, tous les étages
+diagnostics-first-frame = Première image : { $ms } ms
+diagnostics-frame = Image : { $mean } ms en moyenne, { $p95 } ms au p95 ({ $fps } i/s)
+diagnostics-measured = Mesuré : { $what }
+diagnostics-plan-drawn = Plan dessiné en { $ms } ms
+diagnostics-continuous = Redessiner en continu
+diagnostics-textures-kept = textures gardées
+diagnostics-textures = textures { $ms }
+diagnostics-scene = Scène 3D : construite en { $ms } ms (solides { $solids }, { $textures }, empaquetage { $packing }), { $triangles } triangles
+diagnostics-memory = {"  "}GPU { $gpu } Mo (tampons { $gpu_buffers }, textures { $gpu_textures }) ; CPU { $cpu } Mo (solides { $solids }, tampons { $buffers }, textures { $cpu_textures })
+diagnostics-underlays = Images de fond : { $count } lues, limite du GPU { $limit } px
+diagnostics-underlay-undecoded = {"  "}{ $file } : décodage impossible
+diagnostics-mipmaps = , mipmaps { $ms } ms
+diagnostics-underlay = {"  "}{ $size } px, sur le GPU { $gpu }, décodée en { $ms } ms{ $mipmaps }
+diagnostics-capability = { $what ->
+        [files] Fichiers
+        [pdf] PDF
+        [tools] Outils externes
+       *[windows] Plusieurs fenêtres
+    } : { $value ->
+        [yes] oui
+       *[no] non
+    }

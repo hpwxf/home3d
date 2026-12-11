@@ -6,6 +6,7 @@ use eframe::egui::{self, Color32, Pos2, Sense, Stroke};
 use h3d_core::Id;
 use h3d_core::edit::LevelRef;
 use h3d_core::model::{FillingKind, LeafKind};
+use h3d_l10n::t;
 
 use super::{App, Hidden};
 
@@ -82,9 +83,7 @@ impl App {
             if fold_button(ui, false).clicked() {
                 self.side = Side::Folded;
             }
-            ui.label(
-                "No project yet: open a .h3d or a Live Home 3D .lhzd from File, or drop one here.",
-            );
+            ui.label(t!("side-no-project"));
             return;
         };
         let name = opened.bundle.project.name.clone();
@@ -122,33 +121,33 @@ impl App {
         };
         ui.separator();
         ui.heading(title);
-        ui.add(egui::Label::new(format!("Id: {}", id.short())).selectable(true));
+        ui.add(egui::Label::new(t!("side-id", id = id.short())).selectable(true));
         // The actions, their places the same whatever the element: the one that changes with it last.
         in_column(ui, |ui| {
-            if ui.button("Delete").clicked() {
+            if ui.button(t!("side-delete")).clicked() {
                 self.delete(ui.ctx());
             }
             // A browser lets a page write the clipboard only over HTTPS or on localhost.
-            if ui.button("Copy id").clicked() {
+            if ui.button(t!("side-copy-id")).clicked() {
                 self.platform.copy_text(&id.short(), ui.ctx());
             }
             match self.hidden_state(id) {
                 Hidden::Shown => {
-                    if ui.button("Hide").clicked() {
+                    if ui.button(t!("side-hide")).clicked() {
                         self.set_hidden(id, true, ui.ctx());
                     }
                 }
                 Hidden::Marked => {
-                    if ui.button("Show").clicked() {
+                    if ui.button(t!("side-show")).clicked() {
                         self.set_hidden(id, false, ui.ctx());
                     }
                 }
                 Hidden::WithHost => {
-                    ui.add_enabled(false, egui::Button::new("Hidden with its host"));
+                    ui.add_enabled(false, egui::Button::new(t!("side-hidden-with-host")));
                 }
                 Hidden::Never => {
-                    ui.add_enabled(false, egui::Button::new("Hide"))
-                        .on_disabled_hover_text("The floor slab: no element to hide");
+                    ui.add_enabled(false, egui::Button::new(t!("side-hide")))
+                        .on_disabled_hover_text(t!("side-slab-not-hidden"));
                 }
             }
         });
@@ -178,32 +177,31 @@ impl App {
         // Over every level, in the selection's order: a site's object drawn under the storey, an element tapped in 3D
         // upstairs.
         let all = opened.all_elements();
-        let mut kinds: Vec<(&str, usize)> = Vec::new();
+        let mut kinds: Vec<(crate::project::ElementKind, usize)> = Vec::new();
         for id in &selection {
             let Some(element) = all.iter().find(|element| element.id == *id) else {
                 continue;
             };
-            let name = element.kind.name();
-            match kinds.iter_mut().find(|(kind, _)| *kind == name) {
+            match kinds.iter_mut().find(|(kind, _)| *kind == element.kind) {
                 Some((_, count)) => *count += 1,
-                None => kinds.push((name, 1)),
+                None => kinds.push((element.kind, 1)),
             }
         }
         ui.separator();
-        ui.heading(format!("{} elements", selection.len()));
+        ui.heading(t!("side-elements", count = selection.len()));
         let kinds: Vec<String> = kinds
             .iter()
-            .map(|(kind, count)| format!("{count} × {kind}"))
+            .map(|&(kind, count)| t!("side-kind-count", count = count, kind = kind.name()))
             .collect();
-        ui.add(egui::Label::new(kinds.join(", ")).truncate());
+        ui.add(egui::Label::new(kinds.join(&t!("list-comma"))).truncate());
         in_column(ui, |ui| {
-            if ui.button("Delete").clicked() {
+            if ui.button(t!("side-delete")).clicked() {
                 self.delete(ui.ctx());
             }
-            ui.add_enabled(false, egui::Button::new("Copy id"))
-                .on_disabled_hover_text("One element's: select it alone");
-            ui.add_enabled(false, egui::Button::new("Hide"))
-                .on_disabled_hover_text("One element's: select it alone");
+            ui.add_enabled(false, egui::Button::new(t!("side-copy-id")))
+                .on_disabled_hover_text(t!("side-one-element"));
+            ui.add_enabled(false, egui::Button::new(t!("side-hide")))
+                .on_disabled_hover_text(t!("side-one-element"));
         });
         self.layer_row(ui, &selection);
     }
@@ -235,13 +233,13 @@ impl App {
                 // Two leaves hang from both jambs, and sliding ones have no hinges: nothing to flip.
                 let hinged = filling.leaves != 2 && !filling.sliding && !sectional;
                 if ui
-                    .add_enabled(hinged, egui::Button::new("Flip hinges"))
+                    .add_enabled(hinged, egui::Button::new(t!("side-flip-hinges")))
                     .on_disabled_hover_text(if sectional {
-                        "A sectional leaf has no hinges"
+                        t!("side-sectional-no-hinges")
                     } else if filling.sliding {
-                        "Sliding leaves have no hinges"
+                        t!("side-sliding-no-hinges")
                     } else {
-                        "Two leaves hang from both jambs"
+                        t!("side-two-leaves")
                     })
                     .clicked()
                 {
@@ -250,9 +248,9 @@ impl App {
                 if ui
                     .add_enabled(
                         !filling.sliding || sectional,
-                        egui::Button::new("Flip side"),
+                        egui::Button::new(t!("side-flip-side")),
                     )
-                    .on_disabled_hover_text("Sliding leaves open to neither face")
+                    .on_disabled_hover_text(t!("side-sliding-no-face"))
                     .clicked()
                 {
                     filling.leaf.flip_side();
@@ -261,13 +259,12 @@ impl App {
             in_column(ui, |ui| {
                 ui.add_enabled_ui(!sectional, |ui| {
                     for count in 1..=h3d_core::model::MAX_LEAVES {
-                        let label = if count == 1 {
-                            "1 leaf".to_owned()
-                        } else {
-                            format!("{count} leaves")
-                        };
-                        ui.radio_value(&mut filling.leaves, count, label)
-                            .on_disabled_hover_text("A sectional leaf is one");
+                        ui.radio_value(
+                            &mut filling.leaves,
+                            count,
+                            t!("side-leaves", count = count),
+                        )
+                        .on_disabled_hover_text(t!("side-sectional-one"));
                     }
                 });
             });
@@ -279,10 +276,8 @@ impl App {
                 && !sectional
                 && matches!(filling.asset, Some(h3d_core::model::AssetRef::Bundle(_)))
                 && ui
-                    .button("The 3D shows this hanging")
-                    .on_hover_text(
-                        "Say that the mesh in 3D hangs as set here, so that flips turn it too",
-                    )
+                    .button(t!("side-mesh-hanging"))
+                    .on_hover_text(t!("side-mesh-hanging-hint"))
                     .clicked()
             {
                 filling.mesh_hanging = Some(filling.leaf);
@@ -317,17 +312,17 @@ fn sliding_or_sectional(ui: &mut egui::Ui, filling: &mut h3d_core::model::Fillin
     let sectional = filling.leaf_kind == LeafKind::Sectional;
     ui.add_enabled(
         !sectional,
-        egui::Checkbox::new(&mut filling.sliding, "Sliding"),
+        egui::Checkbox::new(&mut filling.sliding, t!("side-sliding")),
     )
-    .on_disabled_hover_text("A sectional leaf runs up, not along");
+    .on_disabled_hover_text(t!("side-sectional-runs-up"));
     let mut chosen = sectional;
     if ui
         .add_enabled(
             filling.kind == FillingKind::Door,
-            egui::Checkbox::new(&mut chosen, "Sectional"),
+            egui::Checkbox::new(&mut chosen, t!("side-sectional")),
         )
-        .on_hover_text("A garage door of horizontal sections, running up under the ceiling")
-        .on_disabled_hover_text("Only a door has a sectional leaf")
+        .on_hover_text(t!("side-sectional-hint"))
+        .on_disabled_hover_text(t!("side-sectional-door-only"))
         .changed()
     {
         filling.leaf_kind = if chosen {
@@ -373,7 +368,7 @@ fn fold_button(ui: &mut egui::Ui, folded: bool) -> egui::Response {
         egui::WidgetInfo::labeled(
             egui::accesskit::Role::DisclosureTriangle,
             ui.is_enabled(),
-            "Side panel",
+            t!("side-panel"),
         )
     });
     ui.ctx()
@@ -387,9 +382,9 @@ fn fold_button(ui: &mut egui::Ui, folded: bool) -> egui::Response {
         triangle(ui.painter(), rect.center(), folded, visuals.fg_stroke.color);
     }
     response.on_hover_text(if folded {
-        "Show the side panel"
+        t!("side-show-panel")
     } else {
-        "Fold the side panel, leaving its room to the views"
+        t!("side-fold-panel")
     })
 }
 
@@ -436,14 +431,14 @@ impl App {
                 .iter()
                 .find(|l| l.id == layer)
                 .map_or_else(String::new, |l| l.name.clone()),
-            (None, false) => "Several".to_owned(),
+            (None, false) => t!("side-several-layers"),
         };
         let layers = project.layers.clone();
         let mut chosen = current;
         in_column(ui, |ui| {
             ui.add_enabled_ui(!elements.is_empty(), |ui| {
                 egui::Grid::new("selection's layer").show(ui, |ui| {
-                    let label = ui.label("Layer");
+                    let label = ui.label(t!("side-layer"));
                     egui::ComboBox::from_id_salt("selection's layer")
                         .selected_text(shown)
                         .show_ui(ui, |ui| {

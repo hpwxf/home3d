@@ -76,31 +76,14 @@ pub(crate) struct Call {
     pub(crate) arguments: BTreeSet<String>,
 }
 
-/// The app's files migrated to `t!` (step 12, lot by lot): a widget there takes no literal text.
-pub(crate) const MIGRATED: &[&str] = &[
-    "crates/h3d-app/src/settings.rs",
-    "crates/h3d-app/src/app/kept.rs",
-    "crates/h3d-app/src/app/levels.rs",
-    "crates/h3d-app/src/app/loading.rs",
-    "crates/h3d-app/src/app/menus.rs",
-    "crates/h3d-app/src/app/saving.rs",
-    "crates/h3d-app/src/app/views.rs",
-    "crates/h3d-app/src/app/annotations.rs",
-    "crates/h3d-app/src/app/editing.rs",
-    "crates/h3d-app/src/app/editing/panel.rs",
-    "crates/h3d-app/src/app/editing/select.rs",
-    "crates/h3d-app/src/app/editing/snap.rs",
-    "crates/h3d-app/src/app/editing/wall.rs",
-    "crates/h3d-app/src/app/objects.rs",
-    "crates/h3d-app/src/app/openings.rs",
-    "crates/h3d-app/src/app/regions.rs",
-    "crates/h3d-app/src/app/roofs.rs",
-    "crates/h3d-app/src/app/split_levels.rs",
-    "crates/h3d-app/src/app/splits.rs",
-    "crates/h3d-app/src/app/stairs.rs",
-    "crates/h3d-app/src/app/status.rs",
-    "crates/h3d-app/src/app/underlays.rs",
-];
+/// The sources whose widgets read their text through `t!` only (step 12): a literal text there is a breach. The whole
+/// app, its tests apart.
+pub(crate) const MIGRATED: &str = "crates/h3d-app/src/";
+
+/// Whether `path` is one of [`MIGRATED`]'s Rust sources.
+pub(crate) fn is_migrated(path: &str) -> bool {
+    path.starts_with(MIGRATED) && is_scanned(path)
+}
 
 /// The calls that put text on screen: egui's widgets and their hints, after a `.` or a `::`.
 const WIDGET_CALLS: &[&str] = &[
@@ -356,7 +339,7 @@ mod tests {
     use std::fs;
 
     use super::{
-        ENGLISH_PACK, MIGRATED, calls, is_scanned, literal_breaches, message_breaches,
+        ENGLISH_PACK, calls, is_migrated, is_scanned, literal_breaches, message_breaches,
         pack_messages,
     };
     use crate::repo::{in_git_work_tree, tracked_files};
@@ -464,6 +447,15 @@ count-walls = { $count ->
         }
     }
 
+    #[test]
+    fn the_app_s_rust_sources_are_migrated_its_tests_apart() {
+        assert!(is_migrated("crates/h3d-app/src/app/side.rs"));
+        assert!(is_migrated("crates/h3d-app/src/main.rs"));
+        assert!(!is_migrated("crates/h3d-app/tests/app/main.rs"));
+        assert!(!is_migrated("crates/h3d-core/src/model.rs"));
+        assert!(!is_migrated("crates/h3d-app/src/web/index.html"));
+    }
+
     /// The migrated files of the tree show no literal text.
     #[test]
     fn the_tree_s_migrated_files_show_no_literal_text() {
@@ -471,9 +463,14 @@ count-walls = { $count ->
         if !in_git_work_tree(&root) {
             return;
         }
-        let breaches: Vec<String> = MIGRATED
-            .iter()
-            .flat_map(|path| literal_breaches(path, &fs::read_to_string(root.join(path)).unwrap()))
+        let breaches: Vec<String> = tracked_files(&root)
+            .unwrap()
+            .into_iter()
+            .filter(|path| is_migrated(path))
+            .flat_map(|path| {
+                let text = fs::read_to_string(root.join(&path)).unwrap();
+                literal_breaches(&path, &text)
+            })
             .collect();
         assert_eq!(breaches, Vec::<String>::new());
     }

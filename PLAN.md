@@ -49,7 +49,6 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 Step 12, on the line `step-12` (`docs/plan/etape-12-localisation.md`):
 
-* **12d** — the side panel and the windows
 * **12e** — the core's messages
 * **12f** — numbers (decimal separator) and drawings
 * **12g** — closing: docs, the French pack read by the user, the iPad
