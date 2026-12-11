@@ -5,6 +5,7 @@ use eframe::egui::{self, Color32, Pos2};
 use glam::DVec2;
 use h3d_core::Id;
 use h3d_core::snap::{Constraint, LineKind, PointKind, Snapped, Target, Targets};
+use h3d_l10n::t;
 
 use super::App;
 
@@ -48,36 +49,34 @@ impl App {
             .snap_forced(point, reach, from, constraint)
     }
 
-    /// What `target` is, in words for the status bar ("a wall's face") and in one for the plan ("face"), and whether it
-    /// is the storey below's; `None` for nothing within reach (journal/D-009, R24).
-    pub(in crate::app) fn target_words(
-        &self,
-        target: &Target,
-    ) -> Option<(&'static str, &'static str, bool)> {
-        let (said, named, element) = match *target {
+    /// What `target` is, as its key in the packs' messages (`end`, `face`…: `status-wall-on` says it in words,
+    /// `snap-name` in one, beside the point), and whether it is the storey below's; `None` for nothing within reach
+    /// (journal/D-009, R24).
+    pub(in crate::app) fn target_words(&self, target: &Target) -> Option<(&'static str, bool)> {
+        let (key, element) = match *target {
             Target::Point { element, kind, .. } => {
-                let (said, named) = match kind {
-                    PointKind::End => ("a wall's end", "end"),
-                    PointKind::Corner => ("a corner", "corner"),
-                    PointKind::Side => ("an opening's side", "side"),
+                let key = match kind {
+                    PointKind::End => "end",
+                    PointKind::Corner => "corner",
+                    PointKind::Side => "side",
                 };
-                (said, named, Some(element))
+                (key, Some(element))
             }
             Target::Line { element, kind, .. } => {
-                let (said, named) = match kind {
-                    LineKind::Axis => ("a wall's axis", "axis"),
-                    LineKind::Face => ("a wall's face", "face"),
+                let key = match kind {
+                    LineKind::Axis => "axis",
+                    LineKind::Face => "face",
                 };
-                (said, named, Some(element))
+                (key, Some(element))
             }
             // Squared, the step is along the right angle, by the centimetre.
             Target::Step { .. }
                 if self.editing.tool() == super::Tool::Wall
                     && self.editing.wall_choices.squared =>
             {
-                ("a right angle, by the centimetre", "square", None)
+                ("square", None)
             }
-            Target::Step { .. } => ("a step of 15° and 1 cm", "step", None),
+            Target::Step { .. } => ("step", None),
             Target::Free => return None,
         };
         let below = element.is_some_and(|id| {
@@ -86,18 +85,18 @@ impl App {
                     .storey_under()
                     .is_some_and(|storey| storey.level.ids().any(|held| held == id))
         });
-        Some((said, named, below))
+        Some((key, below))
     }
 
     /// The name of what a point snapped to, beside it at `pos` on screen, "below" after it for the storey below's.
     pub(super) fn paint_target_name(&self, painter: &egui::Painter, pos: Pos2, target: &Target) {
-        let Some((_, named, below)) = self.target_words(target) else {
+        let Some((key, below)) = self.target_words(target) else {
             return;
         };
         let text = if below {
-            format!("{named} below")
+            t!("snap-name-below", target = key)
         } else {
-            named.to_owned()
+            t!("snap-name", target = key)
         };
         painter.text(
             pos + egui::vec2(8.0, 6.0),

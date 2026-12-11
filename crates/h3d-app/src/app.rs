@@ -854,10 +854,10 @@ impl App {
             return;
         };
         let mut names = vec![
-            "Thickness (m)",
-            "Start height (m)",
-            "End height (m)",
-            "Length (m)",
+            t!("wall-values-thickness"),
+            t!("wall-values-start-height"),
+            t!("wall-values-end-height"),
+            t!("wall-values-length"),
         ];
         let mut values: Vec<f64> = [
             wall.thickness,
@@ -869,7 +869,7 @@ impl App {
         .to_vec();
         // A gable's wall: its apex's height too, last, so that the rows above stay put (journal/D-005, R24).
         if let Some(apex) = wall.apex_within() {
-            names.push("Apex height (m)");
+            names.push(t!("wall-values-apex-height"));
             values.push(apex.height.in_metres());
         }
         let Some(touched) = length_fields(ui, ("wall values", id), &names, &values, 0.001) else {
@@ -2265,14 +2265,14 @@ struct Touched {
 fn length_fields(
     ui: &mut egui::Ui,
     grid: impl std::hash::Hash + std::fmt::Debug + Copy,
-    names: &[&str],
+    names: &[String],
     values: &[f64],
     least: f64,
 ) -> Option<Touched> {
     let mut touched = None;
     egui::Grid::new(grid).show(ui, |ui| {
         for (index, (name, shown)) in names.iter().zip(values).enumerate() {
-            let label = ui.label(*name);
+            let label = ui.label(name.as_str());
             let mut value = *shown;
             // One field per value and element, whatever the line it is drawn on.
             let response = ui

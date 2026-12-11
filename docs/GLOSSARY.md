@@ -49,6 +49,11 @@ The words the app shows, as the French pack writes them (`crates/h3d-l10n/locale
 | orbit, walk | orbite, visite | the 3D view's two cameras; « caméra de visite » for the walk camera |
 | diagnostics | diagnostics | the window of figures about the app and the project |
 | import report | rapport d'import | what an LH3D import kept, changed or skipped |
+| split, merge with | couper, fusionner avec | the edit mode's tools acting on the wall or room selected |
+| force merge | forcer la fusion | merging walls out of line, confirmed |
+| gap (in the walls) | interstice | where a fill leaks; « jour » is a stair's well |
+| overhang | débord | how far a roof side runs past its eaves' line |
+| backspace, escape, shift, delete (keys) | Retour arrière, Échap, Maj, Suppr | the keys as a French keyboard names them |
 
 ## Assets
 
@@ -153,7 +158,7 @@ The words the app shows, as the French pack writes them (`crates/h3d-l10n/locale
 | eye | œil | the switch of what is shown, open or shut: a level's in plan (2D) and in 3D, an element's or a group's in the Elements window |
 | reference object | objet de référence | an object placed to size a space (the car in the garage) |
 | reveal | embrasure | the faces of a wall around an opening, across its thickness: jambs, sill and head (D-008) |
-| sill, head | appui, linteau | the bottom and the top of an opening |
+| sill, head | appui, linteau | the bottom and the top of an opening; a sill's height, the field the app shows, is « allège » |
 | solid | solide | an element in 3D, as meshes derived from the model; closed for walls and slabs (D-008) |
 | material | matériau | what a surface is made of: a name and a colour, its opacity below 1 for glass, and possibly a texture (D-005) |
 | texture, tile size | texture, taille du motif | a picture repeated over a surface; the size one copy of it covers, metres (D-005, R6) |

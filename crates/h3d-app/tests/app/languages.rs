@@ -169,3 +169,59 @@ fn the_status_bar_reads_in_french() {
          zoomer\u{a0}; le mode édition pour le modifier",
     );
 }
+
+/// The sample open in French, the edit mode on.
+fn editing_in_french() -> Harness<'static, App> {
+    let mut harness = preferring(&["fr"], None);
+    open_menu(&mut harness, "Fichier");
+    harness.get_by_label("Ouvrir la maison exemple").click();
+    harness.run();
+    harness.get_by_label("Mode édition").click();
+    harness.run();
+    harness
+}
+
+#[test]
+fn the_edit_mode_reads_in_french() {
+    let mut harness = editing_in_french();
+    for tool in [
+        "Ajouter",
+        "Sélectionner",
+        "Couper",
+        "Fusionner avec…",
+        "Pièce",
+        "Trémie",
+        "Cote",
+    ] {
+        harness.get_by_label(tool);
+    }
+    harness.get_by_label("Ajouter").click();
+    harness.run();
+    harness.get_by_label("Mur").click();
+    harness.run();
+    harness.get_by_label("Outil Mur");
+    harness.get_by_label("Épaisseur du mur (m)");
+    harness.get_by_label("Angle droit");
+    harness.get_by_label_contains("Mur\u{a0}: touchez là où le mur commence");
+    harness.get_by_label("Toit").click();
+    harness.run();
+    harness.get_by_label("Outil Toit");
+    harness.get_by_label("Croupes");
+    harness.get_by_label_contains("Toit\u{a0}: touchez");
+    harness.get_by_label("Porte").click();
+    harness.run();
+    harness.get_by_label("Outil Porte");
+    harness.get_by_label("Largeur de porte (m)");
+    harness.get_by_label("Escalier").click();
+    harness.run();
+    harness.get_by_label("Outil Escalier");
+    harness.get_by_label("Giron (m)");
+}
+
+#[test]
+fn select_narrowed_to_a_kind_reads_in_french() {
+    let mut harness = editing_in_french();
+    harness.get_by_label("Porte").click();
+    harness.run();
+    harness.get_by_label_contains("Sélectionner\u{a0}: touchez une porte, le reste est ignoré");
+}

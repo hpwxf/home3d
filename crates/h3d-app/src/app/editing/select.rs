@@ -7,6 +7,7 @@ use h3d_core::Id;
 use h3d_core::edit::{AxisEnd, Edit, Element, LevelRef, carried};
 use h3d_core::model::{Level, Measurement, Object};
 use h3d_core::units::Length;
+use h3d_l10n::t;
 
 use super::snap::floor_polygons;
 use super::{App, Grab, Movable, Picking, Tool};
@@ -186,24 +187,10 @@ impl App {
 
     /// The kind Select is narrowed to, with its article, for the status bar ("a door"); empty while it is not.
     pub(in crate::app) fn narrowed_name(&self) -> String {
-        let Some((name, _)) = self
-            .editing
+        self.editing
             .narrowed()
             .and_then(super::panel::narrowed_kinds)
-        else {
-            return String::new();
-        };
-        let name = match name {
-            "Measure" => "measurement".to_owned(),
-            "Slab" => "floor slab".to_owned(),
-            name => name.to_lowercase(),
-        };
-        let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) {
-            "an"
-        } else {
-            "a"
-        };
-        format!("{article} {name}")
+            .map_or_else(String::new, |(key, _)| t!("kind-indefinite", kind = key))
     }
 
     /// The site, when the plan shows a storey with the site drawn under it: its objects are the storey's plan's to

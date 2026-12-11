@@ -8,6 +8,7 @@ use h3d_core::Id;
 use h3d_core::edit::{Edit, LevelRef};
 use h3d_core::snap::{LENGTH_STEP, Snapped, Target};
 use h3d_core::units::Length;
+use h3d_l10n::t;
 
 use super::{App, Hidden};
 
@@ -128,8 +129,7 @@ impl App {
                     ctx,
                 ),
                 None => {
-                    self.error =
-                        Some("not on the selected wall: tap it where to cut it".to_owned());
+                    self.error = Some(t!("split-not-on-wall"));
                 }
             },
             (Some(Cuttable::Room), Some(room)) => {
@@ -143,7 +143,7 @@ impl App {
                         });
                     }
                     (None, None) => {
-                        self.error = Some("tap the room's edge where the cut begins".to_owned());
+                        self.error = Some(t!("split-room-edge"));
                     }
                     (Some(cut), Some(on)) => {
                         let mut points = cut.points.clone();
@@ -158,7 +158,7 @@ impl App {
                         self.apply_split(&edit, ctx);
                     }
                     (Some(cut), None) if room.outline.contains(snapped) => cut.points.push(snapped),
-                    (Some(_), None) => self.error = Some("a cut stays inside its room".to_owned()),
+                    (Some(_), None) => self.error = Some(t!("split-inside-room")),
                 }
             }
             _ => {}
@@ -258,7 +258,7 @@ impl App {
                 .map(|(_, id)| id);
             self.editing.splits.forcing = None;
             let Some(other) = other else {
-                self.error = Some("no other wall there".to_owned());
+                self.error = Some(t!("merge-no-wall"));
                 return;
             };
             let edit = Edit::MergeWalls {
@@ -288,8 +288,7 @@ impl App {
                     match h3d_core::edit::History::default().apply(&mut trial, &forced) {
                         Ok(_) => {
                             self.editing.splits.forcing = Some((keep, other));
-                            self.error =
-                                Some(format!("{error}: tap Force merge to merge them anyway"));
+                            self.error = Some(t!("merge-force", error = error.to_string()));
                         }
                         Err(refused) => self.error = Some(refused.to_string()),
                     }
@@ -306,7 +305,7 @@ impl App {
             .map(|room| room.id);
         match other {
             Some(other) => self.apply_split(&Edit::MergeRooms { level, keep, other }, ctx),
-            None => self.error = Some("no other room there".to_owned()),
+            None => self.error = Some(t!("merge-no-room")),
         }
     }
 

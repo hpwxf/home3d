@@ -196,3 +196,450 @@ settings-read-again = Read again
 
 close = Close
 cancel = Cancel
+
+## Shared by the tools and the side panel
+
+duplicate = Duplicate
+# `text`: what was typed.
+not-a-length = not a length: { $text }
+not-an-angle = not an angle: { $text }
+not-a-coordinate = not a coordinate: { $text }
+# Between the items of a list in a sentence.
+list-comma = {", "}
+# A file named, and why it went nowhere.
+file-why = { $file }: { $why }
+# The site, as a level is named in a sentence.
+level-site = site
+# `what` laid on a roof of the level `level`, not the one shown.
+laid-elsewhere = { $what } placed on a roof of the { $level }, and kept there
+
+## The edit mode's panel
+
+edit-mode = Edit mode
+tool-add = Add
+tool-add-hint = Then a kind, to add one
+tool-select = Select
+tool-select-several = Select several
+tool-select-hint = Tap again to select several: a tap adds or takes out, a drag draws a rectangle selecting what it holds; shift does as much
+tool-split = Split
+tool-merge = Merge with…
+tool-force-merge = Force merge
+tool-split-merge-disabled = Select a wall or a room first
+tool-align-with-below = Align with below
+tool-align-with-below-hint = Line the selected wall up on the wall of the storey below under it
+# `kind`: the kind a button adds, or narrows Select to.
+tool-kind = { $kind ->
+        [wall] Wall
+        [door] Door
+        [window] Window
+        [opening] Opening
+        [room] Room
+        [slab-opening] Slab opening
+        [slab] Slab
+        [object] Object
+        [stair] Stair
+        [roof] Roof
+        [measure] Measure
+       *[text] Text
+    }
+# What a point snapped to, beside it in the plan.
+snap-name = { $target ->
+        [end] end
+        [corner] corner
+        [side] side
+        [axis] axis
+        [face] face
+        [square] square
+       *[step] step
+    }
+snap-name-below = { $target ->
+        [end] end
+        [corner] corner
+        [side] side
+        [axis] axis
+        [face] face
+        [square] square
+       *[step] step
+    } below
+
+## The Wall tool
+
+wall-tool = Wall tool
+wall-thickness = Wall thickness (m)
+wall-height = Wall height (m)
+wall-alignment = Alignment
+wall-by-left = Left
+wall-by-left-hint = The points give the wall's left face, looking along it: the wall lies right of them
+wall-by-axis = Axis
+wall-by-axis-hint = The points give the wall's axis: the wall lies astride them
+wall-by-right = Right
+wall-by-right-hint = The points give the wall's right face, looking along it: the wall lies left of them
+wall-by-kept = The walls being drawn keep the line they started with
+wall-right-angle = Right angle
+wall-right-angle-hint = Each wall square to the one before, the first to the plan's axes; shift does as much
+wall-next-length = Next length (m)
+wall-next-angle = Next angle (°)
+wall-point-x = x (m)
+wall-point-y = y (m)
+wall-aim-first = aim the wall first: point or drag where it goes
+wall-no-chain = a length goes on from the last point drawn: tap where the wall starts first
+wall-too-sharp = the corner is too sharp for walls drawn by a face: turn less, or draw them by their axis
+wall-inside = the wall would run inside another wall along it: start it on that wall's face, or change its alignment
+# `which`: the wall drawn, the one before it, or the first of the chain, closing it.
+wall-too-short = { $which ->
+        [new] the wall would be too short for its thickness at this corner: tap farther on
+        [before] the wall before would be too short for its thickness at this corner: turn less sharply here
+       *[first] the first wall would be too short for its thickness at this corner: turn less sharply here
+    }
+wall-values-thickness = Thickness (m)
+wall-values-start-height = Start height (m)
+wall-values-end-height = End height (m)
+wall-values-length = Length (m)
+wall-values-apex-height = Apex height (m)
+
+## The Door, Window and Opening tools
+
+# `kind`: door, window or opening.
+opening-tool = { $kind ->
+        [door] Door tool
+        [window] Window tool
+       *[opening] Opening tool
+    }
+# `size`: width, height or sill.
+opening-tool-size = { $kind ->
+        [door] Door
+        [window] Window
+       *[opening] Opening
+    } { $size ->
+        [width] width
+        [height] height
+       *[sill] sill
+    } (m)
+opening-roof-window-width = Roof window width (m)
+opening-roof-window-length = Roof window length (m)
+opening-off-wall-window = tap on a wall, or on a roof's slope, to place it there
+opening-off-wall = tap on a wall to place it there
+opening-wall-hidden = this wall is hidden: show it first
+opening-no-room = no room for { $kind ->
+        [door] a door
+        [window] a window
+       *[opening] an opening
+    } on this wall
+opening-wall-too-low = this wall is too low for { $kind ->
+        [door] a door
+        [window] a window
+       *[opening] an opening
+    }
+opening-fit-moved = moved beside what stands where tapped
+# `width`, `height`: metres, written already.
+opening-fit-narrowed = narrowed to { $width } m to fit its stretch of wall
+opening-fit-lowered = lowered to { $height } m, the wall's height
+# `changes`: what was changed to fit, listed.
+opening-fitted = { $kind ->
+        [door] Door
+        [window] Window
+       *[opening] Opening
+    } { $changes }
+opening-width = Width (m)
+opening-height = Height (m)
+opening-sill = Sill (m)
+opening-needs-size = an opening needs a width and a height
+opening-no-room-for-copy = no room for a copy beside it on its wall
+
+## The Room, Slab opening and Slab tools
+
+region-room-tool = Room tool
+region-slab-tool = Floor slab tool
+region-fill = Fill from the walls
+region-draw-corners = Draw corners
+region-slab-by-corners = Drawn corner by corner
+region-slab-rests-below = Rests on the walls below too
+region-slab-rests = Rests on these walls
+region-remove-slab = Remove the slab
+region-no-slab = No floor slab on this level
+region-slab-thickness = Thickness (m)
+region-site-no-slab = the site has no floor slab: show a storey
+region-tap-inside-closed = tap inside walls that close all round
+region-tap-inside-or-on = tap inside or on the walls
+region-storey-below = the storey below
+# `below`: the storey below's name.
+region-slab-there-below = Slab already there under these walls and { $below }'s: for a room's floor, tap inside the walls with the Room tool
+region-slab-there = Slab already there under these walls: for a room's floor, tap inside the walls with the Room tool
+region-slab-set-below = Floor slab set under the outer faces of these walls and of { $below }'s, on which it rests; the floor seen in a room is the Room tool's
+region-slab-set = Floor slab set under the outer faces of these walls; the floor seen in a room is the Room tool's
+region-sides-cross = its sides cross: take back a corner (Backspace) or start again
+region-slab-removed = Floor slab removed: lay it again with this tool
+# A gap in the walls: its `width` (with its unit), its middle at `x`, `y` (metres), where it `lies`.
+region-gap = { $width } at ({ $x }, { $y }) m{ $lies ->
+        [across] { " " }between these walls and { $below }'s
+        [below] { " " }on { $below }'s walls
+       *[here] {""}
+    }
+# `count` gaps, listed in `gaps`; `elsewhere`: whether one lies on the storey below's walls.
+region-leak = the walls leak through { $count ->
+        [one] a gap of { $gaps }
+       *[other] { $count } gaps: { $gaps }
+    }, marked in red: close { $count ->
+        [one] it
+       *[other] them
+    }{ $elsewhere ->
+        [yes] { " " }where { $count ->
+            [one] it lies
+           *[other] they lie
+        }, then tap again, or draw the floor's corners (Draw corners)
+       *[no] , then tap again
+    }
+room-floor-offset = Floor offset (m)
+
+## The Roof tool
+
+roof-tool = Roof tool
+roof-over-walls = Over the walls
+roof-over-room = Over a room
+roof-over-regions = Over regions
+roof-rectangle = A rectangle
+roof-by-corners = By its corners
+roof-done = Done
+roof-done-hint = Roof the outline drawn, or the regions chosen
+roof-done-disabled = Tap three corners or more first, or a region
+roof-shape-gable = Gable
+roof-shape-hip = Hip
+roof-shape-shed = Shed
+roof-shape-flat = Flat
+roof-pitch = Pitch (°)
+roof-overhang = Overhang (m)
+roof-thickness = Thickness (m)
+roof-side-pitch = Side pitch (°)
+roof-side-overhang = Side overhang (m)
+roof-side-thickness = Side thickness (m)
+roof-gable-no-pitch = A gable has no pitch
+roof-window = Roof window
+roof-window-width = Width (m)
+roof-window-length = Length up the slope (m)
+roof-window-off-slope = a roof window must lie within its slope: tap further from its edges, or make it smaller
+roof-on-a-storey = a roof stands on a storey: show one
+roof-tap-inside-room = tap inside a room
+roof-tap-inside-walls = tap inside or on the walls, which must close all round
+roof-walls-leak = the walls leak through a gap of { $width } m at ({ $x }, { $y }): close it to roof them
+roof-rectangle-flat = a rectangle needs a width and a length: tap its opposite corner, off the first's line
+roof-outline-crosses = the outline crosses itself: take back a corner
+roof-not-built = the roof cannot be built: its outline is neither convex nor made of right angles: the corner at ({ $x }, { $y }) is { $degrees }°
+# `refused`: the generator's reason, in its own words.
+roof-no-gable = no gable roof over this outline ({ $refused }): Hip roofs it
+roof-squared = Roofed over the outline squared: an edge turned by { $turned }° at most
+roof-no-walls = no walls here nor below: draw the roof by its corners
+roof-regions-apart = the regions chosen are not joined, or the walls changed: choose regions side by side again
+roof-previous-side = Previous side
+roof-next-side = Next side
+roof-side-of = Side { $side } of { $count }
+roof-sloped-side = Sloped side
+roof-gable-side = Gable side
+# `code`: the kind's number in the LH3D file.
+roof-side-other = A side of a kind Live Home 3D gave ({ $code }), not built here: a gable once the roof is edited
+roof-same-for-every-side = Same for every side
+roof-same-for-every-side-hint = This side's overhang and thickness for every side, its pitch for every sloped one
+roof-elevation = Elevation (m)
+roof-turn-ridge = Turn the ridge
+roof-turn-ridge-hint = Its slopes made gables and its gables slopes, its windows turned with them
+roof-turn-ridge-disabled = A roof built here of two slopes and two gables alternating; edit an imported roof's side first
+roof-close-gables = Close the gables with walls
+roof-close-gables-hint = Walls along each gable up to the roof's underside, raising those there: a door or a window goes in them as in any wall
+roof-close-gables-disabled = A roof built here with a gable side; edit an imported roof's side first
+# `edit`: the edit's name, said as done.
+roof-gables-closed = { $edit }: they stay as they are if the roof changes, close them again then
+roof-made-gables = The roof is built from its sides now: { $count } of a kind Live Home 3D gave made gables
+
+## The Stair tool
+
+stair-tool = Stair tool
+stair-straight = Straight
+stair-l = L
+stair-u = U
+stair-turns = Turns
+stair-left = Left
+stair-right = Right
+stair-risers = Risers
+stair-width = Stair width (m)
+stair-going = Going (m)
+stair-well = Well (m)
+stair-way-up = Way up (°)
+# `height`: centimetres, written already.
+stair-riser = Riser: { $height } cm
+stair-no-rise = No floor above to climb to
+stair-no-rise-here = No floor above to climb to: show a storey to place a stair on it
+stair-shape-straight = Shape: straight
+# `turn`: left or right.
+stair-shape-l = Shape: L, turning { $turn ->
+        [left] left
+       *[right] right
+    }
+stair-shape-u = Shape: U, turning { $turn ->
+        [left] left
+       *[right] right
+    }, a well of { $well } m
+stair-sizes = Width: { $width } m, going: { $going } m
+
+## Objects
+
+object-replace = Replace with…
+object-angle = Angle (°)
+object-tilt = Tilt (°)
+object-above-floor = Above floor (m)
+
+## The Measure and Text tools, and what they place
+
+measure-tool = Measure tool
+measure-next-offset = Next offset (m)
+measure-offset = Offset (m)
+text-tool = Text tool
+text-tool-size = Text size (m)
+# What a new free text says, until the side panel changes it.
+text-new = Text
+text-content = Content
+text-size = Size (m)
+text-angle = Angle (°)
+room-name = Room name
+
+## Splitting and merging
+
+split-not-on-wall = not on the selected wall: tap it where to cut it
+split-room-edge = tap the room's edge where the cut begins
+split-inside-room = a cut stays inside its room
+merge-no-wall = no other wall there
+merge-no-room = no other room there
+# `error`: why the walls do not merge as they are.
+merge-force = { $error }: tap Force merge to merge them anyway
+
+## Underlays
+
+underlay-not-a-picture = not a picture this app reads (a PNG or a JPEG)
+underlay-too-large = too large to read here ({ $width } × { $height } px): reduce it to { $longest } px or so first
+underlay-unreadable = cannot be read: { $cause }
+underlay-not-stored = cannot be stored: { $cause }
+underlay-reduced = { " " }(reduced from { $from_width } × { $from_height } px to { $width } × { $height })
+underlay-not-png = { $file }: PNG or JPEG only for an underlay; convert a PDF or a HEIC photo to one first
+# `reduced`: `underlay-reduced`, or nothing.
+underlay-imported = { $file }: an underlay of { $level }{ $reduced }; place it from the side panel, find it again in View > Storeys… or View > Elements
+underlay-replaced = { $file }: the underlay's new picture{ $reduced }
+underlay-gone = { $file }: the underlay to replace is gone
+underlay-angle = Underlay angle (°)
+underlay-opacity = Underlay opacity
+underlay-width = Underlay width (m)
+underlay-level = Underlay level
+underlay-scale = Scale by two points
+underlay-match = Place on two points
+underlay-show-level = Show its level to place it
+underlay-replace = Replace picture…
+underlay-replace-hint = A new picture in its place: its middle, width and turn kept, its height following
+underlay-finish-placing = Finish placing it first
+underlay-outside = tap a point of the picture: this one lies outside it
+underlay-too-near = too near the first point: tap another, farther from it
+underlay-second-moved = The second point moved there
+underlay-placing = Placing the underlay
+underlay-distance = Distance (m)
+underlay-apply-distance = Apply the distance
+underlay-take-back = Take back a point
+underlay-distance-number = type the distance in metres: a number
+status-underlay-scale-first = Scale: tap a first point of the picture, whose distance to another you know; Select or Escape to stop
+status-underlay-scale-second = Scale: tap a second point of the picture; Select or Escape to stop
+status-underlay-scale-distance = Scale: type the distance between the two points in the side panel, then Enter; a tap on the picture moves the second point; Select or Escape to stop
+# `rank`: first or second.
+status-underlay-match-picture = Place: tap a { $rank ->
+        [first] first
+       *[second] second
+    } point of the picture; Select or Escape to stop
+status-underlay-match-plan = Place: tap where that point goes in the plan: a wall's corner, a point of the storey below's underlay; Select or Escape to stop
+
+## The edit mode's tools, as the status bar explains them
+
+# `kind`: the kind Select is narrowed to (`wall`, `door`…), named with its article.
+kind-indefinite = { $kind ->
+        [wall] a wall
+        [door] a door
+        [window] a window
+        [opening] an opening
+        [room] a room
+        [slab-opening] a slab opening
+        [slab] a floor slab
+        [object] an object
+        [stair] a stair
+        [roof] a roof
+        [measure] a measurement
+       *[text] a text
+    }
+status-select-several = Select several: tap an element to add it to the selection or take it out, drag a rectangle to add what it holds, tap nothing to clear; Delete removes them all
+status-select-several-narrowed = Select several: tap an element to add it to the selection or take it out, drag a rectangle to add what it holds, tap nothing to clear; Delete removes them all; only { $kind }, the rest passed by
+status-add = Add: choose what to add, among the kinds under Add and Select
+status-select-narrowed = Select: tap { $kind } to select it, the rest passed by; tap its kind again to select any element
+# `then`: what the selection allows besides.
+status-select = Select: tap an element to select it, tap Select again to select several; drag a wall, an opening, an object or a handle to move it; { $then ->
+        [wall-below] Split, Merge with… and Align with below act on the wall selected
+        [wall] Split and Merge with… act on the wall selected
+        [room] Split and Merge with… act on the room selected
+        [object] drag the object's handle to turn it, by 15°
+       *[none] select a wall or a room to Split it
+    }
+status-split-wall = Split: tap the selected wall where to cut it; Select or Escape to stop
+status-split-cutting = Split: tap inside the room to bend the cut, on its edge to end it; Backspace takes back a point, Escape ends it
+status-split-room = Split: tap the room's edge where the cut begins; Select or Escape to stop
+status-force-merge = Force merge: tap it to merge the walls anyway, straight from the far end of one to the other's; a tap in the plan tries another wall
+status-merge-wall = Merge with…: tap a wall in line with the selected one, end to end, to merge it in; Select or Escape to stop
+status-merge-room = Merge with…: tap a room touching the selected one to merge it in; Select or Escape to stop
+status-door = Door: tap a wall to place a door there
+status-window = Window: tap a wall, or a roof's slope, to place a window there
+status-opening = Opening: tap a wall to place an opening there
+# `object`: the catalogue's label of the object chosen.
+status-object = Object: tap where the { $object } goes
+status-object-none = Object: choose one in the catalogue
+status-stair-no-rise = Stair: no floor above to climb to
+status-stair-started = Stair: tap the way it climbs; its shape and risers are in the side panel
+status-stair = Stair: tap where it starts, the middle of its first riser
+# `region`: the Room, Slab opening or Slab tool.
+status-region-drawing = { $region ->
+        [room] Room
+        [slab-opening] Slab opening
+       *[slab] Slab
+    }: tap the next corner; the first closes the outline, the last ends it; Backspace takes one back
+status-region-corners = { $region ->
+        [room] Room
+        [slab-opening] Slab opening
+       *[slab] Slab
+    }: tap its corners one by one
+status-room-fill = Room: tap in a space walls enclose to fill a room there
+# `below`: the storey below's name.
+status-slab-fill-below = Slab: tap inside the walls to lay the storey's floor slab under the outer faces of its walls and of those below on { $below }, on which it rests (a room gives the floor seen); drag its corners to move them
+status-slab-fill = Slab: tap inside the walls to lay the storey's floor slab under their outer faces (a room gives the floor seen); drag its corners to move them
+status-roof-room = Roof: tap inside a room to roof it, on the storey's top; with no wall under it, on its floor
+status-roof-walls = Roof: tap inside the walls to roof them, along their outer faces, on the storey's top; on a storey without walls, those below, on its floor
+status-roof-regions-more = Roof: tap more regions to add them, one chosen to let it go; Done roofs them
+status-roof-regions = Roof: tap the regions the walls enclose to roof together (a garage and its utility room), then Done
+status-roof-rectangle-second = Roof: tap the opposite corner; Escape drops the first
+status-roof-rectangle = Roof: tap a corner of the rectangle to roof, then the opposite one
+status-roof-corners-more = Roof: tap the next corner; the first, or Done, closes the outline, the last ends it; Backspace takes one back
+status-roof-corners = Roof: tap the outline's corners one by one; on the storey's top where its walls stand under it, else on its floor
+status-text = Text: tap where a text goes; the side panel changes what it says, its size and its angle
+status-measure = Measure: tap where the measurement starts
+status-measure-end = Measure: tap where it ends; Escape or a tap on its start drops it
+status-measure-line = Measure: tap where its line goes, or type its offset then Enter; Escape or another tool drops it
+status-wall = Wall: tap where the wall starts; shift or Right angle squares it
+status-wall-chaining = Wall: tap where it ends, or type its length then Enter; tap the last point to stop, the first to close; shift or Right angle squares it
+# The point the next tap would take: `x`, `y` in metres, written already; `target`, what it snapped to.
+status-wall-at = { $base }. At ({ $x }, { $y }) m
+status-wall-on = { $base }. At ({ $x }, { $y }) m, on { $target ->
+        [end] a wall's end
+        [corner] a corner
+        [side] an opening's side
+        [axis] a wall's axis
+        [face] a wall's face
+        [square] a right angle, by the centimetre
+       *[step] a step of 15° and 1 cm
+    }
+status-wall-on-below = { $base }. At ({ $x }, { $y }) m, on { $target ->
+        [end] a wall's end
+        [corner] a corner
+        [side] an opening's side
+        [axis] a wall's axis
+        [face] a wall's face
+        [square] a right angle, by the centimetre
+       *[step] a step of 15° and 1 cm
+    }, on the storey below

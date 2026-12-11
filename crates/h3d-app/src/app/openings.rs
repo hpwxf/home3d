@@ -15,6 +15,7 @@ use h3d_core::model::{FillingKind, Level, Opening, OpeningExtent, Wall, WallMate
 use h3d_core::plan::Family;
 use h3d_core::snap::{Snapped, along_wall, fitted_to_free_span, free_spans, within_free_span};
 use h3d_core::units::Length;
+use h3d_l10n::t;
 
 use super::{App, length_fields};
 
@@ -149,9 +150,9 @@ impl App {
     /// (metres), the same rows for every kind while the tool is chosen, named apart from a selected opening's; and the
     /// size of a window placed on a roof's slope, greyed but for the Window tool (the user's check of 9t).
     pub(super) fn opening_panel(&mut self, ui: &mut egui::Ui, kind: FillingKind) {
-        let name = kind_title(kind);
+        let name = kind_key(kind);
         ui.separator();
-        ui.heading(format!("{name} tool"));
+        ui.heading(t!("opening-tool", kind = name));
         let size = self.editing.openings.sizes.of(kind);
         egui::Grid::new(("opening tool", name)).show(ui, |ui| {
             for (field, value, least) in [
@@ -159,7 +160,7 @@ impl App {
                 ("height", &mut size.height, 0.05),
                 ("sill", &mut size.sill, 0.0),
             ] {
-                let label = ui.label(format!("{name} {field} (m)"));
+                let label = ui.label(t!("opening-tool-size", kind = name, size = field));
                 let mut metres = value.in_metres();
                 // A field per kind and size: text being typed for a door never lands in a window's.
                 ui.push_id((name, field), |ui| {
@@ -182,11 +183,19 @@ impl App {
         let roof_window = &mut self.editing.openings.roof_window;
         ui.add_enabled_ui(kind == FillingKind::Window, |ui| {
             egui::Grid::new("roof window tool").show(ui, |ui| {
-                for (field, value) in [
-                    ("Roof window width (m)", &mut roof_window.x),
-                    ("Roof window length (m)", &mut roof_window.y),
+                for (field, name, value) in [
+                    (
+                        "roof window width",
+                        t!("opening-roof-window-width"),
+                        &mut roof_window.x,
+                    ),
+                    (
+                        "roof window length",
+                        t!("opening-roof-window-length"),
+                        &mut roof_window.y,
+                    ),
                 ] {
-                    let label = ui.label(field);
+                    let label = ui.label(name);
                     ui.push_id(field, |ui| {
                         ui.add_typed(
                             egui::DragValue::new(value)
@@ -236,14 +245,14 @@ impl App {
                 return;
             }
             self.error = Some(if kind == FillingKind::Window {
-                "tap on a wall, or on a roof's slope, to place it there".to_owned()
+                t!("opening-off-wall-window")
             } else {
-                "tap on a wall to place it there".to_owned()
+                t!("opening-off-wall")
             });
             return;
         };
         if shown.hidden_ids().contains(&wall.id) {
-            self.error = Some("this wall is hidden: show it first".to_owned());
+            self.error = Some(t!("opening-wall-hidden"));
             return;
         }
         let size = *self.editing.openings.sizes.of(kind);
@@ -256,12 +265,12 @@ impl App {
             size.width.min(NARROWEST),
             &[],
         ) else {
-            self.error = Some(format!("no room for a {} on this wall", kind_name(kind)));
+            self.error = Some(t!("opening-no-room", kind = kind_key(kind)));
             return;
         };
         let (sill, head) = size.within(wall_top(&wall, fitted.start, fitted.start + fitted.width));
         if head - sill < Length::metres(0.01) {
-            self.error = Some(format!("this wall is too low for a {}", kind_name(kind)));
+            self.error = Some(t!("opening-wall-too-low", kind = kind_key(kind)));
             return;
         }
         let opening = Opening::new(opened.bundle.project.fresh_id(), &wall, kind, middle);
@@ -277,22 +286,26 @@ impl App {
         let slack = Length::metres(1e-6);
         let mut fitting = Vec::new();
         if middle < fitted.start - slack || middle > fitted.start + fitted.width + slack {
-            fitting.push("moved beside what stands where tapped".to_owned());
+            fitting.push(t!("opening-fit-moved"));
         }
         if fitted.width < size.width - slack {
-            fitting.push(format!(
-                "narrowed to {:.2} m to fit its stretch of wall",
-                fitted.width.in_metres()
+            fitting.push(t!(
+                "opening-fit-narrowed",
+                width = format!("{:.2}", fitted.width.in_metres())
             ));
         }
         if head < sill + size.height - slack {
-            fitting.push(format!(
-                "lowered to {:.2} m, the wall's height",
-                head.in_metres()
+            fitting.push(t!(
+                "opening-fit-lowered",
+                height = format!("{:.2}", head.in_metres())
             ));
         }
         if self.put_new(level, (opening, None), ctx) && !fitting.is_empty() {
-            self.saving.notice = Some(format!("{} {}", kind_title(kind), fitting.join(", ")));
+            self.saving.notice = Some(t!(
+                "opening-fitted",
+                kind = kind_key(kind),
+                changes = fitting.join(&t!("list-comma"))
+            ));
         }
     }
 
@@ -475,10 +488,13 @@ impl App {
                 sill,
                 head,
             })?;
-            let said = format!(
-                "{} lowered to {:.2} m, the wall's height",
-                kind_title(original.filling.kind),
-                head.in_metres()
+            let said = t!(
+                "opening-fitted",
+                kind = kind_key(original.filling.kind),
+                changes = t!(
+                    "opening-fit-lowered",
+                    height = format!("{:.2}", head.in_metres())
+                )
             );
             (lowered, Some(said))
         } else {
@@ -504,7 +520,11 @@ impl App {
             return;
         };
         let height = extent.head - extent.sill;
-        let names = ["Width (m)", "Height (m)", "Sill (m)"];
+        let names = [
+            t!("opening-width"),
+            t!("opening-height"),
+            t!("opening-sill"),
+        ];
         let values = [extent.width, height, extent.sill].map(Length::in_metres);
         if let Some(touched) = length_fields(ui, ("opening values", id), &names, &values, 0.0) {
             let value = Length::metres(touched.value);
@@ -538,10 +558,10 @@ impl App {
                     };
                     self.field_edit(ui.ctx(), &edit, touched);
                 }
-                None => self.error = Some("an opening needs a width and a height".to_owned()),
+                None => self.error = Some(t!("opening-needs-size")),
             }
         }
-        if ui.button("Duplicate").clicked() {
+        if ui.button(t!("duplicate")).clicked() {
             self.duplicate(id, ui.ctx());
         }
     }
@@ -562,7 +582,7 @@ impl App {
             Some(copy) => {
                 self.put_new(level, (copy, Some(id)), ctx);
             }
-            None => self.error = Some("no room for a copy beside it on its wall".to_owned()),
+            None => self.error = Some(t!("opening-no-room-for-copy")),
         }
     }
 
@@ -641,21 +661,12 @@ fn holding(project: &h3d_core::model::Project, id: Id) -> Option<(LevelRef, &Lev
     Some((level, held, opening))
 }
 
-/// What the user calls an opening of `kind`.
-fn kind_name(kind: FillingKind) -> &'static str {
+/// An opening's `kind` as the packs' messages select on it (`opening-tool`, `opening-no-room`…).
+fn kind_key(kind: FillingKind) -> &'static str {
     match kind {
         FillingKind::Door => "door",
         FillingKind::Window => "window",
         FillingKind::None => "opening",
-    }
-}
-
-/// What the user calls an opening of `kind`, at the start of a sentence or a name.
-fn kind_title(kind: FillingKind) -> &'static str {
-    match kind {
-        FillingKind::Door => "Door",
-        FillingKind::Window => "Window",
-        FillingKind::None => "Opening",
     }
 }
 

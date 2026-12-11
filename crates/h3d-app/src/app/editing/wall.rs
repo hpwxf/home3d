@@ -9,6 +9,7 @@ use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::model::Wall;
 use h3d_core::snap::{Constraint, Snapped};
 use h3d_core::units::{Angle, Length};
+use h3d_l10n::t;
 
 use super::{App, Chain, Tool};
 use crate::app::side::in_column;
@@ -107,28 +108,16 @@ fn lies_inside(wall: &Wall, level: &h3d_core::model::Level) -> bool {
         })
 }
 
-/// The message for a wall refused by [`lies_inside`].
-const INSIDE: &str = "the wall would run inside another wall along it: start it on that wall's face, or change its \
-                      alignment";
-
-/// The message for a corner refused as [`Meeting::TooSharp`].
-const TOO_SHARP: &str =
-    "the corner is too sharp for walls drawn by a face: turn less, or draw them by their axis";
-
-/// The message for a length that has no point to go on from.
-const NO_CHAIN: &str =
-    "a length goes on from the last point drawn: tap where the wall starts first";
-
 impl App {
     /// The Wall tool's settings in the side panel, as [`App::tool_panel`] says: its rows the same while it is chosen,
     /// greyed where they do not apply, within the field column (journal/D-010, R6).
     pub(super) fn wall_panel(&mut self, ui: &mut egui::Ui) {
         ui.separator();
-        ui.heading("Wall tool");
+        ui.heading(t!("wall-tool"));
         egui::Grid::new("wall tool").show(ui, |ui| {
             for (name, value) in [
-                ("Wall thickness (m)", &mut self.editing.wall_thickness),
-                ("Wall height (m)", &mut self.editing.wall_height),
+                (t!("wall-thickness"), &mut self.editing.wall_thickness),
+                (t!("wall-height"), &mut self.editing.wall_height),
             ] {
                 let label = ui.label(name);
                 let mut metres = value.in_metres();
@@ -146,40 +135,37 @@ impl App {
         });
         // The line the points give, greyed while a chain goes on: its walls keep the line they started with.
         let free = self.editing.chain.is_none();
-        ui.label("Alignment");
+        ui.label(t!("wall-alignment"));
         in_column(ui, |ui| {
             for (by, name, hover) in [
                 (
                     DrawnBy::LeftFace,
-                    "Left",
-                    "The points give the wall's left face, looking along it: the wall lies right of them",
+                    t!("wall-by-left"),
+                    t!("wall-by-left-hint"),
                 ),
-                (
-                    DrawnBy::Axis,
-                    "Axis",
-                    "The points give the wall's axis: the wall lies astride them",
-                ),
+                (DrawnBy::Axis, t!("wall-by-axis"), t!("wall-by-axis-hint")),
                 (
                     DrawnBy::RightFace,
-                    "Right",
-                    "The points give the wall's right face, looking along it: the wall lies left of them",
+                    t!("wall-by-right"),
+                    t!("wall-by-right-hint"),
                 ),
             ] {
                 let chosen = self.editing.wall_choices.by == by;
                 if ui
                     .add_enabled(free, egui::RadioButton::new(chosen, name))
                     .on_hover_text(hover)
-                    .on_disabled_hover_text("The walls being drawn keep the line they started with")
+                    .on_disabled_hover_text(t!("wall-by-kept"))
                     .clicked()
                 {
                     self.editing.wall_choices.by = by;
                 }
             }
         });
-        ui.checkbox(&mut self.editing.wall_choices.square, "Right angle")
-            .on_hover_text(
-                "Each wall square to the one before, the first to the plan's axes; shift does as much",
-            );
+        ui.checkbox(
+            &mut self.editing.wall_choices.square,
+            t!("wall-right-angle"),
+        )
+        .on_hover_text(t!("wall-right-angle-hint"));
         self.next_wall_fields(ui);
     }
 
@@ -204,20 +190,23 @@ impl App {
                 .map_or(0.0, |aim| aim.y.atan2(aim.x).to_degrees());
             let chaining = chain.is_some();
             let point = preview.or_else(|| chain.map(Chain::last));
-            for (name, field, shown) in [
+            // Each field's key keeps its id whatever the language.
+            for (key, name, field, shown) in [
                 (
-                    "Next length (m)",
+                    "next length",
+                    t!("wall-next-length"),
                     &mut self.editing.length_field,
                     format!("{length:.3}"),
                 ),
                 (
-                    "Next angle (°)",
+                    "next angle",
+                    t!("wall-next-angle"),
                     &mut self.editing.angle_field,
                     format!("{angle:.1}"),
                 ),
             ] {
                 let label = ui.label(name);
-                let id = egui::Id::unique(name);
+                let id = egui::Id::unique(key);
                 if !ui.memory(|memory| memory.has_focus(id)) {
                     *field = shown;
                 }
@@ -228,14 +217,18 @@ impl App {
                     )
                     .labelled_by(label.id);
                 if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                    entered = Some((name, field.clone()));
+                    entered = Some((key, field.clone()));
                 }
                 ui.end_row();
             }
             let typed = self.editing.point_fields.typed;
-            for (index, name) in ["x (m)", "y (m)"].into_iter().enumerate() {
+            for (index, (key, name)) in
+                [("x (m)", t!("wall-point-x")), ("y (m)", t!("wall-point-y"))]
+                    .into_iter()
+                    .enumerate()
+            {
                 let label = ui.label(name);
-                let id = egui::Id::unique(name);
+                let id = egui::Id::unique(key);
                 let field = &mut self.editing.point_fields.text[index];
                 if !typed && !ui.memory(|memory| memory.has_focus(id)) {
                     *field = point.map_or_else(String::new, |point| {
@@ -255,9 +248,9 @@ impl App {
             }
         });
         match entered {
-            Some(("Next length (m)", text)) => match number(&text) {
+            Some(("next length", text)) => match number(&text) {
                 Some(length) => self.draw_length(length, ui.ctx()),
-                None => self.error = Some(format!("not a length: {}", text.trim())),
+                None => self.error = Some(t!("not-a-length", text = text.trim())),
             },
             Some((_, text)) => match number(&text) {
                 Some(degrees) => {
@@ -265,7 +258,7 @@ impl App {
                         chain.aim = Some(DVec2::from_angle(degrees.to_radians()));
                     }
                 }
-                None => self.error = Some(format!("not an angle: {}", text.trim())),
+                None => self.error = Some(t!("not-an-angle", text = text.trim())),
             },
             None => {}
         }
@@ -275,8 +268,8 @@ impl App {
             match (number(&x), number(&y)) {
                 // Typed, exact: within a micrometre is the same point.
                 (Some(x), Some(y)) => self.wall_point(DVec2::new(x, y), 1e-6, ui.ctx()),
-                (None, _) => self.error = Some(format!("not a coordinate: {}", x.trim())),
-                (_, None) => self.error = Some(format!("not a coordinate: {}", y.trim())),
+                (None, _) => self.error = Some(t!("not-a-coordinate", text = x.trim())),
+                (_, None) => self.error = Some(t!("not-a-coordinate", text = y.trim())),
             }
         }
     }
@@ -284,12 +277,12 @@ impl App {
     /// Draws the next wall `length` metres long along the chain's aim, if it has one.
     fn draw_length(&mut self, length: f64, ctx: &egui::Context) {
         let Some(chain) = &self.editing.chain else {
-            self.error = Some(NO_CHAIN.to_owned());
+            self.error = Some(t!("wall-no-chain"));
             return;
         };
         match chain.aim {
             Some(aim) if length > 0.0 => self.draw_to(chain.last() + aim * length, false, ctx),
-            _ => self.error = Some("aim the wall first: point or drag where it goes".to_owned()),
+            _ => self.error = Some(t!("wall-aim-first")),
         }
     }
 
@@ -467,7 +460,7 @@ impl App {
             // No chain under way: a length typed has no point to go on from, said rather than dropped (lot 9n).
             if escape || enter && !self.editing.typed.is_empty() {
                 if enter {
-                    self.error = Some(NO_CHAIN.to_owned());
+                    self.error = Some(t!("wall-no-chain"));
                 }
                 self.editing.typed.clear();
             }
@@ -488,7 +481,7 @@ impl App {
             let typed = std::mem::take(&mut self.editing.typed);
             match number(&typed) {
                 Some(length) => self.draw_length(length, ui.ctx()),
-                None => self.error = Some(format!("not a length: {typed}")),
+                None => self.error = Some(t!("not-a-length", text = typed)),
             }
         }
     }
@@ -540,22 +533,29 @@ impl App {
     /// it snapped to, the storey below's said so (journal/D-009, R24).
     pub(in crate::app) fn wall_status(&self) -> String {
         let base = if self.editing.chaining() {
-            "Wall: tap where it ends, or type its length then Enter; tap the last point to stop, the first to close; \
-             shift or Right angle squares it"
+            t!("status-wall-chaining")
         } else {
-            "Wall: tap where the wall starts; shift or Right angle squares it"
+            t!("status-wall")
         };
         let Some(preview) = self.editing.preview else {
-            return base.to_owned();
+            return base;
         };
-        let at = format!(
-            "{base}. At ({:.2}, {:.2}) m",
-            preview.point.x, preview.point.y
+        let (x, y) = (
+            format!("{:.2}", preview.point.x),
+            format!("{:.2}", preview.point.y),
         );
         match self.target_words(&preview.target) {
-            Some((said, _, true)) => format!("{at}, on {said}, on the storey below"),
-            Some((said, _, false)) => format!("{at}, on {said}"),
-            None => at,
+            Some((target, true)) => t!(
+                "status-wall-on-below",
+                base = base,
+                x = x,
+                y = y,
+                target = target
+            ),
+            Some((target, false)) => {
+                t!("status-wall-on", base = base, x = x, y = y, target = target)
+            }
+            None => t!("status-wall-at", base = base, x = x, y = y),
         }
     }
 }
@@ -589,12 +589,12 @@ fn chain_walls(
                 Meeting::At(at) => {
                     if wall.end != at {
                         wall.end = at;
-                        walls.push((wall, before, "the wall before"));
+                        walls.push((wall, before, "before"));
                     }
                     at
                 }
                 Meeting::InLine => beside(from),
-                Meeting::TooSharp => return Err(TOO_SHARP.to_owned()),
+                Meeting::TooSharp => return Err(t!("wall-too-sharp")),
             }
         }
         None => beside(from),
@@ -606,33 +606,26 @@ fn chain_walls(
                 Meeting::At(at) => {
                     if wall.start != at {
                         wall.start = at;
-                        walls.push((wall, after, "the first wall"));
+                        walls.push((wall, after, "first"));
                     }
                     at
                 }
                 Meeting::InLine => beside(to),
-                Meeting::TooSharp => return Err(TOO_SHARP.to_owned()),
+                Meeting::TooSharp => return Err(t!("wall-too-sharp")),
             }
         }
         None => beside(to),
     };
     if lies_inside(&new, level) {
-        return Err(INSIDE.to_owned());
+        return Err(t!("wall-inside"));
     }
-    walls.push((new, along, "the wall"));
+    walls.push((new, along, "new"));
     // A corner past a wall's other end would turn it round: too short for its thickness at that angle.
     if let Some((_, _, which)) = walls
         .iter()
         .find(|(wall, along, _)| (wall.end - wall.start).dot(*along) <= 1e-6)
     {
-        return Err(if *which == "the wall" {
-            "the wall would be too short for its thickness at this corner: tap farther on"
-                .to_owned()
-        } else {
-            format!(
-                "{which} would be too short for its thickness at this corner: turn less sharply here"
-            )
-        });
+        return Err(t!("wall-too-short", which = *which));
     }
     Ok(walls.into_iter().map(|(wall, _, _)| wall).collect())
 }

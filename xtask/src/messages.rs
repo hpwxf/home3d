@@ -85,6 +85,21 @@ pub(crate) const MIGRATED: &[&str] = &[
     "crates/h3d-app/src/app/menus.rs",
     "crates/h3d-app/src/app/saving.rs",
     "crates/h3d-app/src/app/views.rs",
+    "crates/h3d-app/src/app/annotations.rs",
+    "crates/h3d-app/src/app/editing.rs",
+    "crates/h3d-app/src/app/editing/panel.rs",
+    "crates/h3d-app/src/app/editing/select.rs",
+    "crates/h3d-app/src/app/editing/snap.rs",
+    "crates/h3d-app/src/app/editing/wall.rs",
+    "crates/h3d-app/src/app/objects.rs",
+    "crates/h3d-app/src/app/openings.rs",
+    "crates/h3d-app/src/app/regions.rs",
+    "crates/h3d-app/src/app/roofs.rs",
+    "crates/h3d-app/src/app/split_levels.rs",
+    "crates/h3d-app/src/app/splits.rs",
+    "crates/h3d-app/src/app/stairs.rs",
+    "crates/h3d-app/src/app/status.rs",
+    "crates/h3d-app/src/app/underlays.rs",
 ];
 
 /// The calls that put text on screen: egui's widgets and their hints, after a `.` or a `::`.
