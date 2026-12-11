@@ -114,6 +114,7 @@ disable
 disableVertexAttribArray
 disconnect
 document
+documentElement
 draw
 drawArrays
 drawArraysInstanced
@@ -221,6 +222,8 @@ items
 key
 keyCode
 label
+language
+languages
 left
 length
 limits

@@ -17,8 +17,8 @@ the browser's preferred languages (the system's natively) among the packs, and n
 language chosen, each listed by its own name (English, Français). A change applies at once, without a restart, and is
 kept with the other settings. A language that has no pack reads in English, as does any message a pack lacks.
 Numbers are written with the language's decimal separator (« 3,50 m » in French), in the fields, the messages, the
-plan and the drawings; a number is typed with a point or a comma, whatever the language (the colour picker's own fields apart, egui's,
-which take a point). A storey without a name is
+plan and the drawings; a number is typed with a point or a comma, whatever the language (the colour picker's own
+fields apart, egui's, which take a point). A storey without a name is
 called by its rank from the ground storey (R+0, R+1, R-1; L+1 in English), as is a new storey. The
 parts of the app not yet translated read in English (step 12's plan says which).
 
@@ -435,7 +435,9 @@ is drawn faded, its underlays then its walls (D-010).
 The Storeys window (D-010) renames the storey shown, types its elevation and height, adds a storey above or under it,
 or removes it, each an edit of the storeys (D-009, R22): the storeys above follow its top; the storey below ends at
 its floor when the two met or would overlap; the last storey is kept; a floor set at or under the storey below's is
-refused. A storey shown that is removed gives way to the one below it. The project's layers are listed there too
+refused. A storey shown that is removed gives way to the one below it. A new storey is named by its rank from the
+ground storey, the one nearest elevation 0 (R+1, R-1 in French; L+1 in English), numbered where a level is called so
+already (« R+2 (2) »); a storey without a name is called so too (D-new-localisation). The project's layers are listed there too
 (D-013): one chosen puts what is added next on it, as one edit with the addition (`Edit::OnLayer`, D-009, R37).
 
 ## Exporting a drawing

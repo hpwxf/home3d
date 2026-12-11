@@ -1039,7 +1039,8 @@ impl Platform for Web {
         "web"
     }
 
-    /// The browser's, `navigator.languages`, else its one `navigator.language`.
+    /// The browser's, `navigator.languages`, else its one `navigator.language` when that list is empty (a browser
+    /// without the list at all lies below the web build's minimum, `docs/web-compatibility.md`).
     fn preferred_languages(&self) -> Vec<String> {
         let Some(navigator) = web_sys::window().map(|window| window.navigator()) else {
             return Vec::new();

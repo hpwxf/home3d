@@ -41,12 +41,10 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | **9** — modelling from scratch (2026-12-10) | ✅ a project modelled in home3d alone: a new project and its storeys, underlays placed by two points, walls by a face or the axis and squared, openings fitted, rooms and slabs from the walls, stairs, split levels, roofs generated and edited, roof windows, solar panels as objects, materials, annotations, copies across levels, the selection a set, layers; reproduced again from scratch (9v) and checked on the iPad (9w) | [etape-9](docs/plan/avancement/etape-9.md) |
 | **10** — the reproduction's blockers (2026-12-11) | ✅ a roof drawn on any level, gables closed by walls with an apex that take doors and windows, the ridge turned on the roof made, a roof over regions chosen; Live Home 3D's roofs studied for step 11 | [etape-10](docs/plan/avancement/etape-10.md) |
 | **11** — roofs | every LH3D roof imported and editable (sides of stacked segments, any outline, dormers), made our own way, to design with the user (`docs/research/lh3d-roofs.md`) | — |
-| **12** — localisation | the app in the user's language, French first, the browser's by default (D-new-localisation); on the line `step-12` | in progress, [plan](docs/plan/etape-12-localisation.md) |
+| **12** — localisation (2026-12-11) | ✅ the app in the user's language (D-new-localisation): Fluent packs in a UI-free crate `h3d-l10n`, English and French built in, the browser's language by default or one chosen in the settings; every text of the app, the core's errors and problems, the drawings' words; numbers with the language's decimal separator, typed with a point or a comma; storeys without a name called by their rank (R+1); literal texts and number fields checked by `cargo xtask arch` | [etape-12](docs/plan/avancement/etape-12.md) |
 
 Details and dependencies: `docs/plan/roadmap.md`.
 
 ## Pending lots
 
-Step 12, on the line `step-12` (`docs/plan/etape-12-localisation.md`):
-
-* **12h** — closing: docs, the French pack read by the user, the iPad; rebased on `master`, the browser minimum estimated again (D-016)
+None: the next step is chosen with the user (`docs/plan/roadmap.md`); step 11, roofs, to design with them.

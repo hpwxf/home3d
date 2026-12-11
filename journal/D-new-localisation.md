@@ -6,8 +6,8 @@
 | **Date** | 2026-12-11 ([R0](#r0)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted |
-| **Changes** | step 12, lot 12a |
-| **Relations** | D-001 (everything in the repository in English, the glossary's French column); D-002 (the `Platform` trait, the settings in eframe's storage, WebGL2 and the wasm build's size); D-006 (rules on the repository split by hermeticity, `cargo xtask arch`); D-010 (the settings window); D-014 (the drawings' text) |
+| **Changes** | step 12, lots 12a to 12g |
+| **Relations** | D-001 (everything in the repository in English, the glossary's French column); D-002 (the `Platform` trait, the settings in eframe's storage, WebGL2 and the wasm build's size); D-006 (rules on the repository split by hermeticity, `cargo xtask arch`); D-010 (the settings window); D-014 (the drawings' text); D-016 (the browser minimum, estimated again for the web-sys features this decision adds) |
 
 ## 1. Context
 
@@ -145,4 +145,6 @@ Constraints:
 The initial decision: Fluent messages in a UI-free crate `h3d-l10n`, packs from text with English last, message by
 message; the thread's language, set by the app from the setting (automatic: the platform's preferred languages);
 identifiers and arguments checked on the tree by `cargo xtask arch`, packs compared with English by tests; packs
-fetched on demand left to a later step.
+fetched on demand left to a later step. Made whole over the step's lots before it landed: the core's errors and
+problems said by the app, each variant by a `match` (12f); the names the app gives the model stored in the session's
+language (12d); numbers written with the language's decimal separator and read with a point or a comma (12g).
