@@ -311,3 +311,17 @@ fn a_new_project_s_storey_is_named_by_its_rank() {
     harness.run();
     harness.get_by_label("Niveau\u{a0}: R+0");
 }
+
+#[test]
+fn a_refused_edit_says_why_in_french() {
+    let mut harness = sample_in_french();
+    open_menu(&mut harness, "Affichage");
+    harness.get_by_label("Étages…").click();
+    harness.run();
+    harness.get_by_label("First floor").click();
+    harness.run();
+    crate::type_into(&mut harness, "Élévation de l'étage (m)", "-1");
+    harness.get_by_label_contains(
+        "le sol d'un étage doit être au-dessus de celui de l'étage du dessous",
+    );
+}

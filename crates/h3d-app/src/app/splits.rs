@@ -277,7 +277,7 @@ impl App {
                 }
                 // Out of line, apart or unlike: merged only once confirmed, if forcing would merge them (tried on a
                 // copy: too far or too askew, it says so at once).
-                Err(error) if error.forceable() => {
+                Err(error) if error.error.forceable() => {
                     let forced = Edit::MergeWalls {
                         level,
                         keep,
@@ -290,7 +290,7 @@ impl App {
                             self.editing.splits.forcing = Some((keep, other));
                             self.error = Some(t!("merge-force", error = error.to_string()));
                         }
-                        Err(refused) => self.error = Some(refused.to_string()),
+                        Err(refused) => self.error = Some(crate::said::edit_error(&refused, &[])),
                     }
                 }
                 Err(error) => self.error = Some(error.to_string()),

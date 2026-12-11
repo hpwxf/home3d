@@ -187,18 +187,6 @@ fn alike(roof: &mut Roof, side: usize) {
     }
 }
 
-/// An error and its causes on one line, as the status bar says them: "the roof cannot be built: its outline …".
-pub(super) fn told(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut cause = error.source();
-    while let Some(error) = cause {
-        text.push_str(": ");
-        text.push_str(&error.to_string());
-        cause = error.source();
-    }
-    text
-}
-
 /// The outline in plan of `roof`'s window `id` that a drag moves (the user's check of 9t): one on a generated roof's
 /// slope, or one of ours on a roof keeping LH3D's faces; `None` for LH3D's, which belong to its imported shape.
 pub(super) fn roof_window_outline(roof: &Roof, id: Id) -> Option<Vec<DVec2>> {
@@ -448,7 +436,7 @@ impl App {
             }
         }
         if let (Err(refused), RoofShape::Gable) = (generates(&roof), settings.shape) {
-            self.error = Some(t!("roof-no-gable", refused = refused.to_string()));
+            self.error = Some(t!("roof-no-gable", refused = crate::said::refused(refused)));
             return false;
         }
         let put = self.put_roof(level, roof, Some(id), ctx);
@@ -726,7 +714,7 @@ impl App {
                 true
             }
             Err(error) => {
-                self.error = Some(told(&error));
+                self.error = Some(error.to_string());
                 false
             }
         }
@@ -1062,7 +1050,7 @@ impl App {
                 }
             }
             Err(error) => {
-                let why = told(&error);
+                let why = error.to_string();
                 self.error = Some(why);
             }
         }
@@ -1100,7 +1088,7 @@ impl App {
             Ok(levels) => {
                 let name = opened.history.undo_name().map(str::to_owned);
                 self.changed(ctx, &levels);
-                // The edit's name, the core's, said as done (12f translates it).
+                // The edit's name, the core's, said as done: left in English (docs/plan/roadmap.md).
                 self.saving.notice = name.map(|name| {
                     t!(
                         "roof-gables-closed",
@@ -1109,7 +1097,7 @@ impl App {
                 });
             }
             Err(error) => {
-                let why = told(&error);
+                let why = error.to_string();
                 self.error = Some(why);
             }
         }

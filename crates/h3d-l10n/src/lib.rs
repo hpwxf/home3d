@@ -483,7 +483,7 @@ mod tests {
         assert_eq!(german.text("settings-title", None), "Optionen");
     }
 
-    /// Each message of `text`, with the variables its value and attributes name.
+    /// Each message of `text`, with the variables its value and attributes name, and its selects' keys (`[wall]`).
     fn messages(text: &str) -> BTreeMap<String, BTreeSet<String>> {
         let resource = FluentResource::try_new(text.to_owned()).unwrap();
         resource
@@ -518,6 +518,13 @@ mod tests {
             ast::Expression::Select { selector, variants } => {
                 inline_variables(selector, into);
                 for variant in variants {
+                    // A select's keys, the code's to send, alike in every pack; a plural's categories are the
+                    // language's own (CLDR), left out.
+                    if let ast::VariantKey::Identifier { name } = &variant.key
+                        && !matches!(*name, "zero" | "one" | "two" | "few" | "many" | "other")
+                    {
+                        into.insert(format!("[{name}]"));
+                    }
                     pattern_variables(&variant.value, into);
                 }
             }

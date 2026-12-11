@@ -1008,3 +1008,179 @@ diagnostics-capability = { $what ->
         [yes] yes
        *[no] no
     }
+
+## The core's errors and problems, as the app says them (`said.rs`)
+
+# What the model's validation finds wrong with an element, after the element's name.
+problem = { $problem ->
+        [id-twice] its identifier is used twice
+        [layer-unnamed] a layer needs a name
+        [no-such-layer] it is on a layer the project does not have
+        [material-out-of-range] a material's colour and opacity must lie within [0, 1]
+        [texture-size] a texture must cover a size
+        [storey-height] a storey must have a positive height
+        [not-a-number] it holds a value that is not a number
+        [slab-outline] its floor slab's outline is not a simple polygon
+        [slab-thickness] a floor slab must have a thickness
+        [room-through-slab] a room's floor cannot be lowered through its storey's floor slab
+        [room-over-height] a room's floor must stay under its storey's height
+        [unclimbable] its risers are too high or too low to climb: give it as many as keep each between 13 and 22 cm, or change the storey's height
+        [hidden-not-here] it is marked hidden, and is no element of its level
+        [layered-not-here] it is put on a layer, and is no element of its level
+        [outline-not-simple] its outline is not a simple polygon
+        [panel-face] a panel needs a face of three points or more and a thickness
+        [object-tilt] an object's tilt must stay short of 90°
+        [object-size] an object's size cannot be negative
+        [measurement-ends] a measurement's ends must lie apart
+        [opacity] an opacity lies between 0 and 1
+        [underlay-size] an underlay must have a size
+        [panel-layout] panels laid on a roof need a size, a thickness, a tilt under a right angle, and one row and one column or more
+        [roof-sides] a roof needs one side per edge of its outline
+        [roof-window-size] a roof window needs a size
+        [roof-window-outline] a roof window needs an outline of three points or more
+        [stair-size] a stair needs a width and a going
+        [stair-well] a stair's well is a length, none or more
+        [stair-flights] a straight stair has one flight, an L or a U two, each of one riser or more
+        [text-size] a text needs a size
+        [text-empty] a text needs something to say
+        [wall-too-short] a wall must be long enough to join
+        [wall-thickness] a wall must have a thickness
+        [wall-elsewhere] its wall is not in this level
+        [opening-outline] an opening needs an outline
+        [opening-too-long] it does not fit along its wall
+        [opening-below-floor] it reaches below its level's floor
+        [sectional-not-door] only a door has a sectional leaf
+        [leaves] a door or window has one to three leaves
+       *[openings-overlap] it overlaps another opening of its wall
+    }
+# Why an edit is refused.
+edit-error = { $error ->
+        [no-level] no such level in the project
+        [cut-through-opening] the cut goes through an opening
+        [cut-at-end] a cut must be inside the wall, away from its ends
+        [not-a-cut] a cut must run from the room's edge to its edge, through its inside
+        [not-touching] the rooms must touch, or face each other across a wall at most, to be merged
+        [merge-leaves-hole] merged, the rooms would leave a hole between them
+        [walls-not-in-line] the walls must be in line and end to end to be merged
+        [thickness-differs] the walls must be the same thickness to be merged
+        [tops-differ] the walls' tops differ where they meet
+        [mesh-would-turn] each wall holds a door or a window drawn by a mesh, and they run opposite ways: one would turn round
+        [joint-held] another wall stands where they join: merged, it would be left apart
+        [too-far-to-merge] the walls are too far apart or too askew to be merged, even forced
+        [no-storey-below] there is no storey below this one
+        [no-wall-below] no wall of the storey below lies under this one, near enough to line it up on
+        [cannot-align] lined up on the wall below, this wall would come apart from its neighbours or overlap one
+        [roof-window-alone] a roof window goes only with its roof
+        [same-wall] a wall cannot be merged with itself
+        [same-room] a room cannot be merged with itself
+        [no-floor-slab] this level has no floor slab
+        [floors-differ] the rooms' floors lie at different heights: set them level first
+        [nothing-to-copy] nothing to copy: an opening goes only with its wall, a roof window only with its roof
+        [no-outer-walls] no outer wall of the storey below to copy: its walls do not close round it, or they are drawn here already
+        [empty-name] a layer needs a name
+        [last-layer] a project keeps one layer at least
+        [no-layer] no such layer in the project
+        [last-storey] a project keeps one storey at least
+        [storeys-out-of-order] a storey's floor must lie above the floor of the storey below it
+        [same-level] they are on that level already
+        [roof-not-generated] the roof keeps Live Home 3D's faces or is not built: edit one of its sides first
+        [no-gable] the roof has no gable
+        [gables-closed] its gables are closed already
+        [gables-under-floor] the roof's underside does not rise above the floor along its gables
+        [no-ridge-to-turn] only a roof of two slopes and two gables has a ridge to turn
+       *[gables-of-another] the walls along its gables close another roof's: they are that roof's
+    }
+# Why the generator builds no roof.
+roof-refused = { $why ->
+        [outline] its outline crosses itself or has a side too few or too many
+        [side] a side is of a kind not built, pitched past 75°, overhanging less than nothing or without a thickness
+        [no-slope] no side slopes: a flat roof is every side sloped at 0°
+        [shape] its outline is neither convex nor made of right angles
+        [uneven-slopes] over right angles, its sloped sides must share one pitch, overhang and thickness
+        [overhangs] its overhangs turn an edge round, or reach out past a corner too sharp
+        [too-many-lines] its outline has too many corners
+        [unbounded] a part of it lies between gables alone and would rise for ever
+        [open] its faces do not close: a gable along a side the outline turns in from steps it
+       *[window] a roof window must lie within its side's slope, apart from the others
+    }
+# Why an underlay is not placed by two points.
+placing-error = { $error ->
+        [same-picture-points] the two points of the picture are one: take two points apart
+        [same-plan-points] the two points of the plan are one: take two points apart
+       *[no-distance] the distance between the two points must be more than zero
+    }
+# `issues`: each element named, then its problem.
+edit-refused = the edit would break the model: { $issues }
+refusal-issue = { $element }: { $problem }
+edit-roof-not-built = the roof cannot be built: { $why }
+edit-no-element = no element { $id } the edit can act on in this level
+edit-no-material = no material { $id } in the project
+# An element a refusal names: its kind, its name if any, its level.
+called-element = the { $kind ->
+         [wall] wall
+         [door] door
+         [window] window
+         [opening] opening
+         [room] room
+         [slab-opening] slab opening
+         [roof] roof
+         [roof-window] roof window
+         [object] object
+         [dimension] dimension
+         [panel] panel
+         [underlay] underlay
+         [stair] stair
+         [text] text
+        *[floor-slab] floor slab
+    } on { $level }
+called-element-named = the { $kind ->
+         [wall] wall
+         [door] door
+         [window] window
+         [opening] opening
+         [room] room
+         [slab-opening] slab opening
+         [roof] roof
+         [roof-window] roof window
+         [object] object
+         [dimension] dimension
+         [panel] panel
+         [underlay] underlay
+         [stair] stair
+         [text] text
+        *[floor-slab] floor slab
+    } "{ $name }" on { $level }
+called-storey = the storey "{ $name }"
+called-placed = the { $kind ->
+        [wall] wall
+        [opening] opening
+        [room] room
+        [slab-opening] slab opening
+        [object] object
+        [roof] roof
+        [dimension] dimension
+        [underlay] underlay
+        [stair] stair
+       *[text] text
+    } placed
+called-unknown = an element
+# Sizes on paper, millimetres, written already.
+sheet-too-large = at { $scale } the view needs { $needed } mm, the paper leaves it { $room } mm
+library-bad-name = { $path }: its name must be lowercase letters, digits and `-`
+library-not-gltf = { $path }: not a glTF binary file
+library-bad-metadata = { $path }: its description does not read
+library-taken = { $path }: the name `{ $name }` is taken by { $first }
+bundle-zip = not a readable zip
+bundle-io = cannot read or write an entry
+bundle-model = model.json is not a home3d model
+bundle-not-a-project = this zip is not a home3d project
+bundle-newer = written by a newer home3d (schema { $schema }, this one reads up to { $reads })
+bundle-older = written by an older home3d (schema { $schema }, this one reads from { $since }): import its LH3D project again
+bundle-bad-path = unexpected file in the bundle: { $path }
+bundle-missing-file = the model refers to { $path }, which the bundle does not hold
+lh3d-zip = not a Live Home 3D project (not a zip)
+lh3d-io = cannot read an entry of the project
+lh3d-no-project = not a Live Home 3D project: no project.xml
+lh3d-not-utf8 = project.xml is not UTF-8
+lh3d-xml = project.xml is not well-formed
+lh3d-unexpected = unexpected in project.xml: { $what }

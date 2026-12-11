@@ -1248,13 +1248,204 @@ impl Object {
     }
 }
 
+/// What [`Project::validate`] finds wrong with an element: data, so that a front end says it in its own words
+/// (journal/D-new-localisation); `Display` gives it in English, for logs and the command line.
+/// No variant holds a value: an edit is refused only for problems it adds, issues counted before and after it by
+/// element and problem (journal/D-009), so a stair left as it was is not refused for its risers whatever their height.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Problem {
+    /// Its identifier is used twice.
+    IdTwice,
+    /// A layer needs a name.
+    LayerUnnamed,
+    /// It is on a layer the project does not have.
+    NoSuchLayer,
+    /// A material's colour and opacity must lie within [0, 1].
+    MaterialOutOfRange,
+    /// A texture must cover a size.
+    TextureSize,
+    /// A storey must have a positive height.
+    StoreyHeight,
+    /// It holds a value that is not a number.
+    NotANumber,
+    /// Its floor slab's outline is not a simple polygon.
+    SlabOutline,
+    /// A floor slab must have a thickness.
+    SlabThickness,
+    /// A room's floor cannot be lowered through its storey's floor slab.
+    RoomThroughSlab,
+    /// A room's floor must stay under its storey's height.
+    RoomOverHeight,
+    /// Its risers are too high or too low to climb: give it as many as keep each between 13 and 22 cm, or change the storey's height.
+    Unclimbable,
+    /// It is marked hidden, and is no element of its level.
+    HiddenNotHere,
+    /// It is put on a layer, and is no element of its level.
+    LayeredNotHere,
+    /// Its outline is not a simple polygon.
+    OutlineNotSimple,
+    /// A panel needs a face of three points or more and a thickness.
+    PanelFace,
+    /// An object's tilt must stay short of 90°.
+    ObjectTilt,
+    /// An object's size cannot be negative.
+    ObjectSize,
+    /// A measurement's ends must lie apart.
+    MeasurementEnds,
+    /// An opacity lies between 0 and 1.
+    Opacity,
+    /// An underlay must have a size.
+    UnderlaySize,
+    /// Panels laid on a roof need a size, a thickness, a tilt under a right angle, and one row and one column or more.
+    PanelLayout,
+    /// A roof needs one side per edge of its outline.
+    RoofSides,
+    /// A roof window needs a size.
+    RoofWindowSize,
+    /// A roof window needs an outline of three points or more.
+    RoofWindowOutline,
+    /// A stair needs a width and a going.
+    StairSize,
+    /// A stair's well is a length, none or more.
+    StairWell,
+    /// A straight stair has one flight, an L or a U two, each of one riser or more.
+    StairFlights,
+    /// A text needs a size.
+    TextSize,
+    /// A text needs something to say.
+    TextEmpty,
+    /// A wall must be long enough to join.
+    WallTooShort,
+    /// A wall must have a thickness.
+    WallThickness,
+    /// Its wall is not in this level.
+    WallElsewhere,
+    /// An opening needs an outline.
+    OpeningOutline,
+    /// It does not fit along its wall.
+    OpeningTooLong,
+    /// It reaches below its level's floor.
+    OpeningBelowFloor,
+    /// Only a door has a sectional leaf.
+    SectionalNotDoor,
+    /// A door or window has one to three leaves.
+    Leaves,
+    /// It overlaps another opening of its wall.
+    OpeningsOverlap,
+}
+
+impl Problem {
+    /// Every problem; for a front end's words, checked whole.
+    pub const ALL: [Problem; 39] = [
+        Problem::IdTwice,
+        Problem::LayerUnnamed,
+        Problem::NoSuchLayer,
+        Problem::MaterialOutOfRange,
+        Problem::TextureSize,
+        Problem::StoreyHeight,
+        Problem::NotANumber,
+        Problem::SlabOutline,
+        Problem::SlabThickness,
+        Problem::RoomThroughSlab,
+        Problem::RoomOverHeight,
+        Problem::Unclimbable,
+        Problem::HiddenNotHere,
+        Problem::LayeredNotHere,
+        Problem::OutlineNotSimple,
+        Problem::PanelFace,
+        Problem::ObjectTilt,
+        Problem::ObjectSize,
+        Problem::MeasurementEnds,
+        Problem::Opacity,
+        Problem::UnderlaySize,
+        Problem::PanelLayout,
+        Problem::RoofSides,
+        Problem::RoofWindowSize,
+        Problem::RoofWindowOutline,
+        Problem::StairSize,
+        Problem::StairWell,
+        Problem::StairFlights,
+        Problem::TextSize,
+        Problem::TextEmpty,
+        Problem::WallTooShort,
+        Problem::WallThickness,
+        Problem::WallElsewhere,
+        Problem::OpeningOutline,
+        Problem::OpeningTooLong,
+        Problem::OpeningBelowFloor,
+        Problem::SectionalNotDoor,
+        Problem::Leaves,
+        Problem::OpeningsOverlap,
+    ];
+
+    /// The problem in English, as a sentence's end.
+    #[must_use]
+    pub fn english(self) -> &'static str {
+        match self {
+            Problem::IdTwice => "its identifier is used twice",
+            Problem::LayerUnnamed => "a layer needs a name",
+            Problem::NoSuchLayer => "it is on a layer the project does not have",
+            Problem::MaterialOutOfRange => "a material's colour and opacity must lie within [0, 1]",
+            Problem::TextureSize => "a texture must cover a size",
+            Problem::StoreyHeight => "a storey must have a positive height",
+            Problem::NotANumber => "it holds a value that is not a number",
+            Problem::SlabOutline => "its floor slab's outline is not a simple polygon",
+            Problem::SlabThickness => "a floor slab must have a thickness",
+            Problem::RoomThroughSlab => {
+                "a room's floor cannot be lowered through its storey's floor slab"
+            }
+            Problem::RoomOverHeight => "a room's floor must stay under its storey's height",
+            Problem::Unclimbable => {
+                "its risers are too high or too low to climb: give it as many as keep each between 13 and 22 cm, or change the storey's height"
+            }
+            Problem::HiddenNotHere => "it is marked hidden, and is no element of its level",
+            Problem::LayeredNotHere => "it is put on a layer, and is no element of its level",
+            Problem::OutlineNotSimple => "its outline is not a simple polygon",
+            Problem::PanelFace => "a panel needs a face of three points or more and a thickness",
+            Problem::ObjectTilt => "an object's tilt must stay short of 90°",
+            Problem::ObjectSize => "an object's size cannot be negative",
+            Problem::MeasurementEnds => "a measurement's ends must lie apart",
+            Problem::Opacity => "an opacity lies between 0 and 1",
+            Problem::UnderlaySize => "an underlay must have a size",
+            Problem::PanelLayout => {
+                "panels laid on a roof need a size, a thickness, a tilt under a right angle, and one row and one column or more"
+            }
+            Problem::RoofSides => "a roof needs one side per edge of its outline",
+            Problem::RoofWindowSize => "a roof window needs a size",
+            Problem::RoofWindowOutline => "a roof window needs an outline of three points or more",
+            Problem::StairSize => "a stair needs a width and a going",
+            Problem::StairWell => "a stair's well is a length, none or more",
+            Problem::StairFlights => {
+                "a straight stair has one flight, an L or a U two, each of one riser or more"
+            }
+            Problem::TextSize => "a text needs a size",
+            Problem::TextEmpty => "a text needs something to say",
+            Problem::WallTooShort => "a wall must be long enough to join",
+            Problem::WallThickness => "a wall must have a thickness",
+            Problem::WallElsewhere => "its wall is not in this level",
+            Problem::OpeningOutline => "an opening needs an outline",
+            Problem::OpeningTooLong => "it does not fit along its wall",
+            Problem::OpeningBelowFloor => "it reaches below its level's floor",
+            Problem::SectionalNotDoor => "only a door has a sectional leaf",
+            Problem::Leaves => "a door or window has one to three leaves",
+            Problem::OpeningsOverlap => "it overlaps another opening of its wall",
+        }
+    }
+}
+
+impl std::fmt::Display for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.english())
+    }
+}
+
 /// Something wrong in a project, found by [`Project::validate`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
     /// The element concerned.
     pub element: Id,
-    /// What is wrong, in a sentence.
-    pub problem: String,
+    /// What is wrong: a sentence in English by `Display`, a front end's own words by its variant.
+    pub problem: Problem,
 }
 
 impl Project {
@@ -1408,21 +1599,21 @@ impl Project {
             if !seen.insert(id) {
                 issues.push(Issue {
                     element: id,
-                    problem: "its identifier is used twice".to_owned(),
+                    problem: Problem::IdTwice,
                 });
             }
         };
         for layer in &self.layers {
             once(layer.id, &mut issues);
             if layer.name.trim().is_empty() {
-                issues.push(issue(layer.id, "a layer needs a name"));
+                issues.push(issue(layer.id, Problem::LayerUnnamed));
             }
         }
         let layers: HashSet<Id> = self.layers.iter().map(|layer| layer.id).collect();
         for level in self.levels() {
             for (&element, layer) in &level.layer_of {
                 if !layers.contains(layer) {
-                    issues.push(issue(element, "it is on a layer the project does not have"));
+                    issues.push(issue(element, Problem::NoSuchLayer));
                 }
             }
         }
@@ -1434,51 +1625,39 @@ impl Project {
                 .iter()
                 .all(|c| (0.0..=1.0).contains(c))
             {
-                issues.push(issue(
-                    material.id,
-                    "a material's colour and opacity must lie within [0, 1]",
-                ));
+                issues.push(issue(material.id, Problem::MaterialOutOfRange));
             }
             if let Some(texture) = &material.texture
                 && !(texture.size.is_finite() && texture.size.min_element() > 0.0)
             {
-                issues.push(issue(material.id, "a texture must cover a size"));
+                issues.push(issue(material.id, Problem::TextureSize));
             }
         }
         for storey in &self.storeys {
             once(storey.id, &mut issues);
             if !positive(storey.height) {
-                issues.push(issue(storey.id, "a storey must have a positive height"));
+                issues.push(issue(storey.id, Problem::StoreyHeight));
             }
             if !storey.elevation.in_metres().is_finite() {
-                issues.push(issue(storey.id, NOT_A_NUMBER));
+                issues.push(issue(storey.id, Problem::NotANumber));
             }
             if let Some(floor) = &storey.floor {
                 if !floor.outline.is_simple() || !finite(floor.outline.points()) {
-                    issues.push(issue(
-                        storey.id,
-                        "its floor slab's outline is not a simple polygon",
-                    ));
+                    issues.push(issue(storey.id, Problem::SlabOutline));
                 }
                 if !positive(floor.thickness) {
-                    issues.push(issue(storey.id, "a floor slab must have a thickness"));
+                    issues.push(issue(storey.id, Problem::SlabThickness));
                 }
                 // A room lowered as deep as its slab would leave no slab under it (lot 9x).
                 for room in &storey.level.rooms {
                     if room.floor_offset < Length::ZERO && -room.floor_offset >= floor.thickness {
-                        issues.push(issue(
-                            room.id,
-                            "a room's floor cannot be lowered through its storey's floor slab",
-                        ));
+                        issues.push(issue(room.id, Problem::RoomThroughSlab));
                     }
                 }
             }
             for room in &storey.level.rooms {
                 if room.floor_offset > Length::ZERO && room.floor_offset >= storey.highest_floor() {
-                    issues.push(issue(
-                        room.id,
-                        "a room's floor must stay under its storey's height",
-                    ));
+                    issues.push(issue(room.id, Problem::RoomOverHeight));
                 }
             }
         }
@@ -1505,7 +1684,7 @@ impl Project {
                 let rise = rise - crate::floors::stair_foot(level, stair);
                 let each = rise.in_metres() / f64::from(stair.risers());
                 if each.is_finite() && !climbable.contains(&each) {
-                    issues.push(issue(stair.id, UNCLIMBABLE));
+                    issues.push(issue(stair.id, Problem::Unclimbable));
                 }
             }
         }
@@ -1517,24 +1696,13 @@ fn finite(points: &[DVec2]) -> bool {
     points.iter().all(|point| point.is_finite())
 }
 
-/// The problem said when a coordinate or a length is not a number.
-const NOT_A_NUMBER: &str = "it holds a value that is not a number";
-
-/// The problem said of a stair whose risers are too high or too low: the same words whatever the height, so that an
-/// edit leaving it as it was is not refused for it (journal/D-009).
-const UNCLIMBABLE: &str = "its risers are too high or too low to climb: give it as many as keep each between 13 and 22 cm, \
-     or change the storey's height";
-
 /// Whether `length` is more than nothing; a length that is not a number is not.
 fn positive(length: Length) -> bool {
     length.in_metres() > 0.0
 }
 
-fn issue(element: Id, problem: &str) -> Issue {
-    Issue {
-        element,
-        problem: problem.to_owned(),
-    }
+fn issue(element: Id, problem: Problem) -> Issue {
+    Issue { element, problem }
 }
 
 impl Level {
@@ -1594,18 +1762,12 @@ impl Level {
         let held: HashSet<Id> = self.ids().collect();
         for id in &self.hidden {
             if !held.contains(id) {
-                issues.push(issue(
-                    *id,
-                    "it is marked hidden, and is no element of its level",
-                ));
+                issues.push(issue(*id, Problem::HiddenNotHere));
             }
         }
         for id in self.layer_of.keys() {
             if !held.contains(id) {
-                issues.push(issue(
-                    *id,
-                    "it is put on a layer, and is no element of its level",
-                ));
+                issues.push(issue(*id, Problem::LayeredNotHere));
             }
         }
         self.validate_walls(issues);
@@ -1621,17 +1783,14 @@ impl Level {
             .chain(self.roofs.iter().map(|roof| (roof.id, &roof.outline)));
         for (id, outline) in polygons {
             if !outline.is_simple() || !finite(outline.points()) {
-                issues.push(issue(id, "its outline is not a simple polygon"));
+                issues.push(issue(id, Problem::OutlineNotSimple));
             }
         }
         self.validate_roofs(issues);
         for panel in &self.panels {
             let finite = panel.face.iter().all(|p| p.is_finite());
             if panel.face.len() < 3 || !finite || panel.thickness <= Length::ZERO {
-                issues.push(issue(
-                    panel.id,
-                    "a panel needs a face of three points or more and a thickness",
-                ));
+                issues.push(issue(panel.id, Problem::PanelFace));
             }
         }
         self.validate_stairs_and_texts(issues);
@@ -1640,15 +1799,15 @@ impl Level {
                 || !object.rotation.in_radians().is_finite()
                 || !object.tilt.in_radians().is_finite()
             {
-                issues.push(issue(object.id, NOT_A_NUMBER));
+                issues.push(issue(object.id, Problem::NotANumber));
             }
             // Lot 9t: tilted short of lying on its back or its front, where its box seen from above would vanish.
             if object.tilt.in_radians().abs() >= std::f64::consts::FRAC_PI_2 {
-                issues.push(issue(object.id, "an object's tilt must stay short of 90°"));
+                issues.push(issue(object.id, Problem::ObjectTilt));
             }
             // Flat is allowed: a rug, a picture on a wall.
             if !(object.size.is_finite() && object.size.min_element() >= 0.0) {
-                issues.push(issue(object.id, "an object's size cannot be negative"));
+                issues.push(issue(object.id, Problem::ObjectSize));
             }
         }
         for measurement in &self.measurements {
@@ -1656,21 +1815,21 @@ impl Level {
                 && measurement.end.is_finite()
                 && measurement.offset.in_metres().is_finite())
             {
-                issues.push(issue(measurement.id, NOT_A_NUMBER));
+                issues.push(issue(measurement.id, Problem::NotANumber));
             } else if measurement.length().in_metres() < 1e-9 {
                 // Lot 9q: drawn as nothing, a tap could not take it.
-                issues.push(issue(measurement.id, "a measurement's ends must lie apart"));
+                issues.push(issue(measurement.id, Problem::MeasurementEnds));
             }
         }
         for underlay in &self.underlays {
             if !(0.0..=1.0).contains(&underlay.opacity) {
-                issues.push(issue(underlay.id, "an opacity lies between 0 and 1"));
+                issues.push(issue(underlay.id, Problem::Opacity));
             }
             if !(underlay.size.is_finite() && underlay.size.min_element() > 0.0) {
-                issues.push(issue(underlay.id, "an underlay must have a size"));
+                issues.push(issue(underlay.id, Problem::UnderlaySize));
             }
             if !underlay.centre.is_finite() || !underlay.rotation.in_radians().is_finite() {
-                issues.push(issue(underlay.id, NOT_A_NUMBER));
+                issues.push(issue(underlay.id, Problem::NotANumber));
             }
         }
     }
@@ -1688,7 +1847,7 @@ impl Level {
                     .all(|value| value.is_finite())
             });
             if !roof.base.in_metres().is_finite() || !sides {
-                issues.push(issue(roof.id, NOT_A_NUMBER));
+                issues.push(issue(roof.id, Problem::NotANumber));
             }
             if !roof
                 .sides
@@ -1696,32 +1855,23 @@ impl Level {
                 .filter_map(|side| side.panels.as_ref())
                 .all(PanelLayout::is_sound)
             {
-                issues.push(issue(
-                    roof.id,
-                    "panels laid on a roof need a size, a thickness, a tilt under a right angle, and one row and one column or more",
-                ));
+                issues.push(issue(roof.id, Problem::PanelLayout));
             }
             if roof.sides.len() != roof.outline.points().len() {
-                issues.push(issue(
-                    roof.id,
-                    "a roof needs one side per edge of its outline",
-                ));
+                issues.push(issue(roof.id, Problem::RoofSides));
             }
             for window in roof.slope_windows() {
                 if !(window.offset.is_finite()
                     && window.size.is_finite()
                     && window.size.min_element() > 0.0)
                 {
-                    issues.push(issue(window.id, "a roof window needs a size"));
+                    issues.push(issue(window.id, Problem::RoofWindowSize));
                 }
             }
             for window in &roof.windows {
                 let finite = window.outline.iter().all(|p| p.is_finite());
                 if window.outline.len() < 3 || !finite {
-                    issues.push(issue(
-                        window.id,
-                        "a roof window needs an outline of three points or more",
-                    ));
+                    issues.push(issue(window.id, Problem::RoofWindowOutline));
                 }
             }
         }
@@ -1731,42 +1881,39 @@ impl Level {
     fn validate_stairs_and_texts(&self, issues: &mut Vec<Issue>) {
         for room in &self.rooms {
             if !room.floor_offset.in_metres().is_finite() {
-                issues.push(issue(room.id, NOT_A_NUMBER));
+                issues.push(issue(room.id, Problem::NotANumber));
             }
         }
         for stair in &self.stairs {
             if !stair.start.is_finite() || !stair.direction.in_radians().is_finite() {
-                issues.push(issue(stair.id, NOT_A_NUMBER));
+                issues.push(issue(stair.id, Problem::NotANumber));
             }
             if ![stair.width, stair.going]
                 .iter()
                 .all(|length| positive(*length) && length.in_metres().is_finite())
             {
-                issues.push(issue(stair.id, "a stair needs a width and a going"));
+                issues.push(issue(stair.id, Problem::StairSize));
             }
             if let StairShape::U { gap, .. } = stair.shape
                 && !(gap.in_metres().is_finite() && gap >= Length::ZERO)
             {
-                issues.push(issue(stair.id, "a stair's well is a length, none or more"));
+                issues.push(issue(stair.id, Problem::StairWell));
             }
             if stair.flights.len() != stair.shape.flights()
                 || stair.flights.iter().any(|flight| flight.risers == 0)
             {
-                issues.push(issue(
-                    stair.id,
-                    "a straight stair has one flight, an L or a U two, each of one riser or more",
-                ));
+                issues.push(issue(stair.id, Problem::StairFlights));
             }
         }
         for text in &self.texts {
             if !text.position.is_finite() || !text.rotation.in_radians().is_finite() {
-                issues.push(issue(text.id, NOT_A_NUMBER));
+                issues.push(issue(text.id, Problem::NotANumber));
             }
             if !positive(text.size) || !text.size.in_metres().is_finite() {
-                issues.push(issue(text.id, "a text needs a size"));
+                issues.push(issue(text.id, Problem::TextSize));
             }
             if text.content.trim().is_empty() {
-                issues.push(issue(text.id, "a text needs something to say"));
+                issues.push(issue(text.id, Problem::TextEmpty));
             }
         }
     }
@@ -1793,48 +1940,45 @@ impl Level {
             if !finite(&[wall.start, wall.end])
                 || !numbers.iter().all(|length| length.in_metres().is_finite())
             {
-                issues.push(issue(wall.id, NOT_A_NUMBER));
+                issues.push(issue(wall.id, Problem::NotANumber));
             } else if wall.length().in_metres() < crate::plan::joins::NODE_TOLERANCE {
-                issues.push(issue(wall.id, "a wall must be long enough to join"));
+                issues.push(issue(wall.id, Problem::WallTooShort));
             }
             if !positive(wall.thickness) {
-                issues.push(issue(wall.id, "a wall must have a thickness"));
+                issues.push(issue(wall.id, Problem::WallThickness));
             }
         }
         for opening in &self.openings {
             let Some(wall) = self.wall(opening.wall) else {
-                issues.push(issue(opening.id, "its wall is not in this level"));
+                issues.push(issue(opening.id, Problem::WallElsewhere));
                 continue;
             };
             if !opening.position.in_metres().is_finite() || !finite(opening.outline.points()) {
-                issues.push(issue(opening.id, NOT_A_NUMBER));
+                issues.push(issue(opening.id, Problem::NotANumber));
                 continue;
             }
             match opening.extent() {
-                None => issues.push(issue(opening.id, "an opening needs an outline")),
+                None => issues.push(issue(opening.id, Problem::OpeningOutline)),
                 Some(extent) => {
                     let end = extent.start + extent.width;
                     if extent.start.in_metres() < -SLACK
                         || end.in_metres() > wall.length().in_metres() + SLACK
                     {
-                        issues.push(issue(opening.id, "it does not fit along its wall"));
+                        issues.push(issue(opening.id, Problem::OpeningTooLong));
                     }
                     // Its head may rise above the wall: LH3D allows it, and the import keeps it.
                     if extent.sill.in_metres() < -SLACK {
-                        issues.push(issue(opening.id, "it reaches below its level's floor"));
+                        issues.push(issue(opening.id, Problem::OpeningBelowFloor));
                     }
                 }
             }
             if opening.filling.leaf_kind == LeafKind::Sectional
                 && opening.filling.kind != FillingKind::Door
             {
-                issues.push(issue(opening.id, "only a door has a sectional leaf"));
+                issues.push(issue(opening.id, Problem::SectionalNotDoor));
             }
             if !(1..=MAX_LEAVES).contains(&opening.filling.leaves) {
-                issues.push(issue(
-                    opening.id,
-                    "a door or window has one to three leaves",
-                ));
+                issues.push(issue(opening.id, Problem::Leaves));
             }
         }
         // Two openings of a wall overlapping in its plane: the later one is said.
@@ -1843,7 +1987,7 @@ impl Level {
                 .iter()
                 .any(|other| opening.overlaps(other))
             {
-                issues.push(issue(opening.id, "it overlaps another opening of its wall"));
+                issues.push(issue(opening.id, Problem::OpeningsOverlap));
             }
         }
     }
@@ -2133,7 +2277,7 @@ mod tests {
         let issues = house.validate();
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!(
-            (issues[0].element, issues[0].problem.as_str()),
+            (issues[0].element, issues[0].problem.english()),
             (copy.id, "it overlaps another opening of its wall")
         );
         // Lowered below the floor, apart from the other.
@@ -2147,15 +2291,11 @@ mod tests {
             .map(|issue| issue.problem)
             .collect();
         assert!(
-            issues
-                .iter()
-                .any(|issue| issue == "it reaches below its level's floor"),
+            issues.contains(&super::Problem::OpeningBelowFloor),
             "{issues:?}"
         );
         assert!(
-            !issues
-                .iter()
-                .any(|issue| issue == "it overlaps another opening of its wall"),
+            !issues.contains(&super::Problem::OpeningsOverlap),
             "{issues:?}"
         );
     }
@@ -2322,7 +2462,7 @@ mod tests {
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!(issues[0].element, stair.id);
         assert!(
-            issues[0].problem.contains("between 13 and 22 cm"),
+            issues[0].problem.english().contains("between 13 and 22 cm"),
             "{issues:?}"
         );
         // So low that a riser is a stumble: 30 risers of 9 cm.
@@ -2591,5 +2731,53 @@ mod tests {
         // One elevation, one rank: the next one up skips.
         project.storeys = vec![storey(0.0), storey(0.0), storey(2.5)];
         assert_eq!(project.rank_at(Length::metres(2.5)), 2);
+    }
+
+    #[test]
+    fn every_problem_is_in_all() {
+        // A variant added and forgotten in `ALL` fails to build here, or this test.
+        let index = |problem: super::Problem| match problem {
+            super::Problem::IdTwice => 0,
+            super::Problem::LayerUnnamed => 1,
+            super::Problem::NoSuchLayer => 2,
+            super::Problem::MaterialOutOfRange => 3,
+            super::Problem::TextureSize => 4,
+            super::Problem::StoreyHeight => 5,
+            super::Problem::NotANumber => 6,
+            super::Problem::SlabOutline => 7,
+            super::Problem::SlabThickness => 8,
+            super::Problem::RoomThroughSlab => 9,
+            super::Problem::RoomOverHeight => 10,
+            super::Problem::Unclimbable => 11,
+            super::Problem::HiddenNotHere => 12,
+            super::Problem::LayeredNotHere => 13,
+            super::Problem::OutlineNotSimple => 14,
+            super::Problem::PanelFace => 15,
+            super::Problem::ObjectTilt => 16,
+            super::Problem::ObjectSize => 17,
+            super::Problem::MeasurementEnds => 18,
+            super::Problem::Opacity => 19,
+            super::Problem::UnderlaySize => 20,
+            super::Problem::PanelLayout => 21,
+            super::Problem::RoofSides => 22,
+            super::Problem::RoofWindowSize => 23,
+            super::Problem::RoofWindowOutline => 24,
+            super::Problem::StairSize => 25,
+            super::Problem::StairWell => 26,
+            super::Problem::StairFlights => 27,
+            super::Problem::TextSize => 28,
+            super::Problem::TextEmpty => 29,
+            super::Problem::WallTooShort => 30,
+            super::Problem::WallThickness => 31,
+            super::Problem::WallElsewhere => 32,
+            super::Problem::OpeningOutline => 33,
+            super::Problem::OpeningTooLong => 34,
+            super::Problem::OpeningBelowFloor => 35,
+            super::Problem::SectionalNotDoor => 36,
+            super::Problem::Leaves => 37,
+            super::Problem::OpeningsOverlap => 38,
+        };
+        let indices: Vec<usize> = super::Problem::ALL.iter().map(|&p| index(p)).collect();
+        assert_eq!(indices, (0..super::Problem::ALL.len()).collect::<Vec<_>>());
     }
 }

@@ -956,3 +956,176 @@ diagnostics-capability = { $what ->
         [yes] oui
        *[no] non
     }
+
+## The core's errors and problems, as the app says them (`said.rs`)
+
+# What the model's validation finds wrong with an element, after the element's name.
+problem = { $problem ->
+        [id-twice] son identifiant est utilisé deux fois
+        [layer-unnamed] un calque a besoin d'un nom
+        [no-such-layer] est sur un calque que le projet n'a pas
+        [material-out-of-range] la couleur et l'opacité d'un matériau doivent être comprises dans [0, 1]
+        [texture-size] une texture doit couvrir une surface
+        [storey-height] un étage doit avoir une hauteur positive
+        [not-a-number] contient une valeur qui n'est pas un nombre
+        [slab-outline] le contour de sa dalle de plancher n'est pas un polygone simple
+        [slab-thickness] une dalle de plancher doit avoir une épaisseur
+        [room-through-slab] le sol d'une pièce ne peut pas descendre à travers la dalle de plancher de son étage
+        [room-over-height] le sol d'une pièce doit rester sous la hauteur de son étage
+        [unclimbable] ses contremarches sont trop hautes ou trop basses pour monter : donnez-lui autant de contremarches qu'il faut pour que chacune mesure entre 13 et 22 cm, ou changez la hauteur de l'étage
+        [hidden-not-here] porte une marque de masquage, mais n'est pas un élément de son niveau
+        [layered-not-here] se trouve sur un calque, mais n'est pas un élément de son niveau
+        [outline-not-simple] son contour n'est pas un polygone simple
+        [panel-face] un panneau a besoin d'une face de trois points ou plus et d'une épaisseur
+        [object-tilt] l'inclinaison d'un objet doit rester sous 90°
+        [object-size] la taille d'un objet ne peut pas être négative
+        [measurement-ends] les extrémités d'une cote doivent être distinctes
+        [opacity] une opacité est comprise entre 0 et 1
+        [underlay-size] une image de fond doit avoir une taille
+        [panel-layout] des panneaux posés sur un toit ont besoin d'une taille, d'une épaisseur, d'une inclinaison inférieure à un angle droit, et d'au moins une rangée et une colonne
+        [roof-sides] un toit a besoin d'un pan par côté de son contour
+        [roof-window-size] une fenêtre de toit a besoin d'une taille
+        [roof-window-outline] une fenêtre de toit a besoin d'un contour de trois points ou plus
+        [stair-size] un escalier a besoin d'une largeur et d'un giron
+        [stair-well] le jour d'un escalier est une longueur nulle ou positive
+        [stair-flights] un escalier droit a une volée, un L ou un U deux, chacune d'au moins une contremarche
+        [text-size] un texte a besoin d'une taille
+        [text-empty] un texte a besoin d'un contenu
+        [wall-too-short] un mur doit être assez long pour se raccorder
+        [wall-thickness] un mur doit avoir une épaisseur
+        [wall-elsewhere] son mur n'est pas dans ce niveau
+        [opening-outline] une ouverture a besoin d'un contour
+        [opening-too-long] ne tient pas le long de son mur
+        [opening-below-floor] descend sous le sol de son niveau
+        [sectional-not-door] seule une porte a un vantail sectionnel
+        [leaves] une porte ou une fenêtre a d'un à trois vantaux
+       *[openings-overlap] chevauche une autre ouverture de son mur
+    }
+# Why an edit is refused.
+edit-error = { $error ->
+        [no-level] ce niveau n'existe pas dans le projet
+        [cut-through-opening] la coupe traverse une ouverture
+        [cut-at-end] une coupe doit être à l'intérieur du mur, loin de ses extrémités
+        [not-a-cut] une coupe doit aller d'un bord de la pièce à l'autre, en passant par l'intérieur
+        [not-touching] les pièces doivent se toucher, ou se faire face de part et d'autre d'un mur au plus, pour être fusionnées
+        [merge-leaves-hole] fusionnées, les pièces laisseraient un trou entre elles
+        [walls-not-in-line] les murs doivent être alignés et bout à bout pour être fusionnés
+        [thickness-differs] les murs doivent avoir la même épaisseur pour être fusionnés
+        [tops-differ] le haut des murs diffère là où ils se rejoignent
+        [mesh-would-turn] chaque mur porte une porte ou une fenêtre dessinée par un maillage, et ils vont en sens contraires : l'une se retournerait
+        [joint-held] un autre mur se dresse à leur jonction : fusionnés, il resterait à l'écart
+        [too-far-to-merge] les murs sont trop éloignés ou trop de biais pour être fusionnés, même de force
+        [no-storey-below] il n'y a pas d'étage sous celui-ci
+        [no-wall-below] aucun mur de l'étage du dessous ne se trouve sous celui-ci, assez près pour l'y aligner
+        [cannot-align] aligné sur le mur du dessous, ce mur se détacherait de ses voisins ou en chevaucherait un
+        [roof-window-alone] une fenêtre de toit ne va qu'avec son toit
+        [same-wall] un mur ne peut pas être fusionné avec lui-même
+        [same-room] une pièce ne peut pas être fusionnée avec elle-même
+        [no-floor-slab] ce niveau n'a pas de dalle de plancher
+        [floors-differ] les sols des pièces sont à des hauteurs différentes : mettez-les d'abord au même niveau
+        [nothing-to-copy] rien à copier : une ouverture ne va qu'avec son mur, une fenêtre de toit qu'avec son toit
+        [no-outer-walls] aucun mur extérieur de l'étage du dessous à copier : ses murs ne le ferment pas, ou ils sont déjà dessinés ici
+        [empty-name] un calque a besoin d'un nom
+        [last-layer] un projet garde au moins un calque
+        [no-layer] ce calque n'existe pas dans le projet
+        [last-storey] un projet garde au moins un étage
+        [storeys-out-of-order] le sol d'un étage doit être au-dessus de celui de l'étage du dessous
+        [same-level] ils sont déjà sur ce niveau
+        [roof-not-generated] le toit garde les faces de Live Home 3D ou n'est pas construit : modifiez d'abord un de ses pans
+        [no-gable] le toit n'a pas de pignon
+        [gables-closed] ses pignons sont déjà fermés
+        [gables-under-floor] la sous-face du toit ne monte pas au-dessus du sol le long de ses pignons
+        [no-ridge-to-turn] seul un toit de deux pans et deux pignons a un faîtage à tourner
+       *[gables-of-another] les murs le long de ses pignons ferment ceux d'un autre toit : ils sont à ce toit
+    }
+# Why the generator builds no roof.
+roof-refused = { $why ->
+        [outline] son contour se croise ou a un côté de trop ou de moins
+        [side] un pan est d'un type non construit, en pente au-delà de 75°, avec un débord négatif ou sans épaisseur
+        [no-slope] aucun pan n'est en pente : un toit plat a tous ses pans en pente à 0°
+        [shape] son contour n'est ni convexe ni fait d'angles droits
+        [uneven-slopes] sur des angles droits, ses pans en pente doivent avoir une même pente, un même débord et une même épaisseur
+        [overhangs] ses débords retournent un côté, ou dépassent un angle trop aigu
+        [too-many-lines] son contour a trop d'angles
+        [unbounded] une partie se trouve entre des pignons seuls et monterait sans fin
+        [open] ses faces ne se ferment pas : un pignon le long d'un côté dont le contour rentre le décale
+       *[window] une fenêtre de toit doit rester dans le versant de son pan, à l'écart des autres
+    }
+# Why an underlay is not placed by two points.
+placing-error = { $error ->
+        [same-picture-points] les deux points de l'image sont confondus : prenez deux points distincts
+        [same-plan-points] les deux points du plan sont confondus : prenez deux points distincts
+       *[no-distance] la distance entre les deux points doit être supérieure à zéro
+    }
+edit-refused = la modification casserait le modèle : { $issues }
+refusal-issue = { $element } : { $problem }
+edit-roof-not-built = le toit ne peut pas être construit : { $why }
+edit-no-element = aucun élément { $id } sur lequel la modification puisse agir dans ce niveau
+edit-no-material = aucun matériau { $id } dans le projet
+called-element = { $kind ->
+         [wall] le mur
+         [door] la porte
+         [window] la fenêtre
+         [opening] l'ouverture
+         [room] la pièce
+         [slab-opening] la trémie
+         [roof] le toit
+         [roof-window] la fenêtre de toit
+         [object] l'objet
+         [dimension] la cote
+         [panel] le panneau
+         [underlay] l'image de fond
+         [stair] l'escalier
+         [text] le texte
+        *[floor-slab] la dalle de plancher
+    } sur { $level }
+called-element-named = { $kind ->
+         [wall] le mur
+         [door] la porte
+         [window] la fenêtre
+         [opening] l'ouverture
+         [room] la pièce
+         [slab-opening] la trémie
+         [roof] le toit
+         [roof-window] la fenêtre de toit
+         [object] l'objet
+         [dimension] la cote
+         [panel] le panneau
+         [underlay] l'image de fond
+         [stair] l'escalier
+         [text] le texte
+        *[floor-slab] la dalle de plancher
+    } « { $name } » sur { $level }
+called-storey = l'étage « { $name } »
+called-placed = { $kind ->
+        [wall] le mur posé
+        [opening] l'ouverture posée
+        [room] la pièce posée
+        [slab-opening] la trémie posée
+        [object] l'objet posé
+        [roof] le toit posé
+        [dimension] la cote posée
+        [underlay] l'image de fond posée
+        [stair] l'escalier posé
+       *[text] le texte posé
+    }
+called-unknown = un élément
+sheet-too-large = à { $scale }, la vue a besoin de { $needed } mm, le papier lui laisse { $room } mm
+library-bad-name = { $path } : son nom doit être fait de minuscules, de chiffres et de `-`
+library-not-gltf = { $path } : ce n'est pas un fichier glTF binaire
+library-bad-metadata = { $path } : sa description est illisible
+library-taken = { $path } : le nom `{ $name }` est pris par { $first }
+bundle-zip = ce n'est pas un zip lisible
+bundle-io = lecture ou écriture d'une entrée impossible
+bundle-model = model.json n'est pas un modèle home3d
+bundle-not-a-project = ce zip n'est pas un projet home3d
+bundle-newer = écrit par un home3d plus récent (schéma { $schema }, celui-ci lit jusqu'au schéma { $reads })
+bundle-older = écrit par un home3d plus ancien (schéma { $schema }, celui-ci lit à partir du schéma { $since }) : importez de nouveau son projet LH3D
+bundle-bad-path = fichier inattendu dans le paquet : { $path }
+bundle-missing-file = le modèle fait référence à { $path }, que le paquet ne contient pas
+lh3d-zip = ce n'est pas un projet Live Home 3D (pas un zip)
+lh3d-io = lecture d'une entrée du projet impossible
+lh3d-no-project = ce n'est pas un projet Live Home 3D : pas de project.xml
+lh3d-not-utf8 = project.xml n'est pas en UTF-8
+lh3d-xml = project.xml est mal formé
+lh3d-unexpected = inattendu dans project.xml : { $what }

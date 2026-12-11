@@ -323,8 +323,8 @@ impl App {
                 .map_or_else(String::new, |now| now.local().chars().take(10).collect()),
             build: crate::VERSION.to_owned(),
         };
-        let sheet =
-            sheet::view(&drawing, layout, north, &title).map_err(|error| error.to_string())?;
+        let sheet = sheet::view(&drawing, layout, north, &title)
+            .map_err(|error| crate::said::sheet(&error))?;
         Ok(Made { sheet, name })
     }
 

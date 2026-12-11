@@ -602,7 +602,7 @@ impl App {
             Ok(underlay) => underlay,
             Err(error) => {
                 self.editing.underlays.back();
-                self.error = Some(error.to_string());
+                self.error = Some(crate::said::placing(&error));
                 return;
             }
         };
@@ -711,7 +711,7 @@ impl App {
         match underlay.scaled([a, b], Length::metres(metres)) {
             Ok(scaled) => self.place_underlay(level, Ok(scaled), ui.ctx()),
             // A distance refused: the points stay, another distance may be typed.
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => self.error = Some(crate::said::placing(&error)),
         }
     }
 

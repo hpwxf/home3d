@@ -139,7 +139,7 @@ impl App {
                         t!(
                             "file-why",
                             file = file.name.as_str(),
-                            why = issue.to_string()
+                            why = crate::said::library_issue(issue)
                         )
                     }));
                 }
@@ -153,20 +153,22 @@ impl App {
         if !directory.is_empty() {
             let (assets, issues) = Library::read(directory);
             self.imported.merge(&assets);
-            news.extend(
-                issues
-                    .iter()
-                    .map(|issue| t!("catalogue-directory-issue", issue = issue.to_string())),
-            );
+            news.extend(issues.iter().map(|issue| {
+                t!(
+                    "catalogue-directory-issue",
+                    issue = crate::said::library_issue(issue)
+                )
+            }));
         }
         if !detailed.is_empty() {
             let (assets, issues) = Library::read(detailed);
             self.detailed = assets;
-            news.extend(
-                issues
-                    .iter()
-                    .map(|issue| t!("catalogue-detailed-issue", issue = issue.to_string())),
-            );
+            news.extend(issues.iter().map(|issue| {
+                t!(
+                    "catalogue-detailed-issue",
+                    issue = crate::said::library_issue(issue)
+                )
+            }));
         }
         self.library_for = None;
         if !news.is_empty() {
@@ -211,7 +213,7 @@ impl App {
         }
         for issue in &issues {
             news.push_str(&t!("list-separator"));
-            news.push_str(&issue.to_string());
+            news.push_str(&crate::said::library_issue(issue));
         }
         self.saving.notice = Some(news);
     }

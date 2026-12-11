@@ -912,12 +912,15 @@ impl App {
         if !(touched.dragging || touched.stopped) {
             match opened.apply(edit) {
                 Ok(levels) => self.changed(ctx, &levels),
-                Err(error) => self.error = Some(roofs::told(&error)),
+                Err(error) => self.error = Some(error.to_string()),
             }
             return;
         }
         let step = opened.history.drag(&mut opened.bundle.project, edit);
-        let refused = step.as_ref().err().map(|error| roofs::told(error));
+        let refused = step
+            .as_ref()
+            .err()
+            .map(|error| crate::said::edit_error(error, &[]));
         let ended = touched
             .stopped
             .then(|| opened.history.end_drag(&opened.bundle.project))

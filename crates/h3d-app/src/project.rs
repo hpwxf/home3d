@@ -173,8 +173,10 @@ impl Opened {
     pub fn read(name: &str, bytes: &[u8]) -> Result<Self, String> {
         Self::readable(name)?;
         if extension(name).as_deref() == Some("lhzd") {
-            let file = Lh3dFile::read(bytes).map_err(|error| refused(name, &error))?;
-            let mut imported = h3d_lh3d::import(&file).map_err(|error| refused(name, &error))?;
+            let file =
+                Lh3dFile::read(bytes).map_err(|error| refused(name, &crate::said::lh3d(&error)))?;
+            let mut imported = h3d_lh3d::import(&file)
+                .map_err(|error| refused(name, &crate::said::lh3d(&error)))?;
             let report = report(&imported);
             let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
             stem.clone_into(&mut imported.bundle.project.name);
@@ -182,7 +184,8 @@ impl Opened {
             opened.report = Some(report);
             Ok(opened)
         } else {
-            let bundle = Bundle::read(bytes).map_err(|error| refused(name, &error))?;
+            let bundle =
+                Bundle::read(bytes).map_err(|error| refused(name, &crate::said::bundle(&error)))?;
             Ok(Self::showing_ground(bundle))
         }
     }
@@ -619,13 +622,41 @@ fn put_kind(element: &Edited) -> &'static str {
         Edited::Wall(_) => "wall",
         Edited::Opening(_) => "opening",
         Edited::Room(_) => "room",
-        Edited::SlabOpening(_) => "slab opening",
+        Edited::SlabOpening(_) => "slab-opening",
         Edited::Object(_) => "object",
         Edited::Roof(_) => "roof",
         Edited::Measurement(_) => "dimension",
         Edited::Underlay(_) => "underlay",
         Edited::Stair(_) => "stair",
         Edited::Text(_) => "text",
+    }
+}
+
+/// An edit refused, as the user reads it (journal/D-new-localisation): the core's error, and what the user calls each
+/// element its issues name. `Display` says it in the thread's language ([`crate::said::edit_error`]).
+#[derive(Debug)]
+pub struct Refusal {
+    /// The core's error.
+    pub error: EditError,
+    /// Each element a refusal's issue names, as the user calls it.
+    called: Vec<(Id, String)>,
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&crate::said::edit_error(&self.error, &self.called))
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+impl From<EditError> for Refusal {
+    /// An error with no issue to name: the core's alone.
+    fn from(error: EditError) -> Self {
+        Self {
+            error,
+            called: Vec::new(),
+        }
     }
 }
 
@@ -679,7 +710,10 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
         if !roof.imported_faces.is_empty() {
             lines.push(t!("describe-lh3d-shape"));
         } else if let Err(refused) = h3d_core::solid::generates(roof) {
-            lines.push(t!("describe-not-built", refused = refused.to_string()));
+            lines.push(t!(
+                "describe-not-built",
+                refused = crate::said::refused(refused)
+            ));
         }
         return Some((ElementKind::Roof.name(), lines));
     }
@@ -751,7 +785,7 @@ impl Opened {
     /// # Errors
     ///
     /// The edit refused, the project left as it was (journal/D-009).
-    pub fn put_opening(&mut self, opening: Opening) -> Result<Vec<LevelRef>, EditError> {
+    pub fn put_opening(&mut self, opening: Opening) -> Result<Vec<LevelRef>, Refusal> {
         let level = LevelRef::holding(&self.bundle.project, opening.id)
             .ok_or(EditError::NoElement(opening.id))?;
         self.apply(&Edit::Put {
@@ -765,7 +799,7 @@ impl Opened {
     /// # Errors
     ///
     /// The edit refused, the project left as it was (journal/D-009).
-    pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
+    pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, Refusal> {
         let edit = self.on_layer(edit);
         self.keeping_the_level(|history, project| history.apply(project, &edit))
             .map_err(|error| self.told(error, edit.inner()))
@@ -816,20 +850,16 @@ impl Opened {
 
     /// `error` as the user reads it: each issue of a refusal naming its element by what it is, its name and its
     /// level ("the stair \"Cellar\" on Ground floor"), its identifier alone saying nothing with the identifiers'
-    /// family hidden; the problem's words kept.
-    fn told(&self, error: EditError, edit: &Edit) -> EditError {
-        let EditError::Refused(issues) = error else {
-            return error;
-        };
-        EditError::Refused(
-            issues
-                .into_iter()
-                .map(|issue| h3d_core::model::Issue {
-                    problem: format!("{}: {}", self.called(issue.element, edit), issue.problem),
-                    ..issue
-                })
+    /// family hidden.
+    fn told(&self, error: EditError, edit: &Edit) -> Refusal {
+        let called = match &error {
+            EditError::Refused(issues) => issues
+                .iter()
+                .map(|issue| (issue.element, self.called(issue.element, edit)))
                 .collect(),
-        )
+            _ => Vec::new(),
+        };
+        Refusal { error, called }
     }
 
     /// What the user calls the element or storey `id`: its kind, its name and its level; the element `edit` puts, if
@@ -838,27 +868,31 @@ impl Opened {
         let project = &self.bundle.project;
         for (index, level) in project.levels().enumerate() {
             if let Some(element) = elements_of(level).into_iter().find(|e| e.id == id) {
-                let named = if element.name.is_empty() {
-                    String::new()
-                } else {
-                    format!(" \"{}\"", element.name)
-                };
                 let on = match index.checked_sub(1).and_then(|i| project.storeys.get(i)) {
-                    None => "the site".to_owned(),
-                    Some(storey) if storey.name.is_empty() => format!("storey {index}"),
-                    Some(storey) => storey.name.clone(),
+                    None => t!("level-site"),
+                    Some(storey) => storey_name(project, storey),
                 };
-                return format!("the {}{named} on {on}", element.kind.name().to_lowercase());
+                let kind = element.kind.key();
+                return if element.name.is_empty() {
+                    t!("called-element", kind = kind, level = on)
+                } else {
+                    t!(
+                        "called-element-named",
+                        kind = kind,
+                        name = element.name.as_str(),
+                        level = on
+                    )
+                };
             }
         }
         if let Some(storey) = project.storeys.iter().find(|storey| storey.id == id) {
-            return format!("the storey \"{}\"", storey.name);
+            return t!("called-storey", name = storey_name(project, storey));
         }
         match edit {
             Edit::Put { element, .. } if element.id() == id => {
-                format!("the {} placed", put_kind(element))
+                t!("called-placed", kind = put_kind(element))
             }
-            _ => "an element".to_owned(),
+            _ => t!("called-unknown"),
         }
     }
 
@@ -942,17 +976,9 @@ impl Opened {
     }
 }
 
-/// Why the file `name` was refused, its causes included on one line (`AGENTS.md`, Errors): a library error's
-/// message does not repeat its cause.
-fn refused(name: &str, error: &dyn std::error::Error) -> String {
-    let mut text = format!("{name}: {error}");
-    let mut cause = error.source();
-    while let Some(next) = cause {
-        text.push_str(": ");
-        text.push_str(&next.to_string());
-        cause = next.source();
-    }
-    text
+/// Why the file `name` was refused: `why`, said with its causes (`crate::said`).
+fn refused(name: &str, why: &str) -> String {
+    t!("file-why", file = name, why = why)
 }
 
 /// An import's report as lines for the user: counts converted and skipped, notes, and how our wall joins compare
