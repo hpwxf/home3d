@@ -1,6 +1,20 @@
-# Step 6 — drawings
+# Step 6 — drawings (2026-12-11)
 
-Plan: `docs/plan/etape-6-drawings.md`, while the step is open. Decision: journal/D-new-drawings.
+Plan, removed at the step's close: `git show db50e273241c:docs/plan/etape-6-drawings.md`. Decision:
+journal/D-new-drawings.
+
+## Summary
+
+**6** — drawings (2026-12-11): ✅ the project printed to scale: sheets made at export from a view, a scale (1:20 to
+1:200) and a paper (A4 to A1), never stored, with a frame, a title block and a north arrow; a print style of ISO 128's
+pens, cut walls filled black; a level's plan with the façades' chained dimensions generated; sections cut from the
+solids by a vertical plane, element by element, their holes kept, what lies beyond in the painter's order; elevations
+by the compass or square to a wall, with a ground line and level marks; SVG everywhere, PDF natively (`krilla`, egui's
+font embedded; the user's choice once its weight in the web build was measured); a new UI-free crate, `h3d-print`;
+`home3d drawing` on the command line; File > Export drawing… in the app, previewed as printed, section lines placed in
+the plan for the session; measurements bound to walls following them. Each lot reviewed by a fresh context; the user
+approved the step as a whole (6h); what was left to their eye, in the roadmap's "after 6" row. Landed after step 10,
+rebased on it.
 
 ## Done
 

@@ -35,7 +35,7 @@ through WebAssembly, unless the step-0 spike says otherwise (D-002).
 | **3** — 3D view (2026-12-08) | ✅ meshes derived in the core (D-008): walls cut by their openings, slabs, roofs with their windows, panels, LH3D's meshes; materials, glass and textures; orbit and walk cameras, selection in 3D, 60 fps on the iPad | [etape-3](docs/plan/avancement/etape-3.md) |
 | **4** — editing (2026-12-10) | ✅ edits as values applied by the core and undone by snapshots (D-009); save, open and keeping in the browser; walls, openings, rooms, floors, slab openings and furniture drawn, moved, cut and merged; imported walls cleaned up; snapping; the element list, a menu bar, the edit mode's panel and a status bar (D-010) | [etape-4](docs/plan/avancement/etape-4.md) |
 | **5** — asset library (2026-12-09) | ✅ a library of self-describing `.glb` exports built by Blender from tracked sources (D-011), embedded or imported and kept; a catalogue placing them; trees for LH3D's pictures; doors and windows from kits, LH3D's mirrored to their hanging; detailed, textured assets natively | [etape-5](docs/plan/avancement/etape-5.md) |
-| **6** — drawings | plans to scale with dimensions, elevations, sections; PDF and SVG export; in progress on the line `step-6` ([plan](docs/plan/etape-6-drawings.md)) | [etape-6](docs/plan/avancement/etape-6.md) |
+| **6** — drawings (2026-12-11) | ✅ sheets to scale made at export (D-new-drawings): a level's plan with its façades' chained dimensions, sections cut from the solids, elevations; ISO 128's pens, a frame and a title block; SVG everywhere and PDF natively (`h3d-print`); `home3d drawing`; File > Export drawing… previewed as printed; measurements following their walls | [etape-6](docs/plan/avancement/etape-6.md) |
 | **7** — technical networks | electricity, water, telecom, drainage as graphs of runs and fixtures, in plan and 3D | — |
 | **8** — located notes | notes anchored to points or elements, with photos | — |
 | **9** — modelling from scratch (2026-12-10) | ✅ a project modelled in home3d alone: a new project and its storeys, underlays placed by two points, walls by a face or the axis and squared, openings fitted, rooms and slabs from the walls, stairs, split levels, roofs generated and edited, roof windows, solar panels as objects, materials, annotations, copies across levels, the selection a set, layers; reproduced again from scratch (9v) and checked on the iPad (9w) | [etape-9](docs/plan/avancement/etape-9.md) |
@@ -46,8 +46,4 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ## Pending lots
 
-Step 6, on the line `step-6` (`docs/plan/etape-6-drawings.md`): every lot done, 6a to 6h, the user's check approving
-the step as a whole (2026-12-11), what it left in the roadmap's "after 6" row
-([progress](docs/plan/avancement/etape-6.md)). Its close (the step's plan removed, the line landed) when the user asks.
-
-Step 11, roofs, to design with the user (`docs/plan/roadmap.md`).
+None: the next step is chosen with the user (`docs/plan/roadmap.md`); step 11, roofs, to design with them.
