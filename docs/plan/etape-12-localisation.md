@@ -49,6 +49,10 @@ meanwhile on the app pays the merge if it lands second (`AGENTS.md`, "Parallel w
 
 ## Not in this step
 
+* The sample house's names (« Ground floor », « First floor », its rooms and materials): a project's data, built by
+  the core in English, kept as they are whatever the language (the user's choice, 2026-12-11).
+* A tool checking and proofreading the translations, `cargo xtask l10n` (untranslated messages, French typography,
+  the glossary's terms; a report English beside French): GitHub issue #26, later.
 * Packs fetched on demand (the roadmap's "later"): `Platform` fetching a pack and its manifest from the release's
   Pages site, kept by the browser, checked by its hash; journal/D-new-localisation says how they fit.
 * Scripts egui's fonts lack (CJK) and right-to-left languages.
