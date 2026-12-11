@@ -394,7 +394,7 @@ impl App {
                 let response = ui
                     .push_id(("storey value", storey.id, index), |ui| {
                         ui.add_typed(
-                            egui::DragValue::new(&mut value)
+                            crate::app::typing::number(&mut value)
                                 .speed(0.005)
                                 .range(least..=100.0)
                                 .clamp_existing_to_range(false)

@@ -305,6 +305,67 @@ fn with_installed<T>(f: impl FnOnce(&Localizer) -> T) -> T {
     })
 }
 
+/// `value` with `decimals` decimals, written with the thread's language's decimal separator (`3.50`, `3,50`): the
+/// pack's `number-decimal-separator`, no grouping of thousands.
+#[must_use]
+pub fn number(value: f64, decimals: usize) -> String {
+    localised(format!("{:.decimals$}", unsigned_zero(value, decimals)))
+}
+
+/// `value` as [`number`] writes it, its sign always shown (`+2.70`): a level mark, an offset.
+#[must_use]
+pub fn signed(value: f64, decimals: usize) -> String {
+    localised(format!("{:+.decimals$}", unsigned_zero(value, decimals)))
+}
+
+/// `value`, or 0 when it rounds to zero at `decimals` decimals: no « -0,00 » for a value just under 0 (a level mark
+/// a hair below the ground), « +0,00 » signed.
+fn unsigned_zero(value: f64, decimals: usize) -> f64 {
+    let written = format!("{value:.decimals$}");
+    if written
+        .trim_start_matches('-')
+        .chars()
+        .all(|c| c == '0' || c == '.')
+    {
+        0.0
+    } else {
+        value
+    }
+}
+
+/// The thread's language's decimal separator (`.`, `,`): its pack's `number-decimal-separator`.
+#[must_use]
+pub fn decimal_separator() -> String {
+    crate::t!("number-decimal-separator")
+}
+
+/// `written`, a number Rust wrote with a decimal point, with the thread's language's separator.
+fn localised(written: String) -> String {
+    let separator = decimal_separator();
+    if separator == "." {
+        written
+    } else {
+        written.replace('.', &separator)
+    }
+}
+
+/// A number the user typed, in any language: a point or a comma as the decimal separator, whitespace ignored (a
+/// space grouping thousands), the minus sign `−` read as `-`; `None` for what is not a finite number, or holds two
+/// separators. A comma is always a decimal one: the app's fields never group thousands with it.
+#[must_use]
+pub fn parse_number(text: &str) -> Option<f64> {
+    let text: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| match c {
+            '\u{2212}' => '-',
+            ',' => '.',
+            other => other,
+        })
+        .collect();
+    text.parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
 /// The languages a platform prefers, as tags: a browser's (`fr-FR`), a POSIX locale (`fr_FR.UTF-8`, `de_DE@euro`);
 /// those that are not languages (`C`, `POSIX`, empty) are left out.
 pub fn parse_tags<'a>(tags: impl IntoIterator<Item = &'a str>) -> Vec<LanguageIdentifier> {
@@ -594,6 +655,41 @@ mod tests {
         assert_eq!(copied(&french, 2), "2 éléments copiés vers Grenier");
         assert_eq!(copied(&english, 0), "Copied 0 elements to Grenier");
         assert_eq!(copied(&english, 1), "Copied 1 element to Grenier");
+    }
+
+    #[test]
+    fn a_number_reads_with_the_language_s_decimal_separator() {
+        let catalogue = Catalogue::built_in();
+        install(catalogue.localizer(&[]));
+        assert_eq!(number(3.5, 2), "3.50");
+        assert_eq!(signed(2.7, 2), "+2.70");
+        assert_eq!(signed(-0.5, 1), "-0.5");
+        assert_eq!(number(-0.001, 2), "0.00");
+        assert_eq!(signed(-0.0, 2), "+0.00");
+        install(catalogue.localizer(&tags(&["fr"])));
+        assert_eq!(number(3.5, 2), "3,50");
+        assert_eq!(number(12.0, 0), "12");
+        assert_eq!(signed(2.7, 2), "+2,70");
+        install(catalogue.localizer(&[]));
+    }
+
+    #[test]
+    fn a_field_reads_a_comma_or_a_point() {
+        for (text, read) in [
+            ("1.5", Some(1.5)),
+            ("1,5", Some(1.5)),
+            (" -0,25 ", Some(-0.25)),
+            ("\u{2212}2", Some(-2.0)),
+            ("1 234,5", Some(1234.5)),
+            ("3", Some(3.0)),
+            ("", None),
+            ("1,2,3", None),
+            ("abc", None),
+            ("inf", None),
+            ("NaN", None),
+        ] {
+            assert_eq!(parse_number(text), read, "{text:?}");
+        }
     }
 
     #[test]

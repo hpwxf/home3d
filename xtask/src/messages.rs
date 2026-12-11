@@ -80,6 +80,35 @@ pub(crate) struct Call {
 /// app, its tests apart.
 pub(crate) const MIGRATED: &str = "crates/h3d-app/src/";
 
+/// The one source that builds the app's number fields, each reading a comma or a point (`typing::number`).
+const NUMBER_FIELDS: &str = "crates/h3d-app/src/app/typing.rs";
+
+/// The number fields a migrated `source` builds itself (`DragValue::new`, `DragValue::from_get_set`, `Slider::new`)
+/// rather than through [`NUMBER_FIELDS`]: egui's own parser reads no decimal comma, which a French user types. A
+/// line's comment is left out; a block comment or a string holding one of them would be refused too, none does.
+pub(crate) fn number_field_breaches(path: &str, source: &str) -> Vec<String> {
+    if path == NUMBER_FIELDS {
+        return Vec::new();
+    }
+    source
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            let code = line.split("//").next().unwrap_or_default();
+            ["DragValue::new(", "DragValue::from_get_set(", "Slider::new("]
+                .iter()
+                .any(|built| code.contains(built))
+        })
+        .map(|(index, _)| {
+            format!(
+                "{path}:{}: a number field built with DragValue::new: use crate::app::typing::number, which reads a \
+                 decimal comma",
+                index + 1
+            )
+        })
+        .collect()
+}
+
 /// Whether `path` is one of [`MIGRATED`]'s Rust sources.
 pub(crate) fn is_migrated(path: &str) -> bool {
     path.starts_with(MIGRATED) && is_scanned(path)
@@ -340,7 +369,7 @@ mod tests {
 
     use super::{
         ENGLISH_PACK, calls, is_migrated, is_scanned, literal_breaches, message_breaches,
-        pack_messages,
+        number_field_breaches, pack_messages,
     };
     use crate::repo::{in_git_work_tree, tracked_files};
     use crate::workspace_root;
@@ -448,6 +477,26 @@ count-walls = { $count ->
     }
 
     #[test]
+    fn a_number_field_is_built_by_typing_only() {
+        let field = "ui.add(egui::DragValue::new(&mut x));";
+        assert_eq!(
+            number_field_breaches("crates/h3d-app/src/app/side.rs", field).len(),
+            1
+        );
+        assert_eq!(
+            number_field_breaches("crates/h3d-app/src/app/typing.rs", field),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            number_field_breaches(
+                "crates/h3d-app/src/app/side.rs",
+                "// DragValue::new(&mut x)"
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
     fn the_app_s_rust_sources_are_migrated_its_tests_apart() {
         assert!(is_migrated("crates/h3d-app/src/app/side.rs"));
         assert!(is_migrated("crates/h3d-app/src/main.rs"));
@@ -469,7 +518,9 @@ count-walls = { $count ->
             .filter(|path| is_migrated(path))
             .flat_map(|path| {
                 let text = fs::read_to_string(root.join(&path)).unwrap();
-                literal_breaches(&path, &text)
+                let mut breaches = literal_breaches(&path, &text);
+                breaches.extend(number_field_breaches(&path, &text));
+                breaches
             })
             .collect();
         assert_eq!(breaches, Vec::<String>::new());

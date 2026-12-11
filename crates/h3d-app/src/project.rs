@@ -303,7 +303,7 @@ impl Opened {
             // Its thickness is its field's (the user's check of 2b).
             vec![t!(
                 "describe-area",
-                area = format!("{:.2}", floor.outline.area())
+                area = h3d_l10n::number(floor.outline.area(), 2)
             )],
         ))
     }
@@ -446,7 +446,7 @@ impl Opened {
             .levels()
             .find(|level| level.ids().any(|element| element == id))
             .unwrap_or_else(|| self.shown());
-        let metres = |length: Length| format!("{:.2} m", length.in_metres());
+        let metres = |length: Length| format!("{} m", h3d_l10n::number(length.in_metres(), 2));
         if let Some(wall) = level.walls.iter().find(|w| w.id == id) {
             let height = if let Some(apex) = wall.apex_within() {
                 t!(
@@ -481,7 +481,7 @@ impl Opened {
             if !room.name.is_empty() {
                 lines.push(room.name.clone());
             }
-            lines.push(t!("describe-area", area = format!("{:.2}", room.area())));
+            lines.push(t!("describe-area", area = h3d_l10n::number(room.area(), 2)));
             return Some((ElementKind::Room.name(), lines));
         }
         if let Some(hole) = level.slab_openings.iter().find(|s| s.id == id) {
@@ -489,7 +489,7 @@ impl Opened {
                 ElementKind::SlabOpening.name(),
                 vec![t!(
                     "describe-area",
-                    area = format!("{:.2}", hole.outline.area())
+                    area = h3d_l10n::number(hole.outline.area(), 2)
                 )],
             ));
         }
@@ -518,9 +518,9 @@ impl Opened {
                 object.name.clone(),
                 t!(
                     "describe-size-3",
-                    x = format!("{:.2}", object.size.x),
-                    y = format!("{:.2}", object.size.y),
-                    z = format!("{:.2}", object.size.z)
+                    x = h3d_l10n::number(object.size.x, 2),
+                    y = h3d_l10n::number(object.size.y, 2),
+                    z = h3d_l10n::number(object.size.z, 2)
                 ),
             ],
         ))
@@ -549,7 +549,7 @@ pub fn rank_name(project: &Project, elevation: Length) -> String {
 
 /// What the selection panel says of a door, a window or an empty opening: its title and lines.
 fn describe_opening(opening: &Opening) -> (String, Vec<String>) {
-    let metres = |length: Length| format!("{:.2} m", length.in_metres());
+    let metres = |length: Length| format!("{} m", h3d_l10n::number(length.in_metres(), 2));
     let title = match opening.filling.kind {
         FillingKind::Door => ElementKind::Door,
         FillingKind::Window => ElementKind::Window,
@@ -610,8 +610,8 @@ fn describe_underlay(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
     lines.push(t!("describe-picture", file = underlay.image.as_str()));
     lines.push(t!(
         "describe-size-2",
-        x = format!("{:.2}", underlay.size.x),
-        y = format!("{:.2}", underlay.size.y)
+        x = h3d_l10n::number(underlay.size.x, 2),
+        y = h3d_l10n::number(underlay.size.y, 2)
     ));
     Some((ElementKind::Underlay.name(), lines))
 }
@@ -679,11 +679,8 @@ fn describe_stair(project: &h3d_core::model::Project, id: Id) -> Option<(String,
         let rise = rise - h3d_core::floors::stair_foot(level, stair);
         lines.push(t!(
             "describe-riser-height",
-            height = format!(
-                "{:.1}",
-                rise.in_metres() / f64::from(stair.risers()) * 100.0
-            ),
-            rise = format!("{:.2}", rise.in_metres())
+            height = h3d_l10n::number(rise.in_metres() / f64::from(stair.risers()) * 100.0, 1),
+            rise = h3d_l10n::number(rise.in_metres(), 2)
         ));
     }
     Some((ElementKind::Stair.name(), lines))
@@ -697,7 +694,7 @@ fn describe_text(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
         t!("describe-free-text"),
         vec![t!(
             "describe-letters",
-            size = format!("{:.2}", text.size.in_metres())
+            size = h3d_l10n::number(text.size.in_metres(), 2)
         )],
     ))
 }
@@ -729,8 +726,8 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
                 window.name.clone(),
                 t!(
                     "describe-on-slope",
-                    width = format!("{:.2}", window.size.x),
-                    length = format!("{:.2}", window.size.y)
+                    width = h3d_l10n::number(window.size.x, 2),
+                    length = h3d_l10n::number(window.size.y, 2)
                 ),
             ],
         ));
@@ -745,8 +742,8 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
         let size = match (h3d_core::roofing::is_ours(window), &window.outline[..]) {
             (true, [first, second, _, fourth]) => vec![t!(
                 "describe-on-slope",
-                width = format!("{:.2}", first.distance(*second)),
-                length = format!("{:.2}", first.distance(*fourth))
+                width = h3d_l10n::number(first.distance(*second), 2),
+                length = h3d_l10n::number(first.distance(*fourth), 2)
             )],
             _ => Vec::new(),
         };
@@ -762,7 +759,7 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
             panel.name.clone(),
             t!(
                 "describe-thickness",
-                thickness = format!("{:.3} m", panel.thickness.in_metres())
+                thickness = format!("{} m", h3d_l10n::number(panel.thickness.in_metres(), 3))
             ),
         ],
     ))

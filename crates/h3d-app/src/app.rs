@@ -387,7 +387,7 @@ impl App {
             app.restore_settings(storage);
         }
         // Before any text is formatted: the first frame already speaks the user's language.
-        app.apply_language();
+        app.apply_language(&cc.egui_ctx);
         // Our assets imported in earlier sessions, and the settings' directory of them (journal/D-011).
         app.read_assets(&cc.egui_ctx);
         if let Some(store) = app.platform.store() {
@@ -480,12 +480,18 @@ impl App {
 
     /// Installs the language the settings ask for on this thread, the UI's, where the text is formatted
     /// (journal/D-new-localisation); a language chosen whose pack is gone reads in English.
-    fn apply_language(&self) {
+    /// Its number fields and the plan's drawings follow: their decimal separator is the language's.
+    fn apply_language(&mut self, ctx: &egui::Context) {
         let language = match &self.settings.language {
             Language::Automatic => self.automatic_language().clone(),
             Language::Chosen(language) => language.clone(),
         };
         h3d_l10n::install(self.languages.localizer(&[language]));
+        typing::install_number_format(ctx);
+        self.platform
+            .language_shown(&h3d_l10n::language().to_string());
+        self.plans = None;
+        self.exporting.forget_preview();
     }
 
     fn time_frame(&mut self) {
@@ -1545,8 +1551,8 @@ impl App {
         let mean = self.stats.mean();
         ui.label(t!(
             "diagnostics-frame",
-            mean = format!("{mean:.1}"),
-            p95 = format!("{:.1}", self.stats.p95()),
+            mean = h3d_l10n::number(f64::from(mean), 1),
+            p95 = h3d_l10n::number(f64::from(self.stats.p95()), 1),
             fps = format!("{:.0}", if mean > 0.0 { 1000.0 / mean } else { 0.0 })
         ));
         // What the frame times measure: the views, the level, the camera (lot 4l).
@@ -1554,7 +1560,7 @@ impl App {
         if let Some(plans) = &self.plans {
             ui.label(t!(
                 "diagnostics-plan-drawn",
-                ms = format!("{:.1}", plans.drawn_ms)
+                ms = h3d_l10n::number(plans.drawn_ms, 1)
             ));
         }
         // Frame times mean something only while redrawing continuously: start them afresh on each switch.
@@ -1578,7 +1584,7 @@ impl App {
                     ms = format!("{:.0}", report.textures_ms)
                 )
             };
-            let mb = |bytes: usize| format!("{:.1}", megabytes(bytes));
+            let mb = |bytes: usize| h3d_l10n::number(megabytes(bytes), 1);
             ui.label(t!(
                 "diagnostics-scene",
                 ms = format!(
@@ -2235,7 +2241,7 @@ impl eframe::App for App {
         self.loading_overlay(&ui.ctx().clone());
         // A language chosen applies at once: the next frame speaks it.
         if self.settings.language != settings.language {
-            self.apply_language();
+            self.apply_language(&ui.ctx().clone());
             ui.ctx().request_repaint();
         }
         if (self.settings != settings
@@ -2296,7 +2302,7 @@ fn length_fields(
             let response = ui
                 .push_id((grid, index), |ui| {
                     ui.add_typed(
-                        egui::DragValue::new(&mut value)
+                        crate::app::typing::number(&mut value)
                             .speed(0.005)
                             .range(least..=100.0)
                             // Shown, an element is never edited: only what the user types or drags.

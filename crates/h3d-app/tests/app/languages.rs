@@ -325,3 +325,28 @@ fn a_refused_edit_says_why_in_french() {
         "le sol d'un étage doit être au-dessus de celui de l'étage du dessous",
     );
 }
+
+#[test]
+fn a_typed_length_with_a_comma_applies() {
+    let mut harness = sample_in_french();
+    let wall = crate::ground_wall(0);
+    harness.state_mut().select(Some(wall));
+    harness.run();
+    crate::type_into(&mut harness, "Épaisseur (m)", "0,3");
+    let thickness = crate::ground_level(&harness)
+        .walls
+        .iter()
+        .find(|w| w.id == wall)
+        .unwrap()
+        .thickness
+        .in_metres();
+    assert!((thickness - 0.3).abs() < 1e-9, "{thickness}");
+    // The field itself shows a comma (its value, beside its label).
+    assert_eq!(
+        harness
+            .get_by_label("Épaisseur (m)")
+            .accesskit_node()
+            .value(),
+        Some("0,300".to_owned())
+    );
+}

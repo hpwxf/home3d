@@ -13,6 +13,7 @@ use unicode_normalization::UnicodeNormalization as _;
 
 use crate::messages::{
     ENGLISH_PACK, MIGRATED, is_migrated, is_scanned, literal_breaches, message_breaches,
+    number_field_breaches,
 };
 use crate::repo::{output, tracked_files, unpushed_messages};
 
@@ -111,6 +112,7 @@ pub(crate) fn run(root: &Path) -> Result<()> {
     eprintln!("==> arch: no literal text in the widgets of {MIGRATED}");
     for (file, text) in sources.iter().filter(|(file, _)| is_migrated(file)) {
         breaches.extend(literal_breaches(file, text));
+        breaches.extend(number_field_breaches(file, text));
     }
 
     match fs::read(root.join(PRIVATE_TERMS)) {

@@ -5,6 +5,9 @@
 # The pack's language, in its own words: how the settings list it.
 language-name = English
 
+# The decimal separator of numbers, as the app writes them (`h3d_l10n::number`).
+number-decimal-separator = .
+
 ## The menus
 
 menu-file = File
@@ -875,6 +878,8 @@ materials-not-smaller = a picture that could not be made smaller
 ## The Export drawing window
 
 export-view = View
+# A scale as the export offers it, by its denominator.
+export-scale = 1:{ $denominator }
 # A section line placed, named by its letter.
 export-section = Section { $letter }
 export-plan = Plan
@@ -1184,3 +1189,13 @@ lh3d-no-project = not a Live Home 3D project: no project.xml
 lh3d-not-utf8 = project.xml is not UTF-8
 lh3d-xml = project.xml is not well-formed
 lh3d-unexpected = unexpected in project.xml: { $what }
+
+## The drawings, in the plan and on a sheet (the core's)
+
+# A room's area, square metres, written already.
+drawing-area = { $area } m²
+# A split level's room: its area, then its floor's offset, metres, signed.
+drawing-area-offset = { $area } m², { $offset } m
+drawing-level = Level: { $level }
+# A scale, by its denominator.
+drawing-scale = Scale 1:{ $denominator }

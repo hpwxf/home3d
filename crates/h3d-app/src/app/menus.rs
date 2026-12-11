@@ -275,7 +275,7 @@ impl App {
             // The browser's languages may change during the session: the window would name one the app does not
             // speak.
             if self.settings.language == Language::Automatic && automatic != h3d_l10n::language() {
-                self.apply_language();
+                self.apply_language(ctx);
             }
             let modal = egui::Modal::new(egui::Id::unique("settings")).show(ctx, |ui| {
                 ui.heading(t!("settings-title"));

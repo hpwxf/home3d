@@ -49,5 +49,4 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 Step 12, on the line `step-12` (`docs/plan/etape-12-localisation.md`):
 
-* **12g** — numbers (decimal separator) and drawings
-* **12h** — closing: docs, the French pack read by the user, the iPad
+* **12h** — closing: docs, the French pack read by the user, the iPad; rebased on `master`, the browser minimum estimated again (D-016)

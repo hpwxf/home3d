@@ -91,6 +91,12 @@ Constraints:
 * Text from the UI-free crates: an error keeps its English `Display` (logs, the command line); the app shows its own
   message for each variant. The drawings' text, once translated, reads through `h3d-l10n`, a UI-free dependency of
   the core.
+* **Numbers** are written with the pack's decimal separator (`number-decimal-separator`; `h3d_l10n::number`,
+  `signed`): the app's messages, its number fields (egui's `Style::number_formatter`, installed with the language),
+  and the core's drawings (a room's area, a dimension, a level mark), the command line and the tests reading English.
+  A number typed is read with a point or a comma whatever the language (`h3d_l10n::parse_number`): every number
+  field is built by one function of the app, which sets that parser, and `cargo xtask arch` refuses one built
+  otherwise, egui's colour picker's fields apart (its own formatting, a point). Thousands are not grouped.
 * **Names the app gives the model** (a new project's, a storey's or a layer's added, a plain colour's material, a
   picture's material without a name, a new free text's content) are written in the language of the session that
   makes them, and stay so: they are the user's data from then on, as names typed are. Uniqueness is checked

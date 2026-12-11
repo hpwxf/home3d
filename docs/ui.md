@@ -15,7 +15,11 @@ Lengths are typed in metres and angles in degrees, converted once at the border 
 The app speaks the language set in File > Settings… (D-new-localisation): **Automatic**, the default, follows
 the browser's preferred languages (the system's natively) among the packs, and names the one it resolves to; or a
 language chosen, each listed by its own name (English, Français). A change applies at once, without a restart, and is
-kept with the other settings. A language that has no pack reads in English, as does any message a pack lacks. The
+kept with the other settings. A language that has no pack reads in English, as does any message a pack lacks.
+Numbers are written with the language's decimal separator (« 3,50 m » in French), in the fields, the messages, the
+plan and the drawings; a number is typed with a point or a comma, whatever the language (the colour picker's own fields apart, egui's,
+which take a point). A storey without a name is
+called by its rank from the ground storey (R+0, R+1, R-1; L+1 in English), as is a new storey. The
 parts of the app not yet translated read in English (step 12's plan says which).
 
 ## Views and gestures

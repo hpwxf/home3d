@@ -1730,6 +1730,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "gltf",
+ "h3d-l10n",
  "i_overlay",
  "i_triangle",
  "proptest",
@@ -1775,6 +1776,7 @@ dependencies = [
  "epaint_default_fonts",
  "glam",
  "h3d-core",
+ "h3d-l10n",
  "insta",
  "krilla",
  "skrifa 0.42.1",

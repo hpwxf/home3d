@@ -4,6 +4,7 @@
 //! page, told so, focuses eframe's hidden input when that finger lifts (`Platform::text_field_pressed`).
 
 use eframe::egui;
+use eframe::egui::emath;
 
 /// The memory's key of whether a finger presses a field this frame.
 fn key() -> egui::Id {
@@ -59,4 +60,27 @@ impl TypedFields for egui::Ui {
     fn add_enabled_typed(&mut self, enabled: bool, widget: impl egui::Widget) -> egui::Response {
         marked(self.add_enabled(enabled, widget))
     }
+}
+
+/// A number field, as the app's every one is (journal/D-new-localisation): it reads a point or a comma as the decimal
+/// separator in every language (`h3d_l10n::parse_number`), and shows the language's (`install_number_format`).
+pub(in crate::app) fn number<Num: emath::Numeric>(value: &mut Num) -> egui::DragValue<'_> {
+    egui::DragValue::new(value).custom_parser(h3d_l10n::parse_number)
+}
+
+/// Makes every number field of `ctx` show the thread's language's decimal separator, as egui's own formatting does
+/// otherwise (as few decimals as show the value, within the field's range).
+pub(in crate::app) fn install_number_format(ctx: &egui::Context) {
+    let separator = h3d_l10n::decimal_separator();
+    ctx.all_styles_mut(|style| {
+        let separator = separator.clone();
+        style.number_formatter = egui::style::NumberFormatter::new(move |value, decimals| {
+            let written = emath::format_with_decimals_in_range(value, decimals);
+            if separator == "." {
+                written
+            } else {
+                written.replace('.', &separator)
+            }
+        });
+    });
 }

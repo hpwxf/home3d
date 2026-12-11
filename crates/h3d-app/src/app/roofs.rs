@@ -132,7 +132,7 @@ fn side_fields(
             let response = ui
                 .add_enabled_typed(
                     index != 0 || sloped,
-                    egui::DragValue::new(&mut value)
+                    crate::app::typing::number(&mut value)
                         .speed(speed)
                         .range(range)
                         // Shown, a roof is never edited: only what the user types or drags.
@@ -299,9 +299,9 @@ impl App {
                             let middle = (gap.from + gap.to) / 2.0;
                             t!(
                                 "roof-walls-leak",
-                                width = format!("{:.2}", gap.width().in_metres()),
-                                x = format!("{:.2}", middle.x),
-                                y = format!("{:.2}", middle.y)
+                                width = h3d_l10n::number(gap.width().in_metres(), 2),
+                                x = h3d_l10n::number(middle.x, 2),
+                                y = h3d_l10n::number(middle.y, 2)
                             )
                         },
                     )
@@ -428,9 +428,9 @@ impl App {
             } else if let Some((at, degrees)) = roofing::least_square_corner(outline) {
                 self.error = Some(t!(
                     "roof-not-built",
-                    x = format!("{:.2}", at.x),
-                    y = format!("{:.2}", at.y),
-                    degrees = format!("{degrees:.1}")
+                    x = h3d_l10n::number(at.x, 2),
+                    y = h3d_l10n::number(at.y, 2),
+                    degrees = h3d_l10n::number(degrees, 1)
                 ));
                 return false;
             }
@@ -441,7 +441,7 @@ impl App {
         }
         let put = self.put_roof(level, roof, Some(id), ctx);
         if put && let Some(turned) = squared {
-            self.saving.notice = Some(t!("roof-squared", turned = format!("{turned:.1}")));
+            self.saving.notice = Some(t!("roof-squared", turned = h3d_l10n::number(turned, 1)));
         }
         put
     }
@@ -781,7 +781,7 @@ impl App {
             ] {
                 let label = ui.label(name);
                 ui.add_typed(
-                    egui::DragValue::new(value)
+                    crate::app::typing::number(value)
                         .speed(speed)
                         .range(range)
                         .max_decimals(2),

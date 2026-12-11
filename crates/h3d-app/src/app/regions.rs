@@ -582,8 +582,8 @@ fn leak_news(gaps: &[(Gap, Lies)], below: &str, otherwise: &str) -> String {
         t!(
             "region-gap",
             width = width_text(gap.width()),
-            x = format!("{:.2}", middle.x),
-            y = format!("{:.2}", middle.y),
+            x = h3d_l10n::number(middle.x, 2),
+            y = h3d_l10n::number(middle.y, 2),
             lies = lies,
             below = below
         )
@@ -613,9 +613,9 @@ fn leak_news(gaps: &[(Gap, Lies)], below: &str, otherwise: &str) -> String {
 fn width_text(width: Length) -> String {
     let metres = width.in_metres();
     if metres >= 0.01 {
-        format!("{:.1} cm", metres * 100.0)
+        format!("{} cm", h3d_l10n::number(metres * 100.0, 1))
     } else if metres >= 1e-4 {
-        format!("{:.1} mm", metres * 1000.0)
+        format!("{} mm", h3d_l10n::number(metres * 1000.0, 1))
     } else {
         format!("{:.0} µm", metres * 1e6)
     }

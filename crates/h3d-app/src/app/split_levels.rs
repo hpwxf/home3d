@@ -53,7 +53,7 @@ impl App {
             let response = ui
                 .push_id(("room floor offset", id), |ui| {
                     ui.add_typed(
-                        egui::DragValue::new(&mut value)
+                        crate::app::typing::number(&mut value)
                             .speed(0.005)
                             .range(LOWEST..=highest.max(LOWEST))
                             // Shown, a room is never edited: only what the user types or drags.

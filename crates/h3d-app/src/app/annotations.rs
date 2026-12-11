@@ -264,9 +264,9 @@ impl App {
         ui.heading(t!("measure-tool"));
         let annotations = &mut self.editing.annotations;
         let ready = annotations.measuring.is_some_and(|m| m.end.is_some());
-        let shown = format!(
-            "{:.3}",
-            annotations.offset_hovered().map_or(0.0, Length::in_metres)
+        let shown = h3d_l10n::number(
+            annotations.offset_hovered().map_or(0.0, Length::in_metres),
+            3,
         );
         let typed = text_field(
             ui,
@@ -278,11 +278,9 @@ impl App {
         );
         let entered = ui.input(|input| input.key_pressed(egui::Key::Enter));
         if let (Some(typed), true) = (typed, entered) {
-            match typed.trim().replace(',', ".").parse::<f64>() {
-                Ok(metres) if metres.is_finite() => {
-                    self.put_measurement(Length::metres(metres), ui.ctx());
-                }
-                _ => self.error = Some(t!("not-a-length", text = typed)),
+            match h3d_l10n::parse_number(&typed) {
+                Some(metres) => self.put_measurement(Length::metres(metres), ui.ctx()),
+                None => self.error = Some(t!("not-a-length", text = typed)),
             }
         }
     }
@@ -296,7 +294,7 @@ impl App {
             let label = ui.label(t!("text-tool-size"));
             let mut metres = size.in_metres();
             ui.add_typed(
-                egui::DragValue::new(&mut metres)
+                crate::app::typing::number(&mut metres)
                     .speed(0.005)
                     .range(0.01..=10.0)
                     .clamp_existing_to_range(false)
@@ -441,7 +439,7 @@ impl App {
             to_pos((line_a + line_b) / 2.0) + egui::vec2(8.0, -8.0),
             egui::Align2::LEFT_BOTTOM,
             // As the drawing will write it (`plan/level.rs`).
-            format!("{:.2}", a.distance(b)),
+            h3d_l10n::number(a.distance(b), 2),
             egui::FontId::proportional(12.0),
             orange,
         );
@@ -481,7 +479,7 @@ fn angle_field(
         let response = ui
             .push_id(grid, |ui| {
                 ui.add_typed(
-                    egui::DragValue::new(&mut value)
+                    crate::app::typing::number(&mut value)
                         .speed(1.0)
                         .range(-360.0..=360.0)
                         .clamp_existing_to_range(false)

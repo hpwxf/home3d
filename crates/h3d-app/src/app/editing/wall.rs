@@ -122,7 +122,7 @@ impl App {
                 let label = ui.label(name);
                 let mut metres = value.in_metres();
                 ui.add_typed(
-                    egui::DragValue::new(&mut metres)
+                    crate::app::typing::number(&mut metres)
                         .speed(0.005)
                         .range(0.01..=5.0)
                         .clamp_existing_to_range(false)
@@ -196,13 +196,13 @@ impl App {
                     "next length",
                     t!("wall-next-length"),
                     &mut self.editing.length_field,
-                    format!("{length:.3}"),
+                    h3d_l10n::number(length, 3),
                 ),
                 (
                     "next angle",
                     t!("wall-next-angle"),
                     &mut self.editing.angle_field,
-                    format!("{angle:.1}"),
+                    h3d_l10n::number(angle, 1),
                 ),
             ] {
                 let label = ui.label(name);
@@ -232,7 +232,7 @@ impl App {
                 let field = &mut self.editing.point_fields.text[index];
                 if !typed && !ui.memory(|memory| memory.has_focus(id)) {
                     *field = point.map_or_else(String::new, |point| {
-                        format!("{:.3}", if index == 0 { point.x } else { point.y })
+                        h3d_l10n::number(if index == 0 { point.x } else { point.y }, 3)
                     });
                 }
                 let response = ui
@@ -516,7 +516,7 @@ impl App {
         let (start, end) = (to_pos(from), to_pos(to));
         painter.line_segment([start, end], Stroke::new(2.0, orange));
         let label = if self.editing.typed.is_empty() {
-            format!("{:.2} m", from.distance(to))
+            format!("{} m", h3d_l10n::number(from.distance(to), 2))
         } else {
             format!("{}_ m", self.editing.typed)
         };
@@ -541,8 +541,8 @@ impl App {
             return base;
         };
         let (x, y) = (
-            format!("{:.2}", preview.point.x),
-            format!("{:.2}", preview.point.y),
+            h3d_l10n::number(preview.point.x, 2),
+            h3d_l10n::number(preview.point.y, 2),
         );
         match self.target_words(&preview.target) {
             Some((target, true)) => t!(
@@ -630,12 +630,8 @@ fn chain_walls(
     Ok(walls.into_iter().map(|(wall, _, _)| wall).collect())
 }
 
-/// `text` read as a number, a comma taken for the decimal point; `None` if it is not one, or not finite ("inf",
-/// "NaN").
+/// `text` read as a number, a comma or a point the decimal separator ([`h3d_l10n::parse_number`]); `None` if it is not
+/// one, or not finite ("inf", "NaN").
 fn number(text: &str) -> Option<f64> {
-    text.trim()
-        .replace(',', ".")
-        .parse()
-        .ok()
-        .filter(|number: &f64| number.is_finite())
+    h3d_l10n::parse_number(text)
 }

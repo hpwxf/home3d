@@ -443,6 +443,10 @@ pub trait Platform: Debug {
         Vec::new()
     }
 
+    /// Says to the platform the language the app speaks now (`tag`, BCP 47): a browser's page gets it as its `lang`,
+    /// for its screen readers and its hyphenation. Nothing elsewhere.
+    fn language_shown(&self, _tag: &str) {}
+
     /// Asks the user for a project file (journal/D-007, R3). It arrives in `inbox`, now or later, or why it could not
     /// be read, and `ctx` is asked to repaint when it does; [`Delivery::Cancelled`] when the user cancels, where the
     /// platform says so.
@@ -1049,6 +1053,16 @@ impl Platform for Web {
             navigator.language().into_iter().collect()
         } else {
             listed
+        }
+    }
+
+    /// The page's `lang`, on its root element.
+    fn language_shown(&self, tag: &str) {
+        if let Some(root) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.document_element())
+        {
+            let _ = root.set_attribute("lang", tag);
         }
     }
 

@@ -3,6 +3,9 @@
 
 language-name = Français
 
+# The decimal separator of numbers, as the app writes them (`h3d_l10n::number`).
+number-decimal-separator = ,
+
 ## The menus
 
 menu-file = Fichier
@@ -826,6 +829,7 @@ materials-not-smaller = une image qui n'a pas pu être réduite
 ## The Export drawing window
 
 export-view = Vue
+export-scale = 1/{ $denominator }
 export-section = Coupe { $letter }
 export-plan = Plan
 export-elevation = Élévation { $point ->
@@ -1129,3 +1133,10 @@ lh3d-no-project = ce n'est pas un projet Live Home 3D : pas de project.xml
 lh3d-not-utf8 = project.xml n'est pas en UTF-8
 lh3d-xml = project.xml est mal formé
 lh3d-unexpected = inattendu dans project.xml : { $what }
+
+## The drawings, in the plan and on a sheet (the core's)
+
+drawing-area = { $area } m²
+drawing-area-offset = { $area } m² ; { $offset } m
+drawing-level = Niveau : { $level }
+drawing-scale = Échelle 1/{ $denominator }

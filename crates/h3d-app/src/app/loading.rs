@@ -153,7 +153,10 @@ impl App {
                     ui.strong(t!("loading-opening", name = loading.name.as_str()));
                 });
                 ui.label(loading.doing());
-                ui.label(t!("loading-seconds", seconds = format!("{seconds:.1}")));
+                ui.label(t!(
+                    "loading-seconds",
+                    seconds = h3d_l10n::number(seconds, 1)
+                ));
             });
         loading.drawn = loading.drawn.saturating_add(1);
         ctx.request_repaint();

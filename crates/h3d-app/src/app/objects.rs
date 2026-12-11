@@ -248,7 +248,7 @@ impl App {
             let response = ui
                 .push_id(("object angle", id), |ui| {
                     ui.add_typed(
-                        egui::DragValue::new(&mut value)
+                        crate::app::typing::number(&mut value)
                             .speed(1.0)
                             .range(-360.0..=360.0)
                             .clamp_existing_to_range(false)
@@ -353,7 +353,7 @@ fn tilt_field(ui: &mut egui::Ui, id: Id, now: Angle) -> Option<Touched> {
         let response = ui
             .push_id(("object tilt", id), |ui| {
                 ui.add_typed(
-                    egui::DragValue::new(&mut value)
+                    crate::app::typing::number(&mut value)
                         .speed(1.0)
                         .range(-89.0..=89.0)
                         .clamp_existing_to_range(false)

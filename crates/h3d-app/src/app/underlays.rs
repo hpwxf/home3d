@@ -679,7 +679,7 @@ impl App {
                 let enter =
                     response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 if enter {
-                    entered = Some(placing.distance.trim().replace(',', ".").parse::<f64>());
+                    entered = Some(h3d_l10n::parse_number(&placing.distance));
                 }
                 ui.end_row();
             });
@@ -687,7 +687,7 @@ impl App {
                 .add_enabled(ready, egui::Button::new(t!("underlay-apply-distance")))
                 .clicked()
             {
-                entered = Some(placing.distance.trim().replace(',', ".").parse::<f64>());
+                entered = Some(h3d_l10n::parse_number(&placing.distance));
             }
         }
         let tapped = !placing.picture.is_empty();
@@ -704,7 +704,7 @@ impl App {
         let [a, b] = self.editing.underlays.picture[..] else {
             return;
         };
-        let Ok(metres) = typed else {
+        let Some(metres) = typed else {
             self.error = Some(t!("underlay-distance-number"));
             return;
         };
@@ -836,7 +836,7 @@ fn value_fields(
             let response = ui
                 .push_id((grid, index), |ui| {
                     ui.add_typed(
-                        egui::DragValue::new(&mut value)
+                        crate::app::typing::number(&mut value)
                             .speed(*speed)
                             .range(range.clone())
                             // Shown, an element is never edited: only what the user types or drags.

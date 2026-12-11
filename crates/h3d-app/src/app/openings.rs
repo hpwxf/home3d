@@ -165,7 +165,7 @@ impl App {
                 // A field per kind and size: text being typed for a door never lands in a window's.
                 ui.push_id((name, field), |ui| {
                     ui.add_typed(
-                        egui::DragValue::new(&mut metres)
+                        crate::app::typing::number(&mut metres)
                             .speed(0.005)
                             .range(least..=10.0)
                             .clamp_existing_to_range(false)
@@ -198,7 +198,7 @@ impl App {
                     let label = ui.label(name);
                     ui.push_id(field, |ui| {
                         ui.add_typed(
-                            egui::DragValue::new(value)
+                            crate::app::typing::number(value)
                                 .speed(0.005)
                                 .range(0.2..=5.0)
                                 .update_while_editing(false)
@@ -291,13 +291,13 @@ impl App {
         if fitted.width < size.width - slack {
             fitting.push(t!(
                 "opening-fit-narrowed",
-                width = format!("{:.2}", fitted.width.in_metres())
+                width = h3d_l10n::number(fitted.width.in_metres(), 2)
             ));
         }
         if head < sill + size.height - slack {
             fitting.push(t!(
                 "opening-fit-lowered",
-                height = format!("{:.2}", head.in_metres())
+                height = h3d_l10n::number(head.in_metres(), 2)
             ));
         }
         if self.put_new(level, (opening, None), ctx) && !fitting.is_empty() {
@@ -493,7 +493,7 @@ impl App {
                 kind = kind_key(original.filling.kind),
                 changes = t!(
                     "opening-fit-lowered",
-                    height = format!("{:.2}", head.in_metres())
+                    height = h3d_l10n::number(head.in_metres(), 2)
                 )
             );
             (lowered, Some(said))

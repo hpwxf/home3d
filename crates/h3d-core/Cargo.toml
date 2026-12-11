@@ -13,6 +13,8 @@ glam.workspace = true
 gltf.workspace = true
 i_overlay.workspace = true
 i_triangle.workspace = true
+# The drawings' words and numbers in the user's language (journal/D-new-localisation), English by default.
+h3d-l10n.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

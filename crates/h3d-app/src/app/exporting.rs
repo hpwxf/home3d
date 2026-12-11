@@ -70,6 +70,11 @@ struct Made {
 }
 
 impl Exporting {
+    /// Forgets the sheet previewed: made again, its words and numbers in the language now in force.
+    pub(super) fn forget_preview(&mut self) {
+        self.preview = None;
+    }
+
     /// Another project open: the section lines placed in this one's frame mean nothing there.
     pub(super) fn forget_project(&mut self) {
         self.lines.clear();
@@ -164,7 +169,11 @@ impl App {
         ui.separator();
         ui.horizontal(|ui| {
             for scale in SCALES {
-                ui.selectable_value(&mut export.scale, scale, format!("1:{scale}"));
+                ui.selectable_value(
+                    &mut export.scale,
+                    scale,
+                    t!("export-scale", denominator = scale),
+                );
             }
         });
         ui.horizontal(|ui| {

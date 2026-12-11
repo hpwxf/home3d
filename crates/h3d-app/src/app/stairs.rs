@@ -189,7 +189,7 @@ impl App {
             let label = ui.label(t!("stair-risers"));
             let mut count = risers;
             if ui
-                .add_typed(egui::DragValue::new(&mut count).range(2..=60))
+                .add_typed(crate::app::typing::number(&mut count).range(2..=60))
                 .labelled_by(label.id)
                 .changed()
             {
@@ -205,7 +205,7 @@ impl App {
                 let mut metres = value.in_metres();
                 ui.add_enabled_typed(
                     enabled,
-                    egui::DragValue::new(&mut metres)
+                    crate::app::typing::number(&mut metres)
                         .speed(0.005)
                         .range(least..=3.0)
                         .max_decimals(3),
@@ -219,7 +219,7 @@ impl App {
         ui.label(match rise {
             Some(rise) => t!(
                 "stair-riser",
-                height = format!("{:.1}", rise.in_metres() / f64::from(risers) * 100.0)
+                height = h3d_l10n::number(rise.in_metres() / f64::from(risers) * 100.0, 1)
             ),
             None => t!("stair-no-rise"),
         });
@@ -363,13 +363,13 @@ fn said(ui: &mut egui::Ui, stair: &Stair) {
         StairShape::U { turn, gap } => t!(
             "stair-shape-u",
             turn = turning(turn),
-            well = format!("{:.2}", gap.in_metres())
+            well = h3d_l10n::number(gap.in_metres(), 2)
         ),
     });
     ui.label(t!(
         "stair-sizes",
-        width = format!("{:.2}", stair.width.in_metres()),
-        going = format!("{:.2}", stair.going.in_metres())
+        width = h3d_l10n::number(stair.width.in_metres(), 2),
+        going = h3d_l10n::number(stair.going.in_metres(), 2)
     ));
 }
 
@@ -418,7 +418,7 @@ fn count_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<(Stair, super::Touched
         let response = ui
             .push_id(("stair risers", stair.id), |ui| {
                 ui.add_typed(
-                    egui::DragValue::new(&mut risers)
+                    crate::app::typing::number(&mut risers)
                         .range(2..=60)
                         .clamp_existing_to_range(false)
                         .update_while_editing(false),
@@ -440,7 +440,7 @@ fn count_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<(Stair, super::Touched
         let response = ui
             .push_id(("stair way up", stair.id), |ui| {
                 ui.add_typed(
-                    egui::DragValue::new(&mut degrees)
+                    crate::app::typing::number(&mut degrees)
                         .speed(1.0)
                         .range(-360.0..=360.0)
                         .clamp_existing_to_range(false)
