@@ -1,4 +1,4 @@
-//! home3d's text in the user's language (journal/D-new-localisation).
+//! home3d's text in the user's language (journal/D-017).
 //!
 //! A [`Catalogue`] holds the language packs, Fluent text parsed once: English and French built in, others added from
 //! text, wherever it comes from. A [`Localizer`] is the catalogue negotiated against the languages asked for, English

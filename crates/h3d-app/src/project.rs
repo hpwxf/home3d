@@ -632,7 +632,7 @@ fn put_kind(element: &Edited) -> &'static str {
     }
 }
 
-/// An edit refused, as the user reads it (journal/D-new-localisation): the core's error, and what the user calls each
+/// An edit refused, as the user reads it (journal/D-017): the core's error, and what the user calls each
 /// element its issues name. `Display` says it in the thread's language ([`crate::said::edit_error`]).
 #[derive(Debug)]
 pub struct Refusal {

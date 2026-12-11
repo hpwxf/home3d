@@ -157,7 +157,7 @@ pub fn is_picture(name: &str) -> bool {
 }
 
 /// What went wrong with a file or the browser's storage, as data: the app words it on its own thread, in the user's
-/// language (journal/D-new-localisation), since a platform may answer from another thread (the desktop's dialog on
+/// language (journal/D-017), since a platform may answer from another thread (the desktop's dialog on
 /// macOS). A `cause` is the system's or the browser's own words, shown as they are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
@@ -437,7 +437,7 @@ pub trait Platform: Debug {
     fn capabilities(&self) -> Capabilities;
 
     /// The languages the user prefers, the first most preferred, as BCP 47 tags or POSIX locales (`fr-FR`,
-    /// `fr_FR.UTF-8`): what the language setting's Automatic negotiates among the packs (journal/D-new-localisation).
+    /// `fr_FR.UTF-8`): what the language setting's Automatic negotiates among the packs (journal/D-017).
     /// None where the platform tells none, which reads as English.
     fn preferred_languages(&self) -> Vec<String> {
         Vec::new()

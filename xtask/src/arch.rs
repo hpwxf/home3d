@@ -18,7 +18,7 @@ use crate::messages::{
 use crate::repo::{output, tracked_files, unpushed_messages};
 
 /// The crates that must know no UI and no browser API (journal/D-002): the model, the importer, the drawings for
-/// print (journal/D-014) and the app's messages (journal/D-new-localisation) build for any front end.
+/// print (journal/D-014) and the app's messages (journal/D-017) build for any front end.
 const UI_FREE_CRATES: &[&str] = &["h3d-core", "h3d-lh3d", "h3d-print", "h3d-l10n"];
 
 /// Crates that would tie a UI-free crate to egui and its types, the renderer, a window or the browser's APIs.

@@ -6,7 +6,7 @@ use h3d_core::plan::Symbols;
 use h3d_l10n::{Catalogue, LanguageIdentifier, t};
 use serde::{Deserialize, Serialize};
 
-/// The language the app speaks (journal/D-new-localisation). Kept as an optional language tag, none for automatic, so
+/// The language the app speaks (journal/D-017). Kept as an optional language tag, none for automatic, so
 /// that a pack added later is chosen without a new kind of setting, and a tag that no longer parses reads as
 /// automatic rather than losing the other settings.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

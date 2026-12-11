@@ -501,7 +501,7 @@ impl App {
     }
 }
 
-/// A failure the platform delivered, worded for the user in the thread's language (journal/D-new-localisation).
+/// A failure the platform delivered, worded for the user in the thread's language (journal/D-017).
 pub(super) fn failure(failure: &Failure) -> String {
     match failure {
         Failure::Read { file, cause } => {

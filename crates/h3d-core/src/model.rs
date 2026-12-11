@@ -1249,7 +1249,7 @@ impl Object {
 }
 
 /// What [`Project::validate`] finds wrong with an element: data, so that a front end says it in its own words
-/// (journal/D-new-localisation); `Display` gives it in English, for logs and the command line.
+/// (journal/D-017); `Display` gives it in English, for logs and the command line.
 /// No variant holds a value: an edit is refused only for problems it adds, issues counted before and after it by
 /// element and problem (journal/D-009), so a stair left as it was is not refused for its risers whatever their height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

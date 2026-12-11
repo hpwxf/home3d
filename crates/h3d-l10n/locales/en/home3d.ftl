@@ -1,5 +1,5 @@
 # home3d's English pack: the reference every other pack is compared with, and the fallback of each of their
-# messages (journal/D-new-localisation). An identifier names where the text appears, its first word the area
+# messages (journal/D-017). An identifier names where the text appears, its first word the area
 # (`menu-`, `settings-`…); a variable is in snake_case, as the `t!` call names it.
 
 # The pack's language, in its own words: how the settings list it.

@@ -62,7 +62,7 @@ impl TypedFields for egui::Ui {
     }
 }
 
-/// A number field, as the app's every one is (journal/D-new-localisation): it reads a point or a comma as the decimal
+/// A number field, as the app's every one is (journal/D-017): it reads a point or a comma as the decimal
 /// separator in every language (`h3d_l10n::parse_number`), and shows the language's (`install_number_format`).
 pub(in crate::app) fn number<Num: emath::Numeric>(value: &mut Num) -> egui::DragValue<'_> {
     egui::DragValue::new(value).custom_parser(h3d_l10n::parse_number)

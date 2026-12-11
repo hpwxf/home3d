@@ -1,4 +1,4 @@
-//! `cargo xtask arch`'s check of the app's messages (journal/D-new-localisation): every `t!` in the crates names a
+//! `cargo xtask arch`'s check of the app's messages (journal/D-017): every `t!` in the crates names a
 //! message of the English pack and passes exactly the variables that message uses. Pure functions on text, tested
 //! below; `arch::run` gathers the files.
 

@@ -1,4 +1,4 @@
-//! The core's errors and problems in the user's language (journal/D-new-localisation): each variant given a message
+//! The core's errors and problems in the user's language (journal/D-017): each variant given a message
 //! of the packs by a `match` that names every one, so that a variant added to the core does not build here until it
 //! has its words. The core's own `Display` stays English, for logs and the command line.
 

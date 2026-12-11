@@ -27,7 +27,7 @@ krilla = { version = "0.8.2", default-features = false }
 epaint_default_fonts = "0.38"
 # Glyphs and advances of that font for a PDF: krilla's own version, so that one copy is built.
 skrifa = "0.42"
-# The app's text in the user's language (journal/D-new-localisation): Fluent's messages, the language negotiated
+# The app's text in the user's language (journal/D-017): Fluent's messages, the language negotiated
 # among the packs, BCP 47 tags; the syntax crate for a pack's parse errors and its messages' variables.
 # `fluent-langneg` 0.13: the one `fluent-bundle` uses, on `unic-langid` (0.14 moved to ICU4X's types).
 fluent-bundle = "0.16"

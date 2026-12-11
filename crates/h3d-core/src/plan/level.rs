@@ -226,7 +226,7 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
         let Some(at) = pole(&[&outline], LABEL_PRECISION) else {
             continue;
         };
-        // In the thread's language: its decimal separator (journal/D-new-localisation).
+        // In the thread's language: its decimal separator (journal/D-017).
         let area = h3d_l10n::number(room.area(), 1);
         // A split level's floor, on the area's line so that the label keeps its two (lot 9x).
         let area = if room.floor_offset == crate::units::Length::ZERO {

@@ -1,6 +1,6 @@
 [package]
 name = "h3d-l10n"
-description = "home3d's text in the user's language: Fluent packs, the language negotiated, English the fallback (journal/D-new-localisation)"
+description = "home3d's text in the user's language: Fluent packs, the language negotiated, English the fallback (journal/D-017)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

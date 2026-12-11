@@ -88,7 +88,7 @@ fn sample_elevation_south_a3_1_100() {
     insta::assert_snapshot!(h3d_print::svg::write(&sheet));
 }
 
-/// The sample's ground floor in French (journal/D-new-localisation): the title block's words, the rooms' areas and the
+/// The sample's ground floor in French (journal/D-017): the title block's words, the rooms' areas and the
 /// dimensions with a decimal comma.
 #[test]
 fn sample_ground_floor_a3_1_100_in_french() {

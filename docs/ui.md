@@ -12,7 +12,7 @@ Lengths are typed in metres and angles in degrees, converted once at the border 
 
 ## Language
 
-The app speaks the language set in File > Settings… (D-new-localisation): **Automatic**, the default, follows
+The app speaks the language set in File > Settings… (D-017): **Automatic**, the default, follows
 the browser's preferred languages (the system's natively) among the packs, and names the one it resolves to; or a
 language chosen, each listed by its own name (English, Français). A change applies at once, without a restart, and is
 kept with the other settings. A language that has no pack reads in English, as does any message a pack lacks.
@@ -437,7 +437,7 @@ or removes it, each an edit of the storeys (D-009, R22): the storeys above follo
 its floor when the two met or would overlap; the last storey is kept; a floor set at or under the storey below's is
 refused. A storey shown that is removed gives way to the one below it. A new storey is named by its rank from the
 ground storey, the one nearest elevation 0 (R+1, R-1 in French; L+1 in English), numbered where a level is called so
-already (« R+2 (2) »); a storey without a name is called so too (D-new-localisation). The project's layers are listed there too
+already (« R+2 (2) »); a storey without a name is called so too (D-017). The project's layers are listed there too
 (D-013): one chosen puts what is added next on it, as one edit with the addition (`Edit::OnLayer`, D-009, R37).
 
 ## Exporting a drawing

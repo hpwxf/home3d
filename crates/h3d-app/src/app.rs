@@ -179,7 +179,7 @@ pub struct App {
     versions: Vec<u64>,
     /// What holds across projects: how doors and windows are drawn, which keys walk.
     settings: Settings,
-    /// The language packs the app may speak, built in or added (journal/D-new-localisation).
+    /// The language packs the app may speak, built in or added (journal/D-017).
     languages: h3d_l10n::Catalogue,
     plans: Option<Plans>,
     /// The project in 3D, kept until it changes (journal/D-008).
@@ -479,7 +479,7 @@ impl App {
     }
 
     /// Installs the language the settings ask for on this thread, the UI's, where the text is formatted
-    /// (journal/D-new-localisation); a language chosen whose pack is gone reads in English.
+    /// (journal/D-017); a language chosen whose pack is gone reads in English.
     /// Its number fields and the plan's drawings follow: their decimal separator is the language's.
     fn apply_language(&mut self, ctx: &egui::Context) {
         let language = match &self.settings.language {

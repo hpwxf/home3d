@@ -1,4 +1,4 @@
-//! The app's language (lot 12a, journal/D-new-localisation): the browser's by default, else the one chosen in the
+//! The app's language (lot 12a, journal/D-017): the browser's by default, else the one chosen in the
 //! settings, applied at once and kept between sessions.
 
 use egui_kittest::Harness;

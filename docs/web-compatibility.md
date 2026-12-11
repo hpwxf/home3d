@@ -67,7 +67,7 @@ module for any instruction it lacks, and counting them all is the safe side.
 | `ResizeObserverEntry.contentBoxSize`, an array | eframe, `web/events.rs`: `.at(0)` on it, an object in Firefox before 92, throws and leaves the app frozen | 84 | **92** | not needed: absent before 15.4, eframe falls back to `contentRect` | yes |
 | `ResizeObserver` | eframe | 64 | 69 | 13.1 | yes |
 | `IndexedDB`, `getAll` | the page's script (`platform.rs`) | 48 | 44 | 10.1 | yes |
-| `navigator.languages`, `navigator.language` | `Platform::preferred_languages` (journal/D-new-localisation): the language Automatic follows, read at start | 32 | 32 | 10.1 (iOS 10.3) | yes |
+| `navigator.languages`, `navigator.language` | `Platform::preferred_languages` (journal/D-017): the language Automatic follows, read at start | 32 | 32 | 10.1 (iOS 10.3) | yes |
 | `document.documentElement` | `Platform::language_shown`: the page's `lang`, read as an `Option` | 1 | 1 | 1 | yes |
 | `Element.setAttribute` | the same, its failure caught by the glue's `handleError` (an import already) | | | | no |
 | WebGL2 | wgpu's GL backend, the renderer within its limits (D-002) | 56 | 51 | 15 | yes |

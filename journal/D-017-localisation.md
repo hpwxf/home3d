@@ -1,8 +1,8 @@
-# D-new-localisation — The app's text in the user's language: Fluent messages over a thin layer of our own
+# D-017 — The app's text in the user's language: Fluent messages over a thin layer of our own
 
 | | |
 |---|---|
-| **Identifier** | D-new-localisation |
+| **Identifier** | D-017 |
 | **Date** | 2026-12-11 ([R0](#r0)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted |
