@@ -6,10 +6,11 @@
 //! (`App::opened_at`), so that an answer about a project no longer open never touches the one open now.
 
 use eframe::egui;
+use h3d_l10n::t;
 
 use super::App;
 use super::loading::{self, Loading, Source, Stage};
-use crate::platform::{Delivery, KeptEntry, Place};
+use crate::platform::{Delivery, Failure, KeptEntry, Place};
 use crate::project::Opened;
 use crate::settings::Settings;
 
@@ -83,7 +84,7 @@ impl App {
                 }
                 Delivery::Unreadable(why) if self.underlay_awaited() => {
                     self.underlay_unread();
-                    refusals.push(why);
+                    refusals.push(failure(&why));
                 }
                 // Our assets are imported, not opened.
                 Delivery::Reading(name) if super::catalogue::is_asset(&name) => {}
@@ -102,9 +103,14 @@ impl App {
                     detailed,
                 } => self.assets_kept(&kept, directory, detailed),
                 // About our assets: no opening under way ends for it.
-                Delivery::AssetsNews(news) => self.saving.notice = Some(news),
+                Delivery::AssetsNews(news) => {
+                    let news: Vec<String> = news.iter().map(failure).collect();
+                    self.saving.notice = Some(news.join(&t!("list-separator")));
+                }
                 // A drawing written (journal/D-014): said, the project's own state untouched.
-                Delivery::Exported(name) => self.saving.notice = Some(format!("Exported {name}")),
+                Delivery::Exported(name) => {
+                    self.saving.notice = Some(t!("news-exported", file = name));
+                }
                 Delivery::Reading(name) => self.loading(&name, Stage::Reading),
                 Delivery::File(file, place) => match Opened::readable(&file.name) {
                     Ok(()) => {
@@ -125,17 +131,18 @@ impl App {
                 }
                 Delivery::Unreadable(why) | Delivery::NotSaved(why) => {
                     self.end_waiting();
-                    refusals.push(why);
+                    refusals.push(failure(&why));
                 }
                 Delivery::Saved { name, place } => self.saved(&name, place, ctx),
                 Delivery::Kept { ticket, name } => self.kept(ticket, &name, ctx),
                 Delivery::NotKept { ticket, why } => {
                     self.not_kept(ticket);
-                    refusals.push(why);
+                    refusals.push(failure(&why));
                 }
                 Delivery::Listed(entries) => self.listed(entries),
                 Delivery::Renamed { ticket, from, to } => self.renamed(ticket, &from, Ok(&to), ctx),
                 Delivery::NotRenamed { ticket, from, why } => {
+                    let why = failure(&why);
                     self.renamed(ticket, &from, Err(&why), ctx);
                     refusals.push(why);
                 }
@@ -143,7 +150,7 @@ impl App {
         }
         if !refusals.is_empty() {
             // One line: the status bar's.
-            self.error = Some(refusals.join("; "));
+            self.error = Some(refusals.join(&t!("list-separator")));
         }
     }
 
@@ -228,7 +235,7 @@ impl App {
             match opened.bundle.write() {
                 Ok(bundle) => Some(bundle),
                 Err(error) => {
-                    self.error = Some(format!("not kept in this browser: {error}"));
+                    self.error = Some(t!("error-not-kept", cause = error.to_string()));
                     return;
                 }
             }
@@ -238,7 +245,7 @@ impl App {
         let model = match opened.bundle.model_json() {
             Ok(model) => model,
             Err(error) => {
-                self.error = Some(format!("not kept in this browser: {error}"));
+                self.error = Some(t!("error-not-kept", cause = error.to_string()));
                 return;
             }
         };
@@ -319,7 +326,7 @@ impl App {
             opened.place = place;
             opened.unsaved = false;
         }
-        self.saving.notice = Some(format!("Saved as {name}"));
+        self.saving.notice = Some(t!("news-saved-as", file = name));
         self.go_on_after_save(ctx);
     }
 
@@ -352,7 +359,7 @@ impl App {
                 self.platform
                     .save_file(&opened.file_name(), bytes, place, &self.inbox, ctx);
             }
-            Err(error) => self.error = Some(format!("cannot be saved: {error}")),
+            Err(error) => self.error = Some(t!("error-not-saved", cause = error.to_string())),
         }
     }
 
@@ -364,11 +371,11 @@ impl App {
         let mut when = None;
         let status = if store {
             if opened.first_keeping.is_some() || opened.in_flight > 0 || opened.renaming.is_some() {
-                "Saving in this browser…".to_owned()
+                t!("saving-in-browser")
             } else if opened.failed {
-                "Not saved in this browser".to_owned()
+                t!("saving-failed")
             } else if opened.unsaved {
-                "Changes not saved".to_owned()
+                t!("saving-unsaved")
             } else if let Some(name) = &opened.kept_as {
                 when = self
                     .saving
@@ -376,14 +383,14 @@ impl App {
                     .iter()
                     .find(|entry| &entry.name == name)
                     .and_then(|entry| entry.saved);
-                format!("Saved in this browser as {name}")
+                t!("saving-kept-as", name = name.as_str())
             } else if self.settings.autosave {
-                "Saved in this browser once edited".to_owned()
+                t!("saving-once-edited")
             } else {
-                "Not saved in this browser yet".to_owned()
+                t!("saving-not-yet")
             }
         } else if opened.unsaved {
-            "Changes not saved".to_owned()
+            t!("saving-unsaved")
         } else {
             String::new()
         };
@@ -393,9 +400,9 @@ impl App {
             super::side::cut_short(ui, status);
         }
         if let Some(when) = when {
-            super::side::cut_short(ui, format!("Last saved {}", when.local()));
+            super::side::cut_short(ui, t!("saving-last-saved", date = when.local()));
         }
-        if store && failed && ui.button("Save again").clicked() {
+        if store && failed && ui.button(t!("saving-save-again")).clicked() {
             self.keep(ui.ctx());
         }
     }
@@ -414,27 +421,27 @@ impl App {
         let Some(asking) = &self.saving.asking else {
             return;
         };
-        let what = match asking {
-            Ask::Open(_) => "Open the other project",
-            Ask::New(_) => "Begin a new project",
-            Ask::Close => "Quit",
+        let action = match asking {
+            Ask::Open(_) => "open",
+            Ask::New(_) => "new",
+            Ask::Close => "quit",
         };
         let store = self.platform.store().is_some();
         let mut choice = None;
         egui::Modal::new(egui::Id::unique("unsaved changes")).show(ctx, |ui| {
-            ui.heading("Save the changes?");
-            ui.label("The project open has changes that are not saved.");
+            ui.heading(t!("ask-title"));
+            ui.label(t!("ask-body"));
             ui.horizontal(|ui| {
-                if ui.button("Save first").clicked() {
+                if ui.button(t!("ask-save-first")).clicked() {
                     choice = Some(Choice::Save);
                 }
-                if store && ui.button("Export first").clicked() {
+                if store && ui.button(t!("ask-export-first")).clicked() {
                     choice = Some(Choice::Export);
                 }
-                if ui.button(format!("{what} without saving")).clicked() {
+                if ui.button(t!("ask-discard", action = action)).clicked() {
                     choice = Some(Choice::Discard);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(t!("cancel")).clicked() {
                     choice = Some(Choice::Cancel);
                 }
             });
@@ -494,6 +501,91 @@ impl App {
     }
 }
 
+/// A failure the platform delivered, worded for the user in the thread's language (journal/D-017).
+pub(super) fn failure(failure: &Failure) -> String {
+    match failure {
+        Failure::Read { file, cause } => {
+            t!("failure-read", file = file.as_str(), cause = cause.as_str())
+        }
+        Failure::Written { file, cause } => {
+            t!(
+                "failure-written",
+                file = file.as_str(),
+                cause = cause.as_str()
+            )
+        }
+        Failure::NotListed { cause } => t!("failure-not-listed", cause = cause.as_str()),
+        Failure::NotRemoved {
+            names,
+            count,
+            cause,
+        } => t!(
+            "failure-not-removed",
+            names = names.as_str(),
+            count = *count,
+            cause = cause.as_str()
+        ),
+        Failure::NothingKept { name } => t!("failure-nothing-kept", name = name.as_str()),
+        Failure::NotKept { name, cause } => {
+            t!(
+                "failure-not-kept",
+                name = name.as_str(),
+                cause = cause.as_str()
+            )
+        }
+        Failure::NotRenamed { name, cause } => {
+            t!(
+                "failure-not-renamed",
+                name = name.as_str(),
+                cause = cause.as_str()
+            )
+        }
+        Failure::FilesUnreadable { name, cause } => {
+            t!(
+                "failure-files-unreadable",
+                name = name.as_str(),
+                cause = cause.as_str()
+            )
+        }
+        Failure::ModelUnreadable { name, cause } => {
+            t!(
+                "failure-model-unreadable",
+                name = name.as_str(),
+                cause = cause.as_str()
+            )
+        }
+        Failure::AssetNotKept {
+            name,
+            cause: Some(cause),
+        } => t!(
+            "failure-asset-not-kept",
+            name = name.as_str(),
+            cause = cause.as_str()
+        ),
+        Failure::AssetNotKept { name, cause: None } => {
+            t!("failure-asset-no-folder", name = name.as_str())
+        }
+        Failure::AssetUnreadable { cause } => {
+            t!("failure-asset-unreadable", cause = cause.as_str())
+        }
+        Failure::AssetsUnreadable { cause } => {
+            t!("failure-assets-unreadable", cause = cause.as_str())
+        }
+        Failure::DirectoryUnreadable { directory, cause } => t!(
+            "failure-directory",
+            directory = directory.as_str(),
+            cause = cause.as_str()
+        ),
+        Failure::NotReadBack { name, cause } => {
+            t!(
+                "failure-not-read-back",
+                name = name.as_str(),
+                cause = cause.as_str()
+            )
+        }
+    }
+}
+
 /// What the user answers about changes that would be lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Choice {
@@ -503,4 +595,44 @@ enum Choice {
     Export,
     Discard,
     Cancel,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::failure;
+    use crate::platform::Failure;
+
+    #[test]
+    fn a_failure_says_so_in_french() {
+        let written = Failure::Written {
+            file: "/x/house.h3d".to_owned(),
+            cause: "Permission denied".to_owned(),
+        };
+        assert_eq!(
+            failure(&written),
+            "/x/house.h3d: cannot be written: Permission denied"
+        );
+        let catalogue = h3d_l10n::Catalogue::built_in();
+        h3d_l10n::install(catalogue.localizer(&["fr".parse().unwrap()]));
+        assert_eq!(
+            failure(&written),
+            "/x/house.h3d\u{a0}: écriture impossible\u{a0}: Permission denied"
+        );
+        let not_kept = Failure::AssetNotKept {
+            name: "chair.glb".to_owned(),
+            cause: None,
+        };
+        assert_eq!(
+            failure(&not_kept),
+            "chair.glb\u{a0}: non gardé pour la prochaine session\u{a0}: pas de dossier pour les données de \
+             l'application"
+        );
+        let directory = Failure::DirectoryUnreadable {
+            directory: "/assets".to_owned(),
+            cause: "denied".to_owned(),
+        };
+        assert_eq!(failure(&directory), "/assets\u{a0}: denied");
+        // Back to English: the thread may run another test next.
+        h3d_l10n::install(catalogue.localizer(&[]));
+    }
 }

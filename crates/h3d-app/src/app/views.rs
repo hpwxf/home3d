@@ -2,6 +2,7 @@
 //! between them dragged to share the room; chosen by three icons on the menu bar.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
+use h3d_l10n::t;
 
 use super::App;
 
@@ -49,12 +50,13 @@ const DIVIDER: f32 = 10.0;
 
 impl App {
     /// The views shown, as the diagnostics name them.
-    pub(super) fn views_named(&self) -> &'static str {
-        match self.views.shown {
-            Shown::ThreeD => "3D",
+    pub(super) fn views_named(&self) -> String {
+        let key = match self.views.shown {
+            Shown::ThreeD => "three-d",
             Shown::Plan => "plan",
-            Shown::Both => "3D and plan",
-        }
+            Shown::Both => "both",
+        };
+        t!("diagnostics-views", views = key)
     }
 
     /// Whether the 3D view is shown.
@@ -76,11 +78,11 @@ impl App {
     /// The three icons on the menu bar: the 3D view, the plan, both.
     pub(super) fn view_buttons(&mut self, ui: &mut egui::Ui) {
         for (shown, label) in [
-            (Shown::ThreeD, "3D view"),
-            (Shown::Plan, "Plan view"),
-            (Shown::Both, "3D and plan"),
+            (Shown::ThreeD, t!("views-3d")),
+            (Shown::Plan, t!("views-plan")),
+            (Shown::Both, t!("views-both")),
         ] {
-            if view_button(ui, shown, self.views.shown == shown, label).clicked() {
+            if view_button(ui, shown, self.views.shown == shown, &label).clicked() {
                 self.views.shown = shown;
             }
         }

@@ -1,8 +1,6 @@
 //! A level's drawing (journal/D-007): underlays, rooms, slab openings, stairs, walls joined and cut by their openings,
 //! objects, roofs, dimension lines and free texts.
 
-use std::fmt::Write as _;
-
 use glam::DVec2;
 
 use crate::Id;
@@ -53,14 +51,16 @@ pub fn stair_voids(drawing: &mut Drawing, below: &Level) {
     }
 }
 
-/// The drawing of `level`, its doors and windows in the convention `symbols`, its objects as their boxes.
+/// The drawing of `level`, its doors and windows in the convention `symbols`, its objects as their boxes, as
+/// [`drawing_in`] says.
 #[must_use]
 pub fn drawing(level: &Level, symbols: Symbols) -> Drawing {
     drawing_in(level, symbols, &Library::default())
 }
 
 /// The drawing of `level`, its doors and windows in the convention `symbols`, its objects of our assets as `library`
-/// says they are drawn (a circle for a crown or a light, journal/D-011), the others as their boxes.
+/// says they are drawn (a circle for a crown or a light, journal/D-011), the others as their boxes. Its words and numbers (a room's area, a dimension) are in the thread's language (`h3d_l10n::install`), English
+/// where none is installed: a caller keeping the drawing draws it again when the language changes.
 #[must_use]
 pub fn drawing_in(level: &Level, symbols: Symbols, library: &Library) -> Drawing {
     let mut drawing = Drawing::default();
@@ -226,11 +226,18 @@ fn rooms(drawing: &mut Drawing, level: &Level) {
         let Some(at) = pole(&[&outline], LABEL_PRECISION) else {
             continue;
         };
-        let mut area = format!("{:.1} m²", room.area());
+        // In the thread's language: its decimal separator (journal/D-017).
+        let area = h3d_l10n::number(room.area(), 1);
         // A split level's floor, on the area's line so that the label keeps its two (lot 9x).
-        if room.floor_offset != crate::units::Length::ZERO {
-            let _ = write!(area, ", {:+.2} m", room.floor_offset.in_metres());
-        }
+        let area = if room.floor_offset == crate::units::Length::ZERO {
+            h3d_l10n::t!("drawing-area", area = area)
+        } else {
+            h3d_l10n::t!(
+                "drawing-area-offset",
+                area = area,
+                offset = h3d_l10n::signed(room.floor_offset.in_metres(), 2)
+            )
+        };
         let text = if room.name.is_empty() {
             area
         } else {
@@ -450,7 +457,7 @@ pub(super) fn dimension_line(
         id,
         Primitive::Text {
             at: (line_a + line_b) / 2.0,
-            text: format!("{:.2}", a.distance(b)),
+            text: h3d_l10n::number(a.distance(b), 2),
             height: DIMENSION_TEXT,
             rotation: upright(along.to_angle()),
             anchor: Anchor::Bottom,
@@ -757,6 +764,26 @@ mod tests {
             assert!(text.starts_with(&room.name), "{text}");
             assert!(text.ends_with(&format!("{:.1} m²", room.area())), "{text}");
         }
+    }
+
+    #[test]
+    fn a_length_reads_with_a_comma_in_french() {
+        let project = crate::sample::house();
+        let ground = &project.storeys[0].level;
+        let catalogue = h3d_l10n::Catalogue::built_in();
+        h3d_l10n::install(catalogue.localizer(&["fr".parse().unwrap()]));
+        let labels = texts(Family::Rooms, ground);
+        let dimensions = values(ground);
+        h3d_l10n::install(catalogue.localizer(&[]));
+        let room = &ground.rooms[0];
+        let area = format!("{:.1} m²", room.area()).replace('.', ",");
+        assert!(labels[0].1.ends_with(&area), "{:?}", labels[0]);
+        assert!(
+            dimensions
+                .iter()
+                .all(|(_, text, ..)| text.contains(',') && !text.contains('.')),
+            "{dimensions:?}"
+        );
     }
 
     /// The dimensions' values: where, the text, its rotation and anchor.

@@ -9,6 +9,7 @@ use h3d_core::Id;
 use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::model::Object;
 use h3d_core::units::Angle;
+use h3d_l10n::t;
 
 use super::{App, Touched, length_fields};
 
@@ -219,10 +220,11 @@ impl App {
             .storeys
             .iter()
             .find(|storey| LevelRef::Storey(storey.id) == level)
-            .map_or_else(|| "site".to_owned(), |storey| storey.name.clone());
-        Some(format!(
-            "{label} placed on a roof of the {name}, and kept there"
-        ))
+            .map_or_else(
+                || t!("level-site"),
+                |storey| crate::project::storey_name(project, storey),
+            );
+        Some(t!("laid-elsewhere", what = label, level = name))
     }
 
     /// The selected object's angle (degrees, counter-clockwise from the plan's `x` axis), tilt (degrees, its back
@@ -234,19 +236,19 @@ impl App {
             return;
         };
         // Another asset in its place and turn (lot 5f).
-        if ui.button("Replace with…").clicked() {
+        if ui.button(t!("object-replace")).clicked() {
             self.replace_with(id);
         }
         let degrees = object.rotation.in_degrees();
         let mut turned = None;
         egui::Grid::new(("object angle", id)).show(ui, |ui| {
-            let label = ui.label("Angle (°)");
+            let label = ui.label(t!("object-angle"));
             let mut value = degrees;
             // One field per object, whatever the lines above it.
             let response = ui
                 .push_id(("object angle", id), |ui| {
                     ui.add_typed(
-                        egui::DragValue::new(&mut value)
+                        crate::app::typing::number(&mut value)
                             .speed(1.0)
                             .range(-360.0..=360.0)
                             .clamp_existing_to_range(false)
@@ -287,7 +289,7 @@ impl App {
             self.field_edit(ui.ctx(), &edit, touched);
         }
         // Short, its field within the side panel's field column (lot 9f).
-        let names = ["Above floor (m)"];
+        let names = [t!("object-above-floor")];
         if let Some(touched) =
             length_fields(ui, ("object height", id), &names, &[object.position.z], 0.0)
         {
@@ -299,7 +301,7 @@ impl App {
             };
             self.field_edit(ui.ctx(), &edit, touched);
         }
-        if ui.button("Duplicate").clicked() {
+        if ui.button(t!("duplicate")).clicked() {
             self.duplicate(id, ui.ctx());
         }
     }
@@ -346,12 +348,12 @@ fn tilt_field(ui: &mut egui::Ui, id: Id, now: Angle) -> Option<Touched> {
     let degrees = now.in_degrees();
     let mut touched = None;
     egui::Grid::new(("object tilt", id)).show(ui, |ui| {
-        let label = ui.label("Tilt (°)");
+        let label = ui.label(t!("object-tilt"));
         let mut value = degrees;
         let response = ui
             .push_id(("object tilt", id), |ui| {
                 ui.add_typed(
-                    egui::DragValue::new(&mut value)
+                    crate::app::typing::number(&mut value)
                         .speed(1.0)
                         .range(-89.0..=89.0)
                         .clamp_existing_to_range(false)

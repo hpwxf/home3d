@@ -7,6 +7,7 @@ use h3d_core::Id;
 use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::model::{Project, Room};
 use h3d_core::units::Length;
+use h3d_l10n::t;
 
 use super::{App, Touched};
 
@@ -47,12 +48,12 @@ impl App {
         let mut touched = None;
         egui::Grid::new(("room floor offset", id)).show(ui, |ui| {
             // Short, its field within the side panel's field column (lot 9f).
-            let label = ui.label("Floor offset (m)");
+            let label = ui.label(t!("room-floor-offset"));
             let mut value = shown;
             let response = ui
                 .push_id(("room floor offset", id), |ui| {
                     ui.add_typed(
-                        egui::DragValue::new(&mut value)
+                        crate::app::typing::number(&mut value)
                             .speed(0.005)
                             .range(LOWEST..=highest.max(LOWEST))
                             // Shown, a room is never edited: only what the user types or drags.

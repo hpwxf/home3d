@@ -366,7 +366,8 @@ fn chained(segments: &[Segment]) -> (Vec<Vec<DVec2>>, Vec<Vec<DVec2>>) {
 /// beyond the plane (within its depth) in the painter's order, each planar face of a wall, a slab or a roof filled
 /// white and outlined, a mesh's or a panel's by its outline seen; then what the plane cuts, filled by what it is
 /// (walls black, slabs, roofs and stairs grey; rooms' floors and meshes outlined only); then each storey's floor marked with its
-/// elevation, left of the section. Empty for a plane whose two points are one.
+/// elevation, left of the section, its decimal separator the thread's language's (`h3d_l10n::install`; English
+/// where none is installed). Empty for a plane whose two points are one.
 #[must_use]
 pub fn drawing(project: &Project, solids: &[Solids], plane: &CutPlane) -> Drawing {
     let mut drawing = Drawing::default();
@@ -596,7 +597,7 @@ fn marks(drawing: &mut Drawing, project: &Project) {
             None,
             Primitive::Text {
                 at: (from + to) / 2.0,
-                text: format!("{z:+.2}"),
+                text: h3d_l10n::signed(z, 2),
                 height: MARK_TEXT,
                 rotation: Angle::ZERO,
                 anchor: Anchor::Bottom,
@@ -945,6 +946,28 @@ mod tests {
         assert!(drawing.items.iter().any(
             |item| matches!(&item.primitive, Primitive::Text { text, .. } if text == "+0.00")
         ));
+    }
+
+    #[test]
+    fn level_marks_read_with_a_comma_in_french() {
+        let bundle = crate::sample::bundle();
+        let solids = crate::solid::project(&bundle.project, &bundle.files, &Library::default());
+        let catalogue = h3d_l10n::Catalogue::built_in();
+        h3d_l10n::install(catalogue.localizer(&["fr".parse().unwrap()]));
+        let drawing = super::elevation(&bundle.project, &solids, DVec2::new(0.0, 1.0));
+        h3d_l10n::install(catalogue.localizer(&[]));
+        let marks: Vec<&str> = drawing
+            .items
+            .iter()
+            .filter_map(|item| match &item.primitive {
+                Primitive::Text { text, .. } if text.starts_with('+') => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            marks.contains(&"+0,00") && marks.contains(&"+2,70"),
+            "{marks:?}"
+        );
     }
 
     #[test]

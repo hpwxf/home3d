@@ -11,11 +11,9 @@ use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::model::{Measurement, Project, Room, Text};
 use h3d_core::snap::Snapped;
 use h3d_core::units::{Angle, Length};
+use h3d_l10n::t;
 
 use super::{App, Touched, length_fields};
-
-/// What a new text says, until the side panel changes it.
-const NEW_TEXT: &str = "Text";
 
 /// The Measure and Text tools' state, and the text of the fields being typed.
 #[derive(Debug)]
@@ -104,19 +102,20 @@ fn room(project: &Project, id: Id) -> Option<(LevelRef, Room)> {
 }
 
 /// A one-line field named `name` showing `shown` unless it is being typed into, its text kept in `field`: what was
-/// typed when it is left (Enter, or a tap elsewhere) and differs from `shown`.
+/// typed when it is left (Enter, or a tap elsewhere) and differs from `shown`. `key` keeps its id whatever the
+/// language.
 fn text_field(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
-    name: &str,
+    (key, name): (&str, &str),
     field: &mut String,
     shown: &str,
     enabled: bool,
 ) -> Option<String> {
     let mut typed = None;
-    egui::Grid::new(("text field", name)).show(ui, |ui| {
+    egui::Grid::new(("text field", key)).show(ui, |ui| {
         let label = ui.label(name);
-        let id = egui::Id::unique(("annotation field", name, id));
+        let id = egui::Id::unique(("annotation field", key, id));
         if !ui.memory(|memory| memory.has_focus(id)) {
             shown.clone_into(field);
         }
@@ -229,7 +228,7 @@ impl App {
         }
     }
 
-    /// The Text tool's tap at `point`: a text placed there, centred on it, saying [`NEW_TEXT`] at the tool's size,
+    /// The Text tool's tap at `point`: a text placed there, centred on it, saying the packs' `text-new` at the tool's size,
     /// selected for the side panel to change what it says.
     pub(super) fn text_tap(&mut self, point: DVec2, ctx: &egui::Context) {
         let Some(opened) = &mut self.opened else {
@@ -240,7 +239,7 @@ impl App {
         };
         let placed = Text {
             id: opened.bundle.project.fresh_id(),
-            content: NEW_TEXT.to_owned(),
+            content: t!("text-new"),
             position: point,
             size: self.editing.annotations.text_size,
             rotation: Angle::ZERO,
@@ -262,28 +261,26 @@ impl App {
     /// ends are given, following the pointer; typed then Enter, it puts the measurement there.
     pub(super) fn measure_panel(&mut self, ui: &mut egui::Ui) {
         ui.separator();
-        ui.heading("Measure tool");
+        ui.heading(t!("measure-tool"));
         let annotations = &mut self.editing.annotations;
         let ready = annotations.measuring.is_some_and(|m| m.end.is_some());
-        let shown = format!(
-            "{:.3}",
-            annotations.offset_hovered().map_or(0.0, Length::in_metres)
+        let shown = h3d_l10n::number(
+            annotations.offset_hovered().map_or(0.0, Length::in_metres),
+            3,
         );
         let typed = text_field(
             ui,
             "measure",
-            "Next offset (m)",
+            ("next offset", &t!("measure-next-offset")),
             &mut annotations.offset_field,
             &shown,
             ready,
         );
         let entered = ui.input(|input| input.key_pressed(egui::Key::Enter));
         if let (Some(typed), true) = (typed, entered) {
-            match typed.trim().replace(',', ".").parse::<f64>() {
-                Ok(metres) if metres.is_finite() => {
-                    self.put_measurement(Length::metres(metres), ui.ctx());
-                }
-                _ => self.error = Some(format!("not a length: {typed}")),
+            match h3d_l10n::parse_number(&typed) {
+                Some(metres) => self.put_measurement(Length::metres(metres), ui.ctx()),
+                None => self.error = Some(t!("not-a-length", text = typed)),
             }
         }
     }
@@ -291,13 +288,13 @@ impl App {
     /// The Text tool's settings in the side panel: the height of the letters of the texts it places.
     pub(super) fn text_panel(&mut self, ui: &mut egui::Ui) {
         ui.separator();
-        ui.heading("Text tool");
+        ui.heading(t!("text-tool"));
         let size = &mut self.editing.annotations.text_size;
         egui::Grid::new("text tool").show(ui, |ui| {
-            let label = ui.label("Text size (m)");
+            let label = ui.label(t!("text-tool-size"));
             let mut metres = size.in_metres();
             ui.add_typed(
-                egui::DragValue::new(&mut metres)
+                crate::app::typing::number(&mut metres)
                     .speed(0.005)
                     .range(0.01..=10.0)
                     .clamp_existing_to_range(false)
@@ -320,7 +317,7 @@ impl App {
             if let Some(name) = text_field(
                 ui,
                 id,
-                "Room name",
+                ("room name", &t!("room-name")),
                 &mut annotations.name_field,
                 &shown,
                 true,
@@ -337,7 +334,7 @@ impl App {
         } else if let Some((level, text)) = text(project, id) {
             self.text_values(ui, level, text);
         } else if let Some((level, measurement)) = measurement(project, id) {
-            let names = ["Offset (m)"];
+            let names = [t!("measure-offset")];
             let offset = measurement.offset.in_metres();
             if let Some(touched) =
                 length_fields(ui, ("measurement offset", id), &names, &[offset], -100.0)
@@ -363,12 +360,12 @@ impl App {
         let content = text_field(
             ui,
             id,
-            "Content",
+            ("content", &t!("text-content")),
             &mut annotations.content_field,
             &text.content,
             true,
         );
-        let names = ["Size (m)"];
+        let names = [t!("text-size")];
         let sized = length_fields(
             ui,
             ("text size", id),
@@ -442,7 +439,7 @@ impl App {
             to_pos((line_a + line_b) / 2.0) + egui::vec2(8.0, -8.0),
             egui::Align2::LEFT_BOTTOM,
             // As the drawing will write it (`plan/level.rs`).
-            format!("{:.2}", a.distance(b)),
+            h3d_l10n::number(a.distance(b), 2),
             egui::FontId::proportional(12.0),
             orange,
         );
@@ -457,18 +454,12 @@ impl App {
     /// What the Measure or the Text tool does, for the status bar.
     pub(super) fn annotation_status(&self, measure: bool) -> String {
         if !measure {
-            return "Text: tap where a text goes; the side panel changes what it says, its size and its angle"
-                .to_owned();
+            return t!("status-text");
         }
         match self.editing.annotations.measuring {
-            None => "Measure: tap where the measurement starts".to_owned(),
-            Some(Measuring { end: None, .. }) => {
-                "Measure: tap where it ends; Escape or a tap on its start drops it".to_owned()
-            }
-            Some(_) => {
-                "Measure: tap where its line goes, or type its offset then Enter; Escape or another tool drops it"
-                    .to_owned()
-            }
+            None => t!("status-measure"),
+            Some(Measuring { end: None, .. }) => t!("status-measure-end"),
+            Some(_) => t!("status-measure-line"),
         }
     }
 }
@@ -483,12 +474,12 @@ fn angle_field(
     let degrees = angle.in_degrees();
     let mut touched = None;
     egui::Grid::new(grid).show(ui, |ui| {
-        let label = ui.label("Angle (°)");
+        let label = ui.label(t!("text-angle"));
         let mut value = degrees;
         let response = ui
             .push_id(grid, |ui| {
                 ui.add_typed(
-                    egui::DragValue::new(&mut value)
+                    crate::app::typing::number(&mut value)
                         .speed(1.0)
                         .range(-360.0..=360.0)
                         .clamp_existing_to_range(false)

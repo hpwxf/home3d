@@ -156,6 +156,105 @@ pub fn is_picture(name: &str) -> bool {
         .is_some_and(|(_, extension)| PICTURES.contains(&extension.to_ascii_lowercase().as_str()))
 }
 
+/// What went wrong with a file or the browser's storage, as data: the app words it on its own thread, in the user's
+/// language (journal/D-017), since a platform may answer from another thread (the desktop's dialog on
+/// macOS). A `cause` is the system's or the browser's own words, shown as they are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// The file named could not be read.
+    Read {
+        /// The file's name.
+        file: String,
+        /// Why.
+        cause: String,
+    },
+    /// The file could not be written: its path natively.
+    Written {
+        /// Where it was to be written.
+        file: String,
+        /// Why.
+        cause: String,
+    },
+    /// The browser could not list the projects it keeps.
+    NotListed {
+        /// Why.
+        cause: String,
+    },
+    /// The browser could not remove the projects named.
+    NotRemoved {
+        /// The projects, their names joined.
+        names: String,
+        /// How many.
+        count: usize,
+        /// Why.
+        cause: String,
+    },
+    /// The browser keeps nothing under `name` (a project removed meanwhile, by another tab).
+    NothingKept {
+        /// The project's name.
+        name: String,
+    },
+    /// The browser could not keep the project.
+    NotKept {
+        /// The project's name.
+        name: String,
+        /// Why.
+        cause: String,
+    },
+    /// The browser could not rename the project kept under `name`.
+    NotRenamed {
+        /// The project's name.
+        name: String,
+        /// Why.
+        cause: String,
+    },
+    /// A kept project's files do not read.
+    FilesUnreadable {
+        /// The project's name.
+        name: String,
+        /// Why.
+        cause: String,
+    },
+    /// A kept project's model does not read.
+    ModelUnreadable {
+        /// The project's name.
+        name: String,
+        /// Why.
+        cause: String,
+    },
+    /// An asset imported was not kept for the next session: `cause`, or no folder for the app's data.
+    AssetNotKept {
+        /// The file's name.
+        name: String,
+        /// Why; `None` where the platform has no folder for the app's data.
+        cause: Option<String>,
+    },
+    /// One of the assets kept does not read.
+    AssetUnreadable {
+        /// Why.
+        cause: String,
+    },
+    /// The assets kept do not read.
+    AssetsUnreadable {
+        /// Why.
+        cause: String,
+    },
+    /// A directory of assets the settings name gave an error.
+    DirectoryUnreadable {
+        /// The directory.
+        directory: String,
+        /// Why.
+        cause: String,
+    },
+    /// The browser could not read back the project it keeps under `name`.
+    NotReadBack {
+        /// The project's name.
+        name: String,
+        /// Why.
+        cause: String,
+    },
+}
+
 /// What the platform hands the app, now or at a later frame: the browser does everything asynchronously, the
 /// desktop's dialogs on macOS too.
 #[derive(Debug, Clone)]
@@ -164,8 +263,8 @@ pub enum Delivery {
     Reading(String),
     /// A file picked or dropped, to open, and where it lies when Save may write it there again.
     File(PickedFile, Option<Place>),
-    /// A file chosen that could not be read: a message for the user.
-    Unreadable(String),
+    /// A file chosen, or a project kept, that could not be read; the app words it.
+    Unreadable(Failure),
     /// The file picker closed without a file: what asked for one waits no more (lot 9k).
     Cancelled,
     /// A project written as a file: its name, and where it went when Save may write there again (natively).
@@ -182,15 +281,15 @@ pub enum Delivery {
         /// The name the project is kept under.
         name: String,
     },
-    /// A project the platform's [`Store`] could not keep: the ticket of the request, and why, for the user.
+    /// A project the platform's [`Store`] could not keep: the ticket of the request, and why.
     NotKept {
         /// What the request said of itself: the project open when it was made.
         ticket: u64,
-        /// Why, for the user.
-        why: String,
+        /// Why; the app words it.
+        why: Failure,
     },
-    /// A project that could not be written: a message for the user.
-    NotSaved(String),
+    /// A project or a drawing that could not be written; the app words it.
+    NotSaved(Failure),
     /// A drawing exported ([`Platform::export_file`]): its file's name. Not the project's: Save is not done by it.
     Exported(String),
     /// The projects the browser keeps, by name, each with when it was last kept.
@@ -210,8 +309,8 @@ pub enum Delivery {
         ticket: u64,
         /// The name it is still kept under.
         from: String,
-        /// Why, for the user.
-        why: String,
+        /// Why; the app words it.
+        why: Failure,
     },
     /// A project the browser kept, read back as kept: made a project at a step of its opening, once shown (lot 4m).
     Fetched {
@@ -222,9 +321,9 @@ pub enum Delivery {
         /// Its `model.json`, newer than the bundle's.
         model: Vec<u8>,
     },
-    /// Something about our assets the user should know (one not kept, one kept that does not read), which ends no
+    /// What went wrong with our assets (one not kept, one kept that does not read), the app wording it, which ends no
     /// opening under way.
-    AssetsNews(String),
+    AssetsNews(Vec<Failure>),
     /// The assets kept from earlier sessions, each as the user imported it (an export or a zip), and those of the
     /// settings' directory, each as its path below it and its bytes (journal/D-011).
     Assets {
@@ -250,9 +349,10 @@ impl Inbox {
 
     /// Reports that the file `name` was chosen but could not be read, and `why`, for the user.
     pub fn refuse(&self, name: &str, why: &str) {
-        self.deliver(Delivery::Unreadable(format!(
-            "{name}: cannot be read: {why}"
-        )));
+        self.deliver(Delivery::Unreadable(Failure::Read {
+            file: name.to_owned(),
+            cause: why.to_owned(),
+        }));
     }
 
     /// Delivers anything.
@@ -314,13 +414,18 @@ pub trait Store: Debug {
 ///
 /// # Errors
 ///
-/// A message for the user: either does not read.
-pub fn fetched(name: &str, bundle: &[u8], model: &[u8]) -> Result<h3d_core::Bundle, String> {
+/// Which does not read, and why; the app words it.
+pub fn fetched(name: &str, bundle: &[u8], model: &[u8]) -> Result<h3d_core::Bundle, Failure> {
     let files = h3d_core::Bundle::read(bundle)
-        .map_err(|error| format!("{name}: its files cannot be read: {error}"))?
+        .map_err(|error| Failure::FilesUnreadable {
+            name: name.to_owned(),
+            cause: error.to_string(),
+        })?
         .files;
-    h3d_core::Bundle::from_parts(model, files)
-        .map_err(|error| format!("{name}: its model cannot be read: {error}"))
+    h3d_core::Bundle::from_parts(model, files).map_err(|error| Failure::ModelUnreadable {
+        name: name.to_owned(),
+        cause: error.to_string(),
+    })
 }
 
 /// The platform the app runs on.
@@ -330,6 +435,17 @@ pub trait Platform: Debug {
 
     /// What the platform can do beyond the shared minimum.
     fn capabilities(&self) -> Capabilities;
+
+    /// The languages the user prefers, the first most preferred, as BCP 47 tags or POSIX locales (`fr-FR`,
+    /// `fr_FR.UTF-8`): what the language setting's Automatic negotiates among the packs (journal/D-017).
+    /// None where the platform tells none, which reads as English.
+    fn preferred_languages(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Says to the platform the language the app speaks now (`tag`, BCP 47): a browser's page gets it as its `lang`,
+    /// for its screen readers and its hyphenation. Nothing elsewhere.
+    fn language_shown(&self, _tag: &str) {}
 
     /// Asks the user for a project file (journal/D-007, R3). It arrives in `inbox`, now or later, or why it could not
     /// be read, and `ctx` is asked to repaint when it does; [`Delivery::Cancelled`] when the user cancels, where the
@@ -439,6 +555,11 @@ impl Platform for Native {
         "native"
     }
 
+    /// The system's languages, from its settings (`sys-locale`).
+    fn preferred_languages(&self) -> Vec<String> {
+        sys_locale::get_locales().collect()
+    }
+
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             file_system: true,
@@ -453,10 +574,13 @@ impl Platform for Native {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         ask_path(
             &[
-                ("Projects", &[h3d_core::bundle::EXTENSION, "lhzd"]),
-                ("Assets", &["glb", "zip"]),
-                ("Pictures", &PICTURES),
-                ("All files", &["*"]),
+                (
+                    &h3d_l10n::t!("dialog-projects"),
+                    &[h3d_core::bundle::EXTENSION, "lhzd"],
+                ),
+                (&h3d_l10n::t!("dialog-assets"), &["glb", "zip"]),
+                (&h3d_l10n::t!("dialog-pictures"), &PICTURES),
+                (&h3d_l10n::t!("dialog-all-files"), &["*"]),
             ],
             None,
             move |picked| {
@@ -473,7 +597,10 @@ impl Platform for Native {
     fn pick_picture(&self, inbox: &Inbox, ctx: &egui::Context) {
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         ask_path(
-            &[("Pictures", &PICTURES), ("All files", &["*"])],
+            &[
+                (&h3d_l10n::t!("dialog-pictures"), &PICTURES),
+                (&h3d_l10n::t!("dialog-all-files"), &["*"]),
+            ],
             None,
             move |picked| {
                 match picked {
@@ -505,7 +632,10 @@ impl Platform for Native {
         }
         let (inbox, ctx) = (inbox.clone(), ctx.clone());
         ask_path(
-            &[("home3d project", &[h3d_core::bundle::EXTENSION])],
+            &[(
+                &h3d_l10n::t!("dialog-home3d-project"),
+                &[h3d_core::bundle::EXTENSION],
+            )],
             Some(name),
             move |chosen| {
                 if let Some(path) = chosen {
@@ -548,10 +678,10 @@ impl Platform for Native {
                 };
                 inbox.deliver(match write_whole(&path, &bytes) {
                     Ok(()) => Delivery::Exported(file_name(&path)),
-                    Err(error) => Delivery::NotSaved(format!(
-                        "{}: cannot be written: {error}",
-                        path.display()
-                    )),
+                    Err(error) => Delivery::NotSaved(Failure::Written {
+                        file: path.display().to_string(),
+                        cause: error.to_string(),
+                    }),
                 });
                 ctx.request_repaint();
             },
@@ -587,20 +717,20 @@ impl Platform for Native {
             kept_assets_folder(),
             std::path::Path::new(&file.name).file_name(),
         ) else {
-            inbox.deliver(Delivery::AssetsNews(format!(
-                "{}: not kept for the next session: no folder for the app's data",
-                file.name
-            )));
+            inbox.deliver(Delivery::AssetsNews(vec![Failure::AssetNotKept {
+                name: file.name.clone(),
+                cause: None,
+            }]));
             ctx.request_repaint();
             return;
         };
         let written = std::fs::create_dir_all(&folder)
             .and_then(|()| write_whole(&folder.join(name), &file.bytes));
         if let Err(error) = written {
-            inbox.deliver(Delivery::AssetsNews(format!(
-                "{}: not kept for the next session: {error}",
-                file.name
-            )));
+            inbox.deliver(Delivery::AssetsNews(vec![Failure::AssetNotKept {
+                name: file.name.clone(),
+                cause: Some(error.to_string()),
+            }]));
             ctx.request_repaint();
         }
     }
@@ -634,13 +764,17 @@ impl Platform for Native {
                             Ok(Some(file)) => kept.push(file),
                             Ok(None) => {}
                             Err(error) => {
-                                news.push(format!("an asset kept cannot be read: {error}"));
+                                news.push(Failure::AssetUnreadable {
+                                    cause: error.to_string(),
+                                });
                             }
                         }
                     }
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => news.push(format!("the assets kept cannot be read: {error}")),
+                Err(error) => news.push(Failure::AssetsUnreadable {
+                    cause: error.to_string(),
+                }),
             }
         }
         // By name: of two claiming one name, the same wins at every start.
@@ -650,7 +784,10 @@ impl Platform for Native {
             if let Some(directory) = directory {
                 let root = std::path::Path::new(directory);
                 for error in files_below(root, root, 0, &mut read) {
-                    news.push(format!("{directory}: {error}"));
+                    news.push(Failure::DirectoryUnreadable {
+                        directory: directory.to_owned(),
+                        cause: error.clone(),
+                    });
                 }
                 read.sort_by(|a: &(String, Vec<u8>), b| a.0.cmp(&b.0));
             }
@@ -659,7 +796,7 @@ impl Platform for Native {
         let read = walk(directory);
         let detailed = walk(detailed);
         if !news.is_empty() {
-            inbox.deliver(Delivery::AssetsNews(news.join("; ")));
+            inbox.deliver(Delivery::AssetsNews(news));
         }
         inbox.deliver(Delivery::Assets {
             kept,
@@ -765,7 +902,10 @@ fn write_saved(path: &std::path::Path, bytes: &[u8], inbox: &Inbox) {
             name: file_name(path),
             place: Some(Place::path(path)),
         },
-        Err(error) => Delivery::NotSaved(format!("{}: cannot be written: {error}", path.display())),
+        Err(error) => Delivery::NotSaved(Failure::Written {
+            file: path.display().to_string(),
+            cause: error.to_string(),
+        }),
     });
 }
 
@@ -899,6 +1039,34 @@ impl Platform for Web {
         "web"
     }
 
+    /// The browser's, `navigator.languages`, else its one `navigator.language` when that list is empty (a browser
+    /// without the list at all lies below the web build's minimum, `docs/web-compatibility.md`).
+    fn preferred_languages(&self) -> Vec<String> {
+        let Some(navigator) = web_sys::window().map(|window| window.navigator()) else {
+            return Vec::new();
+        };
+        let listed: Vec<String> = navigator
+            .languages()
+            .iter()
+            .filter_map(|language| language.as_string())
+            .collect();
+        if listed.is_empty() {
+            navigator.language().into_iter().collect()
+        } else {
+            listed
+        }
+    }
+
+    /// The page's `lang`, on its root element.
+    fn language_shown(&self, tag: &str) {
+        if let Some(root) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.document_element())
+        {
+            let _ = root.set_attribute("lang", tag);
+        }
+    }
+
     fn capabilities(&self) -> Capabilities {
         Capabilities::default()
     }
@@ -1023,9 +1191,10 @@ impl Platform for Web {
         let promise = h3d_keep_asset(&name, &file.bytes);
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(why) = settled(promise).await {
-                inbox.deliver(Delivery::AssetsNews(format!(
-                    "{name}: not kept for the next session: {why}"
-                )));
+                inbox.deliver(Delivery::AssetsNews(vec![Failure::AssetNotKept {
+                    name,
+                    cause: Some(why),
+                }]));
                 ctx.request_repaint();
             }
         });
@@ -1053,9 +1222,9 @@ impl Platform for Web {
                     })
                     .collect(),
                 Err(why) => {
-                    inbox.deliver(Delivery::AssetsNews(format!(
-                        "the assets kept cannot be read: {why}"
-                    )));
+                    inbox.deliver(Delivery::AssetsNews(vec![Failure::AssetsUnreadable {
+                        cause: why,
+                    }]));
                     Vec::new()
                 }
             };
@@ -1324,16 +1493,23 @@ fn whole(value: f64) -> i64 {
 async fn listed() -> Delivery {
     match entries().await {
         Ok(entries) => Delivery::Listed(entries),
-        Err(why) => Delivery::Unreadable(format!("the projects kept cannot be listed: {why}")),
+        Err(why) => Delivery::Unreadable(Failure::NotListed { cause: why }),
     }
 }
 
 /// The bytes kept in `store` under `name`.
 #[cfg(target_arch = "wasm32")]
-async fn get(store: &str, name: &str) -> Result<Vec<u8>, String> {
-    let value = settled(h3d_get(store, name)).await?;
+async fn get(store: &str, name: &str) -> Result<Vec<u8>, Failure> {
+    let value = settled(h3d_get(store, name))
+        .await
+        .map_err(|cause| Failure::NotReadBack {
+            name: name.to_owned(),
+            cause,
+        })?;
     if value.is_undefined() {
-        return Err(format!("nothing kept in {store}"));
+        return Err(Failure::NothingKept {
+            name: name.to_owned(),
+        });
     }
     Ok(js_sys::Uint8Array::new(&value).to_vec())
 }
@@ -1366,9 +1542,9 @@ impl Store for WebStore {
                     ticket,
                     name: kept.as_string().unwrap_or(name),
                 },
-                Err(why) => Delivery::NotKept {
+                Err(cause) => Delivery::NotKept {
                     ticket,
-                    why: format!("{name}: not kept in this browser: {why}"),
+                    why: Failure::NotKept { name, cause },
                 },
             });
             ctx.request_repaint();
@@ -1382,10 +1558,15 @@ impl Store for WebStore {
             .map(|name| wasm_bindgen::JsValue::from_str(name))
             .collect();
         let promise = h3d_forget(&list);
+        let count = names.len();
         let names = names.join(", ");
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(why) = settled(promise).await {
-                inbox.deliver(Delivery::Unreadable(format!("{names}: not removed: {why}")));
+                inbox.deliver(Delivery::Unreadable(Failure::NotRemoved {
+                    names,
+                    count,
+                    cause: why,
+                }));
             }
             inbox.deliver(listed().await);
             ctx.request_repaint();
@@ -1398,9 +1579,12 @@ impl Store for WebStore {
         wasm_bindgen_futures::spawn_local(async move {
             inbox.deliver(match settled(promise).await {
                 Ok(_) => Delivery::Renamed { ticket, from, to },
-                Err(why) => Delivery::NotRenamed {
+                Err(cause) => Delivery::NotRenamed {
                     ticket,
-                    why: format!("{from}: not renamed: {why}"),
+                    why: Failure::NotRenamed {
+                        name: from.clone(),
+                        cause,
+                    },
                     from,
                 },
             });
@@ -1415,7 +1599,7 @@ impl Store for WebStore {
             let read = async {
                 let bundle = get("bundles", &name).await?;
                 let model = get("models", &name).await?;
-                Ok::<_, String>((bundle, model))
+                Ok::<_, Failure>((bundle, model))
             };
             inbox.deliver(match read.await {
                 Ok((bundle, model)) => Delivery::Fetched {
@@ -1423,7 +1607,7 @@ impl Store for WebStore {
                     bundle,
                     model,
                 },
-                Err(why) => Delivery::Unreadable(format!("{name}: cannot be read back: {why}")),
+                Err(why) => Delivery::Unreadable(why),
             });
             ctx.request_repaint();
         });

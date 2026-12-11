@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use eframe::egui;
 use h3d_core::Id;
 use h3d_core::edit::{Edit, LevelRef};
+use h3d_l10n::t;
 
 use super::App;
 
@@ -25,23 +26,20 @@ impl App {
         if ui
             .add_enabled(
                 some && shown + 1 < names.len(),
-                egui::Button::new("Copy to the storey above"),
+                egui::Button::new(t!("edit-copy-above")),
             )
             .clicked()
         {
             to = Some(shown + 1);
         }
         if ui
-            .add_enabled(
-                some && shown >= 2,
-                egui::Button::new("Copy to the storey below"),
-            )
+            .add_enabled(some && shown >= 2, egui::Button::new(t!("edit-copy-below")))
             .clicked()
         {
             to = Some(shown - 1);
         }
         ui.add_enabled_ui(some, |ui| {
-            ui.menu_button("Copy to the level", |ui| {
+            ui.menu_button(t!("edit-copy-to-level"), |ui| {
                 for (index, name) in names.iter().enumerate().filter(|&(i, _)| i != shown) {
                     if ui.button(name).clicked() {
                         to = Some(index);
@@ -52,12 +50,9 @@ impl App {
         let below = ui
             .add_enabled(
                 self.storey_under().is_some(),
-                egui::Button::new("Copy the walls of the storey below"),
+                egui::Button::new(t!("edit-copy-walls-below")),
             )
-            .on_hover_text(
-                "Its outer walls, without their doors and windows, those drawn here already passed over; \
-                 a wall reaching the top of its storey reaches the top of this one",
-            )
+            .on_hover_text(t!("edit-copy-walls-below-hint"))
             .clicked();
         if let Some(to) = to {
             self.copy_to(to, ui.ctx());
@@ -101,8 +96,7 @@ impl App {
         };
         let name = opened.level_names().swap_remove(to);
         if let Some(count) = self.copied_into(to, &edit, ctx) {
-            let elements = if count == 1 { "element" } else { "elements" };
-            self.saving.notice = Some(format!("Copied {count} {elements} to {name}"));
+            self.saving.notice = Some(t!("news-copied", count = count, level = name));
         }
     }
 

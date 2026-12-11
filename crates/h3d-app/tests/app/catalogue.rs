@@ -388,6 +388,7 @@ fn a_directory_of_assets_is_read_at_start() {
                     capabilities: desktop(),
                     picked: None,
                     disk: disk.clone(),
+                    languages: Vec::new(),
                 }),
                 Some(&storage),
             )

@@ -19,6 +19,45 @@ translation always gives the same word. A new term goes here when an entry first
 | hermetic (test, check) | hermétique | depending only on the files git lists for a commit, not on the environment (history, CI's variables, ignored files) |
 | provisional identifier | identifiant provisoire | an ADR's name on a line (`D-new-<slug>`, `R-new-<word>`), numbered when the line lands |
 
+## Languages
+
+| English | French | Meaning |
+|---|---|---|
+| language pack | pack de langue | a language's messages, one Fluent file (`crates/h3d-l10n/locales/<language>/home3d.ftl`), built in or added from text |
+| message | message | a text of the app in a pack, named by an identifier (`settings-title`), with its variables (`$language`) |
+| fallback | repli | English, read for any message the language chosen lacks or fails to format |
+| automatic (language) | automatique | the setting following the browser's preferred languages, the system's natively |
+
+## The app
+
+The words the app shows, as the French pack writes them (`crates/h3d-l10n/locales/fr/home3d.ftl`).
+
+| English | French | Meaning |
+|---|---|---|
+| settings | réglages | what holds across projects, in File > Settings… |
+| edit mode | mode édition | the plan's mode where tools change the model (D-009) |
+| tool | outil | what a tap does in the edit mode |
+| selection | sélection | the elements selected, a set (D-009) |
+| undo, redo | défaire, refaire | the history's two ways; « annuler » is kept for Cancel |
+| cancel | annuler | closes a question without doing it |
+| save | enregistrer | writes the project: a file, or kept in the browser |
+| keep (in the browser) | garder | a project held in the browser's storage, listed in File > In this browser |
+| autosave | enregistrement automatique | the browser keeps the project after every edit |
+| export, import | exporter, importer | a file written for elsewhere, or read from elsewhere (a drawing, assets, an LH3D project) |
+| sample house | maison exemple | the synthetic house the app opens from File |
+| plan content | contenu du plan | the families the plan draws, chosen in View |
+| orbit, walk | orbite, visite | the 3D view's two cameras; « caméra de visite » for the walk camera |
+| diagnostics | diagnostics | the window of figures about the app and the project |
+| import report | rapport d'import | what an LH3D import kept, changed or skipped |
+| split, merge with | couper, fusionner avec | the edit mode's tools acting on the wall or room selected |
+| force merge | forcer la fusion | merging walls out of line, confirmed |
+| gap (in the walls) | interstice | where a fill leaks; « jour » is a stair's well |
+| overhang | débord | how far a roof side runs past its eaves' line |
+| edge (of a slab, of a roof side) | chant (d'une dalle), rive (d'un toit) | the face across a slab's or a roof side's thickness |
+| a storey's rank (its technical name) | R+0, R+1, R-1 (rang) | a storey counted from the ground storey (R+0, "L+0" in English), the one nearest elevation 0; the name a storey gets when it has none, "L+1", "L-1" in English |
+| host (of an opening, a roof window) | support | the wall or roof an element lies in, hidden with it |
+| backspace, escape, shift, delete (keys) | Retour arrière, Échap, Maj, Suppr | the keys as a French keyboard names them |
+
 ## Assets
 
 | English | French | Meaning |
@@ -122,7 +161,7 @@ translation always gives the same word. A new term goes here when an entry first
 | eye | œil | the switch of what is shown, open or shut: a level's in plan (2D) and in 3D, an element's or a group's in the Elements window |
 | reference object | objet de référence | an object placed to size a space (the car in the garage) |
 | reveal | embrasure | the faces of a wall around an opening, across its thickness: jambs, sill and head (D-008) |
-| sill, head | appui, linteau | the bottom and the top of an opening |
+| sill, head | appui, linteau | the bottom and the top of an opening; a sill's height, the field the app shows, is « allège » |
 | solid | solide | an element in 3D, as meshes derived from the model; closed for walls and slabs (D-008) |
 | material | matériau | what a surface is made of: a name and a colour, its opacity below 1 for glass, and possibly a texture (D-005) |
 | texture, tile size | texture, taille du motif | a picture repeated over a surface; the size one copy of it covers, metres (D-005, R6) |

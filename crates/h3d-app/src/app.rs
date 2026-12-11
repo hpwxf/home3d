@@ -36,6 +36,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind};
 use glam::Vec2;
 use h3d_core::Id;
 use h3d_core::plan::{Drawing, Family, Symbols};
+use h3d_l10n::t;
 
 use crate::camera::{Orbit, PlanView, Walk};
 use crate::painting::{Painting, Textures};
@@ -43,7 +44,7 @@ use crate::platform::{Inbox, PickedFile, Platform};
 use crate::project::Opened;
 use crate::render::{self, SceneCallback};
 use crate::scene::Scene;
-use crate::settings::{HiddenInPlan, Keyboard, Settings};
+use crate::settings::{HiddenInPlan, Keyboard, Language, Settings};
 use crate::stats::{self, FrameStats};
 
 /// Where the views look first: the origin, until a project gives them a house.
@@ -126,17 +127,17 @@ impl Plans {
 /// What a cleanup of the walls changed, in a sentence: each count with its noun, those of nothing left out.
 fn cleaned(report: h3d_core::cleanup::CleanUp) -> String {
     let parts: Vec<String> = [
-        (report.joined, "wall end joined", "wall ends joined"),
-        (report.aligned, "joint put in line", "joints put in line"),
-        (report.merged, "wall merged", "walls merged"),
-        (report.removed, "stub removed", "stubs removed"),
-        (report.slid, "opening slid back", "openings slid back"),
+        (report.joined, "joined"),
+        (report.aligned, "aligned"),
+        (report.merged, "merged"),
+        (report.removed, "removed"),
+        (report.slid, "slid"),
     ]
     .into_iter()
-    .filter(|&(count, ..)| count > 0)
-    .map(|(count, one, many)| format!("{count} {}", if count == 1 { one } else { many }))
+    .filter(|&(count, _)| count > 0)
+    .map(|(count, what)| t!("cleanup-part", count = count, what = what))
     .collect();
-    format!("Cleaned up: {}", parts.join(", "))
+    t!("cleanup-done", parts = parts.join(&t!("list-comma")))
 }
 
 /// The status bar's height, one line whatever it says: the views above it keep their size (points).
@@ -178,6 +179,8 @@ pub struct App {
     versions: Vec<u64>,
     /// What holds across projects: how doors and windows are drawn, which keys walk.
     settings: Settings,
+    /// The language packs the app may speak, built in or added (journal/D-017).
+    languages: h3d_l10n::Catalogue,
     plans: Option<Plans>,
     /// The project in 3D, kept until it changes (journal/D-008).
     scene: Option<Arc<Scene>>,
@@ -336,6 +339,7 @@ impl App {
             opened_at: 0,
             versions: Vec::new(),
             settings: Settings::default(),
+            languages: h3d_l10n::Catalogue::built_in(),
             plans: None,
             scene: None,
             shown: shown::Shown::default(),
@@ -382,6 +386,8 @@ impl App {
         if let Some(storage) = storage {
             app.restore_settings(storage);
         }
+        // Before any text is formatted: the first frame already speaks the user's language.
+        app.apply_language(&cc.egui_ctx);
         // Our assets imported in earlier sessions, and the settings' directory of them (journal/D-011).
         app.read_assets(&cc.egui_ctx);
         if let Some(store) = app.platform.store() {
@@ -434,7 +440,7 @@ impl App {
     /// What the diagnostics' frame times measure: the views shown, the level shown, the 3D view's camera and, orbiting,
     /// whether every storey is drawn.
     fn measured(&self) -> String {
-        let mut parts = vec![self.views_named().to_owned()];
+        let mut parts = vec![self.views_named()];
         if let Some(opened) = &self.opened {
             parts.push(
                 opened
@@ -451,18 +457,41 @@ impl App {
                     .as_ref()
                     .map_or(0, |o| o.bundle.project.levels().count());
             parts.push(match (&self.walk, every) {
-                (Some(_), _) => "walk".to_owned(),
-                (None, true) => "orbit, every storey".to_owned(),
-                (None, false) => "orbit".to_owned(),
+                (Some(_), _) => t!("diagnostics-walk"),
+                (None, true) => t!("diagnostics-orbit-every"),
+                (None, false) => t!("diagnostics-orbit"),
             });
         }
-        parts.join(", ")
+        parts.join(&t!("list-comma"))
     }
 
     /// The settings, as the settings panel shows them.
     #[must_use]
-    pub fn settings(&self) -> Settings {
-        self.settings
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// The language Automatic resolves to: the platform's preferred languages negotiated among the packs.
+    pub(crate) fn automatic_language(&self) -> &h3d_l10n::LanguageIdentifier {
+        let preferred = self.platform.preferred_languages();
+        self.languages
+            .negotiate(&h3d_l10n::parse_tags(preferred.iter().map(String::as_str)))
+    }
+
+    /// Installs the language the settings ask for on this thread, the UI's, where the text is formatted
+    /// (journal/D-017); a language chosen whose pack is gone reads in English.
+    /// Its number fields and the plan's drawings follow: their decimal separator is the language's.
+    fn apply_language(&mut self, ctx: &egui::Context) {
+        let language = match &self.settings.language {
+            Language::Automatic => self.automatic_language().clone(),
+            Language::Chosen(language) => language.clone(),
+        };
+        h3d_l10n::install(self.languages.localizer(&[language]));
+        typing::install_number_format(ctx);
+        self.platform
+            .language_shown(&h3d_l10n::language().to_string());
+        self.plans = None;
+        self.exporting.forget_preview();
     }
 
     fn time_frame(&mut self) {
@@ -831,10 +860,10 @@ impl App {
             return;
         };
         let mut names = vec![
-            "Thickness (m)",
-            "Start height (m)",
-            "End height (m)",
-            "Length (m)",
+            t!("wall-values-thickness"),
+            t!("wall-values-start-height"),
+            t!("wall-values-end-height"),
+            t!("wall-values-length"),
         ];
         let mut values: Vec<f64> = [
             wall.thickness,
@@ -846,7 +875,7 @@ impl App {
         .to_vec();
         // A gable's wall: its apex's height too, last, so that the rows above stay put (journal/D-005, R24).
         if let Some(apex) = wall.apex_within() {
-            names.push("Apex height (m)");
+            names.push(t!("wall-values-apex-height"));
             values.push(apex.height.in_metres());
         }
         let Some(touched) = length_fields(ui, ("wall values", id), &names, &values, 0.001) else {
@@ -889,12 +918,15 @@ impl App {
         if !(touched.dragging || touched.stopped) {
             match opened.apply(edit) {
                 Ok(levels) => self.changed(ctx, &levels),
-                Err(error) => self.error = Some(roofs::told(&error)),
+                Err(error) => self.error = Some(error.to_string()),
             }
             return;
         }
         let step = opened.history.drag(&mut opened.bundle.project, edit);
-        let refused = step.as_ref().err().map(|error| roofs::told(error));
+        let refused = step
+            .as_ref()
+            .err()
+            .map(|error| crate::said::edit_error(error, &[]));
         let ended = touched
             .stopped
             .then(|| opened.history.end_drag(&opened.bundle.project))
@@ -928,7 +960,7 @@ impl App {
                 h3d_core::cleanup::CleanUp::and,
             );
         if report.is_empty() {
-            self.saving.notice = Some("The walls are clean already".to_owned());
+            self.saving.notice = Some(t!("cleanup-clean-already"));
             return;
         }
         match opened.apply(&h3d_core::edit::Edit::CleanUpWalls { levels }) {
@@ -986,7 +1018,7 @@ impl App {
                 (
                     Some(aligned.moved),
                     Edit::AlignWithBelow { storey: id },
-                    "The walls are aligned with the storey below already",
+                    t!("align-walls-already"),
                     !aligned.squared,
                 )
             }
@@ -996,15 +1028,15 @@ impl App {
                     WallAligned::NothingBelow | WallAligned::Refused => None,
                 },
                 Edit::AlignWallWithBelow { storey: id, wall },
-                "The wall is aligned with the storey below already",
+                t!("align-wall-already"),
                 false,
             ),
         };
         if moved == Some(0) {
             self.saving.notice = Some(if unsquared {
-                "Some walls could not be squared: nothing moved".to_owned()
+                t!("align-not-squared")
             } else {
-                already.to_owned()
+                already
             });
             return;
         }
@@ -1013,15 +1045,9 @@ impl App {
             Ok(levels) => {
                 self.changed(ctx, &levels);
                 if let Some(moved) = moved {
-                    let walls = if moved == 1 { "wall" } else { "walls" };
-                    let unsquared = if unsquared {
-                        "; some walls could not be squared"
-                    } else {
-                        ""
-                    };
-                    self.saving.notice = Some(format!(
-                        "Aligned with the storey below: {moved} {walls} moved{unsquared}"
-                    ));
+                    let unsquared = if unsquared { "yes" } else { "no" };
+                    self.saving.notice =
+                        Some(t!("align-done", count = moved, unsquared = unsquared));
                 }
             }
             Err(error) => self.error = Some(error.to_string()),
@@ -1225,14 +1251,18 @@ impl App {
         );
         ui.horizontal(|ui| {
             let button = ui
-                .add_enabled(undo.is_some(), egui::Button::new("Undo"))
-                .on_hover_text(undo.map_or_else(String::new, |name| format!("Undo: {name}")));
+                .add_enabled(undo.is_some(), egui::Button::new(t!("history-undo")))
+                .on_hover_text(
+                    undo.map_or_else(String::new, |name| t!("history-undo-named", edit = name)),
+                );
             if button.clicked() {
                 self.undo(ui.ctx());
             }
             let button = ui
-                .add_enabled(redo.is_some(), egui::Button::new("Redo"))
-                .on_hover_text(redo.map_or_else(String::new, |name| format!("Redo: {name}")));
+                .add_enabled(redo.is_some(), egui::Button::new(t!("history-redo")))
+                .on_hover_text(
+                    redo.map_or_else(String::new, |name| t!("history-redo-named", edit = name)),
+                );
             if button.clicked() {
                 self.redo(ui.ctx());
             }
@@ -1417,7 +1447,7 @@ impl App {
     pub(super) fn families_ui(&mut self, ui: &mut egui::Ui) {
         for family in Family::ALL {
             let mut shown = self.families.contains(&family);
-            if ui.checkbox(&mut shown, family.name()).changed() {
+            if ui.checkbox(&mut shown, family_name(family)).changed() {
                 if shown {
                     self.families.insert(family);
                 } else {
@@ -1516,22 +1546,26 @@ impl App {
     /// of the View menu.
     pub(super) fn diagnostics_ui(&mut self, ui: &mut egui::Ui) {
         if let Some(first) = self.first_frame_ms {
-            ui.label(format!("First frame: {first:.0} ms"));
+            ui.label(t!("diagnostics-first-frame", ms = format!("{first:.0}")));
         }
         let mean = self.stats.mean();
-        ui.label(format!(
-            "Frame: {mean:.1} ms mean, {:.1} ms p95 ({:.0} fps)",
-            self.stats.p95(),
-            if mean > 0.0 { 1000.0 / mean } else { 0.0 }
+        ui.label(t!(
+            "diagnostics-frame",
+            mean = h3d_l10n::number(f64::from(mean), 1),
+            p95 = h3d_l10n::number(f64::from(self.stats.p95()), 1),
+            fps = format!("{:.0}", if mean > 0.0 { 1000.0 / mean } else { 0.0 })
         ));
         // What the frame times measure: the views, the level, the camera (lot 4l).
-        ui.label(format!("Measured: {}", self.measured()));
+        ui.label(t!("diagnostics-measured", what = self.measured()));
         if let Some(plans) = &self.plans {
-            ui.label(format!("Plan drawn in {:.1} ms", plans.drawn_ms));
+            ui.label(t!(
+                "diagnostics-plan-drawn",
+                ms = h3d_l10n::number(plans.drawn_ms, 1)
+            ));
         }
         // Frame times mean something only while redrawing continuously: start them afresh on each switch.
         if ui
-            .checkbox(&mut self.continuous, "Redraw continuously")
+            .checkbox(&mut self.continuous, t!("diagnostics-continuous"))
             .changed()
         {
             self.stats = FrameStats::default();
@@ -1543,59 +1577,76 @@ impl App {
             #[expect(clippy::cast_precision_loss, reason = "megabytes for a person to read")]
             let megabytes = |bytes: usize| bytes as f64 / 1e6;
             let textures = if report.textures_kept {
-                "textures kept".to_owned()
+                t!("diagnostics-textures-kept")
             } else {
-                format!("textures {:.0}", report.textures_ms)
+                t!(
+                    "diagnostics-textures",
+                    ms = format!("{:.0}", report.textures_ms)
+                )
             };
-            ui.label(format!(
-                "3D scene: built in {:.0} ms (solids {:.0}, {textures}, packing {:.0}), {} triangles",
-                report.solids_ms + report.textures_ms + report.packing_ms,
-                report.solids_ms,
-                report.packing_ms,
-                report.triangles
+            let mb = |bytes: usize| h3d_l10n::number(megabytes(bytes), 1);
+            ui.label(t!(
+                "diagnostics-scene",
+                ms = format!(
+                    "{:.0}",
+                    report.solids_ms + report.textures_ms + report.packing_ms
+                ),
+                solids = format!("{:.0}", report.solids_ms),
+                textures = textures,
+                packing = format!("{:.0}", report.packing_ms),
+                triangles = report.triangles
             ));
-            ui.label(format!(
-                "  GPU {:.1} MB (buffers {:.1}, textures {:.1}); CPU {:.1} MB (solids {:.1}, buffers {:.1}, textures {:.1})",
-                megabytes(report.gpu_bytes()),
-                megabytes(report.buffer_bytes),
-                megabytes(report.gpu_texture_bytes),
-                megabytes(report.cpu_bytes()),
-                megabytes(report.solids_bytes),
-                megabytes(report.buffer_bytes),
-                megabytes(report.texture_bytes),
+            ui.label(t!(
+                "diagnostics-memory",
+                gpu = mb(report.gpu_bytes()),
+                gpu_buffers = mb(report.buffer_bytes),
+                gpu_textures = mb(report.gpu_texture_bytes),
+                cpu = mb(report.cpu_bytes()),
+                solids = mb(report.solids_bytes),
+                buffers = mb(report.buffer_bytes),
+                cpu_textures = mb(report.texture_bytes)
             ));
         }
         // The underlays as the GPU holds them (lot 2g): their size, the GPU's limit, how long each took.
         let limit = ui.input(|input| input.max_texture_side);
-        ui.label(format!(
-            "Underlays: {} read, GPU limit {limit} px",
-            self.textures.report.len()
+        ui.label(t!(
+            "diagnostics-underlays",
+            count = self.textures.report.len(),
+            limit = limit
         ));
         for decoded in &self.textures.report {
             let Some(([w, h], [uw, uh])) = decoded.sizes else {
-                ui.label(format!("  {}: cannot be decoded", decoded.file));
+                ui.label(t!(
+                    "diagnostics-underlay-undecoded",
+                    file = decoded.file.as_str()
+                ));
                 continue;
             };
-            let mipmaps = decoded
-                .mipmaps_milliseconds
-                .map_or_else(String::new, |ms| format!(", mipmaps {ms:.0} ms"));
-            ui.label(format!(
-                "  {w}×{h} px, on the GPU {uw}×{uh}, decoded {:.0} ms{mipmaps}",
-                decoded.milliseconds
+            let mipmaps = decoded.mipmaps_milliseconds.map_or_else(String::new, |ms| {
+                t!("diagnostics-mipmaps", ms = format!("{ms:.0}"))
+            });
+            ui.label(t!(
+                "diagnostics-underlay",
+                size = format!("{w}×{h}"),
+                gpu = format!("{uw}×{uh}"),
+                ms = format!("{:.0}", decoded.milliseconds),
+                mipmaps = mipmaps
             ));
         }
         let capabilities = self.platform.capabilities();
         let yes_no = |value: bool| if value { "yes" } else { "no" };
-        ui.label(format!("Files: {}", yes_no(capabilities.file_system)));
-        ui.label(format!("PDF: {}", yes_no(capabilities.pdf)));
-        ui.label(format!(
-            "External tools: {}",
-            yes_no(capabilities.external_tools)
-        ));
-        ui.label(format!(
-            "Several windows: {}",
-            yes_no(capabilities.multiple_windows)
-        ));
+        for (what, value) in [
+            ("files", capabilities.file_system),
+            ("pdf", capabilities.pdf),
+            ("tools", capabilities.external_tools),
+            ("windows", capabilities.multiple_windows),
+        ] {
+            ui.label(t!(
+                "diagnostics-capability",
+                what = what,
+                value = yes_no(value)
+            ));
+        }
     }
 
     /// The chosen level's floor, metres: its storey's elevation, zero for the site.
@@ -1733,10 +1784,10 @@ impl App {
             // goes through it to the view.
             ui.put(
                 Rect::from_center_size(rect.center(), egui::vec2(rect.width(), 24.0)),
-                egui::Label::new("The 3D view needs a GPU.").selectable(false),
+                egui::Label::new(t!("view-needs-gpu")).selectable(false),
             );
         }
-        view_title(&painter, rect, "3D");
+        view_title(&painter, rect, &t!("view-title-3d"));
     }
 
     /// The plan's drawings painted: what lies under the level shown, faded, then the level itself, the north arrow.
@@ -1853,7 +1904,7 @@ impl App {
         );
         self.paint_edit(&painter, rect, &plan);
         self.paint_section_lines(&painter, rect, &plan);
-        view_title(&painter, rect, "Plan");
+        view_title(&painter, rect, &t!("view-title-plan"));
         self.plan = Some(plan);
         self.plan_rect = Some(rect);
         self.edit_panel(ui, rect);
@@ -2094,7 +2145,7 @@ fn north_arrow(painter: &egui::Painter, rect: Rect, north: f64) {
     painter.text(
         tip + egui::vec2(towards.x, -towards.y) * 9.0,
         egui::Align2::CENTER_CENTER,
-        "N",
+        t!("north-letter"),
         egui::FontId::proportional(13.0),
         Color32::from_gray(60),
     );
@@ -2128,17 +2179,37 @@ fn drop_veil(ctx: &egui::Context) {
     painter.text(
         screen.center(),
         egui::Align2::CENTER_CENTER,
-        "Drop a project to open it",
+        t!("drop-to-open"),
         egui::FontId::proportional(24.0),
         Color32::WHITE,
     );
+}
+
+/// A family of the plan's drawing, as View > Plan content lists it, in the thread's language.
+fn family_name(family: Family) -> String {
+    match family {
+        Family::Underlays => t!("family-underlays"),
+        Family::Rooms => t!("family-rooms"),
+        Family::SlabOpenings => t!("family-slab-openings"),
+        Family::Stairs => t!("family-stairs"),
+        Family::Walls => t!("family-walls"),
+        Family::Openings => t!("family-openings"),
+        Family::Objects => t!("family-objects"),
+        Family::Roofs => t!("family-roofs"),
+        Family::Dimensions => t!("family-dimensions"),
+        Family::Texts => t!("family-texts"),
+        Family::Identifiers => t!("family-identifiers"),
+        Family::Beyond => t!("family-beyond"),
+        Family::Cut => t!("family-cut"),
+        Family::CutSlab => t!("family-cut-slab"),
+    }
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.time_frame();
         typing::begin(ui.ctx());
-        let settings = self.settings;
+        let settings = self.settings.clone();
         let directory_read = (
             self.asset_directory_read.clone(),
             self.detailed_directory_read.clone(),
@@ -2168,6 +2239,11 @@ impl eframe::App for App {
         self.ask(&ui.ctx().clone());
         self.guard_unload();
         self.loading_overlay(&ui.ctx().clone());
+        // A language chosen applies at once: the next frame speaks it.
+        if self.settings.language != settings.language {
+            self.apply_language(&ui.ctx().clone());
+            ui.ctx().request_repaint();
+        }
         if (self.settings != settings
             || (&self.asset_directory_read, &self.detailed_directory_read)
                 != (&directory_read.0, &directory_read.1))
@@ -2213,20 +2289,20 @@ struct Touched {
 fn length_fields(
     ui: &mut egui::Ui,
     grid: impl std::hash::Hash + std::fmt::Debug + Copy,
-    names: &[&str],
+    names: &[String],
     values: &[f64],
     least: f64,
 ) -> Option<Touched> {
     let mut touched = None;
     egui::Grid::new(grid).show(ui, |ui| {
         for (index, (name, shown)) in names.iter().zip(values).enumerate() {
-            let label = ui.label(*name);
+            let label = ui.label(name.as_str());
             let mut value = *shown;
             // One field per value and element, whatever the line it is drawn on.
             let response = ui
                 .push_id((grid, index), |ui| {
                     ui.add_typed(
-                        egui::DragValue::new(&mut value)
+                        crate::app::typing::number(&mut value)
                             .speed(0.005)
                             .range(least..=100.0)
                             // Shown, an element is never edited: only what the user types or drags.

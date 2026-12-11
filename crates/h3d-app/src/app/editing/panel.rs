@@ -5,6 +5,7 @@
 
 use eframe::egui::{self, Color32, Rect};
 use h3d_core::model::FillingKind;
+use h3d_l10n::t;
 
 use super::{App, Picking, Tool};
 use crate::app::regions::Region;
@@ -30,73 +31,94 @@ fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     );
 }
 
-/// The names of the first row's tools, in their order: Add, then Select, the longer name it takes (the lines laid
-/// out for it, they stay put when it changes), then the tools acting on the selection.
-const SELECTING: [&str; 4] = ["Add", SELECT_SEVERAL, "Split", "Merge with…"];
+/// How many tools the first row holds: Add, Select, Split, Merge with….
+const SELECTING: usize = 4;
 
-/// Select's name tapped again, chosen already: taps add to the selection, a drag draws a rectangle (journal/D-009,
-/// R19).
-const SELECT_SEVERAL: &str = "Select several";
+/// The names of the first row's tools, in their order, in the thread's language: Add, then Select by the longer name it
+/// takes, Select several (the lines laid out for it, they stay put when it changes), then the tools acting on the
+/// selection; with `aligning`, Align with below after them, shown when the selection is a wall of a storey with one
+/// below (journal/D-009, R13), the Edit menu's Align with the storey below for one wall.
+fn selecting(aligning: bool) -> Vec<String> {
+    let mut names = vec![
+        t!("tool-add"),
+        t!("tool-select-several"),
+        t!("tool-split"),
+        t!("tool-merge"),
+    ];
+    if aligning {
+        names.push(t!("tool-align-with-below"));
+    }
+    names
+}
 
-/// The action after them, shown when the selection is a wall of a storey with one below (journal/D-009, R13):
-/// it lines that wall up on the storey below, the Edit menu's Align with the storey below for one wall.
-const ALIGN_WALL: &str = "Align with below";
-
-/// [`SELECTING`] and [`ALIGN_WALL`], as the first group shows them with a wall selected upstairs.
-const SELECTING_ALL: [&str; 5] = ["Add", SELECT_SEVERAL, "Split", "Merge with…", ALIGN_WALL];
+/// `names` borrowed, as [`lines`] takes them.
+fn borrowed(names: &[String]) -> Vec<&str> {
+    names.iter().map(String::as_str).collect()
+}
 
 /// The kinds, in their order: each with the tool that adds it, chosen after Add (Object places what the catalogue
-/// chooses, lot 5f), and the kinds of elements Select takes when narrowed to it after Select (lot 9y).
+/// chooses, lot 5f), its key in the packs' messages (`tool-kind`, `kind-indefinite`), and the kinds of elements Select
+/// takes when narrowed to it after Select (lot 9y).
 const KINDS: &[(Tool, &str, &[ElementKind])] = &[
-    (Tool::Wall, "Wall", &[ElementKind::Wall]),
+    (Tool::Wall, "wall", &[ElementKind::Wall]),
     (
         Tool::Opening(FillingKind::Door),
-        "Door",
+        "door",
         &[ElementKind::Door],
     ),
     (
         Tool::Opening(FillingKind::Window),
-        "Window",
+        "window",
         &[ElementKind::Window],
     ),
     (
         Tool::Opening(FillingKind::None),
-        "Opening",
+        "opening",
         &[ElementKind::Opening],
     ),
-    (Tool::Region(Region::Room), "Room", &[ElementKind::Room]),
+    (Tool::Region(Region::Room), "room", &[ElementKind::Room]),
     (
         Tool::Region(Region::SlabOpening),
-        "Slab opening",
+        "slab-opening",
         &[ElementKind::SlabOpening],
     ),
     (
         Tool::Region(Region::Floor),
-        "Slab",
+        "slab",
         &[ElementKind::FloorSlab],
     ),
     (
         Tool::Object,
-        "Object",
+        "object",
         &[ElementKind::Object, ElementKind::Panel],
     ),
-    (Tool::Stair, "Stair", &[ElementKind::Stair]),
+    (Tool::Stair, "stair", &[ElementKind::Stair]),
     (
         Tool::Roof,
-        "Roof",
+        "roof",
         &[ElementKind::Roof, ElementKind::RoofWindow],
     ),
-    (Tool::Measure, "Measure", &[ElementKind::Dimension]),
-    (Tool::Text, "Text", &[ElementKind::Text]),
+    (Tool::Measure, "measure", &[ElementKind::Dimension]),
+    (Tool::Text, "text", &[ElementKind::Text]),
 ];
 
-/// The kinds of elements Select takes narrowed to the kind `tool` adds, and its name; `None` for a tool that adds
-/// none.
+/// The kinds of elements Select takes narrowed to the kind `tool` adds, and its key in the packs' messages; `None` for
+/// a tool that adds none.
 pub(in crate::app) fn narrowed_kinds(tool: Tool) -> Option<(&'static str, &'static [ElementKind])> {
     KINDS
         .iter()
         .find(|(kind, ..)| *kind == tool)
         .map(|&(_, name, kinds)| (name, kinds))
+}
+
+/// A kind's name, as its button shows it, in the thread's language; `key` is its key in [`KINDS`].
+fn kind_name(key: &str) -> String {
+    t!("tool-kind", kind = key)
+}
+
+/// The kinds' names, in [`KINDS`]'s order.
+fn kind_names() -> Vec<String> {
+    KINDS.iter().map(|&(_, key, _)| kind_name(key)).collect()
 }
 
 /// The gap between the edit mode's header and its tools beside it (points).
@@ -107,7 +129,7 @@ const PANEL_TOP: f32 = 24.0;
 
 /// The width of the edit mode's header, its triangle with it (points).
 fn header_width(ui: &egui::Ui) -> f32 {
-    text_width(ui, "Edit mode", &egui::TextStyle::Body) + 22.0
+    text_width(ui, &t!("edit-mode"), &egui::TextStyle::Body) + 22.0
 }
 
 /// How the edit mode's panel lays its tools out over a plan view `width` points wide.
@@ -141,14 +163,9 @@ impl Layout {
 
     /// The panel's size unfolded, its margins with it, Align with below among the tools if `aligning` (points).
     fn size(self, ui: &egui::Ui, aligning: bool) -> egui::Vec2 {
-        let kinds: Vec<&str> = KINDS.iter().map(|&(_, name, _)| name).collect();
-        let selecting = if aligning {
-            &SELECTING_ALL[..]
-        } else {
-            &SELECTING[..]
-        };
-        let rows = lines(ui, selecting, self.room, 0.0).len()
-            + lines(ui, &kinds, self.room, 0.0).len()
+        let (kinds, selecting) = (kind_names(), selecting(aligning));
+        let rows = lines(ui, &borrowed(&selecting), self.room, 0.0).len()
+            + lines(ui, &borrowed(&kinds), self.room, 0.0).len()
             + usize::from(self.stacked);
         #[expect(clippy::cast_precision_loss, reason = "a handful of rows")]
         let rows = rows as f32;
@@ -161,13 +178,16 @@ impl Layout {
 /// Narrower, a name would run past the panel.
 fn least_room(ui: &egui::Ui) -> f32 {
     let padding = 2.0 * ui.spacing().button_padding.x;
-    let widest = |names: &mut dyn Iterator<Item = &str>| {
+    let widest = |names: Vec<String>| {
         names
+            .iter()
             .map(|name| text_width(ui, name, &egui::TextStyle::Body) + padding)
             .fold(0.0, f32::max)
     };
-    let selecting = widest(&mut SELECTING_ALL.into_iter().chain(["Force merge"]));
-    let kinds = widest(&mut KINDS.iter().map(|&(_, name, _)| name));
+    let mut first = selecting(true);
+    first.push(t!("tool-force-merge"));
+    let selecting = widest(first);
+    let kinds = widest(kind_names());
     selecting.max(kinds).max(header_width(ui))
 }
 
@@ -303,8 +323,9 @@ impl App {
     /// while unfolded. A tap turns the mode on or off.
     fn edit_header(&mut self, ui: &mut egui::Ui) {
         let on = self.editing.on;
+        let header = t!("edit-mode");
         let galley = ui.painter().layout_no_wrap(
-            "Edit mode".to_owned(),
+            header.clone(),
             egui::TextStyle::Body.resolve(ui.style()),
             // Coloured as the header is hovered, pressed or focused, when painted.
             Color32::PLACEHOLDER,
@@ -318,7 +339,7 @@ impl App {
             egui::WidgetInfo::labeled(
                 egui::accesskit::Role::DisclosureTriangle,
                 ui.is_enabled(),
-                "Edit mode",
+                &header,
             )
         });
         ui.ctx()
@@ -345,31 +366,28 @@ impl App {
     fn tool_rows(&mut self, ui: &mut egui::Ui, cuttable: Option<Cuttable>, room: f32) {
         // Select's name says when it selects several.
         let select = if self.editing.several() {
-            SELECT_SEVERAL
+            t!("tool-select-several")
         } else {
-            "Select"
+            t!("tool-select")
         };
-        let selecting = [
-            (Tool::Add, "Add", true),
+        let selecting_tools = [
+            (Tool::Add, t!("tool-add"), true),
             (Tool::Select, select, true),
-            (Tool::Split, "Split", cuttable.is_some()),
-            (Tool::Merge, "Merge with…", cuttable.is_some()),
+            (Tool::Split, t!("tool-split"), cuttable.is_some()),
+            (Tool::Merge, t!("tool-merge"), cuttable.is_some()),
         ];
         // Shown only when it applies (`tools_band` leaves it out).
-        let names = if self.aligning(cuttable) {
-            &SELECTING_ALL[..]
-        } else {
-            &SELECTING[..]
-        };
-        for line in lines(ui, names, room, 0.0) {
+        let names = selecting(self.aligning(cuttable));
+        for line in lines(ui, &borrowed(&names), room, 0.0) {
             row(ui, |ui| {
-                for &(tool, name, enabled) in &selecting[line.start..line.end.min(SELECTING.len())]
-                {
+                for (tool, name, enabled) in &selecting_tools[line.start..line.end.min(SELECTING)] {
+                    let (tool, enabled) = (*tool, *enabled);
                     // A merge of walls waiting to be confirmed: Merge with… asks to be tapped again, in the warning's
                     // colour.
                     if tool == Tool::Merge && self.editing.splits.forcing.is_some() {
                         // Dark on the warning's colour: readable, whatever the theme's selection.
-                        let text = egui::RichText::new("Force merge").color(Color32::BLACK);
+                        let text =
+                            egui::RichText::new(t!("tool-force-merge")).color(Color32::BLACK);
                         let button = egui::Button::new(text)
                             .fill(ui.visuals().warn_fg_color)
                             .wrap_mode(egui::TextWrapMode::Extend);
@@ -384,31 +402,29 @@ impl App {
                     }
                     let response = self.tool_button(ui, tool, name, enabled);
                     if tool == Tool::Select {
-                        response.on_hover_text(
-                            "Tap again to select several: a tap adds or takes out, a drag draws a rectangle \
-                             selecting what it holds; shift does as much",
-                        );
+                        response.on_hover_text(t!("tool-select-hint"));
                     } else {
-                        response.on_disabled_hover_text("Select a wall or a room first");
+                        response.on_disabled_hover_text(t!("tool-split-merge-disabled"));
                     }
                 }
-                if line.contains(&SELECTING.len()) {
-                    let button =
-                        egui::Button::new(ALIGN_WALL).wrap_mode(egui::TextWrapMode::Extend);
-                    let response = ui.add(button).on_hover_text(
-                        "Line the selected wall up on the wall of the storey below under it",
-                    );
+                if line.contains(&SELECTING) {
+                    let button = egui::Button::new(t!("tool-align-with-below"))
+                        .wrap_mode(egui::TextWrapMode::Extend);
+                    let response = ui
+                        .add(button)
+                        .on_hover_text(t!("tool-align-with-below-hint"));
                     if response.clicked() {
                         self.align_wall_with_below(ui.ctx());
                     }
                 }
             });
         }
-        let names: Vec<&str> = KINDS.iter().map(|&(_, name, _)| name).collect();
-        for line in lines(ui, &names, room, 0.0) {
+        let names = kind_names();
+        for line in lines(ui, &borrowed(&names), room, 0.0) {
             row(ui, |ui| {
-                for &(tool, name, _) in &KINDS[line] {
-                    self.kind_button(ui, tool, name);
+                for (index, &(tool, ..)) in KINDS.iter().enumerate().take(line.end).skip(line.start)
+                {
+                    self.kind_button(ui, tool, &names[index]);
                 }
             });
         }
@@ -419,10 +435,10 @@ impl App {
     fn add_button(&mut self, ui: &mut egui::Ui) {
         let response = ui
             .add(
-                egui::Button::selectable(self.editing.adding(), "Add")
+                egui::Button::selectable(self.editing.adding(), t!("tool-add"))
                     .wrap_mode(egui::TextWrapMode::Extend),
             )
-            .on_hover_text("Then a kind, to add one");
+            .on_hover_text(t!("tool-add-hint"));
         if response.clicked() && !self.editing.adding() {
             self.editing.picking = Picking::One;
             self.editing.choose(Tool::Add);
@@ -476,7 +492,7 @@ impl App {
     ) -> egui::Response {
         // Select as wide as Select several: its name growing moves no tool beside it.
         let least = if tool == Tool::Select {
-            text_width(ui, SELECT_SEVERAL, &egui::TextStyle::Body)
+            text_width(ui, &t!("tool-select-several"), &egui::TextStyle::Body)
                 + 2.0 * ui.spacing().button_padding.x
         } else {
             0.0

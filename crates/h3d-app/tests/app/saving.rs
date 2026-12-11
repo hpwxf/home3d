@@ -265,7 +265,8 @@ fn file_new_asks_before_losing_changes() {
     assert_eq!(project.storeys.len(), 1);
     assert_eq!(project.storeys[0].level, h3d_core::model::Level::default());
     assert_eq!(project.site, h3d_core::model::Level::default());
-    harness.get_by_label("Level: Ground floor");
+    // Its storey named by its rank from the ground (lot 12e).
+    harness.get_by_label("Level: L+0");
     // Nothing changed since: New asks nothing.
     open_menu(&mut harness, "File");
     harness.get_by_label("New").click();
@@ -365,6 +366,7 @@ fn the_settings_are_kept_between_sessions() {
                 capabilities: Capabilities::default(),
                 picked: None,
                 disk: Disk::default(),
+                languages: Vec::new(),
             }),
             Some(&older),
         )
@@ -382,6 +384,7 @@ fn the_settings_are_kept_between_sessions() {
                 capabilities: Capabilities::default(),
                 picked: None,
                 disk: Disk::default(),
+                languages: Vec::new(),
             }),
             Some(&storage),
         )

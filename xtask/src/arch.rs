@@ -11,11 +11,15 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow};
 use unicode_normalization::UnicodeNormalization as _;
 
+use crate::messages::{
+    ENGLISH_PACK, MIGRATED, is_migrated, is_scanned, literal_breaches, message_breaches,
+    number_field_breaches,
+};
 use crate::repo::{output, tracked_files, unpushed_messages};
 
-/// The crates that must know no UI and no browser API (journal/D-002): the model, the importer and the drawings for
-/// print (journal/D-014) build for any front end.
-const UI_FREE_CRATES: &[&str] = &["h3d-core", "h3d-lh3d", "h3d-print"];
+/// The crates that must know no UI and no browser API (journal/D-002): the model, the importer, the drawings for
+/// print (journal/D-014) and the app's messages (journal/D-017) build for any front end.
+const UI_FREE_CRATES: &[&str] = &["h3d-core", "h3d-lh3d", "h3d-print", "h3d-l10n"];
 
 /// Crates that would tie a UI-free crate to egui and its types, the renderer, a window or the browser's APIs.
 /// `wasm-bindgen` and `js-sys` are not among them: `getrandom` needs them on wasm32, and they give no browser API.
@@ -58,7 +62,7 @@ const PRIVATE_TERMS: &str = "projects/private-terms.txt";
 /// A shorter term would match hashes, UUIDs and binary files by chance.
 const MIN_TERM_CHARS: usize = 4;
 
-/// Runs the three checks, reporting every breach before failing.
+/// Runs the five checks, reporting every breach before failing.
 pub(crate) fn run(root: &Path) -> Result<()> {
     let mut breaches = Vec::new();
 
@@ -94,6 +98,22 @@ pub(crate) fn run(root: &Path) -> Result<()> {
     );
     let files = tracked_files(root)?;
     breaches.extend(target_cfg_breaches(root, &files)?);
+
+    eprintln!("==> arch: messages named by t! exist in {ENGLISH_PACK}, with their arguments");
+    let english = fs::read_to_string(root.join(ENGLISH_PACK))
+        .with_context(|| format!("cannot read {ENGLISH_PACK}"))?;
+    let mut sources = Vec::new();
+    for file in files.iter().filter(|file| is_scanned(file)) {
+        let text =
+            fs::read_to_string(root.join(file)).with_context(|| format!("cannot read {file}"))?;
+        sources.push((file.clone(), text));
+    }
+    breaches.extend(message_breaches(&english, &sources));
+    eprintln!("==> arch: no literal text in the widgets of {MIGRATED}");
+    for (file, text) in sources.iter().filter(|(file, _)| is_migrated(file)) {
+        breaches.extend(literal_breaches(file, text));
+        breaches.extend(number_field_breaches(file, text));
+    }
 
     match fs::read(root.join(PRIVATE_TERMS)) {
         Err(error) if error.kind() == ErrorKind::NotFound => {

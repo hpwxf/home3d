@@ -21,6 +21,7 @@ skrifa = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
+h3d-l10n.workspace = true
 insta.workspace = true
 
 [lints]

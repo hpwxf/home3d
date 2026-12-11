@@ -6,6 +6,7 @@
 mod adr;
 mod arch;
 mod assets;
+mod messages;
 mod repo;
 mod serve;
 mod web;
@@ -45,6 +46,8 @@ const CI_STEPS: &[&[&str]] = &[
         "h3d-lh3d",
         "--package",
         "h3d-print",
+        "--package",
+        "h3d-l10n",
         "--target",
         "wasm32-unknown-unknown",
         "--no-deps",
@@ -61,7 +64,8 @@ const CI_STEPS: &[&[&str]] = &[
 const USAGE: &str = "usage: cargo xtask <command>
 
   ci                  the commands of the definition of done (AGENTS.md), stops at the first failure
-  arch                checks the architecture rules: UI-free core, cfg(target_arch) confined, no personal data
+  arch                checks the architecture rules: UI-free core, cfg(target_arch) confined, no personal data,
+                      every t! naming a message of the English pack with its arguments
   adr check           checks the journal: numbers without gap, provisional identifiers (D-new-…, R-new-…) that
                       name something, none bound for master
   adr land            numbers a line's provisional identifiers, its last change before landing

@@ -26,6 +26,7 @@ mod edit_mode;
 mod elements;
 mod exporting;
 mod kept;
+mod languages;
 mod layers;
 mod levels;
 mod materials;
@@ -55,6 +56,8 @@ struct FakePlatform {
     capabilities: Capabilities,
     picked: Option<PickedFile>,
     disk: Disk,
+    /// The languages the platform prefers, as a browser lists them: none, so that the UI tests read in English.
+    languages: Vec<String>,
 }
 
 /// A file the test platform saved: what, where, and whether it asked where (a dialog).
@@ -222,6 +225,10 @@ impl Store for FakeStore {
         ctx: &egui::Context,
     ) {
         if let Some(why) = self.failing.lock().unwrap().clone() {
+            let why = h3d_app::platform::Failure::NotKept {
+                name: name.to_owned(),
+                cause: why,
+            };
             self.answer(inbox, ctx, Delivery::NotKept { ticket, why });
             return;
         }
@@ -271,7 +278,10 @@ impl Store for FakeStore {
                 Delivery::NotRenamed {
                     ticket,
                     from: from.to_owned(),
-                    why: format!("{to} is taken"),
+                    why: h3d_app::platform::Failure::NotRenamed {
+                        name: from.to_owned(),
+                        cause: format!("{to} is taken"),
+                    },
                 }
             } else if let Some(project) = kept.remove(from) {
                 kept.insert(to.to_owned(), project);
@@ -284,7 +294,10 @@ impl Store for FakeStore {
                 Delivery::NotRenamed {
                     ticket,
                     from: from.to_owned(),
-                    why: format!("{from} is not kept"),
+                    why: h3d_app::platform::Failure::NotRenamed {
+                        name: from.to_owned(),
+                        cause: format!("{from} is not kept"),
+                    },
                 }
             }
         };
@@ -306,6 +319,10 @@ impl Platform for FakePlatform {
 
     fn capabilities(&self) -> Capabilities {
         self.capabilities
+    }
+
+    fn preferred_languages(&self) -> Vec<String> {
+        self.languages.clone()
     }
 
     /// As a browser does: the file's name first, while it is read; then its bytes, or, for an empty file, the
@@ -449,6 +466,7 @@ fn harness_on(
                     capabilities,
                     picked: picked.clone(),
                     disk: disk.clone(),
+                    languages: Vec::new(),
                 }),
             )
         });

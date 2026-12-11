@@ -4,6 +4,7 @@
 use h3d_core::edit::{Edit, EditError, Element as Edited, History, LevelRef};
 use h3d_core::model::{FillingKind, HingeEnd, LeafKind, Level, Opening, WallFace};
 use h3d_core::{Bundle, Id, Length, Project};
+use h3d_l10n::t;
 use h3d_lh3d::{Lh3dFile, joins};
 
 use crate::platform::Place;
@@ -44,26 +45,38 @@ pub enum ElementKind {
 }
 
 impl ElementKind {
-    /// Its name in the list, which the search finds too.
+    /// Its key in the packs' messages (`element-kind`, `element-kinds`).
     #[must_use]
-    pub fn name(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
-            Self::Wall => "Wall",
-            Self::Door => "Door",
-            Self::Window => "Window",
-            Self::Opening => "Opening",
-            Self::Room => "Room",
-            Self::SlabOpening => "Slab opening",
-            Self::Roof => "Roof",
-            Self::RoofWindow => "Roof window",
-            Self::Object => "Object",
-            Self::Dimension => "Dimension",
-            Self::Panel => "Panel",
-            Self::Underlay => "Underlay",
-            Self::Stair => "Stair",
-            Self::Text => "Text",
-            Self::FloorSlab => "Floor slab",
+            Self::Wall => "wall",
+            Self::Door => "door",
+            Self::Window => "window",
+            Self::Opening => "opening",
+            Self::Room => "room",
+            Self::SlabOpening => "slab-opening",
+            Self::Roof => "roof",
+            Self::RoofWindow => "roof-window",
+            Self::Object => "object",
+            Self::Dimension => "dimension",
+            Self::Panel => "panel",
+            Self::Underlay => "underlay",
+            Self::Stair => "stair",
+            Self::Text => "text",
+            Self::FloorSlab => "floor-slab",
         }
+    }
+
+    /// Its name in the list, which the search finds too, in the thread's language.
+    #[must_use]
+    pub fn name(self) -> String {
+        t!("element-kind", kind = self.key())
+    }
+
+    /// Its name for several of them, in the thread's language.
+    #[must_use]
+    pub fn plural(self) -> String {
+        t!("element-kinds", kind = self.key())
     }
 }
 
@@ -136,8 +149,18 @@ impl Opened {
     /// A project begun from scratch (File > New, lot 9i): the site and one storey, shown.
     #[must_use]
     pub fn new_project() -> Self {
+        let mut project = Project::new(&t!("project-new"));
+        // Its storey named as a new one is, by its rank: the core names it in English.
+        let names: Vec<String> = project
+            .storeys
+            .iter()
+            .map(|storey| rank_name(&project, storey.elevation))
+            .collect();
+        for (storey, name) in project.storeys.iter_mut().zip(names) {
+            storey.name = name;
+        }
         Self::showing_ground(Bundle {
-            project: Project::new("New project"),
+            project,
             files: std::collections::BTreeMap::new(),
         })
     }
@@ -150,8 +173,10 @@ impl Opened {
     pub fn read(name: &str, bytes: &[u8]) -> Result<Self, String> {
         Self::readable(name)?;
         if extension(name).as_deref() == Some("lhzd") {
-            let file = Lh3dFile::read(bytes).map_err(|error| refused(name, &error))?;
-            let mut imported = h3d_lh3d::import(&file).map_err(|error| refused(name, &error))?;
+            let file =
+                Lh3dFile::read(bytes).map_err(|error| refused(name, &crate::said::lh3d(&error)))?;
+            let mut imported = h3d_lh3d::import(&file)
+                .map_err(|error| refused(name, &crate::said::lh3d(&error)))?;
             let report = report(&imported);
             let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
             stem.clone_into(&mut imported.bundle.project.name);
@@ -159,7 +184,8 @@ impl Opened {
             opened.report = Some(report);
             Ok(opened)
         } else {
-            let bundle = Bundle::read(bytes).map_err(|error| refused(name, &error))?;
+            let bundle =
+                Bundle::read(bytes).map_err(|error| refused(name, &crate::said::bundle(&error)))?;
             Ok(Self::showing_ground(bundle))
         }
     }
@@ -172,9 +198,10 @@ impl Opened {
     pub fn readable(name: &str) -> Result<(), String> {
         match extension(name).as_deref() {
             Some(h3d_core::bundle::EXTENSION | "lhzd") => Ok(()),
-            _ => Err(format!(
-                "{name}: not a project (a .{} bundle or a Live Home 3D .lhzd)",
-                h3d_core::bundle::EXTENSION
+            _ => Err(t!(
+                "project-not-one",
+                file = name,
+                extension = h3d_core::bundle::EXTENSION
             )),
         }
     }
@@ -212,20 +239,14 @@ impl Opened {
     /// The levels' names, site first, as the storey selector lists them.
     #[must_use]
     pub fn level_names(&self) -> Vec<String> {
-        let storeys = self
-            .bundle
-            .project
+        let project = &self.bundle.project;
+        let storeys = project
             .storeys
             .iter()
-            .enumerate()
-            .map(|(i, storey)| {
-                if storey.name.is_empty() {
-                    format!("Storey {} ({:+.2} m)", i + 1, storey.elevation.in_metres())
-                } else {
-                    storey.name.clone()
-                }
-            });
-        std::iter::once("Site".to_owned()).chain(storeys).collect()
+            .map(|storey| storey_name(project, storey));
+        std::iter::once(t!("level-site-name"))
+            .chain(storeys)
+            .collect()
     }
 
     /// The elements of the level shown, as the element list shows them: their kind, their name (possibly empty)
@@ -278,9 +299,12 @@ impl Opened {
     fn describe_slab(&self, id: Id) -> Option<(String, Vec<String>)> {
         let floor = self.floor_slab(id)?.floor.as_ref()?;
         Some((
-            "Floor slab".to_owned(),
+            ElementKind::FloorSlab.name(),
             // Its thickness is its field's (the user's check of 2b).
-            vec![format!("Area: {:.2} m²", floor.outline.area())],
+            vec![t!(
+                "describe-area",
+                area = h3d_l10n::number(floor.outline.area(), 2)
+            )],
         ))
     }
 
@@ -422,30 +446,30 @@ impl Opened {
             .levels()
             .find(|level| level.ids().any(|element| element == id))
             .unwrap_or_else(|| self.shown());
-        let metres = |length: Length| format!("{:.2} m", length.in_metres());
+        let metres = |length: Length| format!("{} m", h3d_l10n::number(length.in_metres(), 2));
         if let Some(wall) = level.walls.iter().find(|w| w.id == id) {
             let height = if let Some(apex) = wall.apex_within() {
-                format!(
-                    "{} up to {} then {}",
-                    metres(wall.height_start),
-                    metres(apex.height),
-                    metres(wall.height_end)
+                t!(
+                    "describe-height-apex",
+                    start = metres(wall.height_start),
+                    apex = metres(apex.height),
+                    end = metres(wall.height_end)
                 )
             } else if wall.height_start == wall.height_end {
                 metres(wall.height_start)
             } else {
-                format!(
-                    "{} to {}",
-                    metres(wall.height_start),
-                    metres(wall.height_end)
+                t!(
+                    "describe-height-range",
+                    start = metres(wall.height_start),
+                    end = metres(wall.height_end)
                 )
             };
             return Some((
-                "Wall".to_owned(),
+                ElementKind::Wall.name(),
                 vec![
-                    format!("Length: {}", metres(wall.length())),
-                    format!("Thickness: {}", metres(wall.thickness)),
-                    format!("Height: {height}"),
+                    t!("describe-length", length = metres(wall.length())),
+                    t!("describe-thickness", thickness = metres(wall.thickness)),
+                    t!("describe-height", height = height),
                 ],
             ));
         }
@@ -457,13 +481,16 @@ impl Opened {
             if !room.name.is_empty() {
                 lines.push(room.name.clone());
             }
-            lines.push(format!("Area: {:.2} m²", room.area()));
-            return Some(("Room".to_owned(), lines));
+            lines.push(t!("describe-area", area = h3d_l10n::number(room.area(), 2)));
+            return Some((ElementKind::Room.name(), lines));
         }
         if let Some(hole) = level.slab_openings.iter().find(|s| s.id == id) {
             return Some((
-                "Slab opening".to_owned(),
-                vec![format!("Area: {:.2} m²", hole.outline.area())],
+                ElementKind::SlabOpening.name(),
+                vec![t!(
+                    "describe-area",
+                    area = h3d_l10n::number(hole.outline.area(), 2)
+                )],
             ));
         }
         if let Some(stair) = describe_stair(&self.bundle.project, id) {
@@ -477,8 +504,8 @@ impl Opened {
         }
         if let Some(measurement) = level.measurements.iter().find(|m| m.id == id) {
             return Some((
-                "Dimension".to_owned(),
-                vec![format!("Length: {}", metres(measurement.length()))],
+                ElementKind::Dimension.name(),
+                vec![t!("describe-length", length = metres(measurement.length()))],
             ));
         }
         if let Some(underlay) = describe_underlay(level, id) {
@@ -486,59 +513,91 @@ impl Opened {
         }
         let object = level.objects.iter().find(|o| o.id == id)?;
         Some((
-            "Object".to_owned(),
+            ElementKind::Object.name(),
             vec![
                 object.name.clone(),
-                format!(
-                    "Size: {:.2} × {:.2} × {:.2} m",
-                    object.size.x, object.size.y, object.size.z
+                t!(
+                    "describe-size-3",
+                    x = h3d_l10n::number(object.size.x, 2),
+                    y = h3d_l10n::number(object.size.y, 2),
+                    z = h3d_l10n::number(object.size.z, 2)
                 ),
             ],
         ))
     }
 }
 
+/// What a storey of `project` is called: its name, else its technical name by its rank ([`rank_name`]).
+#[must_use]
+pub fn storey_name(project: &Project, storey: &h3d_core::model::Storey) -> String {
+    if storey.name.is_empty() {
+        rank_name(project, storey.elevation)
+    } else {
+        storey.name.clone()
+    }
+}
+
+/// The technical name of a storey at `elevation` in `project`, by its rank from the ground (R+1, R-1 in French): what a
+/// storey without a name is called, and a new storey's name.
+#[must_use]
+pub fn rank_name(project: &Project, elevation: Length) -> String {
+    t!(
+        "level-storey-rank",
+        rank = format!("{:+}", project.rank_at(elevation))
+    )
+}
+
 /// What the selection panel says of a door, a window or an empty opening: its title and lines.
 fn describe_opening(opening: &Opening) -> (String, Vec<String>) {
-    let metres = |length: Length| format!("{:.2} m", length.in_metres());
+    let metres = |length: Length| format!("{} m", h3d_l10n::number(length.in_metres(), 2));
     let title = match opening.filling.kind {
-        FillingKind::Door => "Door",
-        FillingKind::Window => "Window",
-        FillingKind::None => "Opening",
-    };
+        FillingKind::Door => ElementKind::Door,
+        FillingKind::Window => ElementKind::Window,
+        FillingKind::None => ElementKind::Opening,
+    }
+    .name();
     let mut lines = Vec::new();
     if !opening.filling.name.is_empty() {
         lines.push(opening.filling.name.clone());
     }
     if let Some(extent) = opening.extent() {
-        lines.push(format!("Width: {}", metres(extent.width)));
-        lines.push(format!("Height: {}", metres(extent.head - extent.sill)));
-        lines.push(format!("Sill: {}", metres(extent.sill)));
+        lines.push(t!("describe-width", width = metres(extent.width)));
+        lines.push(t!(
+            "describe-height",
+            height = metres(extent.head - extent.sill)
+        ));
+        lines.push(t!("describe-sill", sill = metres(extent.sill)));
     }
     let filling = &opening.filling;
     let sectional = filling.leaf_kind == LeafKind::Sectional;
     if sectional {
-        lines.push("Sectional leaf".to_owned());
+        lines.push(t!("describe-sectional"));
     } else if filling.kind != FillingKind::None {
-        lines.push(format!(
-            "Leaves: {}{}",
-            filling.leaves,
-            if filling.sliding { ", sliding" } else { "" }
+        lines.push(t!(
+            "describe-leaves",
+            count = filling.leaves,
+            sliding = if filling.sliding { "yes" } else { "no" }
         ));
     }
     if filling.kind != FillingKind::None && (!filling.sliding || sectional) {
         if filling.leaves == 1 && !sectional {
-            lines.push(match filling.leaf.hinges {
-                HingeEnd::Start => "Hinges: start side".to_owned(),
-                HingeEnd::End => "Hinges: end side".to_owned(),
-            });
+            lines.push(t!(
+                "describe-hinges",
+                end = match filling.leaf.hinges {
+                    HingeEnd::Start => "start",
+                    HingeEnd::End => "end",
+                }
+            ));
         }
-        lines.push(match filling.leaf.opens {
-            WallFace::Left => "Opens to: left face".to_owned(),
-            WallFace::Right => "Opens to: right face".to_owned(),
-        });
+        lines.push(t!(
+            "describe-opens",
+            face = match filling.leaf.opens {
+                WallFace::Left => "left",
+                WallFace::Right => "right",
+            }
+        ));
     }
-    (title.to_owned(), lines)
+    (title, lines)
 }
 
 /// What the selection panel says of an underlay `id` of `level` (lot 9j); `None` for any other element.
@@ -548,12 +607,13 @@ fn describe_underlay(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
     if !underlay.name.is_empty() {
         lines.push(underlay.name.clone());
     }
-    lines.push(format!("Picture: {}", underlay.image));
-    lines.push(format!(
-        "Size: {:.2} × {:.2} m",
-        underlay.size.x, underlay.size.y
+    lines.push(t!("describe-picture", file = underlay.image.as_str()));
+    lines.push(t!(
+        "describe-size-2",
+        x = h3d_l10n::number(underlay.size.x, 2),
+        y = h3d_l10n::number(underlay.size.y, 2)
     ));
-    Some(("Underlay".to_owned(), lines))
+    Some((ElementKind::Underlay.name(), lines))
 }
 
 /// What `element` is, as a refusal names one not yet in the project.
@@ -562,13 +622,41 @@ fn put_kind(element: &Edited) -> &'static str {
         Edited::Wall(_) => "wall",
         Edited::Opening(_) => "opening",
         Edited::Room(_) => "room",
-        Edited::SlabOpening(_) => "slab opening",
+        Edited::SlabOpening(_) => "slab-opening",
         Edited::Object(_) => "object",
         Edited::Roof(_) => "roof",
         Edited::Measurement(_) => "dimension",
         Edited::Underlay(_) => "underlay",
         Edited::Stair(_) => "stair",
         Edited::Text(_) => "text",
+    }
+}
+
+/// An edit refused, as the user reads it (journal/D-017): the core's error, and what the user calls each
+/// element its issues name. `Display` says it in the thread's language ([`crate::said::edit_error`]).
+#[derive(Debug)]
+pub struct Refusal {
+    /// The core's error.
+    pub error: EditError,
+    /// Each element a refusal's issue names, as the user calls it.
+    called: Vec<(Id, String)>,
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&crate::said::edit_error(&self.error, &self.called))
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+impl From<EditError> for Refusal {
+    /// An error with no issue to name: the core's alone.
+    fn from(error: EditError) -> Self {
+        Self {
+            error,
+            called: Vec::new(),
+        }
     }
 }
 
@@ -584,18 +672,18 @@ fn describe_stair(project: &h3d_core::model::Project, id: Id) -> Option<(String,
         lines.push(stair.name.clone());
     }
     let flights: Vec<String> = stair.flights.iter().map(|f| f.risers.to_string()).collect();
-    lines.push(format!("Risers: {}", flights.join(" + ")));
+    lines.push(t!("describe-risers", flights = flights.join(" + ")));
     if let Some(rise) = project.stair_rise(index).filter(|_| stair.risers() > 0) {
         // From the floor it stands on, a split level's (lot 9x).
         let level = project.levels().nth(index)?;
         let rise = rise - h3d_core::floors::stair_foot(level, stair);
-        lines.push(format!(
-            "Riser height: {:.1} cm of a {:.2} m rise",
-            rise.in_metres() / f64::from(stair.risers()) * 100.0,
-            rise.in_metres()
+        lines.push(t!(
+            "describe-riser-height",
+            height = h3d_l10n::number(rise.in_metres() / f64::from(stair.risers()) * 100.0, 1),
+            rise = h3d_l10n::number(rise.in_metres(), 2)
         ));
     }
-    Some(("Stair".to_owned(), lines))
+    Some((ElementKind::Stair.name(), lines))
 }
 
 /// What the selection panel says of a free text `id` of `level` (lot 9q), its fields saying the rest; `None` for any
@@ -603,8 +691,11 @@ fn describe_stair(project: &h3d_core::model::Project, id: Id) -> Option<(String,
 fn describe_text(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
     let text = level.texts.iter().find(|t| t.id == id)?;
     Some((
-        "Free text".to_owned(),
-        vec![format!("Letters: {:.2} m high", text.size.in_metres())],
+        t!("describe-free-text"),
+        vec![t!(
+            "describe-letters",
+            size = h3d_l10n::number(text.size.in_metres(), 2)
+        )],
     ))
 }
 
@@ -614,11 +705,14 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
         let mut lines = vec![roof.name.clone()];
         // Whether its faces are LH3D's, and why the generator builds none (lot 9l): it would draw nothing.
         if !roof.imported_faces.is_empty() {
-            lines.push("Shaped as Live Home 3D drew it, until a side changes".to_owned());
+            lines.push(t!("describe-lh3d-shape"));
         } else if let Err(refused) = h3d_core::solid::generates(roof) {
-            lines.push(format!("Not built: {refused}"));
+            lines.push(t!(
+                "describe-not-built",
+                refused = crate::said::refused(refused)
+            ));
         }
-        return Some(("Roof".to_owned(), lines));
+        return Some((ElementKind::Roof.name(), lines));
     }
     if let Some(window) = level
         .roofs
@@ -627,12 +721,13 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
         .find(|w| w.id == id)
     {
         return Some((
-            "Roof window".to_owned(),
+            ElementKind::RoofWindow.name(),
             vec![
                 window.name.clone(),
-                format!(
-                    "On its slope: {:.2} by {:.2} m",
-                    window.size.x, window.size.y
+                t!(
+                    "describe-on-slope",
+                    width = h3d_l10n::number(window.size.x, 2),
+                    length = h3d_l10n::number(window.size.y, 2)
                 ),
             ],
         ));
@@ -645,24 +740,27 @@ fn describe_roof(level: &Level, id: Id) -> Option<(String, Vec<String>)> {
     {
         // One of ours (the user's check of 9t): its size, as a window on a slope's.
         let size = match (h3d_core::roofing::is_ours(window), &window.outline[..]) {
-            (true, [first, second, _, fourth]) => vec![format!(
-                "On its slope: {:.2} by {:.2} m",
-                first.distance(*second),
-                first.distance(*fourth)
+            (true, [first, second, _, fourth]) => vec![t!(
+                "describe-on-slope",
+                width = h3d_l10n::number(first.distance(*second), 2),
+                length = h3d_l10n::number(first.distance(*fourth), 2)
             )],
             _ => Vec::new(),
         };
         return Some((
-            "Roof window".to_owned(),
+            ElementKind::RoofWindow.name(),
             [vec![window.name.clone()], size].concat(),
         ));
     }
     let panel = level.panels.iter().find(|p| p.id == id)?;
     Some((
-        "Panel".to_owned(),
+        ElementKind::Panel.name(),
         vec![
             panel.name.clone(),
-            format!("Thickness: {:.3} m", panel.thickness.in_metres()),
+            t!(
+                "describe-thickness",
+                thickness = format!("{} m", h3d_l10n::number(panel.thickness.in_metres(), 3))
+            ),
         ],
     ))
 }
@@ -684,7 +782,7 @@ impl Opened {
     /// # Errors
     ///
     /// The edit refused, the project left as it was (journal/D-009).
-    pub fn put_opening(&mut self, opening: Opening) -> Result<Vec<LevelRef>, EditError> {
+    pub fn put_opening(&mut self, opening: Opening) -> Result<Vec<LevelRef>, Refusal> {
         let level = LevelRef::holding(&self.bundle.project, opening.id)
             .ok_or(EditError::NoElement(opening.id))?;
         self.apply(&Edit::Put {
@@ -698,7 +796,7 @@ impl Opened {
     /// # Errors
     ///
     /// The edit refused, the project left as it was (journal/D-009).
-    pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, EditError> {
+    pub fn apply(&mut self, edit: &Edit) -> Result<Vec<LevelRef>, Refusal> {
         let edit = self.on_layer(edit);
         self.keeping_the_level(|history, project| history.apply(project, &edit))
             .map_err(|error| self.told(error, edit.inner()))
@@ -749,20 +847,16 @@ impl Opened {
 
     /// `error` as the user reads it: each issue of a refusal naming its element by what it is, its name and its
     /// level ("the stair \"Cellar\" on Ground floor"), its identifier alone saying nothing with the identifiers'
-    /// family hidden; the problem's words kept.
-    fn told(&self, error: EditError, edit: &Edit) -> EditError {
-        let EditError::Refused(issues) = error else {
-            return error;
-        };
-        EditError::Refused(
-            issues
-                .into_iter()
-                .map(|issue| h3d_core::model::Issue {
-                    problem: format!("{}: {}", self.called(issue.element, edit), issue.problem),
-                    ..issue
-                })
+    /// family hidden.
+    fn told(&self, error: EditError, edit: &Edit) -> Refusal {
+        let called = match &error {
+            EditError::Refused(issues) => issues
+                .iter()
+                .map(|issue| (issue.element, self.called(issue.element, edit)))
                 .collect(),
-        )
+            _ => Vec::new(),
+        };
+        Refusal { error, called }
     }
 
     /// What the user calls the element or storey `id`: its kind, its name and its level; the element `edit` puts, if
@@ -771,27 +865,31 @@ impl Opened {
         let project = &self.bundle.project;
         for (index, level) in project.levels().enumerate() {
             if let Some(element) = elements_of(level).into_iter().find(|e| e.id == id) {
-                let named = if element.name.is_empty() {
-                    String::new()
-                } else {
-                    format!(" \"{}\"", element.name)
-                };
                 let on = match index.checked_sub(1).and_then(|i| project.storeys.get(i)) {
-                    None => "the site".to_owned(),
-                    Some(storey) if storey.name.is_empty() => format!("storey {index}"),
-                    Some(storey) => storey.name.clone(),
+                    None => t!("level-site"),
+                    Some(storey) => storey_name(project, storey),
                 };
-                return format!("the {}{named} on {on}", element.kind.name().to_lowercase());
+                let kind = element.kind.key();
+                return if element.name.is_empty() {
+                    t!("called-element", kind = kind, level = on)
+                } else {
+                    t!(
+                        "called-element-named",
+                        kind = kind,
+                        name = element.name.as_str(),
+                        level = on
+                    )
+                };
             }
         }
         if let Some(storey) = project.storeys.iter().find(|storey| storey.id == id) {
-            return format!("the storey \"{}\"", storey.name);
+            return t!("called-storey", name = storey_name(project, storey));
         }
         match edit {
             Edit::Put { element, .. } if element.id() == id => {
-                format!("the {} placed", put_kind(element))
+                t!("called-placed", kind = put_kind(element))
             }
-            _ => "an element".to_owned(),
+            _ => t!("called-unknown"),
         }
     }
 
@@ -849,8 +947,9 @@ impl Opened {
     #[must_use]
     pub fn file_name(&self) -> String {
         let name = &self.bundle.project.name;
+        let fallback = t!("project-file-stem");
         let stem = if name.trim().is_empty() {
-            "project"
+            fallback.as_str()
         } else {
             name.as_str()
         };
@@ -874,17 +973,9 @@ impl Opened {
     }
 }
 
-/// Why the file `name` was refused, its causes included on one line (`AGENTS.md`, Errors): a library error's
-/// message does not repeat its cause.
-fn refused(name: &str, error: &dyn std::error::Error) -> String {
-    let mut text = format!("{name}: {error}");
-    let mut cause = error.source();
-    while let Some(next) = cause {
-        text.push_str(": ");
-        text.push_str(&next.to_string());
-        cause = next.source();
-    }
-    text
+/// Why the file `name` was refused: `why`, said with its causes (`crate::said`).
+fn refused(name: &str, why: &str) -> String {
+    t!("file-why", file = name, why = why)
 }
 
 /// An import's report as lines for the user: counts converted and skipped, notes, and how our wall joins compare
@@ -902,16 +993,17 @@ fn report(imported: &h3d_lh3d::Import) -> Vec<String> {
         report
             .skipped
             .iter()
-            .map(|(why, count)| format!("{count} × {why}: left out")),
+            .map(|(why, count)| t!("report-left-out", count = *count, why = why.as_str())),
     );
     let comparison = joins::compare(
         &imported.bundle.project,
         &imported.corners,
         Length::metres(0.01),
     );
-    lines.push(format!(
-        "Wall joins: {} of {} corners within 1 cm of LH3D's",
-        comparison.within, comparison.corners
+    lines.push(t!(
+        "report-wall-joins",
+        within = comparison.within,
+        corners = comparison.corners
     ));
     lines.extend(report.notes.iter().cloned());
     lines

@@ -13,6 +13,7 @@ use h3d_core::model::Underlay;
 use h3d_core::snap::Snapped;
 use h3d_core::underlay::PicturePoint;
 use h3d_core::units::{Angle, Length};
+use h3d_l10n::t;
 
 use std::collections::BTreeSet;
 
@@ -111,23 +112,26 @@ struct Prepared {
 fn prepared(bytes: &[u8]) -> Result<Prepared, String> {
     use image::ImageDecoder as _;
 
-    const NOT_ONE: &str = "not a picture this app reads (a PNG or a JPEG)";
+    let not_one = || t!("underlay-not-a-picture");
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|_| NOT_ONE.to_owned())?;
-    let format = reader.format().ok_or_else(|| NOT_ONE.to_owned())?;
-    let mut decoder = reader.into_decoder().map_err(|_| NOT_ONE.to_owned())?;
+        .map_err(|_| not_one())?;
+    let format = reader.format().ok_or_else(not_one)?;
+    let mut decoder = reader.into_decoder().map_err(|_| not_one())?;
     let (width, height) = decoder.dimensions();
     if u64::from(width) * u64::from(height) > MOST_PIXELS {
-        return Err(format!(
-            "too large to read here ({width} × {height} px): reduce it to {LONGEST_SIDE} px or so first"
+        return Err(t!(
+            "underlay-too-large",
+            width = width,
+            height = height,
+            longest = LONGEST_SIDE
         ));
     }
     let orientation = decoder
         .orientation()
         .unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut picture = image::DynamicImage::from_decoder(decoder)
-        .map_err(|error| format!("cannot be read: {error}"))?;
+        .map_err(|error| t!("underlay-unreadable", cause = error.to_string()))?;
     picture.apply_orientation(orientation);
     let turned = orientation != image::metadata::Orientation::NoTransforms;
     let original = [picture.width(), picture.height()];
@@ -159,7 +163,7 @@ fn prepared(bytes: &[u8]) -> Result<Prepared, String> {
             image::ImageFormat::Png,
         )
     };
-    written.map_err(|error| format!("cannot be stored: {error}"))?;
+    written.map_err(|error| t!("underlay-not-stored", cause = error.to_string()))?;
     Ok(Prepared {
         bytes: encoded,
         pixels,
@@ -175,7 +179,13 @@ const JPEG_QUALITY: u8 = 90;
 /// 3000 px to 4096 × 2048)"); nothing for one kept as it was.
 fn prepared_note(reduced_from: Option<[u32; 2]>, [width, height]: [u32; 2]) -> String {
     reduced_from.map_or_else(String::new, |[w, h]| {
-        format!(" (reduced from {w} × {h} px to {width} × {height})")
+        t!(
+            "underlay-reduced",
+            from_width = w,
+            from_height = h,
+            width = width,
+            height = height
+        )
     })
 }
 
@@ -243,16 +253,13 @@ impl App {
             _ => None,
         };
         if !is_picture(&file.name) {
-            self.error = Some(format!(
-                "{}: PNG or JPEG only for an underlay; convert a PDF or a HEIC photo to one first",
-                file.name
-            ));
+            self.error = Some(t!("underlay-not-png", file = file.name.as_str()));
             return;
         }
         let prepared = match prepared(&file.bytes) {
             Ok(prepared) => prepared,
             Err(why) => {
-                self.error = Some(format!("{}: {why}", file.name));
+                self.error = Some(t!("file-why", file = file.name.as_str(), why = why));
                 return;
             }
         };
@@ -300,10 +307,11 @@ impl App {
                 self.changed(ctx, &levels);
                 self.select(Some(id));
                 let reduced = prepared_note(prepared.reduced_from, prepared.pixels);
-                self.saving.notice = Some(format!(
-                    "{}: an underlay of {level_name}{reduced}; place it from the side panel, find it again in \
-                     View > Storeys… or View > Elements",
-                    file.name
+                self.saving.notice = Some(t!(
+                    "underlay-imported",
+                    file = file.name.as_str(),
+                    level = level_name.as_str(),
+                    reduced = reduced
                 ));
             }
             Err(error) => {
@@ -332,17 +340,22 @@ impl App {
         let names = opened.level_names();
         let at = opened.index_of(level);
         let shown = at == Some(opened.level);
+        let labels = [
+            t!("underlay-angle"),
+            t!("underlay-opacity"),
+            t!("underlay-width"),
+        ];
         let rows = [
             (
-                "Underlay angle (°)",
+                labels[0].as_str(),
                 underlay.rotation.in_degrees(),
                 1.0,
                 -360.0..=360.0,
                 1,
             ),
-            ("Underlay opacity", underlay.opacity, 0.01, 0.0..=1.0, 2),
+            (labels[1].as_str(), underlay.opacity, 0.01, 0.0..=1.0, 2),
             (
-                "Underlay width (m)",
+                labels[2].as_str(),
                 underlay.size.x,
                 0.05,
                 0.01..=10_000.0,
@@ -364,7 +377,7 @@ impl App {
         }
         let mut chosen = at;
         egui::Grid::new(("underlay level", id)).show(ui, |ui| {
-            let label = ui.label("Underlay level");
+            let label = ui.label(t!("underlay-level"));
             egui::ComboBox::from_id_salt(("underlay level", id))
                 .selected_text(at.and_then(|at| names.get(at)).map_or("", String::as_str))
                 .show_ui(ui, |ui| {
@@ -380,12 +393,12 @@ impl App {
             self.underlay_to_level(id, level, to, ui.ctx());
         }
         for (method, name) in [
-            (Method::Scale, "Scale by two points"),
-            (Method::Match, "Place on two points"),
+            (Method::Scale, t!("underlay-scale")),
+            (Method::Match, t!("underlay-match")),
         ] {
             let button = ui
                 .add_enabled(shown, egui::Button::new(name))
-                .on_disabled_hover_text("Show its level to place it");
+                .on_disabled_hover_text(t!("underlay-show-level"));
             if button.clicked() {
                 self.begin_placing(method, level, id);
             }
@@ -394,12 +407,10 @@ impl App {
         if ui
             .add_enabled(
                 !self.placing_underlay(),
-                egui::Button::new("Replace picture…"),
+                egui::Button::new(t!("underlay-replace")),
             )
-            .on_hover_text(
-                "A new picture in its place: its middle, width and turn kept, its height following",
-            )
-            .on_disabled_hover_text("Finish placing it first")
+            .on_hover_text(t!("underlay-replace-hint"))
+            .on_disabled_hover_text(t!("underlay-finish-placing"))
             .clicked()
         {
             self.replace_picture(id, ui.ctx());
@@ -428,7 +439,7 @@ impl App {
                 .find_map(|level| level.underlays.iter().find(|u| u.id == id))
                 .cloned(),
         ) else {
-            self.error = Some(format!("{}: the underlay to replace is gone", file.name));
+            self.error = Some(t!("underlay-gone", file = file.name.as_str()));
             return;
         };
         let reduced = prepared_note(prepared.reduced_from, prepared.pixels);
@@ -450,9 +461,10 @@ impl App {
                 if on_shown {
                     self.select(Some(id));
                 }
-                self.saving.notice = Some(format!(
-                    "{}: the underlay's new picture{reduced}",
-                    file.name
+                self.saving.notice = Some(t!(
+                    "underlay-replaced",
+                    file = file.name.as_str(),
+                    reduced = reduced
                 ));
             }
             Err(error) => {
@@ -537,8 +549,7 @@ impl App {
         let placing = &self.editing.underlays;
         if placing.next_on_picture(method) {
             if !underlay.holds(point) {
-                self.error =
-                    Some("tap a point of the picture: this one lies outside it".to_owned());
+                self.error = Some(t!("underlay-outside"));
                 return;
             }
             if placing
@@ -546,8 +557,7 @@ impl App {
                 .first()
                 .is_some_and(|&first| underlay.plan_point(first).distance(point) < reach)
             {
-                self.error =
-                    Some("too near the first point: tap another, farther from it".to_owned());
+                self.error = Some(t!("underlay-too-near"));
                 return;
             }
             self.error = None;
@@ -556,7 +566,7 @@ impl App {
             // Both points held (Scale, waiting for the distance): a tap moves the second, as a finger corrects it.
             if points.len() == 2 {
                 points[1] = picture;
-                self.saving.notice = Some("The second point moved there".to_owned());
+                self.saving.notice = Some(t!("underlay-second-moved"));
             } else {
                 points.push(picture);
             }
@@ -568,7 +578,7 @@ impl App {
             .last()
             .is_some_and(|&first| first.distance(snapped) < reach)
         {
-            self.error = Some("too near the first point: tap another, farther from it".to_owned());
+            self.error = Some(t!("underlay-too-near"));
             return;
         }
         self.error = None;
@@ -592,7 +602,7 @@ impl App {
             Ok(underlay) => underlay,
             Err(error) => {
                 self.editing.underlays.back();
-                self.error = Some(error.to_string());
+                self.error = Some(crate::said::placing(&error));
                 return;
             }
         };
@@ -653,13 +663,13 @@ impl App {
     /// both are tapped, applied on Enter; a point taken back, for a finger that has no Backspace.
     pub(super) fn placing_panel(&mut self, ui: &mut egui::Ui, method: Method) {
         ui.separator();
-        ui.heading("Placing the underlay");
+        ui.heading(t!("underlay-placing"));
         let placing = &mut self.editing.underlays;
         let mut entered = None;
         if method == Method::Scale {
             let ready = placing.picture.len() == 2;
             egui::Grid::new("underlay distance").show(ui, |ui| {
-                let label = ui.label("Distance (m)");
+                let label = ui.label(t!("underlay-distance"));
                 let response = ui
                     .add_enabled_typed(
                         ready,
@@ -669,20 +679,20 @@ impl App {
                 let enter =
                     response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 if enter {
-                    entered = Some(placing.distance.trim().replace(',', ".").parse::<f64>());
+                    entered = Some(h3d_l10n::parse_number(&placing.distance));
                 }
                 ui.end_row();
             });
             if ui
-                .add_enabled(ready, egui::Button::new("Apply the distance"))
+                .add_enabled(ready, egui::Button::new(t!("underlay-apply-distance")))
                 .clicked()
             {
-                entered = Some(placing.distance.trim().replace(',', ".").parse::<f64>());
+                entered = Some(h3d_l10n::parse_number(&placing.distance));
             }
         }
         let tapped = !placing.picture.is_empty();
         if ui
-            .add_enabled(tapped, egui::Button::new("Take back a point"))
+            .add_enabled(tapped, egui::Button::new(t!("underlay-take-back")))
             .clicked()
         {
             placing.back();
@@ -694,31 +704,25 @@ impl App {
         let [a, b] = self.editing.underlays.picture[..] else {
             return;
         };
-        let Ok(metres) = typed else {
-            self.error = Some("type the distance in metres: a number".to_owned());
+        let Some(metres) = typed else {
+            self.error = Some(t!("underlay-distance-number"));
             return;
         };
         match underlay.scaled([a, b], Length::metres(metres)) {
             Ok(scaled) => self.place_underlay(level, Ok(scaled), ui.ctx()),
             // A distance refused: the points stay, another distance may be typed.
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => self.error = Some(crate::said::placing(&error)),
         }
     }
 
     /// What to tap next while placing an underlay by `method`, for the status bar.
     pub(super) fn underlay_status(&self, method: Method) -> String {
         let placing = &self.editing.underlays;
-        let stop = "; Select or Escape to stop";
         match method {
             Method::Scale => match placing.picture.len() {
-                0 => format!(
-                    "Scale: tap a first point of the picture, whose distance to another you know{stop}"
-                ),
-                1 => format!("Scale: tap a second point of the picture{stop}"),
-                _ => format!(
-                    "Scale: type the distance between the two points in the side panel, then Enter; a tap \
-                     on the picture moves the second point{stop}"
-                ),
+                0 => t!("status-underlay-scale-first"),
+                1 => t!("status-underlay-scale-second"),
+                _ => t!("status-underlay-scale-distance"),
             },
             Method::Match if placing.next_on_picture(method) => {
                 let rank = if placing.picture.is_empty() {
@@ -726,12 +730,9 @@ impl App {
                 } else {
                     "second"
                 };
-                format!("Place: tap a {rank} point of the picture{stop}")
+                t!("status-underlay-match-picture", rank = rank)
             }
-            Method::Match => format!(
-                "Place: tap where that point goes in the plan: a wall's corner, a point of the storey below's \
-                 underlay{stop}"
-            ),
+            Method::Match => t!("status-underlay-match-plan"),
         }
     }
 
@@ -835,7 +836,7 @@ fn value_fields(
             let response = ui
                 .push_id((grid, index), |ui| {
                     ui.add_typed(
-                        egui::DragValue::new(&mut value)
+                        crate::app::typing::number(&mut value)
                             .speed(*speed)
                             .range(range.clone())
                             // Shown, an element is never edited: only what the user types or drags.

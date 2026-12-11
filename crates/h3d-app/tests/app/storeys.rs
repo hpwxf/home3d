@@ -36,8 +36,9 @@ fn an_empty_storey_keeps_the_plan_where_it_was() {
     let far = harness.state().plan_to_screen([9.0, 7.0]).unwrap();
     harness.get_by_label("Add a storey above").click();
     harness.run();
-    // The new storey shown, empty: the plan where the ground floor left it, not on the origin.
-    harness.get_by_label("Level: Storey 3");
+    // The new storey shown, empty, named by its rank from the ground: the plan where the ground floor left it, not on
+    // the origin.
+    harness.get_by_label("Level: L+1");
     assert_eq!(
         harness.state().project().unwrap().storeys[1].level,
         h3d_core::model::Level::default()
@@ -48,7 +49,7 @@ fn an_empty_storey_keeps_the_plan_where_it_was() {
     harness.get_by_label("Ground floor").click();
     harness.run();
     assert_eq!(harness.state().plan_to_screen([0.0, 0.0]).unwrap(), corner);
-    harness.get_by_label("Storey 3").click();
+    harness.get_by_label("L+1").click();
     harness.run();
     assert_eq!(harness.state().plan_to_screen([9.0, 7.0]).unwrap(), far);
 }
@@ -65,7 +66,7 @@ fn the_storeys_window_adds_sets_and_removes_storeys() {
         [
             ("Ground floor".to_owned(), 0.0),
             ("First floor".to_owned(), 2.7),
-            ("Storey 3".to_owned(), 5.2)
+            ("L+2".to_owned(), 5.2)
         ]
     );
     type_into(&mut harness, "Storey name", "Attic");
@@ -158,7 +159,7 @@ fn undo_and_redo_show_the_storey_they_bring_back() {
     harness.run();
     harness.get_by_label("Add a storey under").click();
     harness.run();
-    assert_eq!(shown(&harness), "Storey 3");
+    assert_eq!(shown(&harness), "L+1");
     // The first floor shown, its place moved by the storey under it, then back when that one is undone.
     harness.get_by_label("First floor").click();
     harness.run();
@@ -169,14 +170,14 @@ fn undo_and_redo_show_the_storey_they_bring_back() {
     // Redone, the storey brought back is shown.
     harness.get_by_label("Redo").click();
     harness.run();
-    assert_eq!(shown(&harness), "Storey 3");
+    assert_eq!(shown(&harness), "L+1");
     // Removed, the storey under it shown; undone, the storey brought back.
     harness.get_by_label("Remove this storey").click();
     harness.run();
     assert_eq!(shown(&harness), "Ground floor");
     harness.get_by_label("Undo").click();
     harness.run();
-    assert_eq!(shown(&harness), "Storey 3");
+    assert_eq!(shown(&harness), "L+1");
 }
 
 #[test]
@@ -186,9 +187,9 @@ fn a_new_storey_s_name_is_its_own_and_a_name_is_never_empty() {
     harness.run();
     harness.get_by_label("Add a storey above").click();
     harness.run();
-    assert_eq!(shown(&harness), "Storey 4");
-    // Storey 3 removed: the next one is not named Storey 4 again.
-    harness.get_by_label("Storey 3").click();
+    assert_eq!(shown(&harness), "L+2");
+    // L+1 removed, the storeys above come down: the next one, named by its rank, is never a name taken.
+    harness.get_by_label("L+1").click();
     harness.run();
     harness.get_by_label("Remove this storey").click();
     harness.run();

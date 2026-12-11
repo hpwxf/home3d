@@ -28,15 +28,6 @@ pub enum Symbols {
 impl Symbols {
     /// Both conventions, the default first.
     pub const ALL: [Symbols; 2] = [Symbols::French, Symbols::Lh3d];
-
-    /// The convention's name, as the app lists it.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Symbols::French => "French symbols",
-            Symbols::Lh3d => "Live Home 3D's look",
-        }
-    }
 }
 
 /// A hairline: frames, arcs, glazing.

@@ -9,14 +9,12 @@ use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::model::{Flight, Stair, StairMaterials, StairShape, Turn};
 use h3d_core::snap::Snapped;
 use h3d_core::units::{Angle, Length};
+use h3d_l10n::t;
 
 use super::App;
 
 /// The riser a stair is given by default: as many risers as keep each at most this high (metres), a comfortable step.
 const DEFAULT_RISER: f64 = 0.18;
-
-/// What the tool says on a level with no floor above to climb to (the site, its ground at the lowest floor's height).
-pub(super) const NO_RISE: &str = "No floor above to climb to";
 
 /// A stair's shape as the tool offers it, its turn and well set apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,51 +167,47 @@ impl App {
     /// apply; and the height of each riser on the level shown.
     pub(super) fn stair_panel(&mut self, ui: &mut egui::Ui) {
         ui.separator();
-        ui.heading("Stair tool");
+        ui.heading(t!("stair-tool"));
         let foot = self.stair_foot_here(None);
         let risers = self.stair_risers(foot);
         let rise = self.stair_rise_over(foot);
         let shown = self.shown_level();
         let tool = &mut self.editing.stairs;
         ui.horizontal(|ui| {
-            ui.radio_value(&mut tool.kind, Kind::Straight, "Straight");
-            ui.radio_value(&mut tool.kind, Kind::L, "L");
-            ui.radio_value(&mut tool.kind, Kind::U, "U");
+            ui.radio_value(&mut tool.kind, Kind::Straight, t!("stair-straight"));
+            ui.radio_value(&mut tool.kind, Kind::L, t!("stair-l"));
+            ui.radio_value(&mut tool.kind, Kind::U, t!("stair-u"));
         });
         ui.add_enabled_ui(tool.kind != Kind::Straight, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Turns");
-                ui.radio_value(&mut tool.turn, Turn::Left, "Left");
-                ui.radio_value(&mut tool.turn, Turn::Right, "Right");
+                ui.label(t!("stair-turns"));
+                ui.radio_value(&mut tool.turn, Turn::Left, t!("stair-left"));
+                ui.radio_value(&mut tool.turn, Turn::Right, t!("stair-right"));
             });
         });
         egui::Grid::new("stair tool").show(ui, |ui| {
-            let label = ui.label("Risers");
+            let label = ui.label(t!("stair-risers"));
             let mut count = risers;
             if ui
-                .add_typed(egui::DragValue::new(&mut count).range(2..=60))
+                .add_typed(crate::app::typing::number(&mut count).range(2..=60))
                 .labelled_by(label.id)
                 .changed()
             {
                 tool.risers = shown.map(|level| (level, count));
             }
             ui.end_row();
-            for (name, value, enabled) in [
-                ("Stair width (m)", &mut tool.width, true),
-                ("Going (m)", &mut tool.going, true),
-                ("Well (m)", &mut tool.gap, tool.kind == Kind::U),
+            for (name, value, least, enabled) in [
+                (t!("stair-width"), &mut tool.width, 0.05, true),
+                (t!("stair-going"), &mut tool.going, 0.05, true),
+                (t!("stair-well"), &mut tool.gap, 0.0, tool.kind == Kind::U),
             ] {
                 let label = ui.label(name);
                 let mut metres = value.in_metres();
                 ui.add_enabled_typed(
                     enabled,
-                    egui::DragValue::new(&mut metres)
+                    crate::app::typing::number(&mut metres)
                         .speed(0.005)
-                        .range(if name == "Well (m)" {
-                            0.0..=3.0
-                        } else {
-                            0.05..=3.0
-                        })
+                        .range(least..=3.0)
                         .max_decimals(3),
                 )
                 .labelled_by(label.id);
@@ -223,11 +217,11 @@ impl App {
         });
         // Within the field column: short.
         ui.label(match rise {
-            Some(rise) => format!(
-                "Riser: {:.1} cm",
-                rise.in_metres() / f64::from(risers) * 100.0
+            Some(rise) => t!(
+                "stair-riser",
+                height = h3d_l10n::number(rise.in_metres() / f64::from(risers) * 100.0, 1)
             ),
-            None => NO_RISE.to_owned(),
+            None => t!("stair-no-rise"),
         });
     }
 
@@ -243,7 +237,7 @@ impl App {
         // Nothing to climb to: said at the first tap, before any stair is drawn.
         if self.stair_rise().is_none() {
             self.editing.stairs.end();
-            self.error = Some(format!("{NO_RISE}: show a storey to place a stair on it"));
+            self.error = Some(t!("stair-no-rise-here"));
             return;
         }
         let id = opened.bundle.project.fresh_id();
@@ -364,18 +358,18 @@ fn said(ui: &mut egui::Ui, stair: &Stair) {
         Turn::Right => "right",
     };
     ui.label(match stair.shape {
-        StairShape::Straight => "Shape: straight".to_owned(),
-        StairShape::L { turn } => format!("Shape: L, turning {}", turning(turn)),
-        StairShape::U { turn, gap } => format!(
-            "Shape: U, turning {}, a well of {:.2} m",
-            turning(turn),
-            gap.in_metres()
+        StairShape::Straight => t!("stair-shape-straight"),
+        StairShape::L { turn } => t!("stair-shape-l", turn = turning(turn)),
+        StairShape::U { turn, gap } => t!(
+            "stair-shape-u",
+            turn = turning(turn),
+            well = h3d_l10n::number(gap.in_metres(), 2)
         ),
     });
-    ui.label(format!(
-        "Width: {:.2} m, going: {:.2} m",
-        stair.width.in_metres(),
-        stair.going.in_metres()
+    ui.label(t!(
+        "stair-sizes",
+        width = h3d_l10n::number(stair.width.in_metres(), 2),
+        going = h3d_l10n::number(stair.going.in_metres(), 2)
     ));
 }
 
@@ -394,15 +388,15 @@ fn shape_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<Stair> {
     let (kind, turn, gap) = shape_parts(stair);
     let (mut new_kind, mut new_turn) = (kind, turn);
     ui.horizontal(|ui| {
-        ui.radio_value(&mut new_kind, Kind::Straight, "Straight");
-        ui.radio_value(&mut new_kind, Kind::L, "L");
-        ui.radio_value(&mut new_kind, Kind::U, "U");
+        ui.radio_value(&mut new_kind, Kind::Straight, t!("stair-straight"));
+        ui.radio_value(&mut new_kind, Kind::L, t!("stair-l"));
+        ui.radio_value(&mut new_kind, Kind::U, t!("stair-u"));
     });
     ui.add_enabled_ui(kind != Kind::Straight, |ui| {
         ui.horizontal(|ui| {
-            ui.label("Turns");
-            ui.radio_value(&mut new_turn, Turn::Left, "Left");
-            ui.radio_value(&mut new_turn, Turn::Right, "Right");
+            ui.label(t!("stair-turns"));
+            ui.radio_value(&mut new_turn, Turn::Left, t!("stair-left"));
+            ui.radio_value(&mut new_turn, Turn::Right, t!("stair-right"));
         });
     });
     (new_kind != kind || new_turn != turn).then(|| Stair {
@@ -420,11 +414,11 @@ fn count_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<(Stair, super::Touched
     let mut degrees = stair.direction.in_degrees();
     let mut changed = None;
     egui::Grid::new(("stair values", stair.id)).show(ui, |ui| {
-        let label = ui.label("Risers");
+        let label = ui.label(t!("stair-risers"));
         let response = ui
             .push_id(("stair risers", stair.id), |ui| {
                 ui.add_typed(
-                    egui::DragValue::new(&mut risers)
+                    crate::app::typing::number(&mut risers)
                         .range(2..=60)
                         .clamp_existing_to_range(false)
                         .update_while_editing(false),
@@ -442,11 +436,11 @@ fn count_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<(Stair, super::Touched
             ));
         }
         ui.end_row();
-        let label = ui.label("Way up (°)");
+        let label = ui.label(t!("stair-way-up"));
         let response = ui
             .push_id(("stair way up", stair.id), |ui| {
                 ui.add_typed(
-                    egui::DragValue::new(&mut degrees)
+                    crate::app::typing::number(&mut degrees)
                         .speed(1.0)
                         .range(-360.0..=360.0)
                         .clamp_existing_to_range(false)
@@ -484,7 +478,7 @@ fn touched(response: &egui::Response) -> super::Touched {
 /// one was.
 fn size_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<(Stair, super::Touched)> {
     let (kind, turn, gap) = shape_parts(stair);
-    let names = ["Stair width (m)", "Going (m)"];
+    let names = [t!("stair-width"), t!("stair-going")];
     let values = [stair.width, stair.going].map(Length::in_metres);
     let mut changed = super::length_fields(ui, ("stair sizes", stair.id), &names, &values, 0.05)
         .map(|touched| {
@@ -506,7 +500,7 @@ fn size_rows(ui: &mut egui::Ui, stair: &Stair) -> Option<(Stair, super::Touched)
         let well = super::length_fields(
             ui,
             ("stair well", stair.id),
-            &["Well (m)"],
+            &[t!("stair-well")],
             &[gap.in_metres()],
             0.0,
         );

@@ -6,6 +6,7 @@ use crate::app::typing::TypedFields as _;
 use std::collections::BTreeSet;
 
 use eframe::egui;
+use h3d_l10n::t;
 
 use super::App;
 use super::loading::Stage;
@@ -45,13 +46,13 @@ struct Renaming {
 fn new_name(kept: &[KeptEntry], from: &str, typed: &str) -> Result<Option<String>, String> {
     let to = typed.trim();
     if to.is_empty() {
-        return Err("A name cannot be empty.".to_owned());
+        return Err(t!("kept-name-empty"));
     }
     if to == from {
         return Ok(None);
     }
     if kept.iter().any(|entry| entry.name == to) {
-        return Err(format!("{to} is already taken."));
+        return Err(t!("kept-name-taken", name = to));
     }
     Ok(Some(to.to_owned()))
 }
@@ -64,14 +65,14 @@ impl App {
             return;
         }
         let (mut chosen, mut autosave, mut manage) = (None, false, false);
-        ui.menu_button("In this browser", |ui| {
+        ui.menu_button(t!("kept-menu"), |ui| {
             autosave = ui
-                .checkbox(&mut self.settings.autosave, "Autosave")
-                .on_hover_text("Save in this browser after every edit, rather than on Save")
+                .checkbox(&mut self.settings.autosave, t!("kept-autosave"))
+                .on_hover_text(t!("kept-autosave-hint"))
                 .changed();
             ui.separator();
             if self.saving.kept_projects.is_empty() {
-                ui.label("No project kept yet.");
+                ui.label(t!("kept-none"));
             }
             // Many projects scroll rather than run past the screen.
             egui::ScrollArea::vertical()
@@ -89,7 +90,7 @@ impl App {
                     }
                 });
             ui.separator();
-            manage = ui.button("Manage…").clicked();
+            manage = ui.button(t!("kept-manage")).clicked();
         });
         if autosave && self.settings.autosave && self.opened.as_ref().is_some_and(|o| o.unsaved) {
             // The changes waiting are kept at once, as every edit's will be.
@@ -176,7 +177,8 @@ impl App {
         }
         let mut open = self.saving.manage.open;
         let mut rename = None;
-        egui::Window::new("Projects in this browser")
+        egui::Window::new(t!("kept-window"))
+            .id(egui::Id::unique("projects in this browser"))
             .open(&mut open)
             // Clear of the menu bar, whose File menu opened it.
             .pivot(egui::Align2::CENTER_CENTER)
@@ -212,7 +214,7 @@ impl App {
         };
         let mut asked = None;
         if kept.is_empty() {
-            ui.label("No project kept yet.");
+            ui.label(t!("kept-none"));
         }
         for entry in kept {
             let name = &entry.name;
@@ -244,12 +246,13 @@ impl App {
                         manage.chosen.remove(name);
                     }
                 }
-                ui.weak(entry.saved.map_or_else(
-                    || "date unknown".to_owned(),
-                    crate::platform::SavedAt::local,
-                ));
+                ui.weak(
+                    entry
+                        .saved
+                        .map_or_else(|| t!("kept-date-unknown"), crate::platform::SavedAt::local),
+                );
                 if ui
-                    .add_enabled(!waits, egui::Button::new("Rename…").small())
+                    .add_enabled(!waits, egui::Button::new(t!("kept-rename")).small())
                     .clicked()
                 {
                     manage.renaming = Some(Renaming {
@@ -262,7 +265,7 @@ impl App {
         }
         ui.separator();
         ui.horizontal(|ui| {
-            if ui.button("Select all").clicked() {
+            if ui.button(t!("kept-select-all")).clicked() {
                 let free = kept
                     .iter()
                     .map(|entry| entry.name.clone())
@@ -270,13 +273,13 @@ impl App {
                     .collect();
                 manage.chosen = free;
             }
-            if ui.button("Select none").clicked() {
+            if ui.button(t!("kept-select-none")).clicked() {
                 manage.chosen.clear();
             }
             if ui
                 .add_enabled(
                     !manage.chosen.is_empty(),
-                    egui::Button::new("Delete the selected…"),
+                    egui::Button::new(t!("kept-delete-selected")),
                 )
                 .clicked()
             {
@@ -310,24 +313,20 @@ impl App {
         let names: Vec<String> = manage.chosen.iter().cloned().collect();
         let mut choice = None;
         egui::Modal::new(egui::Id::unique("delete kept projects")).show(ctx, |ui| {
-            ui.heading(match names.as_slice() {
-                [one] => format!("Delete {one}?"),
-                _ => format!("Delete {} projects?", names.len()),
-            });
+            let name = names.first().map_or("", String::as_str);
+            ui.heading(t!("kept-delete-title", count = names.len(), name = name));
             if names.len() > 1 {
                 ui.label(names.join(", "));
             }
-            ui.label("This cannot be undone. Export a project first to keep a copy.");
+            ui.label(t!("kept-delete-warning"));
             ui.horizontal(|ui| {
-                let delete = if names.len() > 1 {
-                    "Delete projects"
-                } else {
-                    "Delete project"
-                };
-                if ui.button(delete).clicked() {
+                if ui
+                    .button(t!("kept-delete-button", count = names.len()))
+                    .clicked()
+                {
                     choice = Some(true);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(t!("cancel")).clicked() {
                     choice = Some(false);
                 }
             });
@@ -363,7 +362,7 @@ impl App {
 fn rename_row(ui: &mut egui::Ui, renaming: &mut Renaming) -> (bool, bool) {
     let (mut submitted, mut cancelled) = (false, false);
     ui.horizontal(|ui| {
-        let label = ui.label("New name");
+        let label = ui.label(t!("kept-new-name"));
         let field = ui
             .add_typed(egui::TextEdit::singleline(&mut renaming.typed).desired_width(160.0))
             .labelled_by(label.id);
@@ -380,8 +379,8 @@ fn rename_row(ui: &mut egui::Ui, renaming: &mut Renaming) -> (bool, bool) {
             submitted |= enter;
             cancelled |= escape;
         }
-        submitted |= ui.button("Rename").clicked();
-        cancelled |= ui.button("Cancel").clicked();
+        submitted |= ui.button(t!("kept-rename-button")).clicked();
+        cancelled |= ui.button(t!("cancel")).clicked();
     });
     if let Some(why) = &renaming.refused {
         ui.colored_label(ui.visuals().error_fg_color, why);

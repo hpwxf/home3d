@@ -19,11 +19,11 @@ pub(super) enum View {
 }
 
 impl View {
-    /// Its name in an eye's: "Ground floor in plan".
-    pub(super) fn name(self) -> &'static str {
+    /// Its key in the packs' messages, as an eye's name says it: "Ground floor in plan".
+    pub(super) fn key(self) -> &'static str {
         match self {
             Self::Plan => "plan",
-            Self::ThreeD => "3D",
+            Self::ThreeD => "three-d",
         }
     }
 }

@@ -5,7 +5,6 @@
 
 use crate::app::typing::TypedFields as _;
 use std::collections::HashMap;
-use std::fmt::Write as _;
 
 use eframe::egui;
 use glam::{DVec2, DVec3};
@@ -14,6 +13,7 @@ use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::library::{Asset, AssetKind, Library, Placement};
 use h3d_core::model::{AssetRef, Object};
 use h3d_core::units::Angle;
+use h3d_l10n::t;
 
 use super::App;
 use crate::platform::PickedFile;
@@ -97,7 +97,7 @@ fn read(file: &PickedFile) -> Result<(Library, Vec<h3d_core::library::LibraryIss
 /// An asset's category as the catalogue shows it: its folders, or Imported for an export picked alone.
 fn category(asset: &Asset) -> String {
     if asset.category.is_empty() {
-        "Imported".to_owned()
+        t!("catalogue-imported")
     } else {
         asset.category.join(" / ")
     }
@@ -135,32 +135,44 @@ impl App {
             match read(file) {
                 Ok((assets, issues)) => {
                     self.imported.merge(&assets);
-                    news.extend(issues.iter().map(|issue| format!("{}: {issue}", file.name)));
+                    news.extend(issues.iter().map(|issue| {
+                        t!(
+                            "file-why",
+                            file = file.name.as_str(),
+                            why = crate::said::library_issue(issue)
+                        )
+                    }));
                 }
-                Err(why) => news.push(format!("{}: cannot be read: {why}", file.name)),
+                Err(why) => news.push(t!(
+                    "failure-read",
+                    file = file.name.as_str(),
+                    cause = why.as_str()
+                )),
             }
         }
         if !directory.is_empty() {
             let (assets, issues) = Library::read(directory);
             self.imported.merge(&assets);
-            news.extend(
-                issues
-                    .iter()
-                    .map(|issue| format!("the assets directory: {issue}")),
-            );
+            news.extend(issues.iter().map(|issue| {
+                t!(
+                    "catalogue-directory-issue",
+                    issue = crate::said::library_issue(issue)
+                )
+            }));
         }
         if !detailed.is_empty() {
             let (assets, issues) = Library::read(detailed);
             self.detailed = assets;
-            news.extend(
-                issues
-                    .iter()
-                    .map(|issue| format!("the detailed assets: {issue}")),
-            );
+            news.extend(issues.iter().map(|issue| {
+                t!(
+                    "catalogue-detailed-issue",
+                    issue = crate::said::library_issue(issue)
+                )
+            }));
         }
         self.library_for = None;
         if !news.is_empty() {
-            self.saving.notice = Some(news.join("; "));
+            self.saving.notice = Some(news.join(&t!("list-separator")));
         }
     }
 
@@ -170,7 +182,11 @@ impl App {
         let (imported, issues) = match read(file) {
             Ok(read) => read,
             Err(why) => {
-                self.error = Some(format!("{}: cannot be read: {why}", file.name));
+                self.error = Some(t!(
+                    "failure-read",
+                    file = file.name.as_str(),
+                    cause = why.as_str()
+                ));
                 return;
             }
         };
@@ -184,16 +200,20 @@ impl App {
             self.platform.keep_asset(file, &self.inbox, ctx);
         }
         let taken = imported.len() - hidden.len();
-        let mut news = format!("{}: {taken} assets imported", file.name);
+        let mut news = t!(
+            "catalogue-assets-imported",
+            file = file.name.as_str(),
+            count = taken
+        );
         if !hidden.is_empty() {
-            let _ = write!(
-                news,
-                "; hidden by those already there: {}",
-                hidden.join(", ")
-            );
+            news.push_str(&t!(
+                "catalogue-assets-hidden",
+                names = hidden.join(&t!("list-comma"))
+            ));
         }
         for issue in &issues {
-            let _ = write!(news, "; {issue}");
+            news.push_str(&t!("list-separator"));
+            news.push_str(&crate::said::library_issue(issue));
         }
         self.saving.notice = Some(news);
     }
@@ -223,26 +243,26 @@ impl App {
         }
         let mut read = false;
         ui.horizontal(|ui| {
-            let label = ui.label("Assets directory");
+            let label = ui.label(t!("settings-assets-directory"));
             let field = ui
                 .add_typed(
                     egui::TextEdit::singleline(&mut self.asset_directory)
-                        .hint_text("a folder of .glb exports"),
+                        .hint_text(t!("settings-assets-directory-hint")),
                 )
                 .labelled_by(label.id);
             read |= field.lost_focus() && self.asset_directory != self.asset_directory_read;
         });
         ui.horizontal(|ui| {
-            let label = ui.label("Detailed assets directory");
+            let label = ui.label(t!("settings-detailed-directory"));
             let field = ui
                 .add_typed(
                     egui::TextEdit::singleline(&mut self.detailed_directory)
-                        .hint_text("assets-hd, from cargo xtask assets --detail"),
+                        .hint_text(t!("settings-detailed-directory-hint")),
                 )
                 .labelled_by(label.id);
             read |= field.lost_focus() && self.detailed_directory != self.detailed_directory_read;
         });
-        read |= ui.button("Read again").clicked();
+        read |= ui.button(t!("settings-read-again")).clicked();
         read
     }
 
@@ -258,7 +278,8 @@ impl App {
         let mut picked = None;
         // Most of the screen's height: a catalogue of dozens of assets, scrolled by a finger on the iPad.
         let tall = (ctx.content_rect().height() * 0.75).max(200.0);
-        egui::Window::new("Catalogue")
+        egui::Window::new(t!("catalogue-window"))
+            .id(egui::Id::unique("catalogue"))
             .open(&mut open)
             .default_width(300.0)
             .default_height(tall)
@@ -266,14 +287,14 @@ impl App {
             .show(ctx, |ui| {
                 if self.catalogue.replacing.is_some() {
                     let mut keep = !self.catalogue.resize;
-                    ui.checkbox(&mut keep, "Keep its size");
+                    ui.checkbox(&mut keep, t!("catalogue-keep-size"));
                     self.catalogue.resize = !keep;
                 }
                 ui.horizontal(|ui| {
-                    let label = ui.label("Search");
+                    let label = ui.label(t!("catalogue-search"));
                     ui.add_typed(
                         egui::TextEdit::singleline(&mut self.catalogue.search)
-                            .hint_text("a name, a category"),
+                            .hint_text(t!("catalogue-search-hint")),
                     )
                     .labelled_by(label.id);
                 });
@@ -286,7 +307,7 @@ impl App {
                     }
                 }
                 if groups.is_empty() {
-                    ui.label("Nothing found");
+                    ui.label(t!("catalogue-nothing-found"));
                 }
                 for (group, assets) in groups {
                     egui::CollapsingHeader::new(group)
@@ -351,7 +372,7 @@ impl App {
             return;
         };
         let Some(asset) = self.library.get(&name).cloned() else {
-            self.error = Some(format!("{name}: no longer in the catalogue"));
+            self.error = Some(t!("catalogue-gone", name = name.as_str()));
             return;
         };
         let Some(opened) = &self.opened else { return };
@@ -373,9 +394,9 @@ impl App {
             }
             Placement::Ceiling => {
                 let Some(storey) = storey else {
-                    self.error = Some(format!(
-                        "the {} goes under a storey's ceiling: show a storey",
-                        asset.metadata.label
+                    self.error = Some(t!(
+                        "catalogue-ceiling",
+                        object = asset.metadata.label.as_str()
                     ));
                     return;
                 };
@@ -387,9 +408,9 @@ impl App {
             Placement::Wall { height } => {
                 let Some((wall, along)) = super::openings::wall_under(opened.shown(), point, reach)
                 else {
-                    self.error = Some(format!(
-                        "tap on a wall to place the {} there",
-                        asset.metadata.label
+                    self.error = Some(t!(
+                        "catalogue-on-a-wall",
+                        object = asset.metadata.label.as_str()
                     ));
                     return;
                 };

@@ -16,6 +16,7 @@ use h3d_core::model::{
     StairFace, WallFace,
 };
 use h3d_core::solid::{SideSurfaces, roof_side_at, roof_sides};
+use h3d_l10n::t;
 
 use super::{App, Asked};
 use crate::platform::{PickedFile, is_picture};
@@ -212,13 +213,13 @@ impl App {
         let offer = self.offer();
         let target = self.target(&offer);
         let Some(opened) = &self.opened else {
-            ui.label("No project open.");
+            ui.label(t!("no-project-open"));
             return;
         };
         let project = &opened.bundle.project;
         let chosen = surfaces_ui(ui, project, &offer, target);
         let Some((level, slot)) = chosen.or(target) else {
-            ui.label("Select a wall, a room or a roof to set its materials.");
+            ui.label(t!("materials-select"));
             return;
         };
         let now = h3d_core::edit::material_of(project, level, slot)
@@ -226,7 +227,7 @@ impl App {
             .flatten();
         ui.separator();
         let mut set = None;
-        let palette = ui.radio(now.is_none(), "The palette's colour");
+        let palette = ui.radio(now.is_none(), t!("materials-palette"));
         if palette.clicked() && now.is_some() {
             set = Some(None);
         }
@@ -267,16 +268,16 @@ impl App {
                 self.picker.colour = Some(colour);
             }
             if ui
-                .button("New from this colour")
-                .on_hover_text("A plain material of the colour beside, set on the surface")
+                .button(t!("materials-from-colour"))
+                .on_hover_text(t!("materials-from-colour-hint"))
                 .clicked()
             {
                 coloured = Some(colour);
             }
         });
         let new = ui
-            .button("New from a picture…")
-            .on_hover_text("A PNG or JPEG picture, repeated every metre over the surface");
+            .button(t!("materials-from-picture"))
+            .on_hover_text(t!("materials-from-picture-hint"));
         if let Some((level, slot)) = chosen {
             self.choose(level, slot);
         }
@@ -358,7 +359,7 @@ impl App {
         let (stored, colour) = match kept_picture(&file.bytes) {
             Ok(kept) => kept,
             Err(why) => {
-                self.error = Some(format!("{}: {why}", file.name));
+                self.error = Some(t!("file-why", file = file.name.as_str(), why = why));
                 return;
             }
         };
@@ -408,7 +409,7 @@ impl App {
         if let Some((level, slot)) = target {
             self.set_material(level, slot, Some(id), ctx);
         } else {
-            self.saving.notice = Some(format!("Material {name} added"));
+            self.saving.notice = Some(t!("materials-added", name = name.as_str()));
             if self.settings.autosave {
                 self.keep(ctx);
             }
@@ -478,13 +479,10 @@ fn roof_side_ui(
     target: Option<(LevelRef, MaterialSlot)>,
 ) -> Option<(LevelRef, MaterialSlot)> {
     if !roof.imported_faces.is_empty() {
-        ui.label(
-            "This roof keeps Live Home 3D's faces and their materials until it is edited: its sides' materials \
-             show once it is generated.",
-        );
+        ui.label(t!("materials-roof-imported"));
     }
     if sides.is_empty() {
-        ui.label("This roof's outline and sides give no roof to dress.");
+        ui.label(t!("materials-roof-none"));
         return None;
     }
     let (side, face) = match target {
@@ -497,13 +495,17 @@ fn roof_side_ui(
             Some(RoofSideKind::Gable)
         );
         match sides[k].slope_of {
-            _ if gable => format!("Side {} (gable)", k + 1),
-            Some(carrier) => format!("Side {} (its slope is side {}'s)", k + 1, carrier + 1),
-            None => format!("Side {}", k + 1),
+            _ if gable => t!("materials-side-gable", side = k + 1),
+            Some(carrier) => t!(
+                "materials-side-slope-of",
+                side = k + 1,
+                carrier = carrier + 1
+            ),
+            None => t!("materials-side", side = k + 1),
         }
     };
     let mut picked = side;
-    egui::ComboBox::from_label("Roof side")
+    egui::ComboBox::from_label(t!("materials-roof-side"))
         .selected_text(name(side))
         .show_ui(ui, |ui| {
             for k in (0..sides.len()).filter(|&k| !sides[k].faces.is_empty()) {
@@ -574,46 +576,47 @@ fn slab(project: &Project, level: LevelRef) -> bool {
 }
 
 /// A surface's name, as its radio button says it: unique in the window, for accessibility and the UI tests.
-fn slot_name(slot: MaterialSlot) -> &'static str {
-    match slot {
+fn slot_name(slot: MaterialSlot) -> String {
+    let key = match slot {
         MaterialSlot::WallFace {
             face: WallFace::Left,
             ..
-        } => "Left face",
+        } => "left-face",
         MaterialSlot::WallFace {
             face: WallFace::Right,
             ..
-        } => "Right face",
-        MaterialSlot::WallTop { .. } => "Top",
-        MaterialSlot::Floor { .. } => "Floor",
-        MaterialSlot::Slab(SheetFace::Top) => "Slab top",
-        MaterialSlot::Slab(SheetFace::Under) => "Slab underside",
-        MaterialSlot::Slab(SheetFace::Edge) => "Slab edge",
+        } => "right-face",
+        MaterialSlot::WallTop { .. } => "top",
+        MaterialSlot::Floor { .. } => "floor",
+        MaterialSlot::Slab(SheetFace::Top) => "slab-top",
+        MaterialSlot::Slab(SheetFace::Under) => "slab-under",
+        MaterialSlot::Slab(SheetFace::Edge) => "slab-edge",
         MaterialSlot::RoofSide {
             face: SheetFace::Top,
             ..
-        } => "Roof top",
+        } => "roof-top",
         MaterialSlot::RoofSide {
             face: SheetFace::Under,
             ..
-        } => "Roof underside",
+        } => "roof-under",
         MaterialSlot::RoofSide {
             face: SheetFace::Edge,
             ..
-        } => "Roof edge",
+        } => "roof-edge",
         MaterialSlot::Stair {
             face: StairFace::Treads,
             ..
-        } => "Treads",
+        } => "treads",
         MaterialSlot::Stair {
             face: StairFace::Risers,
             ..
-        } => "Risers",
+        } => "risers",
         MaterialSlot::Stair {
             face: StairFace::Sides,
             ..
-        } => "Stair sides",
-    }
+        } => "stair-sides",
+    };
+    t!("materials-slot", slot = key)
 }
 
 /// A square of the material's colour before its name.
@@ -628,14 +631,22 @@ fn swatch(ui: &mut egui::Ui, material: &Material) {
 /// A plain material's name: its colour's sRGB hex code, as colour pickers show it, from `colour`, linear.
 fn colour_name(colour: egui::Rgba) -> String {
     let [r, g, b, _] = egui::Color32::from(colour).to_array();
-    format!("Colour #{r:02X}{g:02X}{b:02X}")
+    t!(
+        "materials-colour-name",
+        code = format!("#{r:02X}{g:02X}{b:02X}")
+    )
 }
 
 /// A material's name from a picture's `stem`, the file's name less its extension: "Picture" for none, numbered
 /// ("Red bricks 2") where the project names a material so already.
 fn material_name(project: &Project, stem: &str) -> String {
     let stem = stem.trim();
-    let stem = if stem.is_empty() { "Picture" } else { stem };
+    let picture = t!("materials-picture");
+    let stem = if stem.is_empty() {
+        picture.as_str()
+    } else {
+        stem
+    };
     let taken = |name: &str| project.materials.iter().any(|m| m.name == name);
     (1..=project.materials.len() + 1)
         .map(|n| {
@@ -687,10 +698,10 @@ fn texture_path(
 /// The picture `bytes` as a material keeps it: whole when at most [`KEPT_SIDE`] pixels long, else made that long and
 /// written as a PNG; and its colour, the mean of the picture's pixels in linear light, opaque. Why not, for the
 /// user, when it does not decode.
-fn kept_picture(bytes: &[u8]) -> Result<(Vec<u8>, Colour), &'static str> {
+fn kept_picture(bytes: &[u8]) -> Result<(Vec<u8>, Colour), String> {
     let picture = image::load_from_memory(bytes).map_err(|error| match error {
-        image::ImageError::Limits(_) => "a picture too large to read",
-        _ => "not a picture this app reads",
+        image::ImageError::Limits(_) => t!("materials-picture-too-large"),
+        _ => t!("materials-not-a-picture"),
     })?;
     // Over the picture as read, before any scaling averages its encoded values.
     let rgb = picture.to_rgb8();
@@ -711,7 +722,7 @@ fn kept_picture(bytes: &[u8]) -> Result<(Vec<u8>, Colour), &'static str> {
         let mut png = Cursor::new(Vec::new());
         smaller
             .write_to(&mut png, image::ImageFormat::Png)
-            .map_err(|_| "a picture that could not be made smaller")?;
+            .map_err(|_| t!("materials-not-smaller"))?;
         png.into_inner()
     } else {
         bytes.to_vec()

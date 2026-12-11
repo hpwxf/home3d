@@ -3,6 +3,7 @@
 //! thread, so the indicator stands still during a step, but says which.
 
 use eframe::egui;
+use h3d_l10n::t;
 
 use super::App;
 use crate::platform::{PickedFile, Place};
@@ -56,17 +57,17 @@ impl Loading {
     }
 
     /// What the step under way does, for the user.
-    fn doing(&self) -> &'static str {
+    fn doing(&self) -> String {
         match &self.stage {
-            Stage::Reading => "Reading the file…",
-            Stage::Fetching => "Reading from this browser…",
+            Stage::Reading => t!("loading-reading"),
+            Stage::Fetching => t!("loading-fetching"),
             Stage::Opening(Source::File(file, _))
                 if file.name.to_ascii_lowercase().ends_with(".lhzd") =>
             {
-                "Importing from Live Home 3D…"
+                t!("loading-importing")
             }
-            Stage::Opening(_) => "Reading the project…",
-            Stage::Building => "Building the 3D view…",
+            Stage::Opening(_) => t!("loading-project"),
+            Stage::Building => t!("loading-building"),
         }
     }
 }
@@ -113,6 +114,7 @@ impl App {
                     Source::Kept { bundle, model } => {
                         crate::platform::fetched(&name, &bundle, &model)
                             .map(|bundle| Opened::kept(name.clone(), bundle))
+                            .map_err(|failure| super::saving::failure(&failure))
                     }
                 };
                 match read {
@@ -148,10 +150,13 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.strong(format!("Opening {}", loading.name));
+                    ui.strong(t!("loading-opening", name = loading.name.as_str()));
                 });
                 ui.label(loading.doing());
-                ui.label(format!("{seconds:.1} s"));
+                ui.label(t!(
+                    "loading-seconds",
+                    seconds = h3d_l10n::number(seconds, 1)
+                ));
             });
         loading.drawn = loading.drawn.saturating_add(1);
         ctx.request_repaint();

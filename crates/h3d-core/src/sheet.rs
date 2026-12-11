@@ -279,7 +279,8 @@ pub fn elevation_drawing(
 }
 
 /// A level's plan as printed at `scale`: its drawing, its doors and windows in the convention `symbols`, and the
-/// façades' chained dimensions, their rows the same distance apart on paper at every scale.
+/// façades' chained dimensions, their rows the same distance apart on paper at every scale. Its words and numbers (the areas, the dimensions) are in the thread's language (`h3d_l10n::install`), English
+/// where none is installed: a caller keeping the drawing draws it again when the language changes.
 #[must_use]
 pub fn plan_drawing(level: &Level, symbols: Symbols, scale: Scale) -> Drawing {
     let mut drawing = crate::plan::drawing(level, symbols);
@@ -288,7 +289,8 @@ pub fn plan_drawing(level: &Level, symbols: Symbols, scale: Scale) -> Drawing {
 }
 
 /// A level's plan, `drawing`, on a sheet laid out as `layout`, north (counter-clockwise from the plan's `+y`) shown
-/// by an arrow beside the title block: [`view`] with its north.
+/// by an arrow beside the title block: [`view`] with its north. The title block's words (Level, Scale) are in the
+/// thread's language (`h3d_l10n::install`), English where none is installed.
 ///
 /// # Errors
 ///
@@ -549,12 +551,15 @@ fn title_block(
     let level = if title.level.is_empty() {
         String::new()
     } else {
-        format!("Level: {}", title.level)
+        h3d_l10n::t!("drawing-level", level = title.level.as_str())
     };
     let rows: [Vec<String>; 4] = [
         vec![title.project.clone()],
         vec![title.view.clone()],
-        vec![level, format!("Scale {scale}")],
+        vec![
+            level,
+            h3d_l10n::t!("drawing-scale", denominator = scale.denominator()),
+        ],
         vec![title.date.clone(), title.build.clone()],
     ];
     let mut top = frame_low.y + height;

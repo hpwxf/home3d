@@ -10,6 +10,7 @@ use h3d_core::model::{FloorSlab, Level, Room, SlabMaterials, SlabOpening};
 use h3d_core::plan::regions::{Gap, around, gaps, gaps_around, on_walls, room_at};
 use h3d_core::snap::Snapped;
 use h3d_core::units::Length;
+use h3d_l10n::t;
 
 use super::App;
 
@@ -135,7 +136,7 @@ impl App {
         ctx: &egui::Context,
     ) {
         if region == Region::Floor && self.opened.as_ref().is_some_and(|opened| opened.level == 0) {
-            self.error = Some("the site has no floor slab: show a storey".to_owned());
+            self.error = Some(t!("region-site-no-slab"));
             return;
         }
         if !self.editing.regions.by_corners(region) {
@@ -229,9 +230,9 @@ impl App {
         ui.separator();
         // The Slab tool lays the storey's slab, the structure; the floor seen in a room is the Room tool's.
         ui.heading(if region == Region::Room {
-            "Room tool"
+            t!("region-room-tool")
         } else {
-            "Floor slab tool"
+            t!("region-slab-tool")
         });
         let regions = &mut self.editing.regions;
         let by_corners = if region == Region::Room {
@@ -240,8 +241,8 @@ impl App {
             &mut regions.floor_by_corners
         };
         let before = *by_corners;
-        ui.radio_value(by_corners, false, "Fill from the walls");
-        ui.radio_value(by_corners, true, "Draw corners");
+        ui.radio_value(by_corners, false, t!("region-fill"));
+        ui.radio_value(by_corners, true, t!("region-draw-corners"));
         if *by_corners != before {
             regions.end();
         }
@@ -250,17 +251,17 @@ impl App {
         // that the rows under it stay put (journal/D-010).
         if region == Region::Floor {
             let follows = match self.storey_under() {
-                _ if self.editing.regions.floor_by_corners => "Drawn corner by corner",
-                Some(_) => "Rests on the walls below too",
-                None => "Rests on these walls",
+                _ if self.editing.regions.floor_by_corners => t!("region-slab-by-corners"),
+                Some(_) => t!("region-slab-rests-below"),
+                None => t!("region-slab-rests"),
             };
             super::side::cut_short(ui, follows);
             // The slab is no element a tap selects (a storey's, with no identifier): removed from its tool. Always
             // there, greyed with no slab or on the site, so that the rows under it stay put (journal/D-010).
             let removable = self.storey_floor().is_some();
             if ui
-                .add_enabled(removable, egui::Button::new("Remove the slab"))
-                .on_disabled_hover_text("No floor slab on this level")
+                .add_enabled(removable, egui::Button::new(t!("region-remove-slab")))
+                .on_disabled_hover_text(t!("region-no-slab"))
                 .clicked()
             {
                 self.remove_floor(ui.ctx());
@@ -322,7 +323,7 @@ impl App {
         if let Some(touched) = super::length_fields(
             ui,
             ("slab values", id),
-            &["Thickness (m)"],
+            &[t!("region-slab-thickness")],
             &[floor.thickness.in_metres()],
             0.01,
         ) {
@@ -366,7 +367,7 @@ impl App {
                     return;
                 }
                 let here = gaps(shown, point).into_iter().map(|gap| (gap, Lies::Here));
-                (here.collect(), "tap inside walls that close all round")
+                (here.collect(), t!("region-tap-inside-closed"))
             }
             Region::Floor => {
                 let below = self.storey_under();
@@ -381,27 +382,17 @@ impl App {
                         // Nothing to do, and nothing in the plan says so: said in colour, as a refusal is, so that
                         // the news is not missed (the user's check), with the way to the floor seen.
                         self.error = Some(match below {
-                            Some(below) => format!(
-                                "Slab already there under these walls and {}'s: for a room's floor, tap inside the \
-                                 walls with the Room tool",
-                                below.name
-                            ),
-                            None => "Slab already there under these walls: for a room's floor, tap inside the walls \
-                                with the Room tool"
-                                .to_owned(),
+                            Some(below) => {
+                                t!("region-slab-there-below", below = below.name.as_str())
+                            }
+                            None => t!("region-slab-there"),
                         });
                         self.saving.notice = None;
                         return;
                     }
                     let news = match below {
-                        Some(below) => format!(
-                            "Floor slab set under the outer faces of these walls and of {}'s, on which it rests; \
-                             the floor seen in a room is the Room tool's",
-                            below.name
-                        ),
-                        None => "Floor slab set under the outer faces of these walls; the floor seen in a room is \
-                            the Room tool's"
-                            .to_owned(),
+                        Some(below) => t!("region-slab-set-below", below = below.name.as_str()),
+                        None => t!("region-slab-set"),
                     };
                     if self.set_floor(outline, ctx) {
                         // Said: the slab was there already more often than not, and the plan shows no change.
@@ -411,17 +402,18 @@ impl App {
                 }
                 (
                     floor_gaps(shown, &levels, point),
-                    "tap inside or on the walls",
+                    t!("region-tap-inside-or-on"),
                 )
             }
             Region::SlabOpening => return,
         };
-        let below = self.storey_under().map(|storey| storey.name.clone());
-        let news = leak_news(
-            &gaps,
-            below.as_deref().unwrap_or("the storey below"),
-            otherwise,
-        );
+        let below = match (self.storey_under(), &self.opened) {
+            (Some(storey), Some(opened)) => {
+                crate::project::storey_name(&opened.bundle.project, storey)
+            }
+            _ => t!("region-storey-below"),
+        };
+        let news = leak_news(&gaps, &below, &otherwise);
         if gaps.is_empty() {
             self.error = Some(news);
         } else {
@@ -439,8 +431,7 @@ impl App {
     fn make(&mut self, outline: &Outline, ctx: &egui::Context) -> bool {
         let polygon = Polygon::new(outline.points.clone()).counter_clockwise();
         if !polygon.is_simple() {
-            self.error =
-                Some("its sides cross: take back a corner (Backspace) or start again".to_owned());
+            self.error = Some(t!("region-sides-cross"));
             return false;
         }
         let Some(opened) = &self.opened else {
@@ -511,8 +502,7 @@ impl App {
         match opened.apply(&edit) {
             Ok(levels) => {
                 self.changed(ctx, &levels);
-                self.saving.notice =
-                    Some("Floor slab removed: lay it again with this tool".to_owned());
+                self.saving.notice = Some(t!("region-slab-removed"));
             }
             Err(error) => self.error = Some(error.to_string()),
         }
@@ -529,7 +519,7 @@ impl App {
             .checked_sub(1)
             .and_then(|index| opened.bundle.project.storeys.get(index))
         else {
-            self.error = Some("the site has no floor slab: show a storey".to_owned());
+            self.error = Some(t!("region-site-no-slab"));
             return false;
         };
         let floor = match storey.floor.clone() {
@@ -584,48 +574,48 @@ fn floor_gaps(shown: &Level, levels: &[&Level], point: DVec2) -> Vec<(Gap, Lies)
 fn leak_news(gaps: &[(Gap, Lies)], below: &str, otherwise: &str) -> String {
     let each = |(gap, lies): &(Gap, Lies)| {
         let middle = (gap.from + gap.to) / 2.0;
-        let place = match lies {
-            Lies::Here => String::new(),
-            Lies::Across => format!(" between these walls and {below}'s"),
-            Lies::Below => format!(" on {below}'s walls"),
+        let lies = match lies {
+            Lies::Here => "here",
+            Lies::Across => "across",
+            Lies::Below => "below",
         };
-        format!(
-            "{} at ({:.2}, {:.2}) m{place}",
-            width_text(gap.width()),
-            middle.x,
-            middle.y
+        t!(
+            "region-gap",
+            width = width_text(gap.width()),
+            x = h3d_l10n::number(middle.x, 2),
+            y = h3d_l10n::number(middle.y, 2),
+            lies = lies,
+            below = below
         )
     };
-    let (them, they_lie, what) = match gaps {
-        [] => return otherwise.to_owned(),
-        [gap] => ("it", "it lies", format!("a gap of {}", each(gap))),
-        _ => (
-            "them",
-            "they lie",
-            format!(
-                "{} gaps: {}",
-                gaps.len(),
-                gaps.iter().map(each).collect::<Vec<_>>().join(", ")
-            ),
-        ),
-    };
-    if gaps.iter().any(|(_, lies)| *lies != Lies::Here) {
-        format!(
-            "the walls leak through {what}, marked in red: close {them} where {they_lie}, then tap again, or draw \
-             the floor's corners (Draw corners)"
-        )
-    } else {
-        format!("the walls leak through {what}, marked in red: close {them}, then tap again")
+    if gaps.is_empty() {
+        return otherwise.to_owned();
     }
+    let elsewhere = if gaps.iter().any(|(_, lies)| *lies != Lies::Here) {
+        "yes"
+    } else {
+        "no"
+    };
+    let listed = gaps
+        .iter()
+        .map(each)
+        .collect::<Vec<_>>()
+        .join(&t!("list-comma"));
+    t!(
+        "region-leak",
+        count = gaps.len(),
+        gaps = listed,
+        elsewhere = elsewhere
+    )
 }
 
 /// A gap's width as a person reads it: centimetres, millimetres for less than one, micrometres for a slit.
 fn width_text(width: Length) -> String {
     let metres = width.in_metres();
     if metres >= 0.01 {
-        format!("{:.1} cm", metres * 100.0)
+        format!("{} cm", h3d_l10n::number(metres * 100.0, 1))
     } else if metres >= 1e-4 {
-        format!("{:.1} mm", metres * 1000.0)
+        format!("{} mm", h3d_l10n::number(metres * 1000.0, 1))
     } else {
         format!("{:.0} µm", metres * 1e6)
     }

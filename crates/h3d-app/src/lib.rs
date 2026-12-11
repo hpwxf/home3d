@@ -10,6 +10,7 @@ mod painting;
 pub mod platform;
 pub mod project;
 mod render;
+pub mod said;
 mod scene;
 pub mod settings;
 mod stats;

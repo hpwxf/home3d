@@ -734,7 +734,7 @@ pub fn apply(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
                 .into_iter()
                 .filter(|issue| {
                     let seen = known
-                        .get_mut(&(issue.element, issue.problem.clone()))
+                        .get_mut(&(issue.element, issue.problem))
                         .filter(|seen| **seen > 0);
                     seen.map(|seen| *seen -= 1).is_none()
                 })
@@ -788,7 +788,7 @@ fn dispatch(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
 }
 
 /// The issues counted by element and problem.
-fn count(issues: Vec<Issue>) -> HashMap<(Id, String), usize> {
+fn count(issues: Vec<Issue>) -> HashMap<(Id, crate::model::Problem), usize> {
     let mut counts = HashMap::new();
     for issue in issues {
         *counts.entry((issue.element, issue.problem)).or_insert(0) += 1;
