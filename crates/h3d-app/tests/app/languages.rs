@@ -1,0 +1,124 @@
+//! The app's language (lot 12a, journal/D-new-localisation): the browser's by default, else the one chosen in the
+//! settings, applied at once and kept between sessions.
+
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use h3d_app::App;
+use h3d_app::platform::Capabilities;
+use h3d_app::settings::Language;
+
+use crate::{Disk, FakePlatform, MemoryStorage, open_menu};
+
+/// The app on a platform preferring `languages`, as a browser lists them, from the settings `storage` holds.
+fn preferring(languages: &[&str], storage: Option<MemoryStorage>) -> Harness<'static, App> {
+    let languages: Vec<String> = languages.iter().map(|&l| l.to_owned()).collect();
+    let mut harness = Harness::builder()
+        .with_size((1280.0, 800.0))
+        .with_max_steps(16)
+        .build_eframe(move |cc| {
+            App::with_storage(
+                cc,
+                Box::new(FakePlatform {
+                    capabilities: Capabilities::default(),
+                    picked: None,
+                    disk: Disk::default(),
+                    languages,
+                }),
+                storage.as_ref().map(|s| s as &dyn eframe::Storage),
+            )
+        });
+    harness.run();
+    harness
+}
+
+/// Opens the settings from File, its item named `item` in the language shown.
+fn open_settings(harness: &mut Harness<'_, App>, item: &str) {
+    open_menu(harness, "File");
+    harness.get_by_label(item).click();
+    harness.run();
+}
+
+/// What the app kept of its settings, as eframe's storage holds them.
+fn kept(harness: &mut Harness<'_, App>) -> MemoryStorage {
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(harness.state_mut(), &mut storage);
+    storage
+}
+
+#[test]
+fn a_browser_preferring_french_opens_in_french() {
+    let mut harness = preferring(&["fr-FR", "en-US"], None);
+    open_settings(&mut harness, "Réglages…");
+    harness.get_by_label("Réglages");
+    harness.get_by_label("Automatique (Français)");
+    harness.get_by_label("Fermer");
+    assert_eq!(harness.state().settings().language, Language::Automatic);
+}
+
+#[test]
+fn an_unknown_browser_language_opens_in_english() {
+    let mut harness = preferring(&["de-DE"], None);
+    open_settings(&mut harness, "Settings…");
+    harness.get_by_label("Settings");
+    harness.get_by_label("Automatic (English)");
+    // Each pack listed by its own name.
+    harness.get_by_label("English");
+    harness.get_by_label("Français");
+}
+
+#[test]
+fn french_chosen_in_the_settings_applies_at_once_and_is_kept() {
+    let mut harness = preferring(&["en-US"], None);
+    open_settings(&mut harness, "Settings…");
+    harness.get_by_label("Français").click();
+    harness.run();
+    harness.get_by_label("Réglages");
+    harness.get_by_label("Clavier\u{a0}:");
+    harness.get_by_label("Fermer").click();
+    harness.run();
+    assert_eq!(
+        harness.state().settings().language,
+        Language::Chosen("fr".parse().unwrap())
+    );
+    // The next session, in a browser preferring English, opens in French.
+    let mut next = preferring(&["en-US"], Some(kept(&mut harness)));
+    open_settings(&mut next, "Réglages…");
+    // Back to automatic: English again, at once.
+    next.get_by_label("Automatique (English)").click();
+    next.run();
+    next.get_by_label("Settings");
+}
+
+#[test]
+fn settings_kept_before_the_language_open_on_automatic() {
+    let mut first = preferring(&["en-US"], None);
+    open_settings(&mut first, "Settings…");
+    first.get_by_label("Français").click();
+    first.run();
+    let mut older = kept(&mut first);
+    let settings = older.0.get_mut("home3d settings").unwrap();
+    let without = settings.replace(",language:Some(\"fr\")", "");
+    assert_ne!(&without, settings, "the language kept: {settings}");
+    *settings = without;
+    let mut next = preferring(&["fr-CA"], Some(older));
+    assert_eq!(next.state().settings().language, Language::Automatic);
+    open_settings(&mut next, "Réglages…");
+    next.get_by_label("Automatique (Français)");
+}
+
+#[test]
+fn a_language_kept_with_its_region_shows_as_its_pack() {
+    let mut first = preferring(&["en-US"], None);
+    open_settings(&mut first, "Settings…");
+    first.get_by_label("Français").click();
+    first.run();
+    let mut storage = kept(&mut first);
+    let settings = storage.0.get_mut("home3d settings").unwrap();
+    *settings = settings.replace("language:Some(\"fr\")", "language:Some(\"fr-FR\")");
+    let mut next = preferring(&["en-US"], Some(storage));
+    open_settings(&mut next, "Réglages…");
+    assert_eq!(
+        next.get_by_label("Français").accesskit_node().toggled(),
+        Some(eframe::egui::accesskit::Toggled::True)
+    );
+}

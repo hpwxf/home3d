@@ -19,6 +19,15 @@ translation always gives the same word. A new term goes here when an entry first
 | hermetic (test, check) | hermétique | depending only on the files git lists for a commit, not on the environment (history, CI's variables, ignored files) |
 | provisional identifier | identifiant provisoire | an ADR's name on a line (`D-new-<slug>`, `R-new-<word>`), numbered when the line lands |
 
+## Languages
+
+| English | French | Meaning |
+|---|---|---|
+| language pack | pack de langue | a language's messages, one Fluent file (`crates/h3d-l10n/locales/<language>/home3d.ftl`), built in or added from text |
+| message | message | a text of the app in a pack, named by an identifier (`settings-title`), with its variables (`$language`) |
+| fallback | repli | English, read for any message the language chosen lacks or fails to format |
+| automatic (language) | automatique | the setting following the browser's preferred languages, the system's natively |
+
 ## Assets
 
 | English | French | Meaning |

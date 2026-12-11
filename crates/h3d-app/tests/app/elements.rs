@@ -858,6 +858,7 @@ fn walls_see_through_in_the_edit_mode() {
                     capabilities: Capabilities::default(),
                     picked: None,
                     disk: Disk::default(),
+                    languages: Vec::new(),
                 }),
                 Some(&storage),
             )

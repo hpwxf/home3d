@@ -14,6 +14,7 @@ use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::library::{Asset, AssetKind, Library, Placement};
 use h3d_core::model::{AssetRef, Object};
 use h3d_core::units::Angle;
+use h3d_l10n::t;
 
 use super::App;
 use crate::platform::PickedFile;
@@ -223,26 +224,26 @@ impl App {
         }
         let mut read = false;
         ui.horizontal(|ui| {
-            let label = ui.label("Assets directory");
+            let label = ui.label(t!("settings-assets-directory"));
             let field = ui
                 .add_typed(
                     egui::TextEdit::singleline(&mut self.asset_directory)
-                        .hint_text("a folder of .glb exports"),
+                        .hint_text(t!("settings-assets-directory-hint")),
                 )
                 .labelled_by(label.id);
             read |= field.lost_focus() && self.asset_directory != self.asset_directory_read;
         });
         ui.horizontal(|ui| {
-            let label = ui.label("Detailed assets directory");
+            let label = ui.label(t!("settings-detailed-directory"));
             let field = ui
                 .add_typed(
                     egui::TextEdit::singleline(&mut self.detailed_directory)
-                        .hint_text("assets-hd, from cargo xtask assets --detail"),
+                        .hint_text(t!("settings-detailed-directory-hint")),
                 )
                 .labelled_by(label.id);
             read |= field.lost_focus() && self.detailed_directory != self.detailed_directory_read;
         });
-        read |= ui.button("Read again").clicked();
+        read |= ui.button(t!("settings-read-again")).clicked();
         read
     }
 

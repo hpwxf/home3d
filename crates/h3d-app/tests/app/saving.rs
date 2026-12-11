@@ -365,6 +365,7 @@ fn the_settings_are_kept_between_sessions() {
                 capabilities: Capabilities::default(),
                 picked: None,
                 disk: Disk::default(),
+                languages: Vec::new(),
             }),
             Some(&older),
         )
@@ -382,6 +383,7 @@ fn the_settings_are_kept_between_sessions() {
                 capabilities: Capabilities::default(),
                 picked: None,
                 disk: Disk::default(),
+                languages: Vec::new(),
             }),
             Some(&storage),
         )

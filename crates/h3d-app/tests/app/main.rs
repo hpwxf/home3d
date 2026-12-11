@@ -26,6 +26,7 @@ mod edit_mode;
 mod elements;
 mod exporting;
 mod kept;
+mod languages;
 mod layers;
 mod levels;
 mod materials;
@@ -55,6 +56,8 @@ struct FakePlatform {
     capabilities: Capabilities,
     picked: Option<PickedFile>,
     disk: Disk,
+    /// The languages the platform prefers, as a browser lists them: none, so that the UI tests read in English.
+    languages: Vec<String>,
 }
 
 /// A file the test platform saved: what, where, and whether it asked where (a dialog).
@@ -308,6 +311,10 @@ impl Platform for FakePlatform {
         self.capabilities
     }
 
+    fn preferred_languages(&self) -> Vec<String> {
+        self.languages.clone()
+    }
+
     /// As a browser does: the file's name first, while it is read; then its bytes, or, for an empty file, the
     /// browser's refusal to read it.
     fn pick_file(&self, inbox: &Inbox, ctx: &egui::Context) {
@@ -449,6 +456,7 @@ fn harness_on(
                     capabilities,
                     picked: picked.clone(),
                     disk: disk.clone(),
+                    languages: Vec::new(),
                 }),
             )
         });

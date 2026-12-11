@@ -331,6 +331,13 @@ pub trait Platform: Debug {
     /// What the platform can do beyond the shared minimum.
     fn capabilities(&self) -> Capabilities;
 
+    /// The languages the user prefers, the first most preferred, as BCP 47 tags or POSIX locales (`fr-FR`,
+    /// `fr_FR.UTF-8`): what the language setting's Automatic negotiates among the packs (journal/D-new-localisation).
+    /// None where the platform tells none, which reads as English.
+    fn preferred_languages(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Asks the user for a project file (journal/D-007, R3). It arrives in `inbox`, now or later, or why it could not
     /// be read, and `ctx` is asked to repaint when it does; [`Delivery::Cancelled`] when the user cancels, where the
     /// platform says so.
@@ -437,6 +444,11 @@ pub struct Native;
 impl Platform for Native {
     fn name(&self) -> &'static str {
         "native"
+    }
+
+    /// The system's languages, from its settings (`sys-locale`).
+    fn preferred_languages(&self) -> Vec<String> {
+        sys_locale::get_locales().collect()
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -897,6 +909,23 @@ pub struct Web;
 impl Platform for Web {
     fn name(&self) -> &'static str {
         "web"
+    }
+
+    /// The browser's, `navigator.languages`, else its one `navigator.language`.
+    fn preferred_languages(&self) -> Vec<String> {
+        let Some(navigator) = web_sys::window().map(|window| window.navigator()) else {
+            return Vec::new();
+        };
+        let listed: Vec<String> = navigator
+            .languages()
+            .iter()
+            .filter_map(|language| language.as_string())
+            .collect();
+        if listed.is_empty() {
+            navigator.language().into_iter().collect()
+        } else {
+            listed
+        }
     }
 
     fn capabilities(&self) -> Capabilities {

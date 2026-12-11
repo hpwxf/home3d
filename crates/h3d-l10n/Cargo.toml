@@ -1,0 +1,19 @@
+[package]
+name = "h3d-l10n"
+description = "home3d's text in the user's language: Fluent packs, the language negotiated, English the fallback (journal/D-new-localisation)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+fluent-bundle.workspace = true
+fluent-langneg.workspace = true
+fluent-syntax.workspace = true
+thiserror.workspace = true
+unic-langid.workspace = true
+
+[lints]
+workspace = true

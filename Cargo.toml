@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/h3d-core", "crates/h3d-app", "crates/h3d-lh3d", "crates/h3d-cli", "crates/h3d-buildinfo", "crates/h3d-print", "xtask"]
+members = ["crates/h3d-core", "crates/h3d-app", "crates/h3d-lh3d", "crates/h3d-cli", "crates/h3d-buildinfo", "crates/h3d-print", "crates/h3d-l10n", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,7 @@ h3d-core = { path = "crates/h3d-core" }
 h3d-lh3d = { path = "crates/h3d-lh3d" }
 h3d-buildinfo = { path = "crates/h3d-buildinfo" }
 h3d-print = { path = "crates/h3d-print" }
+h3d-l10n = { path = "crates/h3d-l10n" }
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
@@ -26,6 +27,15 @@ krilla = { version = "0.8.2", default-features = false }
 epaint_default_fonts = "0.38"
 # Glyphs and advances of that font for a PDF: krilla's own version, so that one copy is built.
 skrifa = "0.42"
+# The app's text in the user's language (journal/D-new-localisation): Fluent's messages, the language negotiated
+# among the packs, BCP 47 tags; the syntax crate for a pack's parse errors and its messages' variables.
+# `fluent-langneg` 0.13: the one `fluent-bundle` uses, on `unic-langid` (0.14 moved to ICU4X's types).
+fluent-bundle = "0.16"
+fluent-langneg = "0.13"
+fluent-syntax = "0.12"
+unic-langid = "0.9"
+# The system's preferred languages, natively (the browser's come from `navigator.languages`).
+sys-locale = "0.3"
 i_overlay = { version = "9.2.1", default-features = false }
 i_triangle = { version = "0.52.1", default-features = false }
 rfd = { version = "0.18.0", features = ["file-handle-inner"] }
@@ -53,7 +63,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 wasm-bindgen = "=0.2.129"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["Blob", "File", "Window", "Document", "HtmlDocument", "HtmlElement", "HtmlTextAreaElement", "HtmlCanvasElement", "Performance", "console"] }
+web-sys = { version = "0.3", features = ["Blob", "File", "Window", "Document", "HtmlDocument", "HtmlElement", "HtmlTextAreaElement", "HtmlCanvasElement", "Performance", "Navigator", "console"] }
 
 [workspace.lints.rust]
 missing_debug_implementations = "warn"

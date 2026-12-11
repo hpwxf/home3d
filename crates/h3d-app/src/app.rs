@@ -43,7 +43,7 @@ use crate::platform::{Inbox, PickedFile, Platform};
 use crate::project::Opened;
 use crate::render::{self, SceneCallback};
 use crate::scene::Scene;
-use crate::settings::{HiddenInPlan, Keyboard, Settings};
+use crate::settings::{HiddenInPlan, Keyboard, Language, Settings};
 use crate::stats::{self, FrameStats};
 
 /// Where the views look first: the origin, until a project gives them a house.
@@ -178,6 +178,8 @@ pub struct App {
     versions: Vec<u64>,
     /// What holds across projects: how doors and windows are drawn, which keys walk.
     settings: Settings,
+    /// The language packs the app may speak, built in or added (journal/D-new-localisation).
+    languages: h3d_l10n::Catalogue,
     plans: Option<Plans>,
     /// The project in 3D, kept until it changes (journal/D-008).
     scene: Option<Arc<Scene>>,
@@ -336,6 +338,7 @@ impl App {
             opened_at: 0,
             versions: Vec::new(),
             settings: Settings::default(),
+            languages: h3d_l10n::Catalogue::built_in(),
             plans: None,
             scene: None,
             shown: shown::Shown::default(),
@@ -382,6 +385,8 @@ impl App {
         if let Some(storage) = storage {
             app.restore_settings(storage);
         }
+        // Before any text is formatted: the first frame already speaks the user's language.
+        app.apply_language();
         // Our assets imported in earlier sessions, and the settings' directory of them (journal/D-011).
         app.read_assets(&cc.egui_ctx);
         if let Some(store) = app.platform.store() {
@@ -461,8 +466,25 @@ impl App {
 
     /// The settings, as the settings panel shows them.
     #[must_use]
-    pub fn settings(&self) -> Settings {
-        self.settings
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// The language Automatic resolves to: the platform's preferred languages negotiated among the packs.
+    pub(crate) fn automatic_language(&self) -> &h3d_l10n::LanguageIdentifier {
+        let preferred = self.platform.preferred_languages();
+        self.languages
+            .negotiate(&h3d_l10n::parse_tags(preferred.iter().map(String::as_str)))
+    }
+
+    /// Installs the language the settings ask for on this thread, the UI's, where the text is formatted
+    /// (journal/D-new-localisation); a language chosen whose pack is gone reads in English.
+    fn apply_language(&self) {
+        let language = match &self.settings.language {
+            Language::Automatic => self.automatic_language().clone(),
+            Language::Chosen(language) => language.clone(),
+        };
+        h3d_l10n::install(self.languages.localizer(&[language]));
     }
 
     fn time_frame(&mut self) {
@@ -2138,7 +2160,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.time_frame();
         typing::begin(ui.ctx());
-        let settings = self.settings;
+        let settings = self.settings.clone();
         let directory_read = (
             self.asset_directory_read.clone(),
             self.detailed_directory_read.clone(),
@@ -2168,6 +2190,11 @@ impl eframe::App for App {
         self.ask(&ui.ctx().clone());
         self.guard_unload();
         self.loading_overlay(&ui.ctx().clone());
+        // A language chosen applies at once: the next frame speaks it.
+        if self.settings.language != settings.language {
+            self.apply_language();
+            ui.ctx().request_repaint();
+        }
         if (self.settings != settings
             || (&self.asset_directory_read, &self.detailed_directory_read)
                 != (&directory_read.0, &directory_read.1))

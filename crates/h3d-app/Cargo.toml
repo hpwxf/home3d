@@ -13,6 +13,7 @@ publish = false
 h3d-core.workspace = true
 h3d-lh3d.workspace = true
 h3d-print.workspace = true
+h3d-l10n.workspace = true
 rfd.workspace = true
 eframe.workspace = true
 bytemuck.workspace = true
@@ -34,6 +35,8 @@ eframe = { workspace = true, features = ["x11", "wayland"] }
 anyhow.workspace = true
 # PDF natively only (journal/D-014): its writer would weigh on the web build.
 h3d-print = { workspace = true, features = ["pdf"] }
+# The system's preferred languages, for the language setting's Automatic (journal/D-new-localisation).
+sys-locale.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen.workspace = true

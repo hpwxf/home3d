@@ -4,9 +4,11 @@
 //! selection.
 
 use eframe::egui;
+use h3d_l10n::t;
 
 use super::App;
 use crate::project::Opened;
+use crate::settings::Language;
 
 /// A window the menus open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -136,7 +138,7 @@ impl App {
             }
         }
         ui.separator();
-        if ui.button("Settings…").clicked() {
+        if ui.button(t!("menu-settings")).clicked() {
             self.windows.open(Window::Settings);
         }
     }
@@ -263,12 +265,18 @@ impl App {
         self.manage_window(ctx);
         if self.windows.is_open(Window::Settings) {
             let mut read = false;
+            let automatic = self.automatic_language().clone();
+            // The browser's languages may change during the session: the window would name one the app does not
+            // speak.
+            if self.settings.language == Language::Automatic && automatic != h3d_l10n::language() {
+                self.apply_language();
+            }
             let modal = egui::Modal::new(egui::Id::unique("settings")).show(ctx, |ui| {
-                ui.heading("Settings");
-                self.settings.ui(ui);
+                ui.heading(t!("settings-title"));
+                self.settings.ui(ui, &self.languages, &automatic);
                 read = self.asset_directory_ui(ui);
                 ui.separator();
-                ui.button("Close").clicked()
+                ui.button(t!("close")).clicked()
             });
             let closed = modal.inner || modal.should_close();
             if closed {

@@ -39,6 +39,7 @@ fn a_file_named_at_start_opens() {
                     capabilities: Capabilities::default(),
                     picked: None,
                     disk: Disk::default(),
+                    languages: Vec::new(),
                 }),
             )
             .with_file(fixture_lhzd(), None)
