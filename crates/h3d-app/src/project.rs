@@ -149,8 +149,18 @@ impl Opened {
     /// A project begun from scratch (File > New, lot 9i): the site and one storey, shown.
     #[must_use]
     pub fn new_project() -> Self {
+        let mut project = Project::new(&t!("project-new"));
+        // Its storey named as a new one is, by its rank: the core names it in English.
+        let names: Vec<String> = project
+            .storeys
+            .iter()
+            .map(|storey| rank_name(&project, storey.elevation))
+            .collect();
+        for (storey, name) in project.storeys.iter_mut().zip(names) {
+            storey.name = name;
+        }
         Self::showing_ground(Bundle {
-            project: Project::new(&t!("project-new")),
+            project,
             files: std::collections::BTreeMap::new(),
         })
     }
@@ -226,23 +236,11 @@ impl Opened {
     /// The levels' names, site first, as the storey selector lists them.
     #[must_use]
     pub fn level_names(&self) -> Vec<String> {
-        let storeys = self
-            .bundle
-            .project
+        let project = &self.bundle.project;
+        let storeys = project
             .storeys
             .iter()
-            .enumerate()
-            .map(|(i, storey)| {
-                if storey.name.is_empty() {
-                    t!(
-                        "level-storey-unnamed",
-                        number = i + 1,
-                        elevation = format!("{:+.2}", storey.elevation.in_metres())
-                    )
-                } else {
-                    storey.name.clone()
-                }
-            });
+            .map(|storey| storey_name(project, storey));
         std::iter::once(t!("level-site-name"))
             .chain(storeys)
             .collect()
@@ -524,6 +522,26 @@ impl Opened {
             ],
         ))
     }
+}
+
+/// What a storey of `project` is called: its name, else its technical name by its rank ([`rank_name`]).
+#[must_use]
+pub fn storey_name(project: &Project, storey: &h3d_core::model::Storey) -> String {
+    if storey.name.is_empty() {
+        rank_name(project, storey.elevation)
+    } else {
+        storey.name.clone()
+    }
+}
+
+/// The technical name of a storey at `elevation` in `project`, by its rank from the ground (R+1, R-1 in French): what a
+/// storey without a name is called, and a new storey's name.
+#[must_use]
+pub fn rank_name(project: &Project, elevation: Length) -> String {
+    t!(
+        "level-storey-rank",
+        rank = format!("{:+}", project.rank_at(elevation))
+    )
 }
 
 /// What the selection panel says of a door, a window or an empty opening: its title and lines.

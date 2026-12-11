@@ -407,9 +407,12 @@ impl App {
             }
             Region::SlabOpening => return,
         };
-        let below = self
-            .storey_under()
-            .map_or_else(|| t!("region-storey-below"), |storey| storey.name.clone());
+        let below = match (self.storey_under(), &self.opened) {
+            (Some(storey), Some(opened)) => {
+                crate::project::storey_name(&opened.bundle.project, storey)
+            }
+            _ => t!("region-storey-below"),
+        };
         let news = leak_news(&gaps, &below, &otherwise);
         if gaps.is_empty() {
             self.error = Some(news);

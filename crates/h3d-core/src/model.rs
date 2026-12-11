@@ -1326,6 +1326,48 @@ impl Project {
         Id::from_u128(fresh)
     }
 
+    /// The rank from the ground of a storey standing at `elevation`, as the technical name a storey without one is given
+    /// says it (R+1, R-1): 0 for the ground storey, the one whose elevation is nearest 0 (the lowest of two as near),
+    /// then counted up and down from it among the project's storeys. A storey at an elevation no storey has is counted
+    /// as if it were added there, the ground chosen among it and the others; storeys moved by its addition (those above
+    /// it, raised) keep their order, hence the rank. Storeys at one elevation share a rank, the next one up skipping as
+    /// many. With no storey, the ground's.
+    #[must_use]
+    pub fn rank_at(&self, elevation: Length) -> i64 {
+        // The storey at `elevation` among the candidates: a storey to be added may become the ground itself.
+        let ground = self
+            .storeys
+            .iter()
+            .map(|storey| storey.elevation)
+            .chain(std::iter::once(elevation))
+            .min_by(|a, b| {
+                a.in_metres()
+                    .abs()
+                    .total_cmp(&b.in_metres().abs())
+                    .then(a.in_metres().total_cmp(&b.in_metres()))
+            });
+        let Some(ground) = ground else {
+            return 0;
+        };
+        if self.storeys.is_empty() {
+            return 0;
+        }
+        let count = |keep: &dyn Fn(Length) -> bool| {
+            i64::try_from(
+                self.storeys
+                    .iter()
+                    .filter(|storey| keep(storey.elevation))
+                    .count(),
+            )
+            .unwrap_or(i64::MAX)
+        };
+        if elevation >= ground {
+            count(&|e| e >= ground && e < elevation)
+        } else {
+            -count(&|e| e > elevation && e < ground) - 1
+        }
+    }
+
     /// How high a stair standing on the level at `level` climbs (in [`Project::levels`]' order, 0 the site): to the
     /// next storey's floor; from the top storey, which has none above, its own height; from the site, whose ground
     /// lies at zero, to the lowest storey's floor (journal/D-005, R15). `None` where it climbs nothing: from
@@ -2510,5 +2552,44 @@ mod tests {
         house.storeys[0].level.openings[0].wall = Id::from_u128(0xdead);
         let id = house.storeys[0].level.openings[0].id;
         assert!(house.validate().iter().any(|issue| issue.element == id));
+    }
+
+    #[test]
+    fn storeys_rank_from_the_ground_up_and_down() {
+        let mut project = super::Project::new("ranks");
+        let storey = |elevation: f64| super::Storey {
+            id: Id::from_u128(1),
+            name: String::new(),
+            elevation: Length::metres(elevation),
+            height: Length::metres(2.5),
+            floor: None,
+            level: Level::default(),
+        };
+        project.storeys.clear();
+        assert_eq!(
+            project.rank_at(Length::metres(3.0)),
+            0,
+            "no storey: the ground's"
+        );
+        project.storeys = vec![storey(-2.5), storey(0.0), storey(2.5), storey(5.0)];
+        let ranks: Vec<i64> = [-2.5, 0.0, 2.5, 5.0, 7.5, -5.0]
+            .map(|e| project.rank_at(Length::metres(e)))
+            .to_vec();
+        assert_eq!(ranks, [-1, 0, 1, 2, 3, -2]);
+        // No storey at 0: the nearest is the ground; the lower of two as near.
+        project.storeys = vec![storey(-0.6), storey(0.6), storey(3.0)];
+        assert_eq!(project.rank_at(Length::metres(0.6)), 1);
+        assert_eq!(project.rank_at(Length::metres(-0.6)), 0);
+        // A storey added between two takes its place's rank.
+        project.storeys = vec![storey(0.0), storey(5.0)];
+        assert_eq!(project.rank_at(Length::metres(2.5)), 1);
+        // A storey added nearer 0 than any: the ground, the others counted from it.
+        project.storeys = vec![storey(1.0)];
+        assert_eq!(project.rank_at(Length::metres(-0.8)), 0);
+        project.storeys = vec![storey(-2.0)];
+        assert_eq!(project.rank_at(Length::metres(0.5)), 0);
+        // One elevation, one rank: the next one up skips.
+        project.storeys = vec![storey(0.0), storey(0.0), storey(2.5)];
+        assert_eq!(project.rank_at(Length::metres(2.5)), 2);
     }
 }

@@ -54,6 +54,7 @@ The words the app shows, as the French pack writes them (`crates/h3d-l10n/locale
 | gap (in the walls) | interstice | where a fill leaks; « jour » is a stair's well |
 | overhang | débord | how far a roof side runs past its eaves' line |
 | edge (of a slab, of a roof side) | chant (d'une dalle), rive (d'un toit) | the face across a slab's or a roof side's thickness |
+| a storey's rank (its technical name) | R+0, R+1, R-1 (rang) | a storey counted from the ground storey (R+0, "L+0" in English), the one nearest elevation 0; the name a storey gets when it has none, "L+1", "L-1" in English |
 | host (of an opening, a roof window) | support | the wall or roof an element lies in, hidden with it |
 | backspace, escape, shift, delete (keys) | Retour arrière, Échap, Maj, Suppr | the keys as a French keyboard names them |
 

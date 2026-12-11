@@ -1100,7 +1100,7 @@ impl App {
             Ok(levels) => {
                 let name = opened.history.undo_name().map(str::to_owned);
                 self.changed(ctx, &levels);
-                // The edit's name, the core's, said as done (12e translates it).
+                // The edit's name, the core's, said as done (12f translates it).
                 self.saving.notice = name.map(|name| {
                     t!(
                         "roof-gables-closed",

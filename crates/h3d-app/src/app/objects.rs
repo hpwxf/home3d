@@ -220,7 +220,10 @@ impl App {
             .storeys
             .iter()
             .find(|storey| LevelRef::Storey(storey.id) == level)
-            .map_or_else(|| t!("level-site"), |storey| storey.name.clone());
+            .map_or_else(
+                || t!("level-site"),
+                |storey| crate::project::storey_name(project, storey),
+            );
         Some(t!("laid-elsewhere", what = label, level = name))
     }
 

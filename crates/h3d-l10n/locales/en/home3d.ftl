@@ -652,8 +652,8 @@ project-file-stem = project
 project-not-one = { $file }: not a project (a .{ $extension } bundle or a Live Home 3D .lhzd)
 no-project-open = No project open.
 level-site-name = Site
-# A storey without a name: its number, its elevation (signed metres, written already).
-level-storey-unnamed = Storey { $number } ({ $elevation } m)
+# A storey without a name, and a new storey: its technical name, `rank` its rank from the ground, signed (+1, -1).
+level-storey-rank = L{ $rank }
 # `kind`: an element's kind, as the element list and the side panel name it.
 element-kind = { $kind ->
         [wall] Wall
@@ -831,7 +831,6 @@ storeys-storey-name = Storey name
 storeys-storey-needs-name = A storey needs a name: it keeps its own
 storeys-elevation = Storey elevation (m)
 storeys-height = Storey height (m)
-storeys-new-storey = Storey { $number }
 storeys-added = Storey added, with no floor slab yet: draw one with the edit mode's Slab tool
 
 ## The Materials window

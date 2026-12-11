@@ -453,9 +453,9 @@ fn level_name(project: &Project, index: usize) -> String {
         Some(storey) => project
             .storeys
             .get(storey)
-            .map(|storey| storey.name.clone())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| t!("storeys-new-storey", number = storey)),
+            .map_or_else(String::new, |storey| {
+                crate::project::storey_name(project, storey)
+            }),
     }
 }
 

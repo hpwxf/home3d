@@ -613,7 +613,8 @@ project-file-stem = projet
 project-not-one = { $file } : ce n'est pas un projet (un paquet .{ $extension } ou un .lhzd de Live Home 3D)
 no-project-open = Aucun projet ouvert.
 level-site-name = Terrain
-level-storey-unnamed = Étage { $number } ({ $elevation } m)
+# A storey without a name, and a new storey: its technical name, `rank` its rank from the ground, signed (+1, -1).
+level-storey-rank = R{ $rank }
 element-kind = { $kind ->
         [wall] Mur
         [door] Porte
@@ -784,7 +785,6 @@ storeys-storey-name = Nom de l'étage
 storeys-storey-needs-name = Un étage a besoin d'un nom : il garde le sien
 storeys-elevation = Élévation de l'étage (m)
 storeys-height = Hauteur de l'étage (m)
-storeys-new-storey = Étage { $number }
 storeys-added = Étage ajouté, encore sans dalle de plancher : dessinez-en une avec l'outil Dalle du mode édition
 
 ## The Materials window

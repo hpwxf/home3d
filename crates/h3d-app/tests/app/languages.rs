@@ -272,3 +272,42 @@ fn the_windows_read_in_french() {
     harness.get_by_label("Élévation sud");
     harness.get_by_label("Placer un trait de coupe");
 }
+
+#[test]
+fn a_new_storey_is_named_by_its_rank_in_french() {
+    let mut harness = sample_in_french();
+    open_menu(&mut harness, "Affichage");
+    harness.get_by_label("Étages…").click();
+    harness.run();
+    harness.get_by_label("First floor").click();
+    harness.run();
+    harness.get_by_label("Ajouter un étage au-dessus").click();
+    harness.run();
+    harness.get_by_label("Niveau\u{a0}: R+2");
+}
+
+#[test]
+fn a_new_storey_s_rank_name_taken_is_numbered() {
+    let mut harness = sample_in_french();
+    open_menu(&mut harness, "Affichage");
+    harness.get_by_label("Étages…").click();
+    harness.run();
+    harness.get_by_label("First floor").click();
+    harness.run();
+    // Under the first floor, at its floor: the rank the first floor had.
+    harness.get_by_label("Ajouter un étage en dessous").click();
+    harness.run();
+    harness.get_by_label("Niveau\u{a0}: R+1");
+    harness.get_by_label("Ajouter un étage en dessous").click();
+    harness.run();
+    harness.get_by_label("Niveau\u{a0}: R+1 (2)");
+}
+
+#[test]
+fn a_new_project_s_storey_is_named_by_its_rank() {
+    let mut harness = preferring(&["fr"], None);
+    open_menu(&mut harness, "Fichier");
+    harness.get_by_label("Nouveau").click();
+    harness.run();
+    harness.get_by_label("Niveau\u{a0}: R+0");
+}

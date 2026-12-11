@@ -447,12 +447,14 @@ impl App {
             (Beside::Under, Some(below)) => below.elevation + below.height,
             (Beside::Under, None) => storey.elevation - storey.height,
         };
-        // A name no storey has: after a removal, `Storey 4` may be taken while there are three.
-        let count = project.storeys.len();
-        let name = (count + 1..=2 * count + 1)
-            .map(|n| t!("storeys-new-storey", number = n))
-            .find(|name| project.storeys.iter().all(|other| &other.name != name))
-            .expect("among more names than storeys, one is free");
+        // Its technical name by its rank from the ground (R+2), numbered where a storey is called so already, by its
+        // name or, without one, by its rank.
+        let base = crate::project::rank_name(project, elevation);
+        let called = opened.level_names();
+        let name = std::iter::once(base.clone())
+            .chain((2..=called.len() + 2).map(|n| format!("{base} ({n})")))
+            .find(|name| !called.contains(name))
+            .expect("among more names than levels, one is free");
         let new = Storey {
             id: project.fresh_id(),
             name,
