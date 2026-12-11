@@ -24,7 +24,7 @@ use crate::model::{AssetRef, Project};
 /// sectional leaf, a room's floor offset (journal/D-005, R15), which an older reader would drop. 8: an object's tilt
 /// (journal/D-005, R20), which an older reader would drop, standing a panel laid on a slope upright. 9: the project's
 /// layers and each element's (journal/D-013), which an older reader would drop, every element then shown. 10: a
-/// wall's apex (journal/D-005, R-new-apex), which an older reader would drop, a gable's wall then cutting through its
+/// wall's apex (journal/D-005, R24), which an older reader would drop, a gable's wall then cutting through its
 /// roof.
 pub const SCHEMA_VERSION: u32 = 10;
 

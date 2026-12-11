@@ -269,7 +269,7 @@ Its rows set the roof to make: a shape (gable: over a convex outline the sides a
 are gables, the ridge turned afterwards on the roof selected; over another outline the wings' ends are gables; hip: all
 slope; shed: the longest edge's side alone; flat: all at 0°), a pitch up to the generator's 75°, an overhang and a
 thickness. The roof stands on its storey's top (D-005), but on its floor where none of the storey's walls stands under
-it (an end, the middle or the axis of one within or across the outline; D-005, R-new-roofbase). An outline neither
+it (an end, the middle or the axis of one within or across the outline; D-005, R23). An outline neither
 convex nor of right angles is squared (`roofing::squared`) when every edge runs within 2° of square, said in the status
 bar; else the corner farthest from square is named. What the generator refuses, or a tap off the walls or a room, is
 said in the status bar.
@@ -343,7 +343,7 @@ The selection panel edits whatever is selected, in the plan or in 3D, in the edi
 kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By kind:
 
 * **Wall**: thickness, heights, length (moves its end, as a drag does; D-009, R1); a gable's wall its apex's height
-  last (D-005, R-new-apex).
+  last (D-005, R24).
 * **Door, window, opening**: width (keeping its middle), height (keeping its sill), sill (keeping its height), its
   mesh following; a door's or window's leaves; Duplicate places a copy beside it where there is room, keeping its mesh
   and leaves.
@@ -364,7 +364,7 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   slope's reach up to the ridge there, said if it no longer fits; the walls closing its gables follow in the same edit
   (those Close the gables raised come back down, those it put go, the new gables are closed), said. Deleted, a roof
   gives back the walls closing its gables as they were. **Close the gables with walls** (greyed but on a generated roof
-  with a gable, D-010; lot 10b, D-009, R-new-gables): along each gable, the walls there rise to the roof's underside,
+  with a gable, D-010; lot 10b, D-009, R39): along each gable, the walls there rise to the roof's underside,
   never lowered, others are put where none stands (the side's thickness, from the floor, stopping a centimetre above it
   near the eaves), a wall's top turning at an apex under the ridge; they take doors and windows as any wall. Said in the
   status bar, with what they will not do: follow the roof if it changes (closing them again raises them to it); on

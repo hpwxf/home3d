@@ -408,7 +408,7 @@ fn on_every_surface(project: &mut h3d_core::Project, material: Option<Id>, windo
 
 /// A gable's wall on a storey and on the site: an apex, and what Close the gables raised it from.
 fn gables(project: &mut h3d_core::Project) {
-    // A gable's wall, its top turning at an apex (journal/D-005, R-new-apex), on a storey and on the site.
+    // A gable's wall, its top turning at an apex (journal/D-005, R24), on a storey and on the site.
     for gable in [
         &mut project.storeys[1].level.walls[1],
         &mut project.site.walls[0],
@@ -417,7 +417,7 @@ fn gables(project: &mut h3d_core::Project) {
             along: gable.length() / 2.0,
             height: gable.height_start + h3d_core::Length::metres(0.6),
         });
-        // Raised by Close the gables, what it was kept (journal/D-005, R-new-closes).
+        // Raised by Close the gables, what it was kept (journal/D-005, R25).
         gable.closes = Some(h3d_core::model::Closing {
             roof: Id::from_u128(0xf1e1_d000 + 95),
             raised: Some(h3d_core::model::Raised {

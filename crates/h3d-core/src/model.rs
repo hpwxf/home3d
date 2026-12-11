@@ -329,7 +329,7 @@ pub struct PanelMaterials {
 }
 
 /// A straight wall: an axis on the floor, a thickness centred on it, a top that may slope, and turn once at an apex
-/// (a gable's wall, journal/D-005, R-new-apex).
+/// (a gable's wall, journal/D-005, R24).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Wall {
     /// The wall's identifier.
@@ -348,11 +348,11 @@ pub struct Wall {
     #[serde(default)]
     pub materials: WallMaterials,
     /// Where its top turns, if it does: straight from `height_start` up or down to the apex, then to `height_end`
-    /// (journal/D-005, R-new-apex). None in bundles before schema 10.
+    /// (journal/D-005, R24). None in bundles before schema 10.
     #[serde(default)]
     pub apex: Option<Apex>,
     /// The roof whose gable it closes, when Close the gables put or raised it, with what to give back when the
-    /// gables open again (journal/D-005, R-new-closes). None in bundles before schema 10.
+    /// gables open again (journal/D-005, R25). None in bundles before schema 10.
     #[serde(default)]
     pub closes: Option<Closing>,
 }

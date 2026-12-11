@@ -839,7 +839,7 @@ impl App {
         ]
         .map(Length::in_metres)
         .to_vec();
-        // A gable's wall: its apex's height too, last, so that the rows above stay put (journal/D-005, R-new-apex).
+        // A gable's wall: its apex's height too, last, so that the rows above stay put (journal/D-005, R24).
         if let Some(apex) = wall.apex_within() {
             names.push("Apex height (m)");
             values.push(apex.height.in_metres());

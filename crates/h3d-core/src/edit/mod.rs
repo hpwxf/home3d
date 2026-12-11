@@ -417,7 +417,7 @@ pub enum Edit {
     },
     /// Closes the gables of a generated roof with walls rising to its underside (lot 10b): the walls standing along a
     /// gable raised, never lowered, others put where none stands, a wall's top turning at an apex under the ridge
-    /// (journal/D-005, R-new-apex). Stored, not derived: a roof edited later leaves them as they are, and the edit
+    /// (journal/D-005, R24). Stored, not derived: a roof edited later leaves them as they are, and the edit
     /// again raises them to it.
     CloseGables {
         /// The level holding the roof, where the walls stand.

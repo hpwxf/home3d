@@ -204,7 +204,7 @@ fn solid(
 }
 
 /// The footprint `points` under each plane of the wall's top: whole under one, or cut across the axis at the apex
-/// into the half under the rise to it and the half under the fall from it (journal/D-005, R-new-apex). The cut's
+/// into the half under the rise to it and the half under the fall from it (journal/D-005, R24). The cut's
 /// sides, inside the wall, face each other.
 fn halves(wall: &Wall, points: &[DVec2]) -> Vec<(Top, Vec<DVec2>)> {
     let Some(apex) = wall.apex_within() else {

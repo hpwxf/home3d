@@ -24,7 +24,7 @@ const SAME: f64 = 1e-6;
 /// the walls standing there (their outer face on the edge) rise to the roof's underside, never lowered; where none
 /// stands, walls are put, their outer face on the edge, the side's thickness, from the level's floor up to the
 /// underside, stopping where it comes within a centimetre of the floor. A wall's top turns once at most, at an apex
-/// (journal/D-005, R-new-apex), under the ridge: where the underside turns more, the wall is cut there. New walls
+/// (journal/D-005, R24), under the ridge: where the underside turns more, the wall is cut there. New walls
 /// take their identifiers from `fresh` on. Refused for a roof keeping LH3D's faces or not generated, one without a
 /// gable, one whose gables are closed already, and where a wall to cut has an opening there.
 pub(super) fn close_gables(level: &mut Level, roof: Id, fresh: Id) -> Result<String, EditError> {

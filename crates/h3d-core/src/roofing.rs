@@ -1,6 +1,6 @@
 //! Roofs made in home3d (journal/D-009, R29): a roof over a storey's walls or one of its rooms, or drawn over an
 //! outline, its sides set from a shape (gable, hip, shed, flat), a pitch, an overhang and a thickness, standing on the
-//! storey's top, or on its floor where none of its walls stands under it (journal/D-005, R-new-roofbase); the
+//! storey's top, or on its floor where none of its walls stands under it (journal/D-005, R23); the
 //! slope's frame of each sloped side, in which the windows placed on it are measured (journal/D-005, R15);
 //! a side's edge split in two, saying which half keeps the side's windows and panels.
 //!
@@ -179,7 +179,7 @@ pub fn over_walls_of(
 
 /// The base above `storey`'s floor of a roof made over `outline`: the storey's top when one of its walls stands under
 /// the outline (its footprint within or across it, or along its edge: its axis no further from the outline than half
-/// its thickness), else its floor, as on a storey of its own (journal/D-005, R-new-roofbase). An outline on the walls'
+/// its thickness), else its floor, as on a storey of its own (journal/D-005, R23). An outline on the walls'
 /// faces, inner or outer, stands on them.
 #[must_use]
 pub fn base_over(storey: &crate::model::Storey, outline: &Polygon) -> Length {
