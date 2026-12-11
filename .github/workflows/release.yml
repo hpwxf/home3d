@@ -1,0 +1,103 @@
+name: Release
+
+# A release is a tag `vX.Y.Z` pushed on a commit of `master` whose CI has
+# passed, X.Y.Z being the workspace's version (journal/D-new-releases). This
+# workflow does not replay the definition of done: it checks that `ci.yml`
+# ran it successfully on that commit. It builds the app for the browser,
+# attaches the bundle to a GitHub release and publishes it on GitHub Pages;
+# Pages shows only the last release, never `master` between two.
+on:
+  push:
+    tags: ["v*"]
+
+# One release at a time; a release under way is never cancelled half published.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # `gh release create`.
+      contents: write
+      # `gh run list`, for CI's result on the tagged commit.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history: the tag's commit is checked against master's.
+          fetch-depth: 0
+      - name: The tag names the workspace's version, on master, CI passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "h3d-app") | .version')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag $GITHUB_REF_NAME is not v$version, the workspace's version (Cargo.toml)"
+            exit 1
+          fi
+          # HEAD: the commit checked out, whatever kind of tag named it.
+          commit=$(git rev-parse HEAD)
+          if ! git merge-base --is-ancestor "$commit" origin/master; then
+            echo "::error::the tag $GITHUB_REF_NAME is not on master"
+            exit 1
+          fi
+          # ci.yml skips documentation-only pushes: such a commit has no run
+          # until CI is started on it by hand (Actions > CI > Run workflow).
+          passed=$(gh run list --commit "$commit" --workflow ci.yml --status success --json databaseId --jq length)
+          if [ "$passed" = 0 ]; then
+            echo "::error::CI has not passed on $commit; tag a commit it passed on, or run it there first"
+            exit 1
+          fi
+      # CI's cache read, none saved: a tag's cache serves no other ref.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      # `cargo xtask web` refuses a wasm-bindgen CLI other than the one
+      # Cargo.lock gives the crate: the version is read from there.
+      - name: wasm-bindgen's locked version
+        id: bindgen
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - name: The app for the browser
+        run: cargo xtask web
+      - name: The bundle, zipped
+        run: |
+          cd dist/web
+          zip -r "$RUNNER_TEMP/home3d-web-$GITHUB_REF_NAME.zip" .
+      - name: The GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/home3d-web-$GITHUB_REF_NAME.zip" \
+            --verify-tag --title "home3d $GITHUB_REF_NAME" --generate-notes
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist/web
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

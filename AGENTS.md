@@ -93,6 +93,10 @@ cargo xtask adr check
 * **CI minutes are counted while the repository is private**: run `cargo xtask ci` locally before any push, push
   only when the user asks, several changes at once rather than one by one. Documentation-only changes
   (`**.md`, `docs/`, `journal/`) do not run CI.
+* **A release is a tag `vX.Y.Z` on a commit of `master` whose CI has passed** (the workflow checks it), `X.Y.Z` the workspace's version in
+  the root `Cargo.toml`, raised beforehand in a change of its own (journal/D-new-releases). Pushing the tag, when the
+  user asks, runs `.github/workflows/release.yml`: the web build attached to a GitHub release and deployed to GitHub
+  Pages. That workflow is not the definition of done and `xtask` does not read it.
 
 ## Parallel work
 
