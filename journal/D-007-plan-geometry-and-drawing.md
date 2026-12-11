@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-007 |
-| **Date** | 2026-12-10 (last revision, [R15](#r15)) |
+| **Date** | 2026-12-10 (last revision, [R16](#r16)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)); the drawing's layers named families, at 9za ([R14](#r14)); the desktop's dialogs as sheets on macOS, after a crash ([R15](#r15)) |
+| **Changes** | lot 2a; the code from 2b; joins as LH3D makes them at 2b ([R1](#r1)); underlays and text anchors in the drawing at 2c ([R2](#r2)); files through an inbox at 2e ([R3](#r3)); selection at 2f ([R4](#r4)); door and window symbols in two conventions at 2d ([R5](#r5)); a wall's fill cut by its neighbours' openings at 3c ([R6](#r6)); underlays with mipmaps at 3h ([R7](#r7)); panels at 3l ([R8](#r8)); roof windows at 4d ([R9](#r9)); a sectional door's symbol at step 9's G2 ([R10](#r10)); stairs at 9m ([R11](#r11)); a split level's risers at 9x ([R12](#r12)); free texts drawn and selected at 9q ([R13](#r13)); the drawing's layers named families, at 9za ([R14](#r14)); the desktop's dialogs as sheets on macOS, after a crash ([R15](#r15)); a section's families, at 6d ([R16](#r16)) |
 | **Relations** | D-002 (the core knows no UI; the renderer keeps to WebGL2; the `Platform` trait); D-003 (geometry derived, never stored); D-005 (the elements a plan is derived from; joins derived from geometry); `docs/plan/avancement/etape-2.md` (the step) |
 
 ## 1. Context
@@ -102,7 +102,9 @@ What the drawing must handle:
 
   Each primitive carries its **family** ([R14](#r14), a layer until then) (underlays, rooms,
   slab openings, stairs ([R11](#r11)), walls, openings, objects, roofs with their panels' and windows' solid outlines ([R8](#r8), [R9](#r9)), dimensions, free texts
-  ([R13](#r13)), identifiers, bottom first) and the
+  ([R13](#r13)), identifiers, bottom first; `Family::ALL`), a section's three after them (what lies beyond the
+  cut, the walls cut, the slabs cut; `Family::SECTION`, D-014,
+  [R16](#r16)) and the
   `Id` of its element, for the families shown and for selection. Colours are chosen by the front end from the family;
   widths and text heights belong to the drawing. The debug SVG is redrawn from it (2c); the print exports of step 6
   start from it.
@@ -373,3 +375,11 @@ file there, and delivers into the inbox, which the app already read at each fram
 stay modal: an asynchronous dialog there is a window of its own that leaves the app usable, and a save answered
 after an edit, or after another project opened, would mark the edit saved or give that project the place chosen.
 rfd falls back to a modal dialog on macOS when the app has no window to hang a sheet on, which the app always has.
+
+<a id="r16"></a>
+### R16 — 2026-12-10
+
+Lot 6d: a section (D-014) is a drawing of the same primitives, in the cut plane's frame; its items are of
+three more families, what lies beyond the cut (`Beyond`), the walls cut (`Cut`) and the slabs, roofs and stairs cut
+(`CutSlab`), which the print style fills white, black and grey. `Family::ALL` stays the families a plan draws, which
+the View menu lists; `Family::SECTION` holds the section's.

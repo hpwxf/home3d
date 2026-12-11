@@ -43,6 +43,8 @@ const CI_STEPS: &[&[&str]] = &[
         "h3d-app",
         "--package",
         "h3d-lh3d",
+        "--package",
+        "h3d-print",
         "--target",
         "wasm32-unknown-unknown",
         "--no-deps",

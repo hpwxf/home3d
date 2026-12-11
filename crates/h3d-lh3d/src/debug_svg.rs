@@ -69,6 +69,10 @@ fn style(family: Family) -> (&'static str, f64, &'static str) {
         Family::Stairs => ("#d9c3a5", 0.35, "#6e5032"),
         Family::Texts => ("none", 0.0, "#1e1e1e"),
         Family::Identifiers => ("none", 0.0, "#0b8043"),
+        // A section's families: a level's plan draws none.
+        Family::Beyond => ("#ffffff", 1.0, "#000000"),
+        Family::Cut => ("#000000", 1.0, "#000000"),
+        Family::CutSlab => ("#999999", 1.0, "#000000"),
     }
 }
 

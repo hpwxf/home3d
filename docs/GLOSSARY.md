@@ -53,6 +53,17 @@ translation always gives the same word. A new term goes here when an entry first
 | plan (view) | plan, vue en plan | a horizontal cut seen from above |
 | section | coupe | a vertical cut |
 | elevation | élévation, façade | an exterior vertical view, uncut; a storey's: its floor's height above the site; a roof's (LH3D's Elevation, the side panel's field): its base above its level's floor |
+| sheet | planche, feuille | a page of paper holding a view to scale, its frame and its title block; made at export, never stored (D-014) |
+| title block | cartouche | the sheet's box naming the project, the view, its level, the scale and the date |
+| scale | échelle | a length on paper over the length it draws, written 1:50 (« 1/50 ») |
+| print style | style d'impression | the pens a sheet draws each family and cut surface with, apart from the screen's colours |
+| pen, line weight | épaisseur de trait | a line's printed width in millimetres, from ISO 128's series (0.13, 0.18, 0.25, 0.35, 0.5, 0.7) |
+| poché | poché | the fill of what a section or a plan cuts (walls black, slabs and roofs grey) |
+| cut plane | plan de coupe | the vertical plane a section cuts the solids with, placed by two points in plan and the side looked at |
+| section line | trait de coupe | the cut plane's trace in the plan, named A, B…, its arrows to the side looked at |
+| chained dimensions | cotation chaînée | dimensions end to end along a façade, through its corners and its openings' edges, then its overall length |
+| seen beyond (in a section) | vu au-delà | what a section shows past its cut plane, not cut, drawn thin over a white fill (D-014) |
+| level mark | cote de niveau | a storey's floor elevation written beside a section or an elevation (+0.00) |
 | technical network | réseau technique | electricity, water, telecom, drainage, heating, ventilation… as a graph of runs |
 | run | tronçon | a segment of a technical network between two nodes |
 | fixture | appareil, terminal | a network's end point (socket, switch, tap, drain) |

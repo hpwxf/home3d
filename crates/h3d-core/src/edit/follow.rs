@@ -1,4 +1,5 @@
-//! Rooms, slab openings and floor slabs following the walls an edit moved (journal/D-009, R20).
+//! Rooms, slab openings and floor slabs following the walls an edit moved (journal/D-009, R20); measurements' ends
+//! bound to a wall following it (R40).
 //!
 //! An edge of an outline that lay on a wall's face or axis before the edit lies on it after, moved and turned with
 //! it; an edge along several walls in line is cut where one gives way to the next, when they no longer share a line.
@@ -10,7 +11,7 @@ use glam::DVec2;
 use super::{Edit, Snapshot};
 use crate::geometry::Polygon;
 use crate::id::Id;
-use crate::model::{Project, Wall};
+use crate::model::{Level, Project, Wall};
 use crate::plan::joins::{self, Which};
 
 /// How near a wall's face or axis both ends of an edge lie, and by how much at least the edge overlaps the wall
@@ -373,10 +374,72 @@ impl Left {
     }
 }
 
+/// How near a wall's face a measurement's end lies, metres, to stay on that face when the wall's thickness changes.
+const ON_ITS_FACE: f64 = 0.01;
+
+/// Moves the ends of `level`'s measurements bound to a wall with that wall, `walls` the level's walls before the edit
+/// (journal/D-005's bindings, D-009): each end anchored to the end of the wall's axis nearer it, kept where it stood
+/// from that end, metres along the wall and across it (on the wall's face, on that face whatever its thickness now);
+/// a wall turned end for end anchoring it to the same end and side; its height as it was. So an end at a corner of the
+/// wall's footprint (where LH3D binds one) stays when the other end moves, and goes with its own. An end bound to a
+/// wall the edit did not move, or that is no more, or new (a split's half), stays; so do free ends and those bound to
+/// other kinds. Nothing follows a cut, a merge or the cleanup (`edit`), which cut and join walls where they lie, moving
+/// none as a gesture; LH3D's index of the wall's point is not read (`docs/lh3d-format.md`).
+fn measurements(walls: &[Wall], level: &mut Level, edit: &Edit) {
+    if matches!(
+        edit,
+        Edit::SplitWall { .. } | Edit::MergeWalls { .. } | Edit::CleanUpWalls { .. }
+    ) {
+        return;
+    }
+    let now: Vec<Wall> = level.walls.clone();
+    for measurement in &mut level.measurements {
+        let ends = [&mut measurement.start, &mut measurement.end];
+        for (end, binding) in ends.into_iter().zip(measurement.bindings) {
+            let Some(binding) = binding else {
+                continue;
+            };
+            let (Some(was), Some(is)) = (
+                walls.iter().find(|wall| wall.id == binding.element),
+                now.iter().find(|wall| wall.id == binding.element),
+            ) else {
+                continue;
+            };
+            if was == is || was.length().in_metres() <= 0.0 || is.length().in_metres() <= 0.0 {
+                continue;
+            }
+            *end = end_followed(end.truncate(), was, is).extend(end.z);
+        }
+    }
+}
+
+/// Where `point`, placed by `was`, goes with the wall now `is` (see [`measurements`]).
+fn end_followed(point: DVec2, was: &Wall, is: &Wall) -> DVec2 {
+    let (along, across) = (was.direction(), was.direction().perp());
+    // The nearer end of its axis, and where the point stood from it, along and across.
+    let at_start = (point - was.start).dot(along) <= was.length().in_metres() / 2.0;
+    let from = point - if at_start { was.start } else { was.end };
+    let ahead = from.dot(along);
+    let mut aside = from.dot(across);
+    if (aside.abs() - was.thickness.in_metres() / 2.0).abs() <= ON_ITS_FACE {
+        aside = aside.signum() * is.thickness.in_metres() / 2.0;
+    }
+    // A wall turned end for end: its start where its end was, its left its right.
+    let reversed = is.direction().dot(along) < 0.0;
+    let (start, end, sign) = if reversed {
+        (is.end, is.start, -1.0)
+    } else {
+        (is.start, is.end, 1.0)
+    };
+    let base = if at_start { start } else { end };
+    base + is.direction() * (ahead * sign) + is.direction().perp() * (aside * sign)
+}
+
 /// Moves the rooms, slab openings and floor slabs of the levels `before` holds (as they were before `edit`) with the
 /// walls the edit moved there, and returns `name`, the edit's, saying which it left as drawn, as they would have
 /// crossed themselves or turned over. Rooms follow their storey's walls; a storey's floor slab and its openings
-/// follow them too, and the storey below's walls, on which they rest, when those moved (the cleanup).
+/// follow them too, and the storey below's walls, on which they rest, when those moved (the cleanup). The ends of the
+/// measurements bound to a wall go with it first ([`measurements`]).
 pub(super) fn follow(
     project: &mut Project,
     before: &[Snapshot],
@@ -391,6 +454,7 @@ pub(super) fn follow(
     for snapshot in before {
         match snapshot {
             Snapshot::Site(level) => {
+                measurements(&level.walls, &mut project.site, edit);
                 let own = bounds(&level.walls, &project.site.walls, 0, merged);
                 if own.iter().all(|b| b.after.is_none()) {
                     continue;
@@ -406,6 +470,7 @@ pub(super) fn follow(
                 let Some(index) = project.storeys.iter().position(|s| s.id == storey.id) else {
                     continue;
                 };
+                measurements(&storey.level.walls, &mut project.storeys[index].level, edit);
                 let own = bounds(
                     &storey.level.walls,
                     &project.storeys[index].level.walls,
@@ -1039,5 +1104,199 @@ mod tests {
                 "{:?} after {:?}", storey.rooms[0].outline, edit
             );
         }
+    }
+
+    #[test]
+    fn a_measurement_bound_to_a_wall_follows_it_when_moved() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        // The sample's measurement runs from the south wall's start to its end, bound to both (its points 0 and 1);
+        // a free one beside it stays where it is.
+        let south = house.storeys[0].level.walls[0].id;
+        let mut free = house.storeys[0].level.measurements[0].clone();
+        free.id = Id::from_u128(0xf4ee);
+        free.bindings = [None, None];
+        house.storeys[0].level.measurements.push(free.clone());
+        crate::edit::apply(
+            &mut house,
+            &Edit::Move {
+                level,
+                id: south,
+                by: DVec2::new(0.0, -0.5),
+            },
+        )
+        .unwrap();
+        let measurements = &house.storeys[0].level.measurements;
+        let (start, end) = (
+            measurements[0].start.truncate(),
+            measurements[0].end.truncate(),
+        );
+        assert!(start.distance(DVec2::new(0.0, -0.5)) < 1e-9, "{start}");
+        assert!(end.distance(DVec2::new(9.0, -0.5)) < 1e-9, "{end}");
+        assert_eq!(measurements[1], free, "a free measurement keeps its points");
+        // Its end stretched: the end bound there goes with it, the start stays.
+        crate::edit::apply(
+            &mut house,
+            &Edit::MoveWallEnd {
+                level,
+                wall: south,
+                end: AxisEnd::End,
+                to: DVec2::new(9.5, -0.5),
+            },
+        )
+        .unwrap();
+        let measurement = &house.storeys[0].level.measurements[0];
+        assert!(measurement.start.truncate().distance(DVec2::new(0.0, -0.5)) < 1e-9);
+        assert!(
+            measurement.end.truncate().distance(DVec2::new(9.5, -0.5)) < 1e-9,
+            "{}",
+            measurement.end
+        );
+    }
+
+    /// The sample's measurement put on the south wall's faces near its ends (as LH3D binds an end to a corner of a
+    /// wall's footprint): from `start` to `end`, both bound to the wall.
+    fn on_corners(house: &mut Project, start: [f64; 2], end: [f64; 2]) -> Id {
+        let level = &mut house.storeys[0].level;
+        let south = level.walls[0].id;
+        let measurement = &mut level.measurements[0];
+        measurement.start = DVec2::from(start).extend(0.0);
+        measurement.end = DVec2::from(end).extend(0.0);
+        measurement.bindings = [
+            Some(crate::model::Binding {
+                element: south,
+                point: 1,
+            }),
+            Some(crate::model::Binding {
+                element: south,
+                point: 3,
+            }),
+        ];
+        south
+    }
+
+    fn ends(house: &Project) -> (DVec2, DVec2) {
+        let measurement = &house.storeys[0].level.measurements[0];
+        (measurement.start.truncate(), measurement.end.truncate())
+    }
+
+    #[test]
+    fn a_bound_corner_stays_when_the_other_end_of_its_wall_moves() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        // On the south wall's faces (0.25 m thick), 10 cm in from each end.
+        let south = on_corners(&mut house, [0.1, 0.125], [8.9, -0.125]);
+        crate::edit::apply(
+            &mut house,
+            &Edit::MoveWallEnd {
+                level,
+                wall: south,
+                end: AxisEnd::End,
+                to: DVec2::new(10.0, 0.0),
+            },
+        )
+        .unwrap();
+        let (start, end) = ends(&house);
+        assert!(
+            start.distance(DVec2::new(0.1, 0.125)) < 1e-9,
+            "the start's corner stays: {start}"
+        );
+        assert!(
+            end.distance(DVec2::new(9.9, -0.125)) < 1e-9,
+            "the end's goes with the end: {end}"
+        );
+    }
+
+    #[test]
+    fn a_split_or_a_merge_moves_no_bound_end() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        let south = on_corners(&mut house, [0.1, 0.125], [8.9, -0.125]);
+        let before = ends(&house);
+        let new = Id::from_u128(0x5_9117);
+        crate::edit::apply(
+            &mut house,
+            &Edit::SplitWall {
+                level,
+                wall: south,
+                at: Length::metres(3.0),
+                new,
+            },
+        )
+        .unwrap();
+        assert_eq!(ends(&house), before, "cut, the wall moved nowhere");
+        crate::edit::apply(
+            &mut house,
+            &Edit::MergeWalls {
+                level,
+                keep: south,
+                other: new,
+                force: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(ends(&house), before, "merged again, nor did it");
+    }
+
+    #[test]
+    fn a_wall_put_reversed_and_thicker_keeps_the_ends_on_its_faces() {
+        let mut house = sample::house();
+        let level = ground(&house);
+        let south = on_corners(&mut house, [0.1, 0.125], [8.9, -0.125]);
+        let mut wall = house.storeys[0].level.walls[0].clone();
+        std::mem::swap(&mut wall.start, &mut wall.end);
+        wall.thickness = Length::metres(0.4);
+        assert_eq!(wall.id, south);
+        crate::edit::apply(
+            &mut house,
+            &Edit::Put {
+                level,
+                element: crate::edit::Element::Wall(wall),
+            },
+        )
+        .unwrap();
+        let (start, end) = ends(&house);
+        // Each end on the face it was on, 20 cm off the axis now; along the wall where it was.
+        assert!(start.distance(DVec2::new(0.1, 0.2)) < 1e-9, "{start}");
+        assert!(end.distance(DVec2::new(8.9, -0.2)) < 1e-9, "{end}");
+    }
+
+    #[test]
+    fn a_measurement_on_the_site_follows_its_wall() {
+        let mut house = sample::house();
+        // The site's fence runs from (-2, -3) to (14, -3).
+        let fence = house.site.walls[0].id;
+        let mut measurement = house.storeys[0].level.measurements[0].clone();
+        measurement.start = DVec2::new(-2.0, -3.0).extend(0.0);
+        measurement.end = DVec2::new(14.0, -3.0).extend(0.0);
+        measurement.bindings = [
+            Some(crate::model::Binding {
+                element: fence,
+                point: 0,
+            }),
+            Some(crate::model::Binding {
+                element: fence,
+                point: 1,
+            }),
+        ];
+        house.site.measurements.push(measurement);
+        crate::edit::apply(
+            &mut house,
+            &Edit::Move {
+                level: LevelRef::Site,
+                id: fence,
+                by: DVec2::new(0.0, -1.0),
+            },
+        )
+        .unwrap();
+        let measurement = house.site.measurements.last().unwrap();
+        assert!(
+            measurement
+                .start
+                .truncate()
+                .distance(DVec2::new(-2.0, -4.0))
+                < 1e-9
+        );
+        assert!(measurement.end.truncate().distance(DVec2::new(14.0, -4.0)) < 1e-9);
     }
 }

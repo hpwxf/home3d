@@ -205,6 +205,194 @@ fn info_counts_roof_windows_and_panels() {
 }
 
 #[test]
+fn drawing_writes_an_svg_or_a_pdf() {
+    let dir = workspace("drawing");
+    let out = home3d(
+        &dir,
+        &[
+            "drawing",
+            "house.lhzd",
+            "--level",
+            "Ground floor",
+            "--scale",
+            "100",
+            "--paper",
+            "a3",
+            "--date",
+            "2026-12-10",
+            "-o",
+            "plan.svg",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("plan.svg")).unwrap();
+    assert!(
+        svg.starts_with("<svg") && svg.contains("width=\"420mm\""),
+        "{svg}"
+    );
+    for text in [
+        "Level: Ground floor",
+        "Scale 1:100",
+        "2026-12-10",
+        ">house<",
+    ] {
+        assert!(svg.contains(text), "{text}");
+    }
+    // A bundle too, the first storey by default, portrait.
+    assert!(home3d(&dir, &["import", "house.lhzd"]).status.success());
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--portrait", "-o", "first.svg"],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("first.svg")).unwrap();
+    assert!(svg.contains("width=\"297mm\""), "A3 by default, upright");
+
+    // A storey by its number from 0, as `import --svg` names them.
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--level", "0", "-o", "numbered.svg"],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("numbered.svg")).unwrap();
+    assert!(svg.contains("Level: Ground floor"));
+
+    // A level that is not there names those that are; a view too large says by how much; no other format.
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--level", "Attic", "-o", "x.svg"],
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("site, 0 Ground floor"));
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--scale", "1", "-o", "x.svg"],
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("at 1:1 the view needs"));
+    let out = home3d(&dir, &["drawing", "house.h3d", "-o", "x.dwg"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains(".svg or .pdf"));
+    // As PDF, by its extension.
+    let out = home3d(&dir, &["drawing", "house.h3d", "-o", "plan.PDF"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        std::fs::read(dir.join("plan.PDF"))
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
+    assert!(!dir.join("x.svg").exists() && !dir.join("x.dwg").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn drawing_writes_a_section() {
+    let dir = workspace("section");
+    assert!(home3d(&dir, &["import", "house.lhzd"]).status.success());
+    // By its plane's two points in plan, looking to the left of the first to the second.
+    let out = home3d(
+        &dir,
+        &[
+            "drawing",
+            "house.h3d",
+            "--section",
+            "-1,2,9,2",
+            "--scale",
+            "50",
+            "-o",
+            "section.svg",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("section.svg")).unwrap();
+    assert!(
+        svg.contains(">Section<") && svg.contains(">+0.00<"),
+        "{svg}"
+    );
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--section", "1,2,3", "-o", "x.svg"],
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("x0,y0,x1,y1"));
+    // Numbers that are not, a depth behind the plane, and a level beside a section are refused.
+    for args in [
+        &["--section", "nan,0,1,0"][..],
+        &["--section", "0,0,1,0", "--depth", "-1"],
+        &["--section", "0,0,1,0", "--level", "0"],
+    ] {
+        let mut all = vec!["drawing", "house.h3d", "-o", "x.svg"];
+        all.extend_from_slice(args);
+        let out = home3d(&dir, &all);
+        assert!(!out.status.success(), "{args:?}");
+    }
+    assert!(!dir.join("x.svg").exists());
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn drawing_writes_an_elevation() {
+    let dir = workspace("elevation");
+    assert!(home3d(&dir, &["import", "house.lhzd"]).status.success());
+    // The façade facing south, the site's elements with it: titled by the point it faces, the fixture's north being
+    // turned (its plan's `-y` faces south-west).
+    let out = home3d(
+        &dir,
+        &[
+            "drawing",
+            "house.h3d",
+            "--elevation",
+            "south",
+            "--site",
+            "-o",
+            "south.svg",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("south.svg")).unwrap();
+    assert!(
+        svg.contains(">South-west elevation<") && svg.contains(">+0.00<"),
+        "{svg}"
+    );
+    // Not with a section or a level; `--site` not for a plan.
+    for args in [
+        &["--elevation", "south", "--section", "0,0,1,0"][..],
+        &["--elevation", "south", "--level", "0"],
+        &["--site"],
+    ] {
+        let mut all = vec!["drawing", "house.h3d", "-o", "x.svg"];
+        all.extend_from_slice(args);
+        assert!(!home3d(&dir, &all).status.success(), "{args:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn mistakes_are_errors() {
     let dir = workspace("errors");
     assert!(!home3d(&dir, &[]).status.success());

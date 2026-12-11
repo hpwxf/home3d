@@ -17,13 +17,14 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use h3d_app::platform::{
-    Capabilities, Delivery, Inbox, KeptEntry, PickedFile, Place, Platform, SavedAt, Store,
+    Capabilities, Delivery, Format, Inbox, KeptEntry, PickedFile, Place, Platform, SavedAt, Store,
 };
 
 mod annotations;
 mod catalogue;
 mod edit_mode;
 mod elements;
+mod exporting;
 mod kept;
 mod layers;
 mod levels;
@@ -82,6 +83,8 @@ struct Disk {
     directories: Arc<Mutex<BTreeMap<String, Vec<AssetFile>>>>,
     /// Whether a finger pressed a field the user types into, as the app last told the page (9w).
     field_pressed: Arc<Mutex<bool>>,
+    /// The formats the drawings exported were handed over in, in order (lot 6f).
+    exported: Arc<Mutex<Vec<Format>>>,
 }
 
 impl Disk {
@@ -356,6 +359,38 @@ impl Platform for FakePlatform {
             name: name.to_owned(),
             place: Some(place),
         });
+    }
+
+    /// To the file the "dialog" chooses, as `save_file` does, said as exported.
+    fn export_file(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        format: Format,
+        inbox: &Inbox,
+        _ctx: &egui::Context,
+    ) {
+        self.disk.exported.lock().unwrap().push(format);
+        self.disk.saved.lock().unwrap().push(Saved {
+            file: PickedFile {
+                name: name.to_owned(),
+                bytes,
+            },
+            place: Place::path(&std::path::Path::new("/chosen").join(name)),
+            asked: true,
+        });
+        inbox.deliver(Delivery::Exported(name.to_owned()));
+    }
+
+    fn now(&self) -> Option<SavedAt> {
+        Some(NOW)
+    }
+
+    /// The real writer, where the test's capabilities say the platform writes PDF.
+    fn write_pdf(&self, sheet: &h3d_core::sheet::Sheet) -> Option<Result<Vec<u8>, String>> {
+        self.capabilities
+            .pdf
+            .then(|| h3d_print::pdf::write(sheet).map_err(|error| error.to_string()))
     }
 
     fn store(&self) -> Option<&dyn Store> {

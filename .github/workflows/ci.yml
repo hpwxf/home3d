@@ -50,7 +50,7 @@ jobs:
       - name: test
         run: cargo test --locked --all-features
       - name: clippy for the browser
-        run: cargo clippy --locked --package h3d-core --package h3d-app --package h3d-lh3d --target wasm32-unknown-unknown --no-deps -- -D warnings
+        run: cargo clippy --locked --package h3d-core --package h3d-app --package h3d-lh3d --package h3d-print --target wasm32-unknown-unknown --no-deps -- -D warnings
       # No term list on CI: the personal-data check skips; the others run.
       - name: architecture rules
         run: cargo xtask arch

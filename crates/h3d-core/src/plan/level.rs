@@ -396,15 +396,32 @@ fn objects(drawing: &mut Drawing, level: &Level, library: &Library) {
 /// A dimension: extension lines from the measured points past the dimension line, the line at its offset, a tick at
 /// each end, and the value above the line's middle, upright.
 fn dimension(drawing: &mut Drawing, measurement: &Measurement) {
-    let (a, b) = (measurement.start.truncate(), measurement.end.truncate());
+    dimension_line(
+        drawing,
+        Some(measurement.id),
+        measurement.start.truncate(),
+        measurement.end.truncate(),
+        measurement.offset.in_metres(),
+    );
+}
+
+/// A dimension from `a` to `b` in plan, its line `offset` metres to the left of `a` → `b` (to the right when
+/// negative), its extension lines, ticks and value in metres: a measurement's, or one generated (the façades'
+/// chains), tied to `element` when it is one's.
+pub(super) fn dimension_line(
+    drawing: &mut Drawing,
+    element: Option<Id>,
+    a: DVec2,
+    b: DVec2,
+    offset: f64,
+) {
     let along = (b - a).normalize_or_zero();
     if along == DVec2::ZERO {
         return;
     }
     let normal = along.perp();
-    let offset = measurement.offset.in_metres();
     let (line_a, line_b) = (a + normal * offset, b + normal * offset);
-    let id = Some(measurement.id);
+    let id = element;
     if offset.abs() > 0.0 {
         let past = normal * EXTENSION_OVERSHOOT * offset.signum();
         for (from, to) in [(a, line_a), (b, line_b)] {
@@ -433,7 +450,7 @@ fn dimension(drawing: &mut Drawing, measurement: &Measurement) {
         id,
         Primitive::Text {
             at: (line_a + line_b) / 2.0,
-            text: format!("{:.2}", measurement.length().in_metres()),
+            text: format!("{:.2}", a.distance(b)),
             height: DIMENSION_TEXT,
             rotation: upright(along.to_angle()),
             anchor: Anchor::Bottom,

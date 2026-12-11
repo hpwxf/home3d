@@ -11,6 +11,10 @@ use eframe::egui;
 
 /// What a platform can do beyond the shared minimum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent yes-or-no answers, each named where a test or the diagnostics asks it"
+)]
 pub struct Capabilities {
     /// Projects open and save as files where the user chooses, rather than in the browser's private storage.
     pub file_system: bool,
@@ -18,6 +22,47 @@ pub struct Capabilities {
     pub external_tools: bool,
     /// The app can open several windows (the plan on one screen, the 3D view on another).
     pub multiple_windows: bool,
+    /// Drawings are written as PDF too ([`Platform::write_pdf`]), natively: a PDF writer would weigh on the web
+    /// build, whose browser prints the SVG to a PDF itself (journal/D-014).
+    pub pdf: bool,
+}
+
+/// The format a drawing is exported in (journal/D-014).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Format {
+    /// SVG, everywhere.
+    Svg,
+    /// PDF, where the platform writes one ([`Capabilities::pdf`]).
+    Pdf,
+}
+
+impl Format {
+    /// Its files' extension.
+    #[must_use]
+    pub fn extension(self) -> &'static str {
+        match self {
+            Format::Svg => "svg",
+            Format::Pdf => "pdf",
+        }
+    }
+
+    /// Its media type, for a download.
+    #[must_use]
+    pub fn media_type(self) -> &'static str {
+        match self {
+            Format::Svg => "image/svg+xml",
+            Format::Pdf => "application/pdf",
+        }
+    }
+
+    /// Its name, as the export window offers it.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Format::Svg => "SVG",
+            Format::Pdf => "PDF",
+        }
+    }
 }
 
 /// A file the user handed to the app: its name and its bytes, never a path (a browser gives none).
@@ -146,6 +191,8 @@ pub enum Delivery {
     },
     /// A project that could not be written: a message for the user.
     NotSaved(String),
+    /// A drawing exported ([`Platform::export_file`]): its file's name. Not the project's: Save is not done by it.
+    Exported(String),
     /// The projects the browser keeps, by name, each with when it was last kept.
     Listed(Vec<KeptEntry>),
     /// A project kept renamed by the platform's [`Store`]: the ticket of the request, its old name and its new.
@@ -321,6 +368,31 @@ pub trait Platform: Debug {
         ctx: &egui::Context,
     );
 
+    /// Writes `bytes`, a drawing named `name` in `format`, where the user chooses: natively through the system's
+    /// dialog, filtered to the format; on the web as a download of the format's media type. What happened arrives
+    /// in `inbox` ([`Delivery::Exported`] or [`Delivery::NotSaved`]); nothing when the user cancels. The project's
+    /// own place and state are untouched.
+    fn export_file(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        format: Format,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    );
+
+    /// Now, by the platform's clock: what a drawing's title block dates it by. In the viewer's time zone where the
+    /// platform tells it (a browser), in UTC natively, where the app reads no time zone (a sheet made between midnight
+    /// and the zone's offset dated the day before); `None` where the platform tells no time.
+    fn now(&self) -> Option<SavedAt> {
+        None
+    }
+
+    /// `sheet` as PDF, where the platform writes one ([`Capabilities::pdf`]), or why it could not; `None` elsewhere.
+    fn write_pdf(&self, _sheet: &h3d_core::sheet::Sheet) -> Option<Result<Vec<u8>, String>> {
+        None
+    }
+
     /// The projects the platform keeps itself, where it does (a browser's storage); `None` where projects are files
     /// the user handles (the desktop).
     fn store(&self) -> Option<&dyn Store> {
@@ -372,6 +444,7 @@ impl Platform for Native {
             file_system: true,
             external_tools: true,
             multiple_windows: true,
+            pdf: true,
         }
     }
 
@@ -441,6 +514,70 @@ impl Platform for Native {
                 }
             },
         );
+    }
+
+    /// Where the system's dialog says ([`ask_path`]: a sheet on macOS), filtered to the format.
+    fn export_file(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        format: Format,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
+        let (inbox, ctx) = (inbox.clone(), ctx.clone());
+        ask_path(
+            &[(format.label(), &[format.extension()])],
+            Some(name),
+            move |chosen| {
+                let Some(path) = chosen else {
+                    return;
+                };
+                // The format's extension, added unless the name typed ends with it: `Plan v1.2` gets its `.pdf`, and
+                // a PDF is never written under `.svg`.
+                let typed = path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case(format.extension()));
+                let path = if typed {
+                    path
+                } else {
+                    let mut name = path.into_os_string();
+                    name.push(".");
+                    name.push(format.extension());
+                    std::path::PathBuf::from(name)
+                };
+                inbox.deliver(match write_whole(&path, &bytes) {
+                    Ok(()) => Delivery::Exported(file_name(&path)),
+                    Err(error) => Delivery::NotSaved(format!(
+                        "{}: cannot be written: {error}",
+                        path.display()
+                    )),
+                });
+                ctx.request_repaint();
+            },
+        );
+    }
+
+    /// The system's clock, read in UTC: the native app knows no time zone without a crate of its own for it.
+    fn now(&self) -> Option<SavedAt> {
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Some(SavedAt::new(i64::try_from(since.as_millis()).ok()?, 0))
+    }
+
+    fn write_pdf(&self, sheet: &h3d_core::sheet::Sheet) -> Option<Result<Vec<u8>, String>> {
+        Some(h3d_print::pdf::write(sheet).map_err(|error| {
+            // The chain of causes on one line, as the app says its errors.
+            let mut text = error.to_string();
+            let mut source = std::error::Error::source(&error);
+            while let Some(cause) = source {
+                text.push_str(": ");
+                text.push_str(&cause.to_string());
+                source = cause.source();
+            }
+            text
+        }))
     }
 
     /// Into the app's data folder (`assets/` in eframe's storage directory), whole or not at all.
@@ -801,11 +938,38 @@ impl Platform for Web {
         inbox: &Inbox,
         ctx: &egui::Context,
     ) {
-        h3d_download(name, &bytes);
+        h3d_download(name, &bytes, "application/octet-stream");
         inbox.deliver(Delivery::Saved {
             name: name.to_owned(),
             place: None,
         });
+        ctx.request_repaint();
+    }
+
+    /// The browser's clock, in the viewer's time zone.
+    fn now(&self) -> Option<SavedAt> {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "milliseconds since 1970 and minutes of a time zone, whole numbers far inside i64 and i32"
+        )]
+        let (ms, offset) = (
+            js_sys::Date::now() as i64,
+            -js_sys::Date::new_0().get_timezone_offset() as i32,
+        );
+        Some(SavedAt::new(ms, offset))
+    }
+
+    /// A download of the format's media type, which Safari on the iPad puts in Files.
+    fn export_file(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        format: Format,
+        inbox: &Inbox,
+        ctx: &egui::Context,
+    ) {
+        h3d_download(name, &bytes, format.media_type());
+        inbox.deliver(Delivery::Exported(name.to_owned()));
         ctx.request_repaint();
     }
 
@@ -1089,8 +1253,8 @@ export function h3d_guard(on) {
   if (on) window.addEventListener('beforeunload', h3d_ask_before_leaving);
   else window.removeEventListener('beforeunload', h3d_ask_before_leaving);
 }
-export function h3d_download(name, bytes) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+export function h3d_download(name, bytes, type) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
@@ -1108,7 +1272,7 @@ extern "C" {
     fn h3d_assets() -> js_sys::Promise;
     fn h3d_forget(names: &js_sys::Array) -> js_sys::Promise;
     fn h3d_rename(from: &str, to: &str) -> js_sys::Promise;
-    fn h3d_download(name: &str, bytes: &[u8]);
+    fn h3d_download(name: &str, bytes: &[u8], media_type: &str);
     fn h3d_guard(on: bool);
     fn h3d_text_field_pressed(on: bool);
 }

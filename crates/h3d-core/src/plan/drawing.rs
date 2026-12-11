@@ -54,10 +54,16 @@ pub enum Family {
     Texts,
     /// Each element's short identifier, for pointing at it (`Id::short`).
     Identifiers,
+    /// In a section, what lies beyond the plane: faces filled white, outlined (journal/D-014).
+    Beyond,
+    /// In a section, the walls the plane cuts: filled black.
+    Cut,
+    /// In a section, the slabs, floors, roofs and stairs the plane cuts: filled grey.
+    CutSlab,
 }
 
 impl Family {
-    /// Every family, bottom first.
+    /// Every family a plan draws, bottom first; a section's are [`Family::SECTION`].
     pub const ALL: [Family; 11] = [
         Family::Underlays,
         Family::Rooms,
@@ -71,6 +77,9 @@ impl Family {
         Family::Texts,
         Family::Identifiers,
     ];
+
+    /// The families a section draws, bottom first (journal/D-014).
+    pub const SECTION: [Family; 3] = [Family::Beyond, Family::Cut, Family::CutSlab];
 
     /// The family's name, as the View menu's Plan content shows it.
     #[must_use]
@@ -87,6 +96,9 @@ impl Family {
             Family::Dimensions => "Dimensions",
             Family::Texts => "Texts",
             Family::Identifiers => "Identifiers",
+            Family::Beyond => "Beyond the cut",
+            Family::Cut => "Walls cut",
+            Family::CutSlab => "Slabs cut",
         }
     }
 }
@@ -460,7 +472,7 @@ pub(crate) fn ems(line: &str) -> f64 {
 /// The box the letters of `text` take, `height` metres a line, turned by `rotation` about `at` and sitting on it as
 /// `anchor` says: its centre, its half width along the text and half height across it, and the unit vector along
 /// the text; estimated from its letters ([`ems`]). `None` for a text with no letter.
-fn text_box(
+pub(crate) fn text_box(
     at: DVec2,
     text: &str,
     height: f64,
