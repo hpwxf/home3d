@@ -24,6 +24,7 @@ iPad as the reference browser. Where the project stands is in `PLAN.md`, and onl
 | The decisions in force | the index in `journal/README.md` |
 | Why a choice was made | `journal/` (ADRs in English; format in `journal/README.md`). Fields 1–5 are the text in force; read `## Revisions` only for history (`sed '/^## Revisions/q'`) |
 | How the app's UI behaves, tool by tool | `docs/ui.md` |
+| Which browsers the web build runs in: the minimum estimated, the versions confirmed | `docs/web-compatibility.md` |
 | Terms (English ↔ French, building vocabulary) | `docs/GLOSSARY.md` |
 | The Live Home 3D file format, as observed | `docs/lh3d-format.md` |
 | Similar projects, references to read, crates to use, licences of third-party models | `docs/research/similar-projects.md` |
@@ -206,6 +207,12 @@ project into `projects/out/` (ignored, like all of `projects/`); its expected va
   asks for capabilities rather than testing `cfg(target_arch)`, which stays in `platform.rs`, `stats.rs`'s clock
   and `main.rs` (`cargo xtask arch` checks it). A native-only feature may add, never be required to read or edit a
   project.
+* **The web build's browser minimum moves with the toolchain and the dependencies**
+  (journal/D-new-web-compatibility). A change that may move it (the toolchain; a crate that depends on `web-sys` or
+  `js-sys`: eframe, egui, wgpu, `wasm-bindgen`, rfd…; a WebAssembly target feature or flag; a `web-sys` feature, or
+  JavaScript in the page or its script; CSS in `index.html`) estimates it again as `docs/web-compatibility.md` says,
+  and updates that file and `docs/web-compatibility-imports.txt`, and the README's line when the minimum moves. A
+  browser version seen to run is recorded there with its build.
 * **UI tests see what accessibility sees**: `egui_kittest` finds widgets by label. Text a test must find is a
   widget (`Label`), not painted text.
 

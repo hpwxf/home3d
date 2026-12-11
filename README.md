@@ -7,10 +7,15 @@ Goals: plan and 3D views in the spirit of *Live Home 3D*, with an importer for i
 plans, elevations and sections (PDF, SVG, DXF); technical networks (electricity, water, telecom, drainage…); notes
 located in space, with photos.
 
+> **Browsers** — estimated minimum for the web build: **Safari 16.4** (macOS, iPadOS, iOS; March 2023),
+> **Chrome and Edge 96** (November 2021), **Firefox 120** (November 2023). From Safari 15.4 (March 2022) and
+> Firefox 92 (September 2021) it starts, edits and keeps projects in the browser, but cannot open a file from the
+> disk. Estimated from what the build requires, not tested on those versions; the versions confirmed by a run, and
+> how both are made, are in [`docs/web-compatibility.md`](docs/web-compatibility.md).
+
 ## Status
 
-Step 0, foundation: an empty application (3D and plan views, no model yet). See [`PLAN.md`](PLAN.md) for the
-progress and [`journal/`](journal/README.md) for the decisions.
+See [`PLAN.md`](PLAN.md) for the progress and [`journal/`](journal/README.md) for the decisions.
 
 ## Running it
 
