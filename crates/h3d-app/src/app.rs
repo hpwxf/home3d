@@ -825,19 +825,25 @@ impl App {
         ) else {
             return;
         };
-        let names = [
+        let mut names = vec![
             "Thickness (m)",
             "Start height (m)",
             "End height (m)",
             "Length (m)",
         ];
-        let values = [
+        let mut values: Vec<f64> = [
             wall.thickness,
             wall.height_start,
             wall.height_end,
             wall.length(),
         ]
-        .map(Length::in_metres);
+        .map(Length::in_metres)
+        .to_vec();
+        // A gable's wall: its apex's height too, last, so that the rows above stay put (journal/D-005, R24).
+        if let Some(apex) = wall.apex_within() {
+            names.push("Apex height (m)");
+            values.push(apex.height.in_metres());
+        }
         let Some(touched) = length_fields(ui, ("wall values", id), &names, &values, 0.001) else {
             return;
         };
@@ -854,7 +860,12 @@ impl App {
             match touched.index {
                 0 => changed.thickness = metres,
                 1 => changed.height_start = metres,
-                _ => changed.height_end = metres,
+                2 => changed.height_end = metres,
+                _ => {
+                    if let Some(apex) = &mut changed.apex {
+                        apex.height = metres;
+                    }
+                }
             }
             Edit::Put {
                 level,

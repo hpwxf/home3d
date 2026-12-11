@@ -19,7 +19,9 @@ use glam::{DVec2, DVec3};
 
 pub use mesh::Mesh;
 pub(crate) use meshes::ROOF_WINDOW_KIT;
-pub use roof::{Refused, SideSurfaces, Slope, generates, roof_side_at, roof_sides, slope_at};
+pub use roof::{
+    Refused, SideSurfaces, Slope, generates, roof_side_at, roof_sides, slope_at, underside_along,
+};
 
 use crate::id::Id;
 use crate::library::Library;
@@ -488,6 +490,8 @@ mod tests {
             height_start: Length::metres(heights[0]),
             height_end: Length::metres(heights[1]),
             materials: crate::model::WallMaterials::default(),
+            apex: None,
+            closes: None,
         }
     }
 
@@ -1786,6 +1790,45 @@ mod tests {
                 wall.id
             );
         }
+    }
+
+    #[test]
+    fn a_wall_with_an_apex_rises_to_it_and_takes_an_opening_across_it() {
+        // A gable's wall 6 m long, 20 cm thick, from 0.5 m at its ends up to 2.5 m at its middle, a window 1 m wide
+        // across the apex, from 0.8 m to 1.8 m.
+        let mut gable = wall([0.0, 0.0], [6.0, 0.0], 0.2, [0.5, 0.5]);
+        gable.apex = Some(crate::model::Apex {
+            along: Length::metres(3.0),
+            height: Length::metres(2.5),
+        });
+        let level = Level {
+            openings: vec![opening(&gable, 2.5, 1.0, 0.8, 1.8)],
+            walls: vec![gable.clone()],
+            ..Level::default()
+        };
+        let solids = super::level(
+            &level,
+            Length::ZERO,
+            None,
+            &BTreeMap::new(),
+            &[],
+            &Library::default(),
+        );
+        let mesh = whole(&solids, gable.id);
+        assert_closed(&mesh, "the gable's wall");
+        let (low, high) = mesh.bounds().expect("a solid");
+        assert!((high.z - 2.5).abs() < 1e-9, "up to the apex: {high}");
+        assert!(low.z.abs() < 1e-9);
+        // Its triangle and the strip under it, less the window: (6 × 0.5 + 6 × 2 / 2 - 1) m², 20 cm thick.
+        let volume = (6.0 * 0.5 + 6.0 * 2.0 / 2.0 - 1.0) * 0.2;
+        assert!(
+            (mesh.volume() - volume).abs() < 1e-6,
+            "{} m³, {volume} m³ expected",
+            mesh.volume()
+        );
+        // Its top's height along it: straight up to the apex and down from it.
+        assert!((gable.top_at(Length::metres(1.5)).in_metres() - 1.5).abs() < 1e-12);
+        assert!((gable.top_at(Length::metres(4.5)).in_metres() - 1.5).abs() < 1e-12);
     }
 
     #[test]

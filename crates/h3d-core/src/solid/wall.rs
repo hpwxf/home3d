@@ -120,12 +120,17 @@ struct Top {
 
 impl Top {
     fn of(wall: &Wall) -> Self {
-        let length = wall.length().in_metres();
-        let rise = (wall.height_end - wall.height_start).in_metres();
+        Self::through((wall.start, wall.height_start), (wall.end, wall.height_end))
+    }
+
+    /// The plane through two points of an axis at their heights, carried across it unchanged.
+    fn through((start, height): (DVec2, Length), (end, other): (DVec2, Length)) -> Self {
+        let length = start.distance(end);
+        let rise = (other - height).in_metres();
         Self {
-            start: wall.start,
-            height: wall.height_start.in_metres(),
-            gradient: wall.direction() * (rise / length),
+            start,
+            height: height.in_metres(),
+            gradient: (end - start).normalize_or_zero() * (rise / length),
         }
     }
 
@@ -177,9 +182,80 @@ fn solid(
     (floor, foot): (f64, f64),
     colours: Colours<'_>,
 ) -> Vec<Part> {
-    let top = Top::of(wall);
     let outline = tagged(footprint);
     let points: Vec<DVec2> = outline.iter().map(|&(point, _)| point).collect();
+    let mut faces = Faces::default();
+    let mut lowest = f64::INFINITY;
+    for (top, piece) in halves(wall, &points) {
+        let low = bands(
+            &mut faces,
+            wall.id,
+            (&top, &piece),
+            cuts,
+            (floor, foot),
+            &outline,
+        );
+        lowest = lowest.min(low);
+    }
+    for opening in own {
+        spandrels(&mut faces, wall, opening, (lowest, floor));
+    }
+    parts(wall, faces, colours)
+}
+
+/// The footprint `points` under each plane of the wall's top: whole under one, or cut across the axis at the apex
+/// into the half under the rise to it and the half under the fall from it (journal/D-005, R24). The cut's
+/// sides, inside the wall, face each other.
+fn halves(wall: &Wall, points: &[DVec2]) -> Vec<(Top, Vec<DVec2>)> {
+    let Some(apex) = wall.apex_within() else {
+        return vec![(Top::of(wall), points.to_vec())];
+    };
+    let direction = wall.direction();
+    let along = apex.along.in_metres();
+    let peak = wall.start + direction * along;
+    let beyond = |p: DVec2| (p - wall.start).dot(direction) - along;
+    [
+        (
+            Top::through((wall.start, wall.height_start), (peak, apex.height)),
+            clip(points, |p| -beyond(p)),
+        ),
+        (
+            Top::through((peak, apex.height), (wall.end, wall.height_end)),
+            clip(points, beyond),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, piece)| piece.len() >= 3)
+    .collect()
+}
+
+/// The part of the polygon `polygon` where `inside` is not negative, cut along the line where it is zero (linear in
+/// the plan).
+fn clip(polygon: &[DVec2], inside: impl Fn(DVec2) -> f64) -> Vec<DVec2> {
+    let mut out = Vec::with_capacity(polygon.len() + 2);
+    for (i, &a) in polygon.iter().enumerate() {
+        let b = polygon[(i + 1) % polygon.len()];
+        let (fa, fb) = (inside(a), inside(b));
+        if fa >= 0.0 {
+            out.push(a);
+        }
+        if (fa >= 0.0) != (fb >= 0.0) {
+            out.push(a + (b - a) * (fa / (fa - fb)));
+        }
+    }
+    out
+}
+
+/// The bands of the footprint `points` under one plane of the wall's top `top`, each a prism less the cuts spanning
+/// it, from the `foot` up, put in `faces`; the lowest top over them, for the spandrels.
+fn bands(
+    faces: &mut Faces,
+    wall: Id,
+    (top, points): (&Top, &[DVec2]),
+    cuts: &[Cut],
+    (floor, foot): (f64, f64),
+    outline: &[(DVec2, Surface)],
+) -> f64 {
     let tops = points.iter().map(|&p| top.at(p));
     let (lowest, highest) = tops.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), t| {
         (l.min(t), h.max(t))
@@ -197,7 +273,7 @@ fn solid(
         .map(|cut| {
             (
                 cut,
-                if cut.wall == wall.id {
+                if cut.wall == wall {
                     &cut.plan
                 } else {
                     &cut.flush
@@ -205,13 +281,10 @@ fn solid(
             )
         })
         .filter(|(_, rectangle)| {
-            intersection(
-                std::slice::from_ref(&points),
-                std::slice::from_ref(*rectangle),
-            )
-            .iter()
-            .map(Shape::area)
-            .sum::<f64>()
+            intersection(&[points.to_vec()], std::slice::from_ref(*rectangle))
+                .iter()
+                .map(Shape::area)
+                .sum::<f64>()
                 > NO_AREA
         })
         .collect();
@@ -230,7 +303,6 @@ fn solid(
     }
     heights.push(highest);
 
-    let mut faces = Faces::default();
     let sloping = highest - lowest > SAME_HEIGHT;
     for band in heights.windows(2) {
         let (z0, z1) = (band[0], band[1]);
@@ -241,29 +313,25 @@ fn solid(
             .collect();
         // Where the top is over the band, its lid is level; where the top crosses the band, the top is its lid.
         let mut level = spanning.clone();
-        level.extend(half(&top, z1, &points, false));
+        level.extend(half(top, z1, points, false));
         let lid = if (z1 - highest).abs() < SAME_HEIGHT && !sloping {
             Lid::Top
         } else {
             Lid::Level(z1)
         };
-        for shape in exact_difference(&points, &level) {
-            prism(&mut faces, &shape, (z0, lid), (&top, floor), &outline);
+        for shape in exact_difference(points, &level) {
+            prism(faces, &shape, (z0, lid), (top, floor), outline);
         }
         if sloping && lowest < z1 {
-            spanning.extend(half(&top, z1, &points, true));
-            spanning.extend(half(&top, z0, &points, false));
-            for shape in exact_difference(&points, &spanning) {
-                prism(&mut faces, &shape, (z0, Lid::Top), (&top, floor), &outline);
+            spanning.extend(half(top, z1, points, true));
+            spanning.extend(half(top, z0, points, false));
+            for shape in exact_difference(points, &spanning) {
+                prism(faces, &shape, (z0, Lid::Top), (top, floor), outline);
             }
         }
     }
 
-    for opening in own {
-        spandrels(&mut faces, wall, opening, (lowest, floor));
-    }
-
-    parts(wall, faces, colours)
+    lowest
 }
 
 /// A wall's parts, each surface in its material.

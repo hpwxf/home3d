@@ -183,7 +183,7 @@ const PIXEL: &[u8] = &[
 /// The sample house given every optional value a bundle may hold: textures, panels, roof windows, meshes in the
 /// bundle and in the library, materials on every surface, doors that slide, a sectional door, every kind of roof
 /// side, panels and a window laid on a side, stairs of every shape, a free text, a room's floor lowered, a second
-/// layer with a wall on it. Synthetic.
+/// layer with a wall on it, a wall with an apex. Synthetic.
 fn every_field() -> Bundle {
     let mut bundle = h3d_core::sample::bundle();
     let project = &mut bundle.project;
@@ -403,6 +403,31 @@ fn on_every_surface(project: &mut h3d_core::Project, material: Option<Id>, windo
     let wall = project.storeys[0].level.walls[0].id;
     project.storeys[0].level.layer_of.insert(wall, layer.id);
     project.layers.push(layer);
+    gables(project);
+}
+
+/// A gable's wall on a storey and on the site: an apex, and what Close the gables raised it from.
+fn gables(project: &mut h3d_core::Project) {
+    // A gable's wall, its top turning at an apex (journal/D-005, R24), on a storey and on the site.
+    for gable in [
+        &mut project.storeys[1].level.walls[1],
+        &mut project.site.walls[0],
+    ] {
+        gable.apex = Some(h3d_core::model::Apex {
+            along: gable.length() / 2.0,
+            height: gable.height_start + h3d_core::Length::metres(0.6),
+        });
+        // Raised by Close the gables, what it was kept (journal/D-005, R25).
+        gable.closes = Some(h3d_core::model::Closing {
+            roof: Id::from_u128(0xf1e1_d000 + 95),
+            raised: Some(h3d_core::model::Raised {
+                from: gable.id,
+                height_start: gable.height_start,
+                height_end: gable.height_end,
+                apex: gable.apex,
+            }),
+        });
+    }
 }
 
 /// Writes the current schema's bundle, once, when a schema comes: `cargo test -p h3d-core --test bundles -- --ignored`.

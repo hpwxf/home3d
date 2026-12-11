@@ -246,20 +246,33 @@ tool says so and places nothing. Escape drops a stair's start, the tool staying 
 
 ### Roof
 
-The Roof tool (D-009, R29; `app/roofs.rs`) has two choices in the side panel, each a tap, on the storey shown, never
-the site:
+The Roof tool (D-009, R29; `app/roofs.rs`) has five choices in the side panel, on the storey shown, never the site:
 
-* **Over the walls**: a roof along the outer faces of the walls around the tap (the largest outline of the storey's
+* **Over the walls**: a tap; a roof along the outer faces of the walls around it (the largest outline of the storey's
   walls holding it, as the Slab tool's), provided they close round something: walls that leak are not roofed, the
-  narrowest gap named;
-* **Over a room**: along the outline of the smallest room holding the tap.
+  narrowest gap named. On a storey without walls, the storey below's walls, the roof on the storey's floor (lot 10a);
+* **Over a room**: a tap; along the outline of the smallest room holding it, standing as a roof drawn does (below);
+* **Over regions** (lot 10e): taps choosing the regions the walls enclose (a tap on one chosen lets it go), shown
+  outlined, then **Done** (Backspace lets the last go, Escape drops them; a drag pans meanwhile): one roof over them
+  together (`plan::regions::over_regions`), each side kept straight: at the face of the wall along it where a region
+  left out lies beyond any stretch of it (a garage's roof at the house's wall), else out to the outer face of the
+  thickest wall along it (the walls between them taken in), so that a convex region stays convex (a garage's roof at the
+  house's wall); on a storey without walls, the storey below's regions, the roof on its floor;
+* **A rectangle** (lot 10a): two taps, opposite corners, the rectangle along the plan's axes; the first snapped as the
+  Wall tool's points, the second on what is there only (not by steps from the first, which would turn the diagonal);
+* **By its corners** (lot 10a): a tap per corner, snapped as the Wall tool's points; a tap on the first corner, or
+  **Done** (greyed but from three corners on, or a region chosen, in its place whatever the choice, D-010), closes it,
+  one on the last ends it keeping nothing; Backspace takes back a corner, Escape drops it; an outline crossing itself is
+  refused, kept to be corrected. While it is drawn, a drag aims the next corner.
 
-Its rows set the roof to make: a shape (gable: over a convex outline the sides along its longest edge slope, or those
-square to it with the ridge turned, the others are gables; over another outline the wings' ends are gables; hip: all
+Its rows set the roof to make: a shape (gable: over a convex outline the sides along its longest edge slope, the others
+are gables, the ridge turned afterwards on the roof selected; over another outline the wings' ends are gables; hip: all
 slope; shed: the longest edge's side alone; flat: all at 0°), a pitch up to the generator's 75°, an overhang and a
-thickness. The roof stands on its storey's top (D-005). An outline neither convex nor of right angles is squared
-(`roofing::squared`) when every edge runs within 2° of square, said in the status bar; else the corner farthest from
-square is named. What the generator refuses, or a tap off the walls or a room, is said in the status bar.
+thickness. The roof stands on its storey's top (D-005), but on its floor where none of the storey's walls stands under
+it (an end, the middle or the axis of one within or across the outline; D-005, R23). An outline neither
+convex nor of right angles is squared (`roofing::squared`) when every edge runs within 2° of square, said in the status
+bar; else the corner farthest from square is named. What the generator refuses, or a tap off the walls or a room, is
+said in the status bar.
 
 ### Measure and Text
 
@@ -329,7 +342,8 @@ tool's button, or Escape, stops it.
 The selection panel edits whatever is selected, in the plan or in 3D, in the edit mode or not (D-010 for its layout:
 kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By kind:
 
-* **Wall**: thickness, heights, length (moves its end, as a drag does; D-009, R1).
+* **Wall**: thickness, heights, length (moves its end, as a drag does; D-009, R1); a gable's wall its apex's height
+  last (D-005, R24).
 * **Door, window, opening**: width (keeping its middle), height (keeping its sill), sill (keeping its height), its
   mesh following; a door's or window's leaves; Duplicate places a copy beside it where there is room, keeping its mesh
   and leaves.
@@ -339,10 +353,22 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   height (D-009, R28).
 * **Floor slab**: its thickness, its top staying at the storey's floor (D-009, R32); Remove the slab is the Slab
   tool's.
-* **Roof** (D-009, R29): one side at a time, Previous side and Next side (the side drawn along its edge in the plan
-  from its first point; another roof selected shows its first); Sloped side or Gable side (an imported side of another
-  kind shown as neither); its pitch, overhang and thickness, a drag one edit; Same for every side copies them to the
-  others. The first such edit of an imported roof drops LH3D's faces, its sides of another kind made gables, said so.
+* **Roof** (D-009, R29): its **Elevation (m)**, its base above its level's floor (lot 10a); one side at a time, Previous
+  side and Next side (the side drawn along its edge in the plan from its first point; another roof selected shows its
+  first); Sloped side or Gable side (an imported side of another kind shown as neither); its pitch, overhang and
+  thickness, a drag one edit; Same for every side copies them to the others. The first such edit of an imported roof
+  drops LH3D's faces, its sides of another kind made gables, said so. **Turn the ridge** (greyed but on a roof built
+  here of two slopes and two gables alternating, lot 10d; an imported roof's windows staying in space once edited): each
+  side takes what the one before it held (its kind, pitch, overhang, thickness, materials and windows), as if the roof
+  turned a quarter on its outline, a window keeping its place on its slope as a share of the edge's length and of the
+  slope's reach up to the ridge there, said if it no longer fits; the walls closing its gables follow in the same edit
+  (those Close the gables raised come back down, those it put go, the new gables are closed), said. Deleted, a roof
+  gives back the walls closing its gables as they were. **Close the gables with walls** (greyed but on a generated roof
+  with a gable, D-010; lot 10b, D-009, R39): along each gable, the walls there rise to the roof's underside,
+  never lowered, others are put where none stands (the side's thickness, from the floor, stopping a centimetre above it
+  near the eaves), a wall's top turning at an apex under the ridge; they take doors and windows as any wall. Said in the
+  status bar, with what they will not do: follow the roof if it changes (closing them again raises them to it); on
+  gables closed already, said so.
 * **Object**: Angle (°), Tilt (°, short of 90° either way, D-009, R33), height above the floor (m); Duplicate puts its
   copy beside it along its width, 10 cm apart, with its mesh, size, angle, tilt and height; Replace with….
 * **Stair** (D-009, R32): its shape and turn, its risers (shared between its flights as the Stair tool shares them),

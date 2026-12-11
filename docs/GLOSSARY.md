@@ -52,7 +52,7 @@ translation always gives the same word. A new term goes here when an entry first
 | roof window | fenêtre de toit | a window or a glazed bay laid in a roof's slope, or upright in a gable: imported in space (`RoofWindow`), or placed on a side's slope (`SlopeWindow`) |
 | plan (view) | plan, vue en plan | a horizontal cut seen from above |
 | section | coupe | a vertical cut |
-| elevation | élévation, façade | an exterior vertical view, uncut |
+| elevation | élévation, façade | an exterior vertical view, uncut; a storey's: its floor's height above the site; a roof's (LH3D's Elevation, the side panel's field): its base above its level's floor |
 | technical network | réseau technique | electricity, water, telecom, drainage, heating, ventilation… as a graph of runs |
 | run | tronçon | a segment of a technical network between two nodes |
 | fixture | appareil, terminal | a network's end point (socket, switch, tap, drain) |
@@ -79,7 +79,15 @@ translation always gives the same word. A new term goes here when an entry first
 | panel layout | calepinage (des panneaux) | a grid of solar panels laid on a roof side's slope, the panels derived from it (D-005); in the schema, unused since solar panels are objects (9t) |
 | slope frame | repère du versant | a sloped roof side's frame: along its edge as stored, up the slope, out of the roof, in which its windows and panels are placed (D-005) |
 | pitch | pente | a roof side's angle with the horizontal |
-| gable | pignon | a roof side that stays vertical |
+| gable | pignon | a roof side that stays vertical; LH3D's roof closes it with a slab of its own, home3d with walls rising to the slopes' underside |
+| apex (of a wall) | sommet (d'un mur) | the point along a wall where its top turns, a gable's wall rising to it under the ridge (D-005) |
+| rake | rive | the sloped edge of a roof over a gable, reaching past it by the side's overhang |
+| roof segment | segment (de pan de toit) | in LH3D, one of the parts a roof side stacks from the eaves up, each a slope, a gable or a hole, of its own height (`docs/research/lh3d-roofs.md`) |
+| hole (of a roof side) | ouverture (d'un pan de toit) | in LH3D, a segment of a roof side that draws nothing |
+| auto roof, custom roof | toit automatique, toit personnalisé | in LH3D, a roof over the external walls that follows them; a roof whose outline is drawn (Pro) |
+| soffit, fascia | sous-face (soffite), bandeau | the underside of a roof's overhang; the board along its eaves |
+| dormer | lucarne | a small roof of its own standing on a slope, round a window |
+| loft wall | mur de combles | in LH3D, a wall under a roof whose height follows the sloped ceiling |
 | hip, hip roof | arêtier, toit en croupe | the edge rising from a corner where two sloped sides meet; a roof sloped on every side (D-008) |
 | shed roof | toit à un pan, appentis | a roof of one sloped side, the others gables (D-008) |
 | ridge | faîtage | the top edge where two sloped sides meet, level (D-008) |

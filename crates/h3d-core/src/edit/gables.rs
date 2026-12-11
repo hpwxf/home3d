@@ -1,0 +1,1345 @@
+//! A roof's gables closed by walls (lot 10b): walls rising to the roof's underside along each gable, so that a door
+//! or a window goes in a gable as in any wall (the user's choice, rather than LH3D's gable of the roof's own,
+//! `docs/research/lh3d-roofs.md`).
+
+use std::fmt::Write as _;
+
+use glam::DVec2;
+
+use crate::edit::EditError;
+use crate::id::Id;
+use crate::model::{Apex, Closing, Level, Raised, RoofSideKind, Wall, WallMaterials};
+use crate::units::Length;
+
+/// Under this height, metres, a gable's wall stops: near the eaves the underside comes down to the roof's base.
+const LOWEST: f64 = 0.01;
+
+/// How far, metres, a wall's outer face may lie off a gable's edge and still stand under it.
+const ON_EDGE: f64 = 0.01;
+
+/// Within this, metres, two heights or two places along an edge are one.
+const SAME: f64 = 1e-6;
+
+/// Closes the gables of the roof `roof` of `level` with walls (lot 10b, journal/D-009): along each gable side's edge,
+/// the walls standing there (their outer face on the edge) rise to the roof's underside, never lowered; where none
+/// stands, walls are put, their outer face on the edge, the side's thickness, from the level's floor up to the
+/// underside, stopping where it comes within a centimetre of the floor. A wall's top turns once at most, at an apex
+/// (journal/D-005, R24), under the ridge: where the underside turns more, the wall is cut there. New walls
+/// take their identifiers from `fresh` on. Refused for a roof keeping LH3D's faces or not generated, one without a
+/// gable, one whose gables are closed already, and where a wall to cut has an opening there.
+pub(super) fn close_gables(level: &mut Level, roof: Id, fresh: Id) -> Result<String, EditError> {
+    let roof = level
+        .roofs
+        .iter()
+        .find(|r| r.id == roof)
+        .ok_or(EditError::NoElement(roof))?
+        .clone();
+    if !roof.imported_faces.is_empty() || crate::solid::generates(&roof).is_err() {
+        return Err(EditError::RoofNotGenerated);
+    }
+    let points = roof.outline.points().to_vec();
+    let n = points.len();
+    let counter_clockwise = roof.outline.signed_area() > 0.0;
+    let gables: Vec<usize> = (0..n)
+        .filter(|&k| roof.sides[k].kind == RoofSideKind::Gable)
+        .collect();
+    if gables.is_empty() {
+        return Err(EditError::NoGable);
+    }
+    let mut next = fresh.as_u128();
+    let (mut raised, mut put, mut reached, mut others) = (0, 0, false, 0);
+    for k in gables {
+        let (from, to) = (points[k], points[(k + 1) % n]);
+        let length = from.distance(to);
+        let direction = (to - from) / length;
+        let inward = if counter_clockwise {
+            direction.perp()
+        } else {
+            -direction.perp()
+        };
+        let under: Vec<DVec2> = crate::solid::underside_along(&roof, from, to)
+            .ok_or(EditError::RoofNotGenerated)?
+            .into_iter()
+            .map(|point| DVec2::new(point.x * length, point.y))
+            .collect();
+        let edge = Edge {
+            from,
+            direction,
+            inward,
+        };
+        let standing: Vec<Id> = level
+            .walls
+            .iter()
+            .filter(|wall| edge.holds(wall, length))
+            .map(|wall| wall.id)
+            .collect();
+        reached |= under.iter().any(|point| point.y > LOWEST) || !standing.is_empty();
+        let mut covered = Vec::new();
+        for id in standing {
+            let wall = level.wall(id).expect("a wall of the level").clone();
+            let (s0, s1) = edge.span(&wall);
+            covered.push((s0.max(0.0), s1.min(length)));
+            // A wall closing another roof's gable is that roof's: left, said.
+            let another = wall.closes.is_some_and(|closing| {
+                closing.roof != roof.id && level.roofs.iter().any(|r| r.id == closing.roof)
+            });
+            if another {
+                others += 1;
+                continue;
+            }
+            if raise(level, (&wall, roof.id), &edge, &under, &mut next)? {
+                raised += 1;
+            }
+        }
+        put += put_walls(
+            level,
+            (&edge, length),
+            &under,
+            (&covered, roof.sides[k].thickness),
+            (roof.id, &mut next),
+        );
+    }
+    if raised + put == 0 {
+        return Err(if others > 0 {
+            EditError::GablesOfAnother
+        } else if reached {
+            EditError::GablesClosed
+        } else {
+            EditError::GablesUnderFloor
+        });
+    }
+    let walls = |count: usize| if count == 1 { "wall" } else { "walls" };
+    let mut name = match (put, raised) {
+        (put, 0) => format!("close the gables with {put} {}", walls(put)),
+        (0, raised) => format!("close the gables, {raised} {} raised", walls(raised)),
+        (put, raised) => format!(
+            "close the gables with {put} {}, {raised} raised",
+            walls(put)
+        ),
+    };
+    if others > 0 {
+        let _ = write!(
+            name,
+            ", {others} {} closing another roof's gable left",
+            walls(others)
+        );
+    }
+    Ok(name)
+}
+
+/// Puts walls along `edge`, `length` long, up to the underside `under`, where the spans `covered` (the walls standing
+/// there) leave it free and no wall's footprint covers it, `thickness` thick; identifiers from `next` on. How many.
+fn put_walls(
+    level: &mut Level,
+    (edge, length): (&Edge, f64),
+    under: &[DVec2],
+    (covered, thickness): (&[(f64, f64)], Length),
+    (roof, next): (Id, &mut u128),
+) -> usize {
+    // What the level's walls cover of the new walls' axis already, joined: a wall square to the gable, the corners
+    // of the walls under the eaves. A new wall stops at their faces.
+    let axis = edge.from + edge.inward * (thickness.in_metres() / 2.0);
+    let mut taken = covered.to_vec();
+    for footprint in crate::plan::footprints(&level.walls) {
+        taken.extend(inside_spans(
+            &footprint.outline(),
+            axis,
+            edge.direction,
+            length,
+        ));
+    }
+    let gaps = uncovered((0.0, length), &taken);
+    let mut put = 0;
+    for gap in gaps {
+        // Neither a wall nor a cut within a thickness of a stretch's ends: no stub.
+        for stretch in above(under, gap)
+            .into_iter()
+            .filter(|(from, to)| to - from >= thickness.in_metres())
+        {
+            let line = trimmed(&within(under, stretch), thickness.in_metres());
+            for (start, apex, end) in pieces(&line) {
+                let at = |point: DVec2| {
+                    edge.from
+                        + edge.direction * point.x
+                        + edge.inward * (thickness.in_metres() / 2.0)
+                };
+                level.walls.push(Wall {
+                    id: Id::from_u128(*next),
+                    start: at(start),
+                    end: at(end),
+                    thickness,
+                    height_start: Length::metres(start.y),
+                    height_end: Length::metres(end.y),
+                    materials: WallMaterials::default(),
+                    apex: apex.map(|apex| Apex {
+                        along: Length::metres(apex.x - start.x),
+                        height: Length::metres(apex.y),
+                    }),
+                    closes: Some(Closing { roof, raised: None }),
+                });
+                *next += 1;
+                put += 1;
+            }
+        }
+    }
+    put
+}
+
+/// A gable's edge of a roof's outline, in plan: from its first point along `direction`, `inward` into the roof.
+struct Edge {
+    from: DVec2,
+    direction: DVec2,
+    inward: DVec2,
+}
+
+impl Edge {
+    /// Where `point` lies along the edge, metres from its first point.
+    fn along(&self, point: DVec2) -> f64 {
+        (point - self.from).dot(self.direction)
+    }
+
+    /// The span of `wall`'s axis along the edge, the lower first.
+    fn span(&self, wall: &Wall) -> (f64, f64) {
+        let (a, b) = (self.along(wall.start), self.along(wall.end));
+        (a.min(b), a.max(b))
+    }
+
+    /// Whether `wall` stands under the edge, `length` long: along it, a face on it (its outer face, the roof over the
+    /// walls' outer faces; or its inner one, the roof over a room), over part of it.
+    fn holds(&self, wall: &Wall, length: f64) -> bool {
+        let half = wall.thickness.in_metres() / 2.0;
+        let inside = |point: DVec2| (point - self.from).dot(self.inward);
+        let on_face = |offset: f64| {
+            (inside(wall.start) - offset).abs() <= ON_EDGE
+                && (inside(wall.end) - offset).abs() <= ON_EDGE
+        };
+        let (s0, s1) = self.span(wall);
+        self.direction.perp_dot(wall.direction()).abs() < 1e-3
+            && (on_face(half) || on_face(-half))
+            && s1.min(length) - s0.max(0.0) > ON_EDGE
+    }
+}
+
+/// The height of the polyline `profile` (points along the edge, their heights) at `s`, carried straight past its ends.
+fn height(profile: &[DVec2], s: f64) -> f64 {
+    let at = profile
+        .windows(2)
+        .position(|pair| s <= pair[1].x)
+        .unwrap_or(profile.len().saturating_sub(2));
+    let (a, b) = (profile[at], profile[(at + 1).min(profile.len() - 1)]);
+    if (b.x - a.x).abs() < SAME {
+        a.y
+    } else {
+        a.y + (b.y - a.y) * (s - a.x) / (b.x - a.x)
+    }
+}
+
+/// The polyline `profile` from `a` to `b`, its points within and its height at both ends.
+fn within(profile: &[DVec2], (a, b): (f64, f64)) -> Vec<DVec2> {
+    let mut out = vec![DVec2::new(a, height(profile, a))];
+    out.extend(
+        profile
+            .iter()
+            .copied()
+            .filter(|p| p.x > a + SAME && p.x < b - SAME),
+    );
+    out.push(DVec2::new(b, height(profile, b)));
+    out
+}
+
+/// The parts of `[a, b]` where `profile` stands higher than [`LOWEST`].
+fn above(profile: &[DVec2], (from, to): (f64, f64)) -> Vec<(f64, f64)> {
+    let line = within(profile, (from, to));
+    let mut parts = Vec::new();
+    let mut opened = (line[0].y > LOWEST).then_some(from);
+    for pair in line.windows(2) {
+        let (before, after) = (pair[0], pair[1]);
+        if (before.y > LOWEST) != (after.y > LOWEST) {
+            let crossing =
+                before.x + (after.x - before.x) * (LOWEST - before.y) / (after.y - before.y);
+            match opened.take() {
+                Some(start) => parts.push((start, crossing)),
+                None => opened = Some(crossing),
+            }
+        }
+    }
+    if let Some(start) = opened {
+        parts.push((start, to));
+    }
+    parts.retain(|(start, end)| end - start > ON_EDGE);
+    parts
+}
+
+/// The spans, metres along the line from `from` along `direction` up to `length`, that lie inside `polygon`.
+fn inside_spans(
+    polygon: &crate::geometry::Polygon,
+    from: DVec2,
+    direction: DVec2,
+    length: f64,
+) -> Vec<(f64, f64)> {
+    let mut at = vec![0.0, length];
+    for (a, b) in polygon.edges() {
+        let (side_a, side_b) = (direction.perp_dot(a - from), direction.perp_dot(b - from));
+        if side_a * side_b < 0.0 {
+            let crossing = a + (b - a) * (side_a / (side_a - side_b));
+            let along = (crossing - from).dot(direction);
+            if (0.0..=length).contains(&along) {
+                at.push(along);
+            }
+        }
+    }
+    at.sort_by(f64::total_cmp);
+    at.windows(2)
+        .map(|pair| (pair[0], pair[1]))
+        .filter(|&(start, end)| {
+            end - start > SAME && polygon.contains(from + direction * f64::midpoint(start, end))
+        })
+        .collect()
+}
+
+/// The parts of `[a, b]` none of the spans `covered` holds, wider than [`ON_EDGE`].
+fn uncovered((a, b): (f64, f64), covered: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut spans = covered.to_vec();
+    spans.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut out = Vec::new();
+    let mut at = a;
+    for (s, e) in spans {
+        if s > at + ON_EDGE {
+            out.push((at, s.min(b)));
+        }
+        at = at.max(e);
+    }
+    if b > at + ON_EDGE {
+        out.push((at, b));
+    }
+    out
+}
+
+/// The polyline `line` without its inner points within `reach` of either end: a wall's top turning there would be cut
+/// into a stub. The top then runs straight from the end to the next point kept, a hair over the underside at most.
+fn trimmed(line: &[DVec2], reach: f64) -> Vec<DVec2> {
+    let (first, last) = (line[0], line[line.len() - 1]);
+    let mut out = vec![first];
+    out.extend(
+        line[1..line.len() - 1]
+            .iter()
+            .copied()
+            .filter(|p| p.x - first.x >= reach && last.x - p.x >= reach),
+    );
+    out.push(last);
+    out
+}
+
+/// The polyline `line` without the points where it runs on straight.
+fn turns(line: &[DVec2]) -> Vec<DVec2> {
+    let mut out: Vec<DVec2> = Vec::with_capacity(line.len());
+    for &point in line {
+        if let Some(last) = out.last()
+            && (point.x - last.x).abs() < SAME
+        {
+            continue;
+        }
+        if out.len() >= 2 {
+            let (a, b) = (out[out.len() - 2], out[out.len() - 1]);
+            if (b - a).perp_dot(point - b).abs() < SAME * (point - a).length() {
+                out.pop();
+            }
+        }
+        out.push(point);
+    }
+    out
+}
+
+/// The walls a polyline top takes: one per stretch, its ends and its apex, the stretch cut where the top turns a
+/// second time or turns up (a top turns once, at an apex, down from it: a ridge).
+fn pieces(line: &[DVec2]) -> Vec<(DVec2, Option<DVec2>, DVec2)> {
+    let line = turns(line);
+    let mut out = Vec::new();
+    let mut start = line[0];
+    let mut apex: Option<DVec2> = None;
+    for at in 1..line.len().saturating_sub(1) {
+        let (before, point, after) = (line[at - 1], line[at], line[at + 1]);
+        let down = (point - before).perp_dot(after - point) < 0.0;
+        if down && apex.is_none() {
+            apex = Some(point);
+        } else {
+            out.push((start, apex, point));
+            start = point;
+            apex = None;
+        }
+    }
+    out.push((start, apex, line[line.len() - 1]));
+    out
+}
+
+/// Raises `wall`, standing under `edge`, to the roof's underside `under` (along the edge) where it lies lower, never
+/// lowering it: its top the higher of the two, cut where that turns past what one apex holds; new walls' identifiers
+/// from `next` on. Whether it rose.
+fn raise(
+    level: &mut Level,
+    (wall, roof): (&Wall, Id),
+    edge: &Edge,
+    under: &[DVec2],
+    next: &mut u128,
+) -> Result<bool, EditError> {
+    let (s0, s1) = edge.span(wall);
+    // The wall the closing first cut this one from, when it closed this roof before.
+    let origin = wall
+        .closes
+        .filter(|closing| closing.roof == roof)
+        .and_then(|closing| closing.raised)
+        .map_or(wall.id, |raised| raised.from);
+    // The wall's top along the edge: `along` its axis from its start, `s` along the edge.
+    let reversed = edge.direction.dot(wall.direction()) < 0.0;
+    let along = |s: f64| {
+        let along = (edge.from + edge.direction * s - wall.start).dot(wall.direction());
+        Length::metres(along)
+    };
+    let top = |s: f64| wall.top_at(along(s)).in_metres();
+    // Every place the higher of the two may turn: the underside's turns, the wall's apex, where they cross.
+    let mut at: Vec<f64> = vec![s0, s1];
+    at.extend(under.iter().map(|p| p.x).filter(|&x| x > s0 && x < s1));
+    if let Some(apex) = wall.apex_within() {
+        let point = wall.start + wall.direction() * apex.along.in_metres();
+        at.push(edge.along(point));
+    }
+    at.sort_by(f64::total_cmp);
+    let mut crossings = Vec::new();
+    for pair in at.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let (da, db) = (height(under, a) - top(a), height(under, b) - top(b));
+        if da * db < 0.0 {
+            crossings.push(a + (b - a) * da / (da - db));
+        }
+    }
+    at.extend(crossings);
+    at.sort_by(f64::total_cmp);
+    at.dedup_by(|x, y| (*x - *y).abs() < SAME);
+    let higher: Vec<DVec2> = at
+        .iter()
+        .map(|&s| DVec2::new(s, height(under, s).max(top(s))))
+        .collect();
+    if higher.iter().all(|p| p.y - top(p.x) < 1e-3) {
+        return Ok(false);
+    }
+    // No cut within a thickness of the wall's ends: a stub there would be a wall shorter than it is thick.
+    let walls = pieces(&trimmed(&higher, wall.thickness.in_metres()));
+    // Cut from the wall's end back, each cut measured from its start: the first part keeps the wall's identifier.
+    let mut cuts: Vec<f64> = walls[1..].iter().map(|(start, _, _)| start.x).collect();
+    if !reversed {
+        cuts.reverse();
+    }
+    let mut parts = vec![wall.id];
+    for s in cuts {
+        let new = Id::from_u128(*next);
+        *next += 1;
+        super::walls::split_wall(level, wall.id, along(s), new)?;
+        parts.push(new);
+    }
+    for id in parts {
+        let part = level
+            .walls
+            .iter_mut()
+            .find(|w| w.id == id)
+            .expect("a part just cut");
+        let (a, b) = (edge.along(part.start), edge.along(part.end));
+        // The piece it is: a cut a millimetre from an opening's side was taken onto it (`split_wall`).
+        let gap = |(start, _, end): &(DVec2, Option<DVec2>, DVec2)| {
+            (start.x - a.min(b)).abs() + (end.x - a.max(b)).abs()
+        };
+        let piece = walls
+            .iter()
+            .min_by(|x, y| gap(x).total_cmp(&gap(y)))
+            .copied()
+            .expect("one piece per part");
+        let (start, apex, end) = piece;
+        let (first, last) = if reversed { (end, start) } else { (start, end) };
+        // Its top as it was, kept the first time only: closed again, a wall keeps what it was before the first, its
+        // parts cut now going back to the wall the first closing cut (a record naming a roof gone is none).
+        match &mut part.closes {
+            Some(closing) if closing.roof == roof => {
+                if let Some(raised) = &mut closing.raised {
+                    raised.from = origin;
+                }
+            }
+            _ => {
+                part.closes = Some(Closing {
+                    roof,
+                    raised: Some(Raised {
+                        from: wall.id,
+                        height_start: part.height_start,
+                        height_end: part.height_end,
+                        apex: part.apex,
+                    }),
+                });
+            }
+        }
+        part.height_start = Length::metres(first.y);
+        part.height_end = Length::metres(last.y);
+        part.apex = apex.map(|apex| Apex {
+            along: Length::metres((apex.x - first.x).abs()),
+            height: Length::metres(apex.y),
+        });
+    }
+    Ok(true)
+}
+
+/// Turns the ridge of the roof `roof` of `level` a quarter ([`crate::roofing::ridge_turned`], lot 10d), the walls
+/// closing its gables following ([`Wall::closes`]): those Close the gables put go, those it raised get their top back
+/// and the parts it cut of one wall are merged again, then the new gables are closed, new walls' identifiers from
+/// `fresh` on. No other wall is touched. Refused for a roof keeping LH3D's faces, one that is not of two slopes and
+/// two gables alternating, and one the generator would not build once turned.
+pub(super) fn turn_ridge(level: &mut Level, roof: Id, fresh: Id) -> Result<String, EditError> {
+    let index = level
+        .roofs
+        .iter()
+        .position(|r| r.id == roof)
+        .ok_or(EditError::NoElement(roof))?;
+    let old = level.roofs[index].clone();
+    if !old.imported_faces.is_empty() {
+        return Err(EditError::RoofNotGenerated);
+    }
+    let turned = crate::roofing::ridge_turned(&old).ok_or(EditError::NoRidgeToTurn)?;
+    crate::solid::generates(&turned).map_err(EditError::RoofNotBuilt)?;
+    let closed = level
+        .walls
+        .iter()
+        .any(|wall| wall.closes.is_some_and(|closing| closing.roof == roof));
+    let (gone, above) = if closed { reopen(level, roof)? } else { (0, 0) };
+    level.roofs[index] = turned;
+    if !closed {
+        return Ok("turn the ridge".to_owned());
+    }
+    match close_gables(level, roof, fresh) {
+        Ok(_) | Err(EditError::GablesClosed | EditError::GablesUnderFloor) => {}
+        Err(error) => return Err(error),
+    }
+    Ok(format!(
+        "turn the ridge, the walls closing its gables following{}",
+        reopened((gone, above))
+    ))
+}
+
+/// What became of the openings when walls closing gables were given back ([`reopen`]'s counts), said after an edit's
+/// name: those gone with the walls the closing put, those left above their wall's top; nothing when none.
+pub(super) fn reopened((gone, above): (usize, usize)) -> String {
+    let plural = |count: usize| if count == 1 { "" } else { "s" };
+    let mut said = String::new();
+    if gone > 0 {
+        let _ = write!(
+            said,
+            ", {gone} door{} or window{} in the walls it had put removed",
+            plural(gone),
+            plural(gone)
+        );
+    }
+    if above > 0 {
+        let (s, its) = (plural(above), if above == 1 { "its" } else { "their" });
+        let _ = write!(said, ", {above} opening{s} above {its} wall now");
+    }
+    said
+}
+
+/// The walls closing the gables of the roof `roof` in `level` given back as they were before Close the gables: those
+/// it put removed with their openings, those it raised their top back, the parts it cut of one wall merged again. How
+/// many openings went with the walls removed, and how many of those left now rise above their wall's top.
+pub(super) fn reopen(level: &mut Level, roof: Id) -> Result<(usize, usize), EditError> {
+    let closing: Vec<(Id, Closing)> = level
+        .walls
+        .iter()
+        .filter_map(|wall| {
+            wall.closes
+                .filter(|closing| closing.roof == roof)
+                .map(|closing| (wall.id, closing))
+        })
+        .collect();
+    let mut gone = 0;
+    let mut parts: Vec<(Id, Id)> = Vec::new();
+    for &(id, closing) in &closing {
+        match closing.raised {
+            None => {
+                gone += level.openings.iter().filter(|o| o.wall == id).count();
+                super::elements::remove(level, id)?;
+            }
+            Some(raised) => {
+                let wall = level
+                    .walls
+                    .iter_mut()
+                    .find(|w| w.id == id)
+                    .expect("a wall of the level");
+                wall.height_start = raised.height_start;
+                wall.height_end = raised.height_end;
+                wall.apex = raised.apex;
+                wall.closes = None;
+                parts.push((raised.from, id));
+            }
+        }
+    }
+    // Where the apex of each wall as it was lies in plan, its height: given back once its parts are merged.
+    let apexes: Vec<(Id, DVec2, Length)> = parts
+        .iter()
+        .filter_map(|&(from, id)| {
+            let wall = level.wall(id)?;
+            let apex = wall.apex_within()?;
+            Some((
+                from,
+                wall.start + wall.direction() * apex.along.in_metres(),
+                apex.height,
+            ))
+        })
+        .collect();
+    // The parts of one wall merged again, the one keeping its identifier first, each pair tried once; forced, their
+    // tops turning at the joint or at an apex being the wall's own.
+    let mut tried: Vec<(Id, Id)> = Vec::new();
+    loop {
+        let pair = parts.iter().find_map(|&(from, a)| {
+            let first = level.wall(a)?;
+            parts.iter().find_map(|&(other_from, b)| {
+                let second = level.wall(b)?;
+                let meets = b != a
+                    && other_from == from
+                    && (first.end.distance(second.start) < ON_EDGE
+                        || first.start.distance(second.end) < ON_EDGE);
+                let pair = if b == from { (b, a) } else { (a, b) };
+                (meets && !tried.contains(&pair)).then_some(pair)
+            })
+        });
+        let Some((keep, other)) = pair else { break };
+        tried.push((keep, other));
+        // Refused (an opening's mesh turning round), the parts stay apart.
+        let _ = super::walls::merge_walls(level, keep, other, true);
+    }
+    for (from, point, height) in apexes {
+        for &(_, id) in parts.iter().filter(|(of, _)| *of == from) {
+            if let Some(wall) = level.walls.iter_mut().find(|w| w.id == id) {
+                let along = (point - wall.start).dot(wall.direction());
+                let off = wall.direction().perp_dot(point - wall.start).abs();
+                if off < ON_EDGE && along > ON_EDGE && along < wall.length().in_metres() - ON_EDGE {
+                    wall.apex = Some(Apex {
+                        along: Length::metres(along),
+                        height,
+                    });
+                }
+            }
+        }
+    }
+    let above = closing
+        .iter()
+        .filter_map(|&(id, _)| level.wall(id))
+        .map(|wall| {
+            level
+                .openings
+                .iter()
+                .filter(|opening| opening.wall == wall.id)
+                .filter_map(crate::model::Opening::extent)
+                .filter(|extent| {
+                    extent.head
+                        > wall
+                            .top_at(extent.start)
+                            .min(wall.top_at(extent.start + extent.width))
+                })
+                .count()
+        })
+        .sum();
+    Ok((gone, above))
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::DVec2;
+
+    use super::close_gables;
+    use crate::edit::EditError;
+    use crate::geometry::Polygon;
+    use crate::id::Id;
+    use crate::model::{Apex, FillingKind, Level, Opening, Wall, WallMaterials};
+    use crate::roofing::{RoofSettings, RoofShape, over};
+    use crate::units::{Angle, Length};
+
+    /// The pitch of the roofs here, 35°: its tangent, and how far its underside lies under its top, plumb, for a
+    /// thickness of 25 cm.
+    const PITCH: f64 = 35.0;
+    const THICKNESS: f64 = 0.25;
+
+    fn tan() -> f64 {
+        PITCH.to_radians().tan()
+    }
+
+    fn plumb() -> f64 {
+        THICKNESS / PITCH.to_radians().cos()
+    }
+
+    /// A gable roof over `outline`, its base `base` above the level's floor: over an 8 by 6 m rectangle, its sides
+    /// along `x` slope, those along `y` are gables.
+    fn gable_roof(outline: Polygon, base: f64) -> crate::model::Roof {
+        over(
+            Id::from_u128(0x500),
+            outline,
+            Length::metres(base),
+            &RoofSettings {
+                shape: RoofShape::Gable,
+                pitch: Angle::degrees(PITCH),
+                overhang: Length::metres(0.4),
+                thickness: Length::metres(THICKNESS),
+                turned: false,
+            },
+        )
+    }
+
+    /// Four walls 20 cm thick and 2.5 m high round a rectangle of 8 by 6 m on their axes, the west one from
+    /// (0, 6) to (0, 0).
+    fn four_walls() -> Level {
+        let corners = [[0.0, 0.0], [8.0, 0.0], [8.0, 6.0], [0.0, 6.0]].map(DVec2::from);
+        Level {
+            walls: (0..4_u8)
+                .map(|k| Wall {
+                    id: Id::from_u128(u128::from(k) + 1),
+                    start: corners[usize::from(k)],
+                    end: corners[usize::from(k + 1) % 4],
+                    thickness: Length::metres(0.2),
+                    height_start: Length::metres(2.5),
+                    height_end: Length::metres(2.5),
+                    materials: WallMaterials::default(),
+                    apex: None,
+                    closes: None,
+                })
+                .collect(),
+            ..Level::default()
+        }
+    }
+
+    /// The walls of `level` whose axis lies at `x`, along `y`.
+    fn at_x(level: &Level, x: f64) -> Vec<&Wall> {
+        level
+            .walls
+            .iter()
+            .filter(|wall| (wall.start.x - x).abs() < 1e-9 && (wall.end.x - x).abs() < 1e-9)
+            .collect()
+    }
+
+    /// A wall's top at `y`, along a wall running along `y`.
+    fn top_at(wall: &Wall, y: f64) -> f64 {
+        wall.top_at(Length::metres((y - wall.start.y).abs()))
+            .in_metres()
+    }
+
+    #[test]
+    fn closing_a_gable_on_a_level_without_walls_puts_walls_up_to_the_underside() {
+        // A roof drawn on its level's floor over 8 by 6 m, as on a storey of its own: its top rises from y = 0 and
+        // y = 6 to its ridge at y = 3; its underside meets the floor `plumb / tan` in from each eave.
+        let roof = gable_roof(Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)), 0.0);
+        let mut level = Level {
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("two gables closed");
+        // A wall per gable, the side's thickness, its outer face on the outline, its top turning at an apex under the
+        // ridge.
+        assert_eq!(level.walls.len(), 2);
+        for (x, name) in [(THICKNESS / 2.0, "west"), (8.0 - THICKNESS / 2.0, "east")] {
+            let walls = at_x(&level, x);
+            assert_eq!(walls.len(), 1, "{name}");
+            let wall = walls[0];
+            assert!((wall.thickness.in_metres() - THICKNESS).abs() < 1e-12);
+            let apex = wall.apex_within().expect("an apex");
+            let ridge = wall.start + wall.direction() * apex.along.in_metres();
+            assert!(
+                (ridge.y - 3.0).abs() < 1e-9,
+                "{name}: under the ridge, {ridge}"
+            );
+            let (low, high) = (wall.start.y.min(wall.end.y), wall.start.y.max(wall.end.y));
+            for y in [
+                low,
+                f64::midpoint(low, 3.0),
+                3.0,
+                f64::midpoint(3.0, high),
+                high,
+            ] {
+                let under = y.min(6.0 - y) * tan() - plumb();
+                assert!(
+                    (top_at(wall, y) - under).abs() < 1e-6,
+                    "{name} at {y}: {}",
+                    top_at(wall, y)
+                );
+            }
+            assert!(
+                (wall.height_start.in_metres() - 0.01).abs() < 1e-9,
+                "a centimetre at the eaves"
+            );
+        }
+        assert!(level.walls.iter().all(|w| {
+            w.closes
+                .is_some_and(|c| c.roof == roof.id && c.raised.is_none())
+        }));
+        // Closed already: nothing to do, said.
+        assert_eq!(
+            close_gables(&mut level, roof.id, Id::from_u128(0x910)),
+            Err(EditError::GablesClosed)
+        );
+    }
+
+    #[test]
+    fn closing_a_gable_raises_the_walls_under_it_to_the_underside() {
+        // The roof over the walls' outer faces, on their top: the west wall's outer face lies on its gable.
+        let mut level = four_walls();
+        let outline = Polygon::rectangle(DVec2::splat(-0.1), DVec2::new(8.2, 6.2));
+        let roof = gable_roof(outline, 2.5);
+        level.roofs.push(roof.clone());
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("two gables closed");
+        // No wall added: the west wall cut where the underside rises past its top, its middle part turning at an
+        // apex under the ridge, never lowered.
+        let west = at_x(&level, 0.0);
+        assert_eq!(west.len(), 3, "{west:?}");
+        assert_eq!(at_x(&level, 8.0).len(), 3);
+        assert_eq!(level.walls.len(), 2 + 3 + 3);
+        assert_eq!(west.iter().filter(|w| w.apex_within().is_some()).count(), 1);
+        for wall in west {
+            for y in [
+                wall.start.y,
+                wall.end.y,
+                f64::midpoint(wall.start.y, wall.end.y),
+            ] {
+                let under = 2.5 + (y + 0.1).min(6.1 - y) * tan() - plumb();
+                assert!(
+                    (top_at(wall, y) - under.max(2.5)).abs() < 1e-6,
+                    "at {y}: {}",
+                    top_at(wall, y)
+                );
+            }
+        }
+        // The sloped sides' walls stay as they were.
+        assert!(
+            level
+                .walls
+                .iter()
+                .filter(|w| (w.start.y - w.end.y).abs() < 1e-9)
+                .all(|w| {
+                    w.height_start == Length::metres(2.5) && w.height_end == Length::metres(2.5)
+                })
+        );
+    }
+
+    #[test]
+    fn a_roof_over_a_room_raises_the_walls_under_its_gables() {
+        // The outline on the walls' inner faces: the walls' inner face lies on each gable.
+        let mut level = four_walls();
+        let roof = gable_roof(
+            Polygon::rectangle(DVec2::splat(0.1), DVec2::new(7.8, 5.8)),
+            2.5,
+        );
+        level.roofs.push(roof.clone());
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("two gables closed");
+        assert_eq!(at_x(&level, 0.0).len(), 3, "raised, not doubled");
+        assert_eq!(level.walls.len(), 2 + 3 + 3);
+        assert!(
+            level
+                .walls
+                .iter()
+                .all(|w| w.thickness == Length::metres(0.2))
+        );
+    }
+
+    #[test]
+    fn a_gable_s_new_walls_stop_at_the_walls_across_them() {
+        // Knee walls along the eaves only, 1 m high, the roof on them: the gables' walls stop at their faces.
+        let mut level = four_walls();
+        level.walls.retain(|w| (w.start.y - w.end.y).abs() < 1e-9);
+        for wall in &mut level.walls {
+            (wall.height_start, wall.height_end) = (Length::metres(1.0), Length::metres(1.0));
+        }
+        let roof = gable_roof(
+            Polygon::rectangle(DVec2::splat(-0.1), DVec2::new(8.2, 6.2)),
+            1.0,
+        );
+        level.roofs.push(roof.clone());
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("two gables closed");
+        let new: Vec<&Wall> = level.walls.iter().filter(|w| w.apex.is_some()).collect();
+        assert_eq!(new.len(), 2);
+        for wall in new {
+            let (low, high) = (wall.start.y.min(wall.end.y), wall.start.y.max(wall.end.y));
+            assert!(
+                (low - 0.1).abs() < 1e-6 && (high - 5.9).abs() < 1e-6,
+                "{low} to {high}"
+            );
+        }
+    }
+
+    #[test]
+    fn closing_turning_and_closing_again_leaves_no_stub_at_the_corners() {
+        // Walls 2.3 m high round 9 by 7 m, 25 cm thick, under a roof on their outer faces at 2.5 m (the user's
+        // glitch: stubs of 2.5 cm cut at the corners, then walls of 6 cm put there).
+        let corners = [[0.0, 0.0], [9.0, 0.0], [9.0, 7.0], [0.0, 7.0]].map(DVec2::from);
+        let mut level = Level {
+            walls: (0..4_u8)
+                .map(|k| Wall {
+                    id: Id::from_u128(u128::from(k) + 1),
+                    start: corners[usize::from(k)],
+                    end: corners[usize::from(k + 1) % 4],
+                    thickness: Length::metres(0.25),
+                    height_start: Length::metres(2.3),
+                    height_end: Length::metres(2.3),
+                    materials: WallMaterials::default(),
+                    apex: None,
+                    closes: None,
+                })
+                .collect(),
+            ..Level::default()
+        };
+        let roof = gable_roof(
+            Polygon::rectangle(DVec2::splat(-0.125), DVec2::new(9.25, 7.25)),
+            2.5,
+        );
+        level.roofs.push(roof.clone());
+        let no_stub = |level: &Level| {
+            for wall in &level.walls {
+                assert!(
+                    wall.length() >= wall.thickness,
+                    "a stub: {wall:?}, among {:#?}",
+                    level.walls
+                );
+            }
+        };
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("closed");
+        no_stub(&level);
+        let turned = crate::roofing::ridge_turned(&roof).expect("a gable roof");
+        level.roofs = vec![turned.clone()];
+        close_gables(&mut level, turned.id, Id::from_u128(0x910)).expect("closed again");
+        no_stub(&level);
+        assert!(
+            level
+                .walls
+                .iter()
+                .all(|w| w.thickness == Length::metres(0.25))
+        );
+        assert_eq!(
+            level
+                .walls
+                .iter()
+                .filter(|w| w.apex_within().is_some())
+                .count(),
+            4,
+            "the four walls under the gables, each turning once"
+        );
+    }
+
+    #[test]
+    fn the_walls_closing_the_gables_follow_the_ridge_turned() {
+        // Walls 2.3 m high under a roof at 2.5 m, its gables closed, then its ridge turned: the walls of the former
+        // gables come back to 2.3 m, one wall each again; the new gables are closed.
+        let corners = [[0.0, 0.0], [9.0, 0.0], [9.0, 7.0], [0.0, 7.0]].map(DVec2::from);
+        let walls: Vec<Wall> = (0..4_u8)
+            .map(|k| Wall {
+                id: Id::from_u128(u128::from(k) + 1),
+                start: corners[usize::from(k)],
+                end: corners[usize::from(k + 1) % 4],
+                thickness: Length::metres(0.25),
+                height_start: Length::metres(2.3),
+                height_end: Length::metres(2.3),
+                materials: WallMaterials::default(),
+                apex: None,
+                closes: None,
+            })
+            .collect();
+        let roof = gable_roof(
+            Polygon::rectangle(DVec2::splat(-0.125), DVec2::new(9.25, 7.25)),
+            2.5,
+        );
+        let mut level = Level {
+            walls: walls.clone(),
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("closed");
+        super::turn_ridge(&mut level, roof.id, Id::from_u128(0x910)).expect("turned");
+        let turned = &level.roofs[0];
+        assert_eq!(Some(turned.clone()), crate::roofing::ridge_turned(&roof));
+        // The walls along x, under the eaves now: back to one wall each, 2.3 m high, no apex.
+        for x in [0.0, 9.0] {
+            let along: Vec<&Wall> = at_x(&level, x);
+            assert_eq!(along.len(), 1, "at x = {x}: {along:#?}");
+            assert_eq!(along[0].apex, None);
+            assert_eq!(along[0].tops(), (Length::metres(2.3), Length::metres(2.3)));
+        }
+        // The walls along y, under the gables now: closed, each turning at an apex.
+        let across: Vec<&Wall> = level
+            .walls
+            .iter()
+            .filter(|w| w.apex_within().is_some())
+            .collect();
+        assert_eq!(across.len(), 2);
+        assert!(across.iter().all(|w| (w.start.y - w.end.y).abs() < 1e-9));
+        // On a level without walls, the walls Close put go, and new ones close the new gables.
+        let roof = gable_roof(Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)), 0.0);
+        let mut bare = Level {
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        close_gables(&mut bare, roof.id, Id::from_u128(0x900)).expect("closed");
+        super::turn_ridge(&mut bare, roof.id, Id::from_u128(0x910)).expect("turned");
+        assert_eq!(bare.walls.len(), 2);
+        assert!(
+            bare.walls
+                .iter()
+                .all(|w| (w.start.y - w.end.y).abs() < 1e-9)
+        );
+        // A roof whose gables were not closed turns alone.
+        let mut open = Level {
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        super::turn_ridge(&mut open, roof.id, Id::from_u128(0x910)).expect("turned");
+        assert_eq!(open.walls, Vec::new());
+    }
+
+    /// The user's house: walls 2.3 m high round 9 by 7 m on their axes, 25 cm thick, under a gable roof over their
+    /// outer faces at `base`, `thickness` thick.
+    fn house(base: f64, thickness: f64) -> (Level, crate::model::Roof) {
+        let corners = [[0.0, 0.0], [9.0, 0.0], [9.0, 7.0], [0.0, 7.0]].map(DVec2::from);
+        let walls = (0..4_u8)
+            .map(|k| Wall {
+                id: Id::from_u128(u128::from(k) + 1),
+                start: corners[usize::from(k)],
+                end: corners[usize::from(k + 1) % 4],
+                thickness: Length::metres(0.25),
+                height_start: Length::metres(2.3),
+                height_end: Length::metres(2.3),
+                materials: WallMaterials::default(),
+                apex: None,
+                closes: None,
+            })
+            .collect();
+        let mut roof = gable_roof(
+            Polygon::rectangle(DVec2::splat(-0.125), DVec2::new(9.25, 7.25)),
+            base,
+        );
+        for side in &mut roof.sides {
+            side.thickness = Length::metres(thickness);
+        }
+        let level = Level {
+            walls,
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        (level, roof)
+    }
+
+    #[test]
+    fn turning_the_ridge_gives_back_only_the_walls_the_closing_changed() {
+        // A thin roof, or one set higher: Close raises the walls' very ends. Four turns give the house back.
+        for (base, thickness) in [(2.5, 0.15), (2.8, 0.25), (2.5, 0.25)] {
+            let (mut level, roof) = house(base, thickness);
+            let walls = level.walls.clone();
+            close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("closed");
+            for turn in 0..4_u128 {
+                super::turn_ridge(&mut level, roof.id, Id::from_u128(0x1000 * (turn + 2)))
+                    .expect("turned");
+                // The house's own walls all there, none shorter than it is thick.
+                for wall in &walls {
+                    assert!(
+                        level.wall(wall.id).is_some(),
+                        "base {base}, turn {turn}: {:#?}",
+                        level.walls
+                    );
+                }
+                assert!(level.walls.iter().all(|w| w.length() >= w.thickness));
+            }
+            super::reopen(&mut level, roof.id).unwrap();
+            assert_eq!(level.walls, walls, "base {base}, thickness {thickness}");
+        }
+        // The user's own walls along a gable, two in line of different materials, and an apex typed by hand on a
+        // wall Close never touched: left as they are.
+        let (mut level, roof) = house(2.5, 0.25);
+        let west = level
+            .walls
+            .iter()
+            .position(|w| w.start.x < 1e-9 && w.end.x < 1e-9)
+            .unwrap();
+        let mut half = level.walls[west].clone();
+        level.walls[west].end = DVec2::new(0.0, 3.0);
+        half.id = Id::from_u128(0x50);
+        half.start = DVec2::new(0.0, 3.0);
+        half.materials.left = Some(Id::from_u128(0x51));
+        level.walls.push(half);
+        let fence = Wall {
+            id: Id::from_u128(0x60),
+            start: DVec2::new(12.0, 0.0),
+            end: DVec2::new(12.0, 7.0),
+            apex: Some(Apex {
+                along: Length::metres(3.5),
+                height: Length::metres(4.0),
+            }),
+            ..level.walls[0].clone()
+        };
+        level.walls.push(fence.clone());
+        let walls = level.walls.clone();
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("closed");
+        super::turn_ridge(&mut level, roof.id, Id::from_u128(0x2000)).expect("turned");
+        super::reopen(&mut level, roof.id).unwrap();
+        let sorted = |mut walls: Vec<Wall>| {
+            walls.sort_by_key(|w| w.id.as_u128());
+            walls
+        };
+        assert_eq!(sorted(level.walls.clone()), sorted(walls));
+    }
+
+    #[test]
+    fn turning_the_ridge_says_what_became_of_the_openings() {
+        // On a level without walls: a window in a wall Close put goes with it, said.
+        let roof = gable_roof(Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)), 0.0);
+        let mut bare = Level {
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        close_gables(&mut bare, roof.id, Id::from_u128(0x900)).expect("closed");
+        let wall = bare.walls[0].clone();
+        let mut window = Opening::new(
+            Id::from_u128(0x990),
+            &wall,
+            FillingKind::Window,
+            wall.length() / 2.0,
+        );
+        window.outline = Polygon::rectangle(DVec2::new(0.0, 0.3), DVec2::new(0.6, 0.6));
+        bare.openings.push(window);
+        let name = super::turn_ridge(&mut bare, roof.id, Id::from_u128(0x910)).expect("turned");
+        assert!(
+            name.contains("1 door or window in the walls it had put removed"),
+            "{name}"
+        );
+        assert_eq!(bare.openings, Vec::new());
+        // The elevation changed after closing: the walls it put still go.
+        let mut raised = Level {
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        close_gables(&mut raised, roof.id, Id::from_u128(0x900)).expect("closed");
+        raised.roofs[0].base = Length::metres(0.5);
+        super::turn_ridge(&mut raised, roof.id, Id::from_u128(0x910)).expect("turned");
+        assert!(
+            raised
+                .walls
+                .iter()
+                .all(|w| (w.start.y - w.end.y).abs() < 1e-9),
+            "{:#?}",
+            raised.walls
+        );
+        // A window high in a raised gable wall, above its wall once it comes back down: said.
+        let (mut level, roof) = house(2.5, 0.25);
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("closed");
+        let gable = level
+            .walls
+            .iter()
+            .find(|w| w.apex_within().is_some())
+            .unwrap()
+            .clone();
+        let apex = gable.apex_within().unwrap().along;
+        let mut high = Opening::new(Id::from_u128(0x991), &gable, FillingKind::Window, apex);
+        high.outline = Polygon::rectangle(DVec2::new(0.0, 2.8), DVec2::new(0.6, 0.6));
+        level.openings.push(high);
+        let name = super::turn_ridge(&mut level, roof.id, Id::from_u128(0x910)).expect("turned");
+        assert!(name.contains("1 opening above its wall now"), "{name}");
+        // A turned roof the generator refuses: refused, closed or not, saying why.
+        let mut wide = gable_roof(Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)), 0.0);
+        wide.sides[0].windows.push(crate::model::SlopeWindow {
+            id: Id::from_u128(0x992),
+            name: String::new(),
+            offset: DVec2::new(0.5, 1.0),
+            size: DVec2::new(7.0, 1.0),
+            asset: None,
+        });
+        let mut closed = Level {
+            roofs: vec![wide.clone()],
+            ..Level::default()
+        };
+        close_gables(&mut closed, wide.id, Id::from_u128(0x900)).expect("closed");
+        assert!(matches!(
+            super::turn_ridge(&mut closed, wide.id, Id::from_u128(0x910)),
+            Err(EditError::RoofNotBuilt(_))
+        ));
+    }
+
+    #[test]
+    fn removing_a_roof_gives_back_the_walls_closing_its_gables() {
+        // The user's house, its gables closed: the roof removed, its walls as they were, alone or among several.
+        let (mut level, roof) = house(2.5, 0.25);
+        let walls = level.walls.clone();
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("closed");
+        let name = super::super::elements::remove(&mut level, roof.id).expect("removed");
+        assert_eq!(
+            name,
+            "remove a roof, the walls closing its gables given back"
+        );
+        assert_eq!(level.walls, walls);
+        assert_eq!(level.roofs, Vec::new());
+        // On a level without walls: the walls it put go with it.
+        let bare_roof = gable_roof(Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)), 0.0);
+        let mut bare = Level {
+            roofs: vec![bare_roof.clone()],
+            ..Level::default()
+        };
+        close_gables(&mut bare, bare_roof.id, Id::from_u128(0x900)).expect("closed");
+        let wall = bare.walls[0].clone();
+        let mut window = Opening::new(
+            Id::from_u128(0x990),
+            &wall,
+            FillingKind::Window,
+            wall.length() / 2.0,
+        );
+        window.outline = Polygon::rectangle(DVec2::new(0.0, 0.3), DVec2::new(0.6, 0.6));
+        bare.openings.push(window);
+        let name = super::super::elements::remove(&mut bare, bare_roof.id).expect("removed");
+        assert!(
+            name.contains("1 door or window in the walls it had put removed"),
+            "{name}"
+        );
+        assert_eq!(bare, Level::default());
+    }
+
+    /// The west wall of [`house`]'s level, the one along x = 0 from its north end.
+    fn west(level: &Level) -> Vec<Wall> {
+        let mut walls: Vec<Wall> = at_x(level, 0.0).into_iter().cloned().collect();
+        walls.sort_by(|a, b| b.start.y.total_cmp(&a.start.y));
+        walls
+    }
+
+    #[test]
+    fn what_the_user_did_to_the_walls_closing_a_gable_stays() {
+        // A cut made after closing stays when the gables open, each part's top given back.
+        let (mut level, roof) = house(2.5, 0.25);
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("closed");
+        let middle = west(&level)
+            .into_iter()
+            .find(|w| w.apex_within().is_some())
+            .unwrap();
+        super::super::walls::split_wall(
+            &mut level,
+            middle.id,
+            Length::metres(1.0),
+            Id::from_u128(0x77),
+        )
+        .unwrap();
+        super::reopen(&mut level, roof.id).unwrap();
+        let parts = west(&level);
+        assert_eq!(parts.len(), 2, "{parts:#?}");
+        assert!(
+            parts
+                .iter()
+                .all(|w| w.tops() == (Length::metres(2.3), Length::metres(2.3)))
+        );
+        // A wall with an apex of its own, under a gable: whole again, its apex where it was.
+        let (mut level, roof) = house(2.5, 0.25);
+        let index = level
+            .walls
+            .iter()
+            .position(|w| w.start.x < 1e-9 && w.end.x < 1e-9)
+            .unwrap();
+        level.walls[index].apex = Some(Apex {
+            along: Length::metres(3.5),
+            height: Length::metres(2.6),
+        });
+        let walls = level.walls.clone();
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("closed");
+        super::reopen(&mut level, roof.id).unwrap();
+        assert_eq!(level.walls, walls);
+        // A top the user set on a raised wall: no longer the closing's to give back.
+        let (mut level, roof) = house(2.5, 0.25);
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("closed");
+        let mut middle = west(&level)
+            .into_iter()
+            .find(|w| w.apex_within().is_some())
+            .unwrap();
+        middle.apex = Some(Apex {
+            height: Length::metres(5.0),
+            ..middle.apex.unwrap()
+        });
+        super::super::elements::put(&mut level, crate::edit::Element::Wall(middle.clone()));
+        assert_eq!(level.wall(middle.id).unwrap().closes, None);
+        super::reopen(&mut level, roof.id).unwrap();
+        assert_eq!(level.wall(middle.id).unwrap().apex, middle.apex);
+        // A second roof over the same walls: they close the first's gables, left to it, said.
+        let (mut level, roof) = house(2.5, 0.25);
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("closed");
+        let other = crate::model::Roof {
+            id: Id::from_u128(0x501),
+            ..roof.clone()
+        };
+        level.roofs.push(other.clone());
+        assert_eq!(
+            close_gables(&mut level, other.id, Id::from_u128(0x910)),
+            Err(EditError::GablesOfAnother)
+        );
+    }
+
+    #[test]
+    fn removing_a_roof_and_its_walls_together_does_not_hang_on_their_order() {
+        let (level, roof) = house(2.5, 0.25);
+        let mut project = crate::sample::bundle().project;
+        project.storeys[1].level = level;
+        let at = crate::edit::LevelRef::Storey(project.storeys[1].id);
+        close_gables(&mut project.storeys[1].level, roof.id, Id::from_u128(0x900)).expect("closed");
+        let middle = west(&project.storeys[1].level)
+            .into_iter()
+            .find(|w| w.apex_within().is_some())
+            .unwrap()
+            .id;
+        let mut results = Vec::new();
+        for order in [[(at, roof.id), (at, middle)], [(at, middle), (at, roof.id)]] {
+            let mut copy = project.clone();
+            super::super::elements::remove_several(&mut copy, &order).expect("removed");
+            results.push(copy.storeys[1].level.clone());
+        }
+        assert_eq!(results[0], results[1]);
+        assert!(results[0].wall(middle).is_none(), "the wall given went");
+    }
+
+    #[test]
+    fn a_door_goes_in_a_gable_s_wall() {
+        let mut project = crate::sample::bundle().project;
+        let roof = gable_roof(Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)), 0.0);
+        let attic = crate::model::Storey {
+            id: Id::from_u128(0xA771C),
+            name: "Attic".to_owned(),
+            elevation: Length::metres(5.2),
+            height: Length::metres(2.0),
+            floor: None,
+            level: Level {
+                roofs: vec![roof.clone()],
+                ..Level::default()
+            },
+        };
+        project.storeys.push(attic);
+        let level = crate::edit::LevelRef::Storey(Id::from_u128(0xA771C));
+        crate::edit::apply(
+            &mut project,
+            &crate::edit::Edit::CloseGables {
+                level,
+                roof: roof.id,
+                fresh: Id::from_u128(0x900),
+            },
+        )
+        .expect("closed");
+        let walls = &project.storeys[2].level.walls;
+        // A door 0.9 m wide and 1.2 m high, centred under the ridge, across the apex of the west gable's wall.
+        let wall = walls
+            .iter()
+            .find(|w| w.start.x < 1.0)
+            .expect("the west gable's wall")
+            .clone();
+        let apex = wall.apex_within().expect("an apex").along;
+        let mut door = Opening::new(Id::from_u128(0x990), &wall, FillingKind::Door, apex);
+        door.position = apex - Length::metres(0.45);
+        door.outline = Polygon::rectangle(DVec2::ZERO, DVec2::new(0.9, 1.2));
+        // Under the wall's top at both its sides, the top falling 0.70 m a metre from the apex's 1.79 m.
+        for side in [door.position, door.position + Length::metres(0.9)] {
+            assert!(wall.top_at(side) > Length::metres(1.2), "{side:?}");
+        }
+        crate::edit::apply(
+            &mut project,
+            &crate::edit::Edit::Put {
+                level,
+                element: crate::edit::Element::Opening(door),
+            },
+        )
+        .expect("a door in the gable's wall, as in any wall");
+        assert_eq!(project.storeys[2].level.openings.len(), 1);
+    }
+}

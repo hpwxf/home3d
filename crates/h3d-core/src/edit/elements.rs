@@ -25,7 +25,16 @@ pub(super) fn put(level: &mut Level, element: Element) -> String {
     let moved = matches!(&element, Element::Opening(new)
         if level.openings.iter().any(|old| old.id == new.id && old.wall != new.wall));
     let replaced = match element {
-        Element::Wall(e) => place(&mut level.walls, e, |e| e.id),
+        Element::Wall(mut e) => {
+            // Its top set by the user: no longer the closing's to give back (lot 10d).
+            if let Some(old) = level.walls.iter().find(|old| old.id == e.id)
+                && (old.height_start, old.height_end, old.apex)
+                    != (e.height_start, e.height_end, e.apex)
+            {
+                e.closes = None;
+            }
+            place(&mut level.walls, e, |e| e.id)
+        }
         Element::Opening(e) => place(&mut level.openings, e, |e| e.id),
         Element::Room(e) => place(&mut level.rooms, e, |e| e.id),
         Element::SlabOpening(e) => place(&mut level.slab_openings, e, |e| e.id),
@@ -64,7 +73,9 @@ pub(super) fn built(element: &Element) -> Result<(), EditError> {
     }
 }
 
-/// Removes the element `id` from `level`, with what goes with it; names what it did.
+/// Removes the element `id` from `level`, with what goes with it; names what it did. A roof whose gables walls close
+/// gives them back as they were first (lot 10d, at the user's check): those Close the gables put go, those it raised
+/// come back down.
 pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
     /// Removes the item with identifier `id` from `items`; whether it was there.
     fn take<T>(items: &mut Vec<T>, id: Id, of: impl Fn(&T) -> Id) -> bool {
@@ -72,6 +83,16 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
         items.retain(|item| of(item) != id);
         items.len() != count
     }
+    let closed = level.roofs.iter().any(|roof| roof.id == id)
+        && level
+            .walls
+            .iter()
+            .any(|wall| wall.closes.is_some_and(|closing| closing.roof == id));
+    let reopened = if closed {
+        super::gables::reopen(level, id)?
+    } else {
+        (0, 0)
+    };
     let mut gone = vec![id];
     let kind = if take(&mut level.walls, id, |e| e.id) {
         // A wall's openings go with it.
@@ -129,6 +150,12 @@ pub(super) fn remove(level: &mut Level, id: Id) -> Result<String, EditError> {
             *binding = None;
         }
     }
+    if closed {
+        return Ok(format!(
+            "remove {kind}, the walls closing its gables given back{}",
+            super::gables::reopened(reopened)
+        ));
+    }
     Ok(format!("remove {kind}"))
 }
 
@@ -185,6 +212,10 @@ pub(super) fn remove_several(
     if let (true, Some(&window)) = (given.is_empty(), kept.first()) {
         return Err(EditError::RoofWindowAlone(window));
     }
+    // Walls before the roofs they close: a roof gives back the walls closing its gables, which those given go first.
+    given.sort_by_key(|&(level, id)| {
+        level_of(project, level).is_some_and(|held| held.roofs.iter().any(|roof| roof.id == id))
+    });
     let mut name = String::new();
     for &(level, id) in &given {
         if level == LevelRef::Storey(id) {

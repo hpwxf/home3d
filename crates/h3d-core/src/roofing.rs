@@ -1,5 +1,6 @@
-//! Roofs made in home3d (journal/D-009, R29): a roof over a storey's walls or one of its rooms, its sides set
-//! from a shape (gable, hip, shed, flat), a pitch, an overhang and a thickness, standing on the storey's top; the
+//! Roofs made in home3d (journal/D-009, R29): a roof over a storey's walls or one of its rooms, or drawn over an
+//! outline, its sides set from a shape (gable, hip, shed, flat), a pitch, an overhang and a thickness, standing on the
+//! storey's top, or on its floor where none of its walls stands under it (journal/D-005, R23); the
 //! slope's frame of each sloped side, in which the windows placed on it are measured (journal/D-005, R15);
 //! a side's edge split in two, saying which half keeps the side's windows and panels.
 //!
@@ -40,7 +41,8 @@ pub struct RoofSettings {
     /// The roof's thickness, square to its slope.
     pub thickness: Length,
     /// Whether a gable roof over a convex outline (a rectangle, a square) has its ridge turned: the sides square to
-    /// its longest edge slope, rather than those along it.
+    /// its longest edge slope, rather than those along it. The app makes a roof along its longest edge and turns it
+    /// afterwards ([`ridge_turned`], lot 10d).
     pub turned: bool,
 }
 
@@ -152,6 +154,148 @@ pub fn over_walls(level: &Level, point: DVec2) -> Result<Polygon, NotRoofed> {
         }
         None => Err(NotRoofed::Leaks(crate::plan::regions::gaps(level, point))),
     }
+}
+
+/// The outline a roof over the walls of `storey` takes, tapped at `point` ([`over_walls`]), and its base above the
+/// storey's floor: on the storey's top (journal/D-005). A storey without walls of its own takes those of `below`, the
+/// storey under it: its roof stands on its own floor, as a roof on a storey of its own does in LH3D (lot 10a). A
+/// storey with walls never looks below, even where they do not close round the point.
+///
+/// # Errors
+///
+/// The walls taken do not close round the point, or there are none: where they leak ([`NotRoofed`]).
+pub fn over_walls_of(
+    storey: &crate::model::Storey,
+    below: Option<&crate::model::Storey>,
+    point: DVec2,
+) -> Result<(Polygon, Length), NotRoofed> {
+    match below {
+        Some(below) if storey.level.walls.is_empty() => {
+            Ok((over_walls(&below.level, point)?, Length::ZERO))
+        }
+        _ => Ok((over_walls(&storey.level, point)?, storey.height)),
+    }
+}
+
+/// The base above `storey`'s floor of a roof made over `outline`: the storey's top when one of its walls stands under
+/// the outline (its footprint within or across it, or along its edge: its axis no further from the outline than half
+/// its thickness), else its floor, as on a storey of its own (journal/D-005, R23). An outline on the walls'
+/// faces, inner or outer, stands on them.
+#[must_use]
+pub fn base_over(storey: &crate::model::Storey, outline: &Polygon) -> Length {
+    /// Beyond half a wall's thickness, metres, a wall beside the outline is not under it.
+    const TOUCHING: f64 = 1e-6;
+    let under = storey.level.walls.iter().any(|wall| {
+        let axis = (wall.start, wall.end);
+        outline.contains(wall.start)
+            || outline.edges().any(|edge| {
+                segments_apart(axis, edge) <= wall.thickness.in_metres() / 2.0 + TOUCHING
+            })
+    });
+    if under { storey.height } else { Length::ZERO }
+}
+
+/// How far apart two segments are, metres: zero where they cross or touch.
+fn segments_apart((a, b): (DVec2, DVec2), (c, d): (DVec2, DVec2)) -> f64 {
+    let side = |p: DVec2, q: DVec2, r: DVec2| (q - p).perp_dot(r - p);
+    if side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0 {
+        return 0.0;
+    }
+    let to_segment = |p: DVec2, (q, r): (DVec2, DVec2)| {
+        let along = r - q;
+        let share = if along.length_squared() > 0.0 {
+            ((p - q).dot(along) / along.length_squared()).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        p.distance(q + along * share)
+    };
+    [
+        to_segment(a, (c, d)),
+        to_segment(b, (c, d)),
+        to_segment(c, (a, b)),
+        to_segment(d, (a, b)),
+    ]
+    .into_iter()
+    .fold(f64::INFINITY, f64::min)
+}
+
+/// `roof` with its ridge turned a quarter (lot 10d): over four sides, two slopes and two gables alternating, each side
+/// taking all that the side before it held (its kind and pitch, overhang, thickness, materials, panels and windows),
+/// as if the roof turned on its outline; a window keeps its place on its slope as a share of the edge's length and of
+/// the slope's reach up to the ridge there, its size kept, so that it may no longer fit, which the generator then
+/// says. `None` for any other roof: a hip, a shed, a flat roof, an outline of more sides.
+#[must_use]
+pub fn ridge_turned(roof: &Roof) -> Option<Roof> {
+    if roof.sides.len() != 4 || roof.outline.points().len() != 4 {
+        return None;
+    }
+    let pattern: Vec<Option<bool>> = roof
+        .sides
+        .iter()
+        .map(|side| match side.kind {
+            RoofSideKind::Slope { .. } => Some(true),
+            RoofSideKind::Gable => Some(false),
+            RoofSideKind::Other { .. } => None,
+        })
+        .collect();
+    let alternating = |first: bool| (0..4).all(|k| pattern[k] == Some((k % 2 == 0) == first));
+    if !alternating(true) && !alternating(false) {
+        return None;
+    }
+    let points = roof.outline.points();
+    let counter_clockwise = roof.outline.signed_area() > 0.0;
+    let along = |k: usize| (points[(k + 1) % 4] - points[k]).normalize_or_zero();
+    let inward = |k: usize| {
+        if counter_clockwise {
+            along(k).perp()
+        } else {
+            -along(k).perp()
+        }
+    };
+    // How far up a slope reaches, on it, from the point `at` of its edge `k`: where its plane meets the opposite
+    // slope's, in plan, over the cosine of its pitch.
+    let reach = |sides: &[RoofSide], k: usize, at: DVec2| -> Option<f64> {
+        let (RoofSideKind::Slope { pitch }, RoofSideKind::Slope { pitch: other }) =
+            (sides[k].kind, sides[(k + 2) % 4].kind)
+        else {
+            return None;
+        };
+        let (rise, opposite) = (pitch.in_radians().tan(), other.in_radians().tan());
+        let (n, m) = (inward(k), inward((k + 2) % 4));
+        let run = opposite * (at - points[(k + 2) % 4]).dot(m) / (rise - opposite * n.dot(m));
+        Some(run / pitch.in_radians().cos())
+    };
+    let length = |k: usize| points[k].distance(points[(k + 1) % 4]);
+    let mut turned = roof.clone();
+    for (j, slot) in turned.sides.iter_mut().enumerate() {
+        *slot = roof.sides[(j + 3) % 4].clone();
+    }
+    let new_sides = turned.sides.clone();
+    for (j, side) in turned.sides.iter_mut().enumerate() {
+        let k = (j + 3) % 4;
+        // A point of the old slope, `x` along its edge and `y` up it, onto the new one at the same shares.
+        let moved = |point: DVec2| -> Option<DVec2> {
+            let share = point.x / length(k);
+            let up = point.y / reach(&roof.sides, k, points[k] + along(k) * point.x)?;
+            let x = share * length(j);
+            Some(DVec2::new(
+                x,
+                up * reach(&new_sides, j, points[j] + along(j) * x)?,
+            ))
+        };
+        for window in &mut side.windows {
+            if let Some(centre) = moved(window.offset + window.size / 2.0) {
+                window.offset = centre - window.size / 2.0;
+            }
+        }
+        if let Some(panels) = &mut side.panels
+            && let Some(offset) = moved(panels.offset)
+        {
+            panels.offset = offset;
+        }
+    }
+    Some(turned)
 }
 
 /// Why a tap gives no outline over a storey's walls.
@@ -530,6 +674,8 @@ mod tests {
                     height_start: Length::metres(2.5),
                     height_end: Length::metres(2.5),
                     materials: crate::model::WallMaterials::default(),
+                    apex: None,
+                    closes: None,
                 })
                 .collect(),
             ..Level::default()
@@ -621,6 +767,8 @@ mod tests {
                     height_start: Length::metres(2.5),
                     height_end: Length::metres(2.5),
                     materials: crate::model::WallMaterials::default(),
+                    apex: None,
+                    closes: None,
                 })
                 .collect(),
             ..Level::default()
@@ -1022,5 +1170,182 @@ mod tests {
             imported_window_at(&roof, DVec2::new(1.0, 1.0), extent, Id::from_u128(3)),
             None
         );
+    }
+
+    /// A storey `elevation` above the site, `height` high, holding `level`.
+    fn storey(id: u128, elevation: f64, height: f64, level: Level) -> crate::model::Storey {
+        crate::model::Storey {
+            id: Id::from_u128(id),
+            name: String::new(),
+            elevation: Length::metres(elevation),
+            height: Length::metres(height),
+            floor: None,
+            level,
+        }
+    }
+
+    #[test]
+    fn a_roof_over_the_walls_below_stands_on_the_floor_of_a_level_without_walls() {
+        let walled = storey(1, 0.0, 2.5, four_walls());
+        let empty = storey(2, 2.5, 2.0, Level::default());
+        let tap = DVec2::new(3.0, 2.0);
+        // On the storey with the walls: their outer faces, on its top.
+        let (outline, base) = super::over_walls_of(&walled, None, tap).expect("walls round it");
+        assert_eq!(outline, super::over_walls(&walled.level, tap).unwrap());
+        assert_eq!(base, Length::metres(2.5));
+        // On the storey above, without walls: the same outline, from the walls below, on its own floor.
+        let (above, base) =
+            super::over_walls_of(&empty, Some(&walled), tap).expect("the walls below");
+        assert_eq!(above, outline);
+        assert_eq!(base, Length::ZERO);
+        // Without walls and nothing below: why not, as on walls that leak.
+        assert!(super::over_walls_of(&empty, None, tap).is_err());
+        // A storey with walls of its own that do not close round the tap does not look below.
+        let mut open = four_walls();
+        open.walls.remove(0);
+        let open = storey(3, 2.5, 2.0, open);
+        assert!(super::over_walls_of(&open, Some(&walled), tap).is_err());
+    }
+
+    #[test]
+    fn a_roof_drawn_over_walls_stands_on_their_top_and_elsewhere_on_the_floor() {
+        let walled = storey(1, 0.0, 2.5, four_walls());
+        let empty = storey(2, 2.5, 2.0, Level::default());
+        let over_them = Polygon::rectangle(DVec2::new(-0.5, -0.5), DVec2::new(9.0, 7.0));
+        let within = Polygon::rectangle(DVec2::new(1.0, 1.0), DVec2::new(2.0, 2.0));
+        let across = Polygon::rectangle(DVec2::new(7.0, 1.0), DVec2::new(3.0, 2.0));
+        let beside = Polygon::rectangle(DVec2::new(10.0, 1.0), DVec2::new(2.0, 2.0));
+        // Corner to corner on the walls' axes, on their inner faces, or a lean-to along one wall: on them, whichever
+        // side of the outline the wall lies on.
+        let on_axes = Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0));
+        let inner_faces = Polygon::rectangle(DVec2::splat(0.1), DVec2::new(7.8, 5.8));
+        let north = Polygon::rectangle(DVec2::new(1.0, 6.0), DVec2::new(3.0, 2.0));
+        let east = Polygon::rectangle(DVec2::new(8.0, 1.0), DVec2::new(2.0, 3.0));
+        for (name, outline) in [
+            ("axes", &on_axes),
+            ("inner faces", &inner_faces),
+            ("north", &north),
+            ("east", &east),
+        ] {
+            assert_eq!(
+                super::base_over(&walled, outline),
+                Length::metres(2.5),
+                "{name}"
+            );
+        }
+        // Clear of the east wall's outer face by a centimetre: beside it, on the floor.
+        let clear = Polygon::rectangle(DVec2::new(8.11, 1.0), DVec2::new(2.0, 3.0));
+        assert_eq!(super::base_over(&walled, &clear), Length::ZERO);
+        assert_eq!(super::base_over(&walled, &over_them), Length::metres(2.5));
+        assert_eq!(
+            super::base_over(&walled, &across),
+            Length::metres(2.5),
+            "a wall crosses it"
+        );
+        assert_eq!(
+            super::base_over(&walled, &within),
+            Length::ZERO,
+            "no wall under it"
+        );
+        assert_eq!(super::base_over(&walled, &beside), Length::ZERO);
+        assert_eq!(super::base_over(&empty, &over_them), Length::ZERO);
+    }
+
+    #[test]
+    fn turning_the_ridge_swaps_slopes_and_gables() {
+        // A gable roof over 8 by 6 m: its long sides slope; turned, its short ones do, each side taking what the one
+        // before it held.
+        let mut roof = over(
+            Id::from_u128(9),
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)),
+            Length::metres(2.5),
+            &settings(RoofShape::Gable),
+        );
+        roof.sides[0].overhang = Length::metres(0.1);
+        // A window on the slope along y = 0, its middle a quarter along it and halfway up to the ridge.
+        let up = |depth: f64| depth / 2.0 / 35_f64.to_radians().cos();
+        let size = DVec2::new(0.8, 1.0);
+        roof.sides[0].windows.push(crate::model::SlopeWindow {
+            id: Id::from_u128(10),
+            name: String::new(),
+            offset: DVec2::new(2.0, up(6.0) / 2.0) - size / 2.0,
+            size,
+            asset: None,
+        });
+        assert_eq!(crate::solid::generates(&roof), Ok(()));
+        let turned = super::ridge_turned(&roof).expect("two slopes and two gables");
+        for (k, side) in turned.sides.iter().enumerate() {
+            let before = &roof.sides[(k + 3) % 4];
+            assert_eq!(side.kind, before.kind, "side {k}");
+            assert_eq!(side.overhang, before.overhang);
+        }
+        // The window on the slope along x = 8, a quarter along it and halfway up.
+        let window = &turned.sides[1].windows[0];
+        let centre = window.offset + window.size / 2.0;
+        assert!(
+            (centre - DVec2::new(1.5, up(8.0) / 2.0)).length() < 1e-9,
+            "{centre}"
+        );
+        assert_eq!(window.size, size);
+        assert_eq!(crate::solid::generates(&turned), Ok(()));
+        // Turned twice: its ridge back the way it was, the window on the opposite slope.
+        let back = super::ridge_turned(&turned).unwrap();
+        assert_eq!(back.sides[2].windows.len(), 1);
+        assert_eq!(crate::solid::generates(&back), Ok(()));
+        // Four turns: the roof as it was, its window where it was.
+        let mut round = roof.clone();
+        for _ in 0..4 {
+            round = super::ridge_turned(&round).unwrap();
+        }
+        let (a, b) = (&round.sides[0].windows[0], &roof.sides[0].windows[0]);
+        assert!((a.offset - b.offset).length() < 1e-9);
+        round.sides[0].windows[0].offset = b.offset;
+        assert_eq!(round, roof);
+        // A materials' side moves with it; a clockwise outline turns alike.
+        let mut tiled = roof.clone();
+        tiled.sides[0].materials.top = Some(Id::from_u128(11));
+        tiled.sides[0].thickness = Length::metres(0.3);
+        let turned = super::ridge_turned(&tiled).unwrap();
+        assert_eq!(turned.sides[1].materials.top, Some(Id::from_u128(11)));
+        assert_eq!(turned.sides[1].thickness, Length::metres(0.3));
+        let mut clockwise = roof.clone();
+        clockwise.outline = Polygon::new(roof.outline.points().iter().rev().copied().collect());
+        clockwise.sides = (0..4).map(|k| roof.sides[(6 - k) % 4].clone()).collect();
+        clockwise
+            .sides
+            .iter_mut()
+            .for_each(|side| side.windows.clear());
+        assert_eq!(crate::solid::generates(&clockwise), Ok(()));
+        let turned = super::ridge_turned(&clockwise).unwrap();
+        assert_eq!(crate::solid::generates(&turned), Ok(()));
+        // A window as long as the long slope's edge allows no longer fits the short one: the generator says so.
+        let mut long = roof.clone();
+        long.sides[0].windows[0].size = DVec2::new(7.0, 1.0);
+        long.sides[0].windows[0].offset = DVec2::new(0.5, 1.0);
+        assert_eq!(crate::solid::generates(&long), Ok(()));
+        let turned = super::ridge_turned(&long).unwrap();
+        assert!(crate::solid::generates(&turned).is_err());
+        // Slopes not parallel (an outline narrowing to one end): a window near the narrow end, which fits there, still
+        // fits once turned, its height up the slope taken from the reach at its place.
+        let mut narrowing = roof.clone();
+        narrowing.outline = Polygon::new(vec![
+            DVec2::ZERO,
+            DVec2::new(8.0, 0.0),
+            DVec2::new(8.0, 6.0),
+            DVec2::new(0.0, 5.0),
+        ]);
+        narrowing.sides[0].windows[0].size = DVec2::new(0.8, 0.6);
+        narrowing.sides[0].windows[0].offset = DVec2::new(6.6, 2.0);
+        assert_eq!(crate::solid::generates(&narrowing), Ok(()));
+        let turned = super::ridge_turned(&narrowing).unwrap();
+        assert_eq!(crate::solid::generates(&turned), Ok(()));
+        // A hip roof has no ridge to turn.
+        let hip = over(
+            Id::from_u128(9),
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)),
+            Length::metres(2.5),
+            &settings(RoofShape::Hip),
+        );
+        assert_eq!(super::ridge_turned(&hip), None);
     }
 }

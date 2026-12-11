@@ -84,6 +84,8 @@ fn wall(ids: &mut Ids, start: [f64; 2], end: [f64; 2], thickness: f64, height: f
         height_start: Length::metres(height),
         height_end: Length::metres(height),
         materials: crate::model::WallMaterials::default(),
+        apex: None,
+        closes: None,
     }
 }
 

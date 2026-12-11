@@ -22,6 +22,7 @@ use crate::units::Length;
 mod copy;
 mod elements;
 mod follow;
+mod gables;
 mod history;
 mod layers;
 mod materials;
@@ -414,6 +415,28 @@ pub enum Edit {
         /// The first copy's identifier, as [`Edit::CopyToLevel`]'s.
         fresh: Id,
     },
+    /// Closes the gables of a generated roof with walls rising to its underside (lot 10b): the walls standing along a
+    /// gable raised, never lowered, others put where none stands, a wall's top turning at an apex under the ridge
+    /// (journal/D-005, R24). Stored, not derived: a roof edited later leaves them as they are, and the edit
+    /// again raises them to it.
+    CloseGables {
+        /// The level holding the roof, where the walls stand.
+        level: LevelRef,
+        /// The roof.
+        roof: Id,
+        /// The first new wall's identifier, the next ones after it.
+        fresh: Id,
+    },
+    /// Turns a roof's ridge a quarter (lot 10d, [`crate::roofing::ridge_turned`]), the walls closing its gables
+    /// following: those [`Edit::CloseGables`] raised brought back down, those it put removed, the new gables closed.
+    TurnRidge {
+        /// The level holding the roof.
+        level: LevelRef,
+        /// The roof.
+        roof: Id,
+        /// The first new wall's identifier, the next ones after it.
+        fresh: Id,
+    },
 }
 
 impl EditError {
@@ -510,7 +533,9 @@ impl Edit {
             | Self::MergeRooms { level, .. }
             | Self::MergeWalls { level, .. }
             | Self::PutSeveral { level, .. }
-            | Self::SetMaterial { level, .. } => vec![*level],
+            | Self::SetMaterial { level, .. }
+            | Self::CloseGables { level, .. }
+            | Self::TurnRidge { level, .. } => vec![*level],
             Self::CopyToLevel { to, .. } => vec![*to],
             Self::SetFloor { storey, .. }
             | Self::AlignWithBelow { storey }
@@ -572,7 +597,7 @@ pub enum EditError {
     /// Two walls to merge of different thicknesses.
     #[error("the walls must be the same thickness to be merged")]
     ThicknessDiffers,
-    /// Two walls to merge whose tops do not run on in one line at their joint.
+    /// Two walls to merge whose tops do not run on in one line at their joint, or one whose top turns at an apex.
     #[error("the walls' tops differ where they meet")]
     TopsDiffer,
     /// Two walls to merge running opposite ways, each with a door or a window drawn by a mesh, which would turn round.
@@ -651,6 +676,25 @@ pub enum EditError {
     /// An underlay given (lot 9j), or elements copied (lot 9p), to the level they are on already.
     #[error("they are on that level already")]
     SameLevel,
+    /// Gables closed on a roof keeping LH3D's faces, or one the generator does not build (lot 10b).
+    #[error("the roof keeps Live Home 3D's faces or is not built: edit one of its sides first")]
+    RoofNotGenerated,
+    /// Gables closed on a roof without a gable side (lot 10b).
+    #[error("the roof has no gable")]
+    NoGable,
+    /// Gables closed whose walls rise to the roof already (lot 10b).
+    #[error("its gables are closed already")]
+    GablesClosed,
+    /// Gables closed where the roof's underside nowhere rises a centimetre above the floor along them (lot 10b): a roof
+    /// set far below its level's floor.
+    #[error("the roof's underside does not rise above the floor along its gables")]
+    GablesUnderFloor,
+    /// A ridge turned on a roof that is not of two slopes and two gables alternating (lot 10d).
+    #[error("only a roof of two slopes and two gables has a ridge to turn")]
+    NoRidgeToTurn,
+    /// Gables closed whose walls close another roof's gables already (lot 10d): left to that roof.
+    #[error("the walls along its gables close another roof's: they are that roof's")]
+    GablesOfAnother,
 }
 
 fn describe(issues: &[Issue]) -> String {
@@ -839,6 +883,8 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
             keep, other, force, ..
         } => merge_walls(level, *keep, *other, *force),
         Edit::SetHidden { id, hidden, .. } => set_hidden(level, *id, *hidden),
+        Edit::CloseGables { roof, fresh, .. } => gables::close_gables(level, *roof, *fresh),
+        Edit::TurnRidge { roof, fresh, .. } => gables::turn_ridge(level, *roof, *fresh),
         Edit::SetFloor { .. }
         | Edit::CleanUpWalls { .. }
         | Edit::RemoveSeveral { .. }

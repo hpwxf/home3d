@@ -44,12 +44,9 @@ pub(super) fn bearing(below: &Level, elevation: Length, top: Length) -> Vec<Vec<
         .into_iter()
         .filter(|footprint| !hidden.contains(&footprint.wall))
         .filter(|footprint| {
-            below.wall(footprint.wall).is_some_and(|wall| {
-                wall.height_start
-                    .in_metres()
-                    .min(wall.height_end.in_metres())
-                    >= reach
-            })
+            below
+                .wall(footprint.wall)
+                .is_some_and(|wall| wall.tops().0.in_metres() >= reach)
         })
         .map(|footprint| footprint.outline().points().to_vec())
         .collect()

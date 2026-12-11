@@ -116,13 +116,18 @@ fn end_of(wall: &Wall, which: Which) -> DVec2 {
     }
 }
 
-/// Moves the ends of `level.walls[index]` to `start` and `end`, its openings kept where they are in plan along it.
+/// Moves the ends of `level.walls[index]` to `start` and `end`, its openings and its apex kept where they are in plan
+/// along it.
 pub(crate) fn place(level: &mut Level, index: usize, start: DVec2, end: DVec2) {
     let wall = &mut level.walls[index];
     let (old_start, old_direction) = (wall.start, wall.direction());
     wall.start = start;
     wall.end = end;
     let (id, direction) = (wall.id, wall.direction());
+    if let Some(apex) = &mut wall.apex {
+        let at = old_start + old_direction * apex.along.in_metres();
+        apex.along = Length::metres((at - start).dot(direction));
+    }
     for opening in level.openings.iter_mut().filter(|o| o.wall == id) {
         let at = old_start + old_direction * opening.position.in_metres();
         opening.position = Length::metres((at - start).dot(direction));
@@ -456,7 +461,11 @@ fn overlapping(level: &Level) -> Option<(usize, usize)> {
                 ((b, wb), (a, wa))
             };
             let direction = long.1.direction();
-            if direction.perp_dot(short.1.direction()).abs() > PARALLEL {
+            // A gable's wall merged would lose its apex.
+            if direction.perp_dot(short.1.direction()).abs() > PARALLEL
+                || wa.apex.is_some()
+                || wb.apex.is_some()
+            {
                 continue;
             }
             let across = |point: DVec2| (point - long.1.start).perp_dot(direction).abs();
@@ -578,6 +587,8 @@ mod tests {
             height_start: Length::metres(2.5),
             height_end: Length::metres(2.5),
             materials: WallMaterials::default(),
+            apex: None,
+            closes: None,
         }
     }
 

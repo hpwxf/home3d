@@ -1,29 +1,40 @@
 //! Roofs made in the plan (lot 9l, journal/D-009, R29): the Roof tool puts a roof over a storey's walls (their
-//! outer faces) or over one of its rooms, tapped inside, its sides set from a shape, a pitch, an overhang and a
-//! thickness, standing on the storey's top. Windows on a slope are placed by the Window tool (journal/D-009, R34),
-//! through [`App::place_roof_window`] here. A roof selected shows its sides one at a time, each set in the side panel;
-//! a window on a slope, its size. The generator's refusal
-//! is said in the status bar, the edit refused (journal/D-008, R12).
+//! outer faces; on a storey without walls, those of the storey below) or over one of its rooms, tapped inside, or
+//! over an outline drawn, a rectangle by two corners or a polygon corner by corner (lot 10a); its sides set from a
+//! shape, a pitch, an overhang and a thickness, standing on the storey's top, or on its floor where no wall of the
+//! storey stands under it. Windows on a slope are placed by the Window tool (journal/D-009, R34), through
+//! [`App::place_roof_window`] here. A roof selected shows its elevation and its sides one at a time, each set in the
+//! side panel; a window on a slope, its size. The generator's refusal is said in the status bar, the edit refused
+//! (journal/D-008, R12).
 
 use crate::app::typing::TypedFields as _;
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use glam::DVec2;
 use h3d_core::Id;
 use h3d_core::edit::{Edit, Element, LevelRef};
+use h3d_core::geometry::Polygon;
 use h3d_core::model::{Roof, RoofSideKind};
 use h3d_core::roofing::{self, RoofSettings, RoofShape};
+use h3d_core::snap::Snapped;
 use h3d_core::solid::{Refused, generates};
 use h3d_core::units::{Angle, Length};
 
 use super::App;
 
-/// What a tap with the Roof tool makes: one choice of two, a radio for a finger.
+/// What a tap with the Roof tool makes: one choice of five, a radio for a finger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Making {
     /// A roof over the walls' outer faces around the tap.
     OverWalls,
     /// A roof over the room the tap is in.
     OverRoom,
+    /// A roof over the regions the walls enclose, tapped one by one, then Done (lot 10e): out to the walls' outer
+    /// faces, stopping at the face of a wall shared with a region left out.
+    OverRegions,
+    /// A roof over a rectangle along the plan's axes, by two opposite corners tapped (lot 10a).
+    Rectangle,
+    /// A roof over a polygon tapped corner by corner, closed by a tap on its first corner or by Done (lot 10a).
+    Corners,
 }
 
 /// The Roof tool's settings, and the side of the roof selected that the side panel shows.
@@ -39,12 +50,41 @@ pub(super) struct Roofs {
     overhang: f64,
     /// Their thickness, metres.
     thickness: f64,
-    /// Whether a gable roof's ridge is turned square to the outline's longest edge.
-    turned: bool,
     /// The side of the roof selected shown in the side panel, by its index among the roof's sides.
     side: usize,
     /// The roof whose side that is: another roof selected shows its first side.
     side_of: Option<Id>,
+    /// The corners of the outline being drawn; with Over regions, a point in each region chosen.
+    corners: Vec<DVec2>,
+    /// With Over regions, the outline of each region chosen, as `corners` holds a point of it, for the plan to draw.
+    regions: Vec<Polygon>,
+    /// Where the next corner would go, snapped, as the pointer hovers or a finger aims.
+    pub(super) preview: Option<Snapped>,
+}
+
+impl Roofs {
+    /// Whether an outline is being drawn.
+    pub(super) fn drawing(&self) -> bool {
+        !self.corners.is_empty()
+    }
+
+    /// Ends the outline being drawn, keeping nothing.
+    pub(super) fn end(&mut self) {
+        self.corners.clear();
+        self.regions.clear();
+        self.preview = None;
+    }
+
+    /// Whether a drag aims the next corner of an outline being drawn, rather than panning: not while regions are
+    /// chosen, which a finger must pan between.
+    pub(super) fn aiming(&self) -> bool {
+        self.drawing() && self.by_corners()
+    }
+
+    /// Whether a tap draws a corner rather than roofing what it falls in.
+    fn by_corners(&self) -> bool {
+        matches!(self.making, Making::Rectangle | Making::Corners)
+    }
 }
 
 impl Default for Roofs {
@@ -55,9 +95,11 @@ impl Default for Roofs {
             pitch: 35.0,
             overhang: 0.4,
             thickness: 0.25,
-            turned: false,
             side: 0,
             side_of: None,
+            corners: Vec::new(),
+            regions: Vec::new(),
+            preview: None,
         }
     }
 }
@@ -233,86 +275,358 @@ const OFF_ITS_SLOPE: &str =
     "a roof window must lie within its slope: tap further from its edges, or make it smaller";
 
 impl App {
-    /// A tap at `point` with the Roof tool: a roof over the walls' outer faces around it, or over the room it is in,
-    /// put on the storey shown at its height; or why not.
-    pub(super) fn roof_tap(&mut self, point: DVec2, ctx: &egui::Context) {
+    /// A tap at `point` with the Roof tool: a roof over the walls' outer faces around it (on a storey without walls,
+    /// the storey below's, the roof on its floor), or over the room it is in, put on the storey shown at its height;
+    /// or a corner of the outline drawn ([`App::roof_corner`]); or why not.
+    pub(super) fn roof_tap(&mut self, point: DVec2, reach: f64, ctx: &egui::Context) {
         let Some(opened) = &self.opened else { return };
         let project = &opened.bundle.project;
-        let Some(storey) = opened
-            .level
-            .checked_sub(1)
-            .and_then(|index| project.storeys.get(index))
-        else {
+        let Some(index) = opened.level.checked_sub(1) else {
             self.error = Some("a roof stands on a storey: show one".to_owned());
             return;
         };
-        let roofs = &self.editing.roofs;
-        let outline = if roofs.making == Making::OverRoom {
-            roofing::over_room(&storey.level, point).ok_or_else(|| "tap inside a room".to_owned())
+        if self.editing.roofs.by_corners() {
+            self.roof_corner(point, reach, ctx);
+            return;
+        }
+        if self.editing.roofs.making == Making::OverRegions {
+            self.roof_region(point);
+            return;
+        }
+        let Some(storey) = project.storeys.get(index) else {
+            return;
+        };
+        let below = index
+            .checked_sub(1)
+            .and_then(|below| project.storeys.get(below));
+        let made = if self.editing.roofs.making == Making::OverRoom {
+            roofing::over_room(&storey.level, point)
+                .map(|outline| {
+                    let base = roofing::base_over(storey, &outline);
+                    (outline, base)
+                })
+                .ok_or_else(|| "tap inside a room".to_owned())
         } else {
-            roofing::over_walls(&storey.level, point).map_err(|roofing::NotRoofed::Leaks(gaps)| {
-                gaps.first().map_or_else(
-                    || "tap inside or on the walls, which must close all round".to_owned(),
-                    |gap| {
-                        let middle = (gap.from + gap.to) / 2.0;
-                        format!(
-                            "the walls leak through a gap of {:.2} m at ({:.2}, {:.2}): close it to roof them",
-                            gap.width().in_metres(),
-                            middle.x,
-                            middle.y
-                        )
-                    },
-                )
-            })
+            roofing::over_walls_of(storey, below, point).map_err(
+                |roofing::NotRoofed::Leaks(gaps)| {
+                    gaps.first().map_or_else(
+                        || "tap inside or on the walls, which must close all round".to_owned(),
+                        |gap| {
+                            let middle = (gap.from + gap.to) / 2.0;
+                            format!(
+                                "the walls leak through a gap of {:.2} m at ({:.2}, {:.2}): close it to roof them",
+                                gap.width().in_metres(),
+                                middle.x,
+                                middle.y
+                            )
+                        },
+                    )
+                },
+            )
         };
-        let outline = match outline {
-            Ok(outline) => outline,
-            Err(why) => {
-                self.error = Some(why);
-                return;
+        match made {
+            Ok((outline, base)) => {
+                self.roof_over(index, &outline, base, ctx);
             }
+            Err(why) => self.error = Some(why),
+        }
+    }
+
+    /// A tap at `point` drawing a roof's outline (lot 10a): a rectangle's first corner, then its opposite one, which
+    /// makes the roof; or a polygon's next corner, a tap on its first closing it from three corners on, on its last
+    /// ending it, keeping nothing. Each corner snapped as the Wall tool's points; a rectangle's second on what is there
+    /// only, not by steps from the first, which would turn its diagonal.
+    fn roof_corner(&mut self, point: DVec2, reach: f64, ctx: &egui::Context) {
+        let roofs = &self.editing.roofs;
+        let rectangle = roofs.making == Making::Rectangle;
+        let from = if rectangle {
+            None
+        } else {
+            roofs.corners.last().copied()
         };
+        let snapped = self.snap_from(point, reach, from).point;
+        let roofs = &mut self.editing.roofs;
+        let corners = roofs.corners.clone();
+        // No corner yet falls through to the last arm: the first is pushed.
+        match corners[..] {
+            // A tap on the first corner drops it, as one on a polygon's last ends it.
+            [first] if rectangle && first.distance(snapped) <= reach => roofs.end(),
+            [first] if rectangle => {
+                let (low, high) = (first.min(snapped), first.max(snapped));
+                if (high - low).min_element() <= reach {
+                    // In line with the first, along an axis: no rectangle, the first corner kept.
+                    self.error = Some(
+                        "a rectangle needs a width and a length: tap its opposite corner, off the first's line"
+                            .to_owned(),
+                    );
+                    return;
+                }
+                roofs.end();
+                self.roof_drawn(&Polygon::rectangle(low, high - low), ctx);
+            }
+            [.., last] if last.distance(snapped) <= reach => roofs.end(),
+            [first, ..] if first.distance(snapped) <= reach => {
+                if corners.len() < 3 {
+                    roofs.end();
+                    return;
+                }
+                self.close_roof_outline(ctx);
+            }
+            _ => roofs.corners.push(snapped),
+        }
+    }
+
+    /// The polygon being drawn closed into a roof, from three corners on; refused (its sides cross, the generator
+    /// refuses it), it stays to be corrected: Backspace takes back a corner.
+    fn close_roof_outline(&mut self, ctx: &egui::Context) {
+        let corners = self.editing.roofs.corners.clone();
+        if corners.len() < 3 {
+            return;
+        }
+        let outline = Polygon::new(corners);
+        if !outline.is_simple() {
+            self.error = Some("the outline crosses itself: take back a corner".to_owned());
+            return;
+        }
+        if self.roof_drawn(&outline, ctx) {
+            self.editing.roofs.end();
+        }
+    }
+
+    /// A roof over `outline` drawn on the storey shown, standing on its top where one of its walls stands under the
+    /// outline, else on its floor (lot 10a). Whether it was put.
+    fn roof_drawn(&mut self, outline: &Polygon, ctx: &egui::Context) -> bool {
+        let Some(opened) = &self.opened else {
+            return false;
+        };
+        let Some(index) = opened.level.checked_sub(1) else {
+            return false;
+        };
+        let Some(storey) = opened.bundle.project.storeys.get(index) else {
+            return false;
+        };
+        let base = roofing::base_over(storey, outline);
+        self.roof_over(index, outline, base, ctx)
+    }
+
+    /// A roof over `outline`, its base `base` above the floor of the storey `index`, from the tool's settings, put on
+    /// that storey and selected; an outline a hair off square squared, said; the generator's refusal said. Whether it
+    /// was put.
+    fn roof_over(
+        &mut self,
+        index: usize,
+        outline: &Polygon,
+        base: Length,
+        ctx: &egui::Context,
+    ) -> bool {
+        let Some(opened) = &self.opened else {
+            return false;
+        };
+        let project = &opened.bundle.project;
+        let Some(storey) = project.storeys.get(index) else {
+            return false;
+        };
+        let roofs = &self.editing.roofs;
         let settings = RoofSettings {
             shape: roofs.shape,
             pitch: Angle::degrees(roofs.pitch.min(STEEPEST)),
             overhang: Length::metres(roofs.overhang),
             thickness: Length::metres(roofs.thickness),
-            turned: roofs.turned,
+            // Along the longest side; turned afterwards on the roof selected (lot 10d).
+            turned: false,
         };
-        let (id, height, level) = (
-            project.fresh_id(),
-            storey.height,
-            LevelRef::Storey(storey.id),
-        );
-        let mut roof = roofing::over(id, outline.clone(), height, &settings);
-        // Walls a hair off square: their outline squared, said so, rather than refused as neither convex nor of right
-        // angles (the generator asks right angles to 10 µm).
+        let (id, level) = (project.fresh_id(), LevelRef::Storey(storey.id));
+        let mut roof = roofing::over(id, outline.clone(), base, &settings);
+        // An outline a hair off square: squared, said so, rather than refused as neither convex nor of right angles
+        // (the generator asks right angles to 10 µm).
         let mut squared = None;
         if generates(&roof) == Err(Refused::Shape) {
-            if let Some((square, turned)) = roofing::squared(&outline) {
-                roof = roofing::over(id, square, height, &settings);
+            if let Some((square, turned)) = roofing::squared(outline) {
+                roof = roofing::over(id, square, base, &settings);
                 squared = Some(turned);
-            } else if let Some((at, degrees)) = roofing::least_square_corner(&outline) {
+            } else if let Some((at, degrees)) = roofing::least_square_corner(outline) {
                 self.error = Some(format!(
                     "the roof cannot be built: its outline is neither convex nor made of right angles: the corner \
                      at ({:.2}, {:.2}) is {degrees:.1}°",
                     at.x, at.y
                 ));
-                return;
+                return false;
             }
         }
         if let (Err(refused), RoofShape::Gable) = (generates(&roof), settings.shape) {
             self.error = Some(format!(
                 "no gable roof over this outline ({refused}): Hip roofs it"
             ));
+            return false;
+        }
+        let put = self.put_roof(level, roof, Some(id), ctx);
+        if put && let Some(turned) = squared {
+            self.saving.notice = Some(format!(
+                "Roofed over the outline squared: an edge turned by {turned:.1}° at most"
+            ));
+        }
+        put
+    }
+
+    /// The level whose walls enclose the regions a roof goes over, on the storey shown `index`: its own, or on a storey
+    /// without walls the storey below's; and whether they are the storey below's.
+    fn regions_level(&self, index: usize) -> Option<(&h3d_core::model::Level, bool)> {
+        let storeys = &self.opened.as_ref()?.bundle.project.storeys;
+        let storey = storeys.get(index)?;
+        if storey.level.walls.is_empty() {
+            let below = storeys.get(index.checked_sub(1)?)?;
+            Some((&below.level, true))
+        } else {
+            Some((&storey.level, false))
+        }
+    }
+
+    /// A tap at `point` with Over regions (lot 10e): the region the walls enclose there chosen, or let go when chosen
+    /// already; why not where it is in no closed region.
+    fn roof_region(&mut self, point: DVec2) {
+        let Some(index) = self
+            .opened
+            .as_ref()
+            .and_then(|opened| opened.level.checked_sub(1))
+        else {
+            return;
+        };
+        let Some((level, _)) = self.regions_level(index) else {
+            self.error = Some("no walls here nor below: draw the roof by its corners".to_owned());
+            return;
+        };
+        let Some(region) = h3d_core::plan::regions::enclosed(level, point) else {
+            self.error = Some("tap inside walls that close all round".to_owned());
+            return;
+        };
+        let roofs = &mut self.editing.roofs;
+        if let Some(at) = roofs
+            .corners
+            .iter()
+            .position(|chosen| region.contains(*chosen))
+        {
+            roofs.corners.remove(at);
+            roofs.regions.remove(at);
+        } else {
+            roofs.corners.push(point);
+            roofs.regions.push(region);
+        }
+    }
+
+    /// The regions chosen with Over regions roofed: their union out to the walls' faces
+    /// ([`h3d_core::plan::regions::over_regions`]), on the storey's top where its walls stand under it, on its floor
+    /// over the walls of the storey below.
+    fn roof_over_regions(&mut self, ctx: &egui::Context) {
+        let Some(index) = self
+            .opened
+            .as_ref()
+            .and_then(|opened| opened.level.checked_sub(1))
+        else {
+            return;
+        };
+        let Some((level, below)) = self.regions_level(index) else {
+            return;
+        };
+        let taps = self.editing.roofs.corners.clone();
+        let Some(outline) = h3d_core::plan::regions::over_regions(level, &taps) else {
+            self.error = Some(
+                "the regions chosen are not joined, or the walls changed: choose regions side by side again"
+                    .to_owned(),
+            );
+            return;
+        };
+        let Some(storey) = self
+            .opened
+            .as_ref()
+            .and_then(|opened| opened.bundle.project.storeys.get(index))
+        else {
+            return;
+        };
+        let base = if below {
+            Length::ZERO
+        } else {
+            roofing::base_over(storey, &outline)
+        };
+        if self.roof_over(index, &outline, base, ctx) {
+            self.editing.roofs.end();
+        }
+    }
+
+    /// With an outline being drawn, where its next corner would go as the pointer hovers or a finger aims at `point`;
+    /// Backspace takes back the last corner, Escape ends it, keeping nothing. The keys a text field has are its own.
+    pub(super) fn roof_hover(&mut self, ui: &egui::Ui, point: Option<DVec2>, reach: f64) {
+        let roofs = &self.editing.roofs;
+        if !roofs.drawing() {
             return;
         }
-        if self.put_roof(level, roof, Some(id), ctx)
-            && let Some(turned) = squared
+        // A rectangle's second corner snaps on what is there only; regions are chosen, not drawn.
+        let from = if matches!(roofs.making, Making::OverRegions | Making::Rectangle) {
+            None
+        } else {
+            roofs.corners.last().copied()
+        };
+        if let Some(point) = point
+            && self.editing.roofs.making != Making::OverRegions
         {
-            self.saving.notice = Some(format!(
-                "Roofed over the walls squared: an edge turned by {turned:.1}° at most"
-            ));
+            self.editing.roofs.preview = Some(self.snap_from(point, reach, from));
+        }
+        if ui.ctx().text_edit_focused() || self.taken.keys {
+            return;
+        }
+        let (escape, backspace) = ui.input(|input| {
+            (
+                input.key_pressed(egui::Key::Escape),
+                input.key_pressed(egui::Key::Backspace),
+            )
+        });
+        let roofs = &mut self.editing.roofs;
+        if escape {
+            roofs.end();
+        } else if backspace {
+            roofs.corners.pop();
+            if roofs.making == Making::OverRegions {
+                roofs.regions.pop();
+            }
+            if roofs.corners.is_empty() {
+                roofs.end();
+            }
+        }
+    }
+
+    /// The outline being drawn: its corners joined and the next one shown; a rectangle from its first corner to where
+    /// the next would go.
+    pub(super) fn paint_roof_outline(
+        &self,
+        painter: &egui::Painter,
+        to_pos: &dyn Fn(DVec2) -> Pos2,
+    ) {
+        let roofs = &self.editing.roofs;
+        if !roofs.drawing() {
+            return;
+        }
+        let orange = Color32::from_rgb(230, 120, 20);
+        if roofs.making == Making::OverRegions {
+            for region in &roofs.regions {
+                let points: Vec<Pos2> = region.points().iter().map(|p| to_pos(*p)).collect();
+                painter.add(egui::Shape::closed_line(points, Stroke::new(3.0, orange)));
+            }
+            return;
+        }
+        let next = roofs.preview.map(|preview| preview.point);
+        let points: Vec<DVec2> = match (roofs.making, &roofs.corners[..], next) {
+            (Making::Rectangle, [first], Some(next)) => vec![
+                *first,
+                DVec2::new(next.x, first.y),
+                next,
+                DVec2::new(first.x, next.y),
+                *first,
+            ],
+            (_, corners, next) => corners.iter().copied().chain(next).collect(),
+        };
+        let points: Vec<Pos2> = points.into_iter().map(to_pos).collect();
+        painter.add(egui::Shape::line(points.clone(), Stroke::new(2.0, orange)));
+        for point in points {
+            painter.circle_filled(point, 3.0, orange);
         }
     }
 
@@ -436,8 +750,33 @@ impl App {
         ui.separator();
         ui.heading("Roof tool");
         let roofs = &mut self.editing.roofs;
+        let before = roofs.making;
         ui.radio_value(&mut roofs.making, Making::OverWalls, "Over the walls");
         ui.radio_value(&mut roofs.making, Making::OverRoom, "Over a room");
+        ui.radio_value(&mut roofs.making, Making::OverRegions, "Over regions");
+        ui.radio_value(&mut roofs.making, Making::Rectangle, "A rectangle");
+        ui.radio_value(&mut roofs.making, Making::Corners, "By its corners");
+        if roofs.making != before {
+            roofs.end();
+        }
+        // Always there, greyed but while a polygon of three corners or more is drawn, so that the rows under it stay
+        // put (journal/D-010): a finger's way to close it.
+        let closable = roofs.making == Making::Corners && roofs.corners.len() >= 3
+            || roofs.making == Making::OverRegions && !roofs.corners.is_empty();
+        let regions = roofs.making == Making::OverRegions;
+        if ui
+            .add_enabled(closable, egui::Button::new("Done"))
+            .on_hover_text("Roof the outline drawn, or the regions chosen")
+            .on_disabled_hover_text("Tap three corners or more first, or a region")
+            .clicked()
+        {
+            if regions {
+                self.roof_over_regions(ui.ctx());
+            } else {
+                self.close_roof_outline(ui.ctx());
+            }
+        }
+        let roofs = &mut self.editing.roofs;
         super::side::in_column(ui, |ui| {
             for (shape, name) in [
                 (RoofShape::Gable, "Gable"),
@@ -448,11 +787,6 @@ impl App {
                 ui.radio_value(&mut roofs.shape, shape, name);
             }
         });
-        ui.add_enabled(
-            roofs.shape == RoofShape::Gable,
-            egui::Checkbox::new(&mut roofs.turned, "Turn the ridge"),
-        )
-        .on_hover_text("Over a rectangle or a square, the ridge square to the longest side");
         egui::Grid::new("roof tool").show(ui, |ui| {
             for (name, value, range, speed) in [
                 ("Pitch (°)", &mut roofs.pitch, 0.0..=STEEPEST, 0.25),
@@ -587,6 +921,10 @@ impl App {
             roofs.side = 0;
         }
         let side = roofs.side.min(count - 1);
+        // Its rows drawn all the same while the elevation changes, in their places (journal/D-010); their own edits
+        // wait for the next frame, which shows the roof the elevation made.
+        let elevated = self.roof_elevation(ui, level, roof);
+        let roofs = &mut self.editing.roofs;
         let mut chosen = side;
         super::side::in_column(ui, |ui| {
             if ui.button("Previous side").clicked() {
@@ -631,12 +969,18 @@ impl App {
         {
             alike(&mut changed, side);
         }
+        self.turn_ridge_button(ui, level, roof);
+        self.close_gables_button(ui, level, roof);
         let values = [
             pitch,
             current.overhang.in_metres(),
             current.thickness.in_metres(),
         ];
-        if let Some(touched) = side_fields(ui, (roof.id, side), values, sloped) {
+        let touched = side_fields(ui, (roof.id, side), values, sloped);
+        if elevated {
+            return;
+        }
+        if let Some(touched) = touched {
             let side_of = &mut changed.sides[side];
             match touched.index {
                 0 => {
@@ -660,6 +1004,122 @@ impl App {
             let made = ours(&mut changed);
             if self.put_roof(level, changed, None, ui.ctx()) {
                 self.say_made_gables(roof.id, made);
+            }
+        }
+    }
+
+    /// `roof`'s elevation, in `level`: its base above its level's floor (LH3D's Elevation, lot 10a), typed or dragged
+    /// as an edit; an imported roof's faces dropped by it, as by any edit of its sides. Whether it was changed.
+    fn roof_elevation(&mut self, ui: &mut egui::Ui, level: LevelRef, roof: &Roof) -> bool {
+        let Some(touched) = super::length_fields(
+            ui,
+            ("roof elevation", roof.id),
+            &["Elevation (m)"],
+            &[roof.base.in_metres()],
+            -20.0,
+        ) else {
+            return false;
+        };
+        let mut changed = roof.clone();
+        changed.base = Length::metres(touched.value);
+        let made = ours(&mut changed);
+        let edit = Edit::Put {
+            level,
+            element: Element::Roof(changed),
+        };
+        self.field_edit(ui.ctx(), &edit, touched);
+        self.say_made_gables(roof.id, made);
+        true
+    }
+
+    /// The button turning `roof`'s ridge a quarter (lot 10d), always there, greyed but on a roof of two slopes and two
+    /// gables (journal/D-010): its windows turned with it ([`roofing::ridge_turned`]), the generator's refusal said
+    /// where one no longer fits its slope, the walls closing its gables following (`Edit::TurnRidge`).
+    fn turn_ridge_button(&mut self, ui: &mut egui::Ui, level: LevelRef, roof: &Roof) {
+        // An imported roof's windows stay in space when it is edited: turned, they would hang over a gable.
+        let turned = roofing::ridge_turned(roof).filter(|_| roof.imported_faces.is_empty());
+        if !ui
+            .add_enabled(turned.is_some(), egui::Button::new("Turn the ridge"))
+            .on_hover_text("Its slopes made gables and its gables slopes, its windows turned with them")
+            .on_disabled_hover_text(
+                "A roof built here of two slopes and two gables alternating; edit an imported roof's side first",
+            )
+            .clicked()
+        {
+            return;
+        }
+        if turned.is_none() {
+            return;
+        }
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        // The walls closing its gables follow, in the same edit (the user's check of 10d).
+        let edit = Edit::TurnRidge {
+            level,
+            roof: roof.id,
+            fresh: opened.bundle.project.fresh_id(),
+        };
+        match opened.apply(&edit) {
+            Ok(levels) => {
+                let name = opened.history.undo_name().map(str::to_owned);
+                self.changed(ui.ctx(), &levels);
+                if let Some(name) = name.filter(|name| name.contains("following")) {
+                    self.saving.notice = Some(name.replacen("turn", "Turned", 1));
+                }
+            }
+            Err(error) => {
+                let why = told(&error);
+                self.error = Some(why);
+            }
+        }
+    }
+
+    /// The button closing `roof`'s gables with walls, in `level` ([`App::close_gables`]).
+    fn close_gables_button(&mut self, ui: &mut egui::Ui, level: LevelRef, roof: &Roof) {
+        // Always there, greyed but on a generated roof with a gable, so that the rows under it stay put
+        // (journal/D-010): its gables closed by walls that take doors and windows (lot 10b).
+        let closable = roof.imported_faces.is_empty()
+            && roof.sides.iter().any(|s| s.kind == RoofSideKind::Gable)
+            && generates(roof).is_ok();
+        if ui
+            .add_enabled(closable, egui::Button::new("Close the gables with walls"))
+            .on_hover_text(
+                "Walls along each gable up to the roof's underside, raising those there: a door or a window goes in \
+                 them as in any wall",
+            )
+            .on_disabled_hover_text("A roof built here with a gable side; edit an imported roof's side first")
+            .clicked()
+        {
+            self.close_gables(level, roof.id, ui.ctx());
+        }
+    }
+
+    /// The gables of the roof `roof` of `level` closed by walls (lot 10b), said in the status bar, with what the walls
+    /// will not do: follow the roof when it changes.
+    fn close_gables(&mut self, level: LevelRef, roof: Id, ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let edit = Edit::CloseGables {
+            level,
+            roof,
+            fresh: opened.bundle.project.fresh_id(),
+        };
+        match opened.apply(&edit) {
+            Ok(levels) => {
+                let name = opened.history.undo_name().map(str::to_owned);
+                self.changed(ctx, &levels);
+                self.saving.notice = name.map(|name| {
+                    format!(
+                        "{}: they stay as they are if the roof changes, close them again then",
+                        name.replacen("close", "Closed", 1)
+                    )
+                });
+            }
+            Err(error) => {
+                let why = told(&error);
+                self.error = Some(why);
             }
         }
     }
@@ -735,12 +1195,34 @@ impl App {
 
     /// What the Roof tool does with a tap, for the status bar.
     pub(super) fn roof_status(&self) -> String {
-        let making = self.editing.roofs.making;
-        if making == Making::OverRoom {
-            "Roof: tap inside a room to roof it, on the storey's top".to_owned()
-        } else {
-            "Roof: tap inside the walls to roof them, along their outer faces, on the storey's top"
-                .to_owned()
+        let roofs = &self.editing.roofs;
+        match roofs.making {
+            Making::OverRoom => {
+                "Roof: tap inside a room to roof it, on the storey's top; with no wall under it, on its floor"
+                    .to_owned()
+            }
+            Making::OverWalls => "Roof: tap inside the walls to roof them, along their outer faces, on the storey's \
+                                  top; on a storey without walls, those below, on its floor"
+                .to_owned(),
+            Making::OverRegions if roofs.drawing() => {
+                "Roof: tap more regions to add them, one chosen to let it go; Done roofs them".to_owned()
+            }
+            Making::OverRegions => {
+                "Roof: tap the regions the walls enclose to roof together (a garage and its utility room), then Done"
+                    .to_owned()
+            }
+            Making::Rectangle if roofs.drawing() => {
+                "Roof: tap the opposite corner; Escape drops the first".to_owned()
+            }
+            Making::Rectangle => {
+                "Roof: tap a corner of the rectangle to roof, then the opposite one".to_owned()
+            }
+            Making::Corners if roofs.drawing() => "Roof: tap the next corner; the first, or Done, closes the \
+                                                   outline, the last ends it; Backspace takes one back"
+                .to_owned(),
+            Making::Corners => "Roof: tap the outline's corners one by one; on the storey's top where its walls \
+                                stand under it, else on its floor"
+                .to_owned(),
         }
     }
 }

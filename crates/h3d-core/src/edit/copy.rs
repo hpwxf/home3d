@@ -257,6 +257,11 @@ fn copies(
         copy.id = new(wall.id);
         copy.height_start = heights.carried(wall.height_start);
         copy.height_end = heights.carried(wall.height_end);
+        if let Some(apex) = &mut copy.apex {
+            apex.height = heights.carried(apex.height);
+        }
+        // A copy closes no gable of the level it goes to.
+        copy.closes = None;
         level.walls.push(copy);
     }
     let walls: HashMap<Id, Id> = level
@@ -328,6 +333,39 @@ mod tests {
 
     fn storey(project: &Project, index: usize) -> LevelRef {
         LevelRef::Storey(project.storeys[index].id)
+    }
+
+    #[test]
+    fn a_wall_copied_keeps_its_apex() {
+        let mut house = sample::house();
+        let wall = &mut house.storeys[0].level.walls[1];
+        let apex = crate::model::Apex {
+            along: wall.length() / 2.0,
+            height: Length::metres(3.4),
+        };
+        wall.apex = Some(apex);
+        // Closing a gable on its level: not on the level the copy goes to.
+        wall.closes = Some(crate::model::Closing {
+            roof: Id::from_u128(0x500),
+            raised: None,
+        });
+        let id = wall.id;
+        let fresh = house.fresh_id();
+        let edit = Edit::CopyToLevel {
+            from: storey(&house, 0),
+            ids: vec![id],
+            to: storey(&house, 1),
+            fresh,
+        };
+        History::default().apply(&mut house, &edit).unwrap();
+        let copy = house.storeys[1]
+            .level
+            .walls
+            .iter()
+            .find(|w| w.apex.is_some())
+            .expect("the copy");
+        assert_eq!(copy.apex, Some(apex));
+        assert_eq!(copy.closes, None);
     }
 
     #[test]

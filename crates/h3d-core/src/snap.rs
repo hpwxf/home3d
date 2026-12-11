@@ -1325,6 +1325,8 @@ mod tests {
             height_start: crate::units::Length::metres(2.5),
             height_end: crate::units::Length::metres(2.5),
             materials: WallMaterials::default(),
+            apex: None,
+            closes: None,
         };
         let mut level = sample::house().storeys[0].level.clone();
         level.walls = vec![
