@@ -430,10 +430,8 @@ roof-tap-inside-walls = tap inside or on the walls, which must close all round
 roof-walls-leak = the walls leak through a gap of { $width } m at ({ $x }, { $y }): close it to roof them
 roof-rectangle-flat = a rectangle needs a width and a length: tap its opposite corner, off the first's line
 roof-outline-crosses = the outline crosses itself: take back a corner
-roof-not-built = the roof cannot be built: its outline is neither convex nor made of right angles: the corner at ({ $x }, { $y }) is { $degrees }°
 # `refused`: the generator's reason, in its own words.
 roof-no-gable = no gable roof over this outline ({ $refused }): Hip roofs it
-roof-squared = Roofed over the outline squared: an edge turned by { $turned }° at most
 roof-no-walls = no walls here nor below: draw the roof by its corners
 roof-regions-apart = the regions chosen are not joined, or the walls changed: choose regions side by side again
 roof-previous-side = Previous side
@@ -1103,14 +1101,13 @@ edit-error = { $error ->
 # Why the generator builds no roof.
 roof-refused = { $why ->
         [outline] its outline crosses itself or has a side too few or too many
-        [side] a side is of a kind not built, pitched past 75°, overhanging less than nothing or without a thickness
+        [side] a side is of a kind not built, pitched past 75° or under 0.5° but not flat, overhanging less than nothing or without a thickness, or flat beside a pitched one
         [no-slope] no side slopes: a flat roof is every side sloped at 0°
-        [shape] its outline is neither convex nor made of right angles
-        [uneven-slopes] over right angles, its sloped sides must share one pitch, overhang and thickness
         [overhangs] its overhangs turn an edge round, or reach out past a corner too sharp
-        [too-many-lines] its outline has too many corners
+        [in-line] two sides in line slope differently: give them one pitch, or make two roofs with a wall between them
+        [near-gable] a gable lies nearly in line with a sloped side: make it slope, or take the corner between them away
         [unbounded] a part of it lies between gables alone and would rise for ever
-        [open] its faces do not close: a gable along a side the outline turns in from steps it
+        [open] its faces do not close: a gable along a side the outline turns in from steps it, or two sides in line slope differently
        *[window] a roof window must lie within its side's slope, apart from the others
     }
 # Why an underlay is not placed by two points.

@@ -217,42 +217,37 @@ fn walls_that_leak_are_not_roofed_and_say_where() {
 }
 
 #[test]
-fn an_l_drawn_a_hair_off_square_is_squared_and_roofed() {
-    // An L whose stem's inner wall runs 1.4° askew: squared, roofed, and said so.
-    let bundle = first_floor_walls(&[
-        [0.0, 0.0],
-        [10.0, 0.0],
-        [10.0, 4.0],
-        [4.0, 4.0],
-        [4.1, 8.0],
-        [0.0, 8.0],
-    ]);
-    let mut harness = roofing_bundle(&bundle);
-    harness.get_by_label("Hip").click();
-    harness.run();
-    tap_model(&mut harness, [2.0, 2.0]);
-    let level = first_floor(&harness);
-    assert_eq!(level.roofs.len(), 2, "roofed");
-    assert_eq!(
-        h3d_core::solid::generates(level.roofs.last().unwrap()),
-        Ok(())
-    );
-    harness.get_by_label_contains("squared");
-    // 5° off: refused, the corner named.
-    let bundle = first_floor_walls(&[
-        [0.0, 0.0],
-        [10.0, 0.0],
-        [10.0, 4.0],
-        [4.0, 4.0],
-        [4.35, 8.0],
-        [0.0, 8.0],
-    ]);
-    let mut harness = roofing_bundle(&bundle);
-    harness.get_by_label("Hip").click();
-    harness.run();
-    tap_model(&mut harness, [2.0, 2.0]);
-    assert_eq!(first_floor(&harness).roofs.len(), 1);
-    harness.get_by_label_contains("the corner at");
+fn an_l_drawn_askew_is_roofed_as_drawn() {
+    // An L whose stem's inner wall runs 1.4° askew, then 5°: roofed over the walls as they stand, neither squared
+    // nor refused (lot 11a: the generator takes any outline).
+    for off in [4.1, 4.35] {
+        let bundle = first_floor_walls(&[
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 4.0],
+            [4.0, 4.0],
+            [off, 8.0],
+            [0.0, 8.0],
+        ]);
+        let mut harness = roofing_bundle(&bundle);
+        harness.get_by_label("Hip").click();
+        harness.run();
+        tap_model(&mut harness, [2.0, 2.0]);
+        let level = first_floor(&harness);
+        assert_eq!(level.roofs.len(), 2, "{off}: roofed");
+        let roof = level.roofs.last().unwrap();
+        assert_eq!(h3d_core::solid::generates(roof), Ok(()));
+        // The stem's inner corner where the walls put it, not squared.
+        assert!(
+            roof.outline
+                .points()
+                .iter()
+                .any(|p| (p.y - 8.1).abs() < 0.2 && p.x > 4.0 + (off - 4.0) / 2.0),
+            "{off}: {:?}",
+            roof.outline
+        );
+        assert!(harness.query_by_label_contains("squared").is_none());
+    }
 }
 
 /// Drags the field named `label` `by` points sideways, through a few steps, as a mouse does.

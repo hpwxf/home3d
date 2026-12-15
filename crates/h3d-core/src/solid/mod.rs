@@ -9,6 +9,7 @@ mod meshes;
 mod panel;
 mod riser;
 mod roof;
+mod skeleton;
 mod slab;
 mod stair;
 mod wall;

@@ -306,108 +306,6 @@ pub enum NotRoofed {
     Leaks(Vec<crate::plan::regions::Gap>),
 }
 
-/// How far from square, degrees, an outline's edges may run and be squared ([`squared`]), as a storey's walls are
-/// squared when they align (journal/D-009, R17).
-pub const NEARLY_SQUARE: f64 = 2.0;
-
-/// `outline` with its edges made exactly square to its longest one or along it, each line at the mean of its points
-/// across it, edges in line one after the other made one, when every edge runs within [`NEARLY_SQUARE`] of that: a
-/// roof over walls drawn a hair askew is then generated as one over right angles (journal/D-008, R12), which asks
-/// them square to 10 µm. With how far, degrees, the most askew edge was turned. `None` when an edge runs further
-/// askew (a bay, a corner of another angle), or when the outline has fewer than four lines.
-#[must_use]
-pub fn squared(outline: &Polygon) -> Option<(Polygon, f64)> {
-    let outline = outline.clone().counter_clockwise();
-    let points = outline.points();
-    let n = points.len();
-    let edge = |k: usize| points[(k + 1) % n] - points[k];
-    let longest = (0..n).max_by(|&a, &b| edge(a).length().total_cmp(&edge(b).length()))?;
-    let along = edge(longest).try_normalize()?;
-    let local = |p: DVec2| DVec2::new(p.dot(along), p.dot(along.perp()));
-    // Each edge's axis (along the longest edge, or across it) and how far it runs off it.
-    let mut turned = 0.0_f64;
-    let mut axes = Vec::with_capacity(n);
-    for k in 0..n {
-        let step = local(edge(k));
-        let angle = step.y.atan2(step.x);
-        let quarter = (angle / std::f64::consts::FRAC_PI_2).round();
-        let off = (angle - quarter * std::f64::consts::FRAC_PI_2)
-            .abs()
-            .to_degrees();
-        if off > NEARLY_SQUARE {
-            return None;
-        }
-        turned = turned.max(off);
-        #[expect(clippy::cast_possible_truncation, reason = "a quarter turn among four")]
-        axes.push((quarter as i64).rem_euclid(2) == 0);
-    }
-    // Runs of edges on one axis, one after the other: one line each, at the mean of their points across it.
-    let start = (0..n).find(|&k| axes[k] != axes[(k + n - 1) % n])?;
-    let mut lines: Vec<(bool, f64)> = Vec::new();
-    let mut k = 0;
-    while k < n {
-        let first = (start + k) % n;
-        let mut across = Vec::new();
-        while k < n && axes[(start + k) % n] == axes[first] {
-            let e = (start + k) % n;
-            for p in [points[e], points[(e + 1) % n]] {
-                let p = local(p);
-                across.push(if axes[first] { p.y } else { p.x });
-            }
-            k += 1;
-        }
-        #[expect(clippy::cast_precision_loss, reason = "an outline's handful of points")]
-        let mean = across.iter().sum::<f64>() / across.len() as f64;
-        lines.push((axes[first], mean));
-    }
-    if lines.len() < 4 {
-        return None;
-    }
-    // Each corner where a line meets the next, back in the plan.
-    let count = lines.len();
-    let corners: Vec<DVec2> = (0..count)
-        .map(|j| {
-            let (before, after) = (lines[(j + count - 1) % count], lines[j]);
-            // A line along the longest edge gives the corner's `y`, one across it its `x`.
-            let corner = if before.0 {
-                DVec2::new(after.1, before.1)
-            } else {
-                DVec2::new(before.1, after.1)
-            };
-            along * corner.x + along.perp() * corner.y
-        })
-        .collect();
-    let squared = Polygon::new(corners);
-    squared
-        .is_simple()
-        .then_some((squared.counter_clockwise(), turned))
-}
-
-/// The corner of `outline` farthest from a right angle (or a straight run), and its angle, degrees, inside the
-/// outline: what to name when an outline is neither convex nor of right angles. `None` for fewer than three corners.
-#[must_use]
-pub fn least_square_corner(outline: &Polygon) -> Option<(DVec2, f64)> {
-    let outline = outline.clone().counter_clockwise();
-    let points = outline.points();
-    let n = points.len();
-    if n < 3 {
-        return None;
-    }
-    (0..n)
-        .map(|k| {
-            let (before, after) = (
-                points[(k + n - 1) % n] - points[k],
-                points[(k + 1) % n] - points[k],
-            );
-            // Inside a counter-clockwise outline, from the edge after round to the edge before.
-            let inside = after.angle_to(before).to_degrees().rem_euclid(360.0);
-            let off = (inside - (inside / 90.0).round() * 90.0).abs();
-            (points[k], inside, off)
-        })
-        .max_by(|a, b| a.2.total_cmp(&b.2))
-        .map(|(at, inside, _)| (at, inside))
-}
-
 /// The outline a roof over one of `level`'s rooms takes, tapped at `point`: the smallest room holding the point.
 #[must_use]
 pub fn over_room(level: &Level, point: DVec2) -> Option<Polygon> {
@@ -902,58 +800,33 @@ mod tests {
     }
 
     #[test]
-    fn a_near_square_outline_is_squared_before_it_is_roofed() {
-        // An L whose inner corner was drawn 10 cm off: its stem's inner wall 1.4° askew.
-        let l = walls_along(
-            &[
-                [0.0, 0.0],
-                [10.0, 0.0],
-                [10.0, 4.0],
-                [4.0, 4.0],
-                [4.1, 8.0],
-                [0.0, 8.0],
-            ],
-            true,
-        );
-        let outline = super::over_walls(&l, DVec2::new(2.0, 2.0)).expect("closed walls");
-        let askew = over(
-            Id::from_u128(9),
-            outline.clone(),
-            Length::metres(2.5),
-            &settings(RoofShape::Hip),
-        );
-        assert_eq!(
-            crate::solid::generates(&askew),
-            Err(crate::solid::Refused::Shape)
-        );
-        let (square, turned) = super::squared(&outline).expect("within 2° of square");
-        assert!((turned - 1.43).abs() < 0.01, "{turned}°");
-        assert_eq!(square.points().len(), 6);
-        let roof = over(
-            Id::from_u128(9),
-            square,
-            Length::metres(2.5),
-            &settings(RoofShape::Hip),
-        );
-        assert_eq!(crate::solid::generates(&roof), Ok(()));
-        // Its worst corner named while askew: 1.4° off a right angle.
-        let (_, degrees) = super::least_square_corner(&outline).expect("a corner off square");
-        let off = (degrees - (degrees / 90.0).round() * 90.0).abs();
-        assert!(off > 1.4 && off < 1.5, "{degrees}°");
-        // 5° off: not squared.
-        let l = walls_along(
-            &[
-                [0.0, 0.0],
-                [10.0, 0.0],
-                [10.0, 4.0],
-                [4.0, 4.0],
-                [4.35, 8.0],
-                [0.0, 8.0],
-            ],
-            true,
-        );
-        let outline = super::over_walls(&l, DVec2::new(2.0, 2.0)).expect("closed walls");
-        assert!(super::squared(&outline).is_none());
+    fn a_roof_over_walls_drawn_askew_is_built_as_drawn() {
+        // An L whose inner corner was drawn 10 cm off, its stem's inner wall 1.4° askew, and 35 cm off, 5°: roofed over
+        // the walls as they stand, neither squared nor refused (lot 11a: the skeleton takes any outline).
+        for off in [4.1, 4.35] {
+            let l = walls_along(
+                &[
+                    [0.0, 0.0],
+                    [10.0, 0.0],
+                    [10.0, 4.0],
+                    [4.0, 4.0],
+                    [off, 8.0],
+                    [0.0, 8.0],
+                ],
+                true,
+            );
+            let outline = super::over_walls(&l, DVec2::new(2.0, 2.0)).expect("closed walls");
+            for shape in [RoofShape::Hip, RoofShape::Gable] {
+                let roof = over(
+                    Id::from_u128(9),
+                    outline.clone(),
+                    Length::metres(2.5),
+                    &settings(shape),
+                );
+                assert_eq!(roof.outline, outline.clone().counter_clockwise());
+                assert_eq!(crate::solid::generates(&roof), Ok(()), "{off} {shape:?}");
+            }
+        }
     }
 
     #[test]

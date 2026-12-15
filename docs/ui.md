@@ -285,12 +285,12 @@ The Roof tool (D-009, R29; `app/roofs.rs`) has five choices in the side panel, o
 
 Its rows set the roof to make: a shape (gable: over a convex outline the sides along its longest edge slope, the others
 are gables, the ridge turned afterwards on the roof selected; over another outline the wings' ends are gables; hip: all
-slope; shed: the longest edge's side alone; flat: all at 0°), a pitch up to the generator's 75°, an overhang and a
-thickness. The roof stands on its storey's top (D-005), but on its floor where none of the storey's walls stands under
-it (an end, the middle or the axis of one within or across the outline; D-005, R23). An outline neither
-convex nor of right angles is squared (`roofing::squared`) when every edge runs within 2° of square, said in the status
-bar; else the corner farthest from square is named. What the generator refuses, or a tap off the walls or a room, is
-said in the status bar.
+slope; shed: the longest edge's side alone; flat: all at 0°), a pitch from 0.5° up to the generator's 75° (under 0.5°
+but not 0, or a side at 0° beside a pitched one, is refused, said), an overhang and a thickness. The roof stands on its storey's top (D-005), but on its floor where none of the storey's walls stands under
+it (an end, the middle or the axis of one within or across the outline; D-005, R23). Any simple outline is roofed as
+drawn (D-008), walls a hair off square or straight included; two sides in line of different pitches, or a gable within about 6°
+of in line with a slope, are refused, said (make them one pitch, the gable a slope, or two roofs). What the generator refuses, or a tap off the walls or a
+room, is said in the status bar.
 
 ### Measure and Text
 

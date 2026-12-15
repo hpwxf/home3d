@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-10 (last revision, [R20](#r20)) |
+| **Date** | 2026-12-15 (last revision, [R-new-skeleton](#r-new-skeleton)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)); any set of levels shown by their eyes, at 9y ([R20](#r20)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)); any set of levels shown by their eyes, at 9y ([R20](#r20)); roofs over any simple outline by a weighted straight skeleton, at 11a ([R-new-skeleton](#r-new-skeleton)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -62,8 +62,9 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
 **How a roof is built from its outline and sides** ([R12](#r12)):
 
 * a weighted straight skeleton of any simple outline, as LH3D and the literature build roofs: events of edges
-  collapsing and splitting, ill-defined where a gable (a side of no speed) or two pitches meet in line, a project of
-  its own;
+  collapsing and splitting, ill-defined where two pitches meet in line, a project of its own: written in the core
+  ([R-new-skeleton](#r-new-skeleton)), or taken from a crate (the one under MIT or Apache-2.0 on crates.io,
+  `geo-straight-skeleton`, has no weights, so neither gables nor pitches differing; the others are GPL);
 * **planes and envelopes on the outlines houses mostly have**: over a convex outline the lowest of the sides' planes
   (exactly the skeleton's roof); over an outline of right angles the highest of its largest rectangles' roofs (the
   skeleton's roof when the sloped sides share their pitch); any other outline left to its imported faces.
@@ -151,24 +152,45 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
   way; otherwise **generated** from their outline and sides ([R12](#r12)):
   * each sloped side a plane rising inwards from its edge at its pitch, a gable side none (its neighbours' planes run
     on over it), the outline first pushed out by each side's overhang to the eaves;
-  * over a convex outline the roof is the lowest of the planes; over an outline whose corners are all right angles
-    (in any direction, within 10 µm), the highest of the roofs of its largest rectangles, each the lowest of the
-    planes of the sloped sides it lies on, its sloped sides sharing one pitch, overhang and thickness; any other
-    outline or mix is not generated, nor a roof whose solid would not close (a gable along a side the outline turns
-    in from), nor one whose overhangs turn an edge round (a notch narrower than twice them) or run out past a corner
-    more than ten times the larger of its two overhangs (a corner sharper than about 11°: its eaves would be a spike
-    hundreds of metres long, [R17](#r17)), nor a side pitched past
-    75° (the eaves are cut plumb, the thickness taken square to the slope: the edge grows as the slope's secant) or
-    of no thickness, nor one whose windows on a slope lie off their side's face or over each other; the refusal
-    names its reason, which the edit putting such a roof gives (D-009);
-  * the top's faces are the regions where one plane is the roof (pieces clipped in each cell, then the booleans of
-    D-007 across cells), the underside the same under the planes lowered by each side's thickness square to its
-    slope, an edge round the eaves closing them: one closed solid, in parts of `Surface::Roof`, one per side's top,
-    underside and edge, each in the side's material, the palette's where it names none ([R13](#r13)):
-    a face lies over the first side whose plane it lies in, an edge over its side's eaves; its windows do not cut it
-    yet;
-    slope, an edge round the eaves closing them: one closed solid, one part, `Surface::Roof`, uncoloured until a
-    side names its material; each window on a slope ([R17](#r17)) cuts its side's top face by
+  * over any simple outline, the **weighted straight skeleton** of those planes (`solid/skeleton.rs`,
+    [R-new-skeleton](#r-new-skeleton)): a wavefront whose edges move square to themselves, each sloped side's at the
+    run its pitch gives per metre of height, a gable's never (the vertices slide along it), every event (an edge
+    shrinking to nothing, a vertex running into an edge across, two vertices meeting) found afresh over the whole
+    wavefront after each one; the roof's height at a point is the time the wavefront passes it; two edges moving
+    together run along their bisector, worked out without dividing by the sine between them. It starts from the
+    outline, where every sloped plane crosses the base, the gables at their eaves: inwards, it gives the roof over the
+    outline, the lowest of the planes over a convex one; outwards, every edge moving on together until each is past
+    its eaves, the roof over the overhangs, the lower plane at a hip, the higher at a valley, an edge its neighbours
+    close over before the eaves gone under them; each side's regions joined and cut by the eaves (the outline pushed
+    out by each side's overhang), the booleans' points put back on the exact ones within 10 µm (their grid over the
+    sine of an edge grazing the eaves). The **underside** is the top's faces, each under its side's plane lowered by
+    its thickness square to its slope: never above the top, stepped (upright, in the lower side's edge material) along
+    a ridge, hip or valley between sides of different depths; a wall closing a gable rises to the higher of the two
+    where it steps, into the thicker side's slab (through its top, by a centimetre or so, where the gable runs askew
+    under a steep thick side: walls derived from their roof, 11b, take it). A flat roof is every sloped side at 0°, one face at the
+    base, the underside at the deepest side's thickness below;
+  * not generated: a pitch neither 0 nor from 0.5° to 75° (below 0.5°, a flat roof's slope, a plane runs over a
+    hundred metres per metre of height and the wavefront's points as fast, their rounding past what the closure holds;
+    past 75°, the eaves are cut plumb, the thickness taken square to the slope: the edge grows as the slope's secant);
+    a side at 0° beside one pitched; two sides in line (to a micrometre a metre) of different pitches, or a gable in
+    line with a slope (`InLine`: the planes part there, and a vertical face would have to join them; two roofs with a
+    wall between do it); a gable within about 6° of in line with a slope (the sine under a tenth: `NearGable`, its rake
+    meeting the slope's eaves past ten overhangs); these refused by the user's choice (2026-12-15), to be reworked
+    later rather than an algorithm covering them silently; two sides nearly in line, or parallel and meeting as the roof
+    rises, of different pitches, their vertex running off thousands of times faster than they move (`Open`: no
+    skeleton holds there); a roof whose solid would not close (a gable along a side the outline turns
+    in from); a part between gables alone (it would rise for ever); overhangs that turn an edge round by intersecting
+    the pushed lines, the gables' alone included, or run out past a corner more than ten times the larger of its two
+    overhangs (a corner sharper than about 11°: its eaves would be a spike hundreds of metres long, [R17](#r17)); faces
+    that do not tile the eaves once; a side of no thickness; windows on a slope lying off their side's face or over
+    each other. No tolerance is added for walls a hair off straight beyond the micrometre a metre in line above:
+    such an outline gives faces however small. The refusal names its reason, which the edit
+    putting such a roof gives (D-009);
+  * each sloped side's face is the region its edge swept, inwards and outwards, as one, within the eaves; the
+    underside the same under the plane lowered, an edge round the eaves closing them: one closed solid, in parts of
+    `Surface::Roof`, one per side's top, underside and edge, each in the side's material, the palette's where it names
+    none ([R13](#r13)): a face lies over the first side whose plane it lies in, an edge over
+    its side's eaves; each window on a slope ([R17](#r17)) cuts its side's top face by
     its outline seen from above and the underside by that outline carried square to the slope through the side's
     thickness; the hole's lining joins them, square to the slope, in the roof's colour, a part of the window's; the
     window itself is our roof window kit (D-011) carried onto the slope's frame (D-005), turned back where the frame
@@ -273,11 +295,23 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
 * **Each wall on its own rather than a level's walls merged.** A wall's solid stays tied to its element for picking
   and for its material; merged walls would lose which face belongs to which wall. The joins already make the
   footprints tile, so nothing shows between walls.
-* **Planes and envelopes rather than a straight skeleton** ([R12](#r12)). A
-  house's roof stands mostly on a rectangle, an L, a T or a U: there, a few planes clipped against each other and the
-  booleans the plan trusts give its ridges, hips and valleys, each checked by a test, the solid checked closed. A
-  skeleton would take any outline but brings its own fragile events, and gables and in-line pitches it leaves
-  undefined; LH3D's faces stay for the roofs it alone can build, until they are edited.
+* **A weighted straight skeleton rather than planes and envelopes** ([R-new-skeleton](#r-new-skeleton), [R12](#r12)).
+  The envelopes took convex outlines and those of right angles only, refusing the user's walls a hair off straight
+  (10e) and an L at 95°, and squaring such outlines needed a tolerance the user refused (arbitrary tolerances rot the
+  code). The skeleton takes any simple outline; gables are edges of no speed, along which the vertices slide; only
+  sides in line of different pitches stay undefined, and are refused. Its fragile events are found afresh after each
+  one rather than kept in a queue an event could leave stale (a roof has a few dozen edges: two milliseconds for
+  forty, natively), and the solid is still checked closed.
+* **Two passes from where every line is at once, cut by fixed eaves, rather than a wavefront from the eaves or edges
+  stopping each at its own.** From the eaves, a slope whose eave is higher starts late and can be eaten by its
+  neighbour before it starts, its plane never reaching where it is the lowest; edges stopping each at its eaves (11a's
+  first try) hand a valley's corner to the lower plane, the solid then open. Every edge moving on together past the
+  eaves keeps one skeleton, which the eaves, the same for the top and the underside, then cut.
+* **The underside derived from the top rather than a skeleton of its own.** The lowered planes' own skeleton starts
+  from lines apart where sides differ in depth (a thick side at a low pitch metres in), which turns short edges round
+  and, where its events differ from the top's, rose above the top (11a's second review). Each top face lowered by its
+  side's depth never does; it steps where two depths meet, an upright band hidden under the roof.
+* **Our own skeleton rather than a crate.** The one crate under MIT or Apache-2.0 has no weights; the others are GPL.
 * **`gltf` rather than our own reader.** Our Blender exports already use what our writer does not: several meshes,
   each under a node with its own translation (`assets/door.glb`); Blender's exporter may also write hierarchies,
   interleaved or normalised accessors and 8-bit indices as assets grow. The crate reads them all for 65 KiB
@@ -314,8 +348,12 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
 
 ## 5. What would change our mind
 
-* Roofs the user draws over outlines neither convex nor of right angles, or of sides differing in pitch over right
-  angles (9l, by eye against LH3D): a weighted straight skeleton, with gables as sides of no speed.
+* A roof the skeleton refuses or gets wrong that LH3D builds (by eye at 11f, and the user's roofs compared with
+  LH3D's faces at 11c): its events to be decided otherwise, or a crate with weights.
+* The time to generate a roof in the browser, measured at 11f, showing in a frame: a queue of events.
+* Sides that do not join, refused for now (`InLine`, `NearGable`, the user's choice of 2026-12-15, a transitional
+  state): a roof the user wants built so, the segments of 11g (a vertical side of the roof's own), or a vertical step
+  drawn by the roof between two pitches in line, would replace a refusal by a roof.
 
 * The iPad's WebGL2 refusing a multisampled target (`TextureFormatFeatureFlags::MULTISAMPLE_X4` absent): draw with one
   sample and smooth edges in the composite.
@@ -558,3 +596,18 @@ Lot 9y: Every storey in 3D gives way to an eye in 3D for each level, in the Stor
 tapped, the 3D view shows what it did (the site and the storeys up to the one chosen, every level from the site);
 once tapped, the levels drawn are the user's choice, the site's eye too, the level chosen always drawn. Walking still
 draws every level.
+
+<a id="r-new-skeleton"></a>
+### R-new-skeleton — 2026-12-15
+
+Lot 11a: roofs over any simple outline by a weighted straight skeleton of our own (`solid/skeleton.rs`), replacing
+R12's planes and envelopes: convex outlines and those of right angles only, and the outline squared within 2° by the
+Roof tool, a tolerance the user refused at 10e. Gables are edges of no speed; two passes from where every plane's line
+is at once (inwards; outwards, every edge moving on past its eaves), cut by the eaves the top and the underside share,
+keep the convex outlines' roofs the lowest of the planes and give a valley's corner to the higher. After two reviews:
+the slopes start from the outline itself (rounding had split a side's two halves); the underside is the top's faces
+lowered, stepped between depths (its own skeleton rose above the top); the booleans' points put back within 10 µm; a
+pitch under 0.5° but not flat refused; a side at 0° beside a pitched one refused. After the third and the fourth: a
+gable nearly in line with a slope, and sides in line of different pitches, refused by name (`NearGable`, `InLine`),
+the user's choice over a slope covering them; the steps found by the edge holding them; a wall under a step rising to
+the higher underside; two edges moving together along their bisector, exactly. The squaring (`roofing::squared`) goes: an outline is roofed as drawn.

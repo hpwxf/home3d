@@ -47,7 +47,7 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 ## Pending lots
 
-Step 11, on the line `step-11` ([its plan](docs/plan/etape-11-roofs.md)), wave 1: 11a the generator for any simple
-outline; 11b walls rising to their roof; 11c LH3D's roofs generated, their gables walls; 11d the outline shaped by
-handles; 11e the sides tapped in the plan and in 3D; 11f the user's check. Wave 2 (segments, templates) and wave 3
-(soffits, fascias, dormers) after it.
+Step 11, on the line `step-11` ([its plan](docs/plan/etape-11-roofs.md)), wave 1 (11a, the generator for any simple
+outline, done, [progress](docs/plan/avancement/etape-11.md)): 11b walls rising to their roof; 11c LH3D's roofs
+generated, their gables walls; 11d the outline shaped by handles; 11e the sides tapped in the plan and in 3D; 11f the
+user's check. Wave 2 (segments, templates) and wave 3 (soffits, fascias, dormers) after it.

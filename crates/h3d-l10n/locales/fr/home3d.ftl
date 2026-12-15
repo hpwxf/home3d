@@ -404,9 +404,7 @@ roof-tap-inside-walls = touchez à l'intérieur des murs ou sur eux, qui doivent
 roof-walls-leak = les murs fuient par un interstice de { $width } m en ({ $x }, { $y }) : fermez-le pour les couvrir
 roof-rectangle-flat = un rectangle a besoin d'une largeur et d'une longueur : touchez son coin opposé, hors de l'alignement du premier
 roof-outline-crosses = le contour se croise : retirez un coin
-roof-not-built = le toit ne peut pas être construit : son contour n'est ni convexe ni fait d'angles droits : l'angle en ({ $x }, { $y }) fait { $degrees }°
 roof-no-gable = pas de toit à pignons sur ce contour ({ $refused }) : Croupes le couvre
-roof-squared = Toit posé sur le contour mis d'équerre : un côté tourné de { $turned }° au plus
 roof-no-walls = pas de murs ici ni dessous : tracez le toit par ses coins
 roof-regions-apart = les zones choisies ne se touchent pas, ou les murs ont changé : choisissez de nouveau des zones voisines
 roof-previous-side = Pan précédent
@@ -1050,14 +1048,13 @@ edit-error = { $error ->
 # Why the generator builds no roof.
 roof-refused = { $why ->
         [outline] son contour se croise ou a un côté de trop ou de moins
-        [side] un pan est d'un type non construit, en pente au-delà de 75°, avec un débord négatif ou sans épaisseur
+        [side] un pan est d'un type non construit, en pente au-delà de 75° ou sous 0,5° sans être plat, avec un débord négatif ou sans épaisseur, ou plat à côté d'un pan en pente
         [no-slope] aucun pan n'est en pente : un toit plat a tous ses pans en pente à 0°
-        [shape] son contour n'est ni convexe ni fait d'angles droits
-        [uneven-slopes] sur des angles droits, ses pans en pente doivent avoir une même pente, un même débord et une même épaisseur
         [overhangs] ses débords retournent un côté, ou dépassent un angle trop aigu
-        [too-many-lines] son contour a trop d'angles
+        [in-line] deux pans alignés ont des pentes différentes : donnez-leur une même pente, ou faites deux toits avec un mur entre eux
+        [near-gable] un pignon est presque aligné avec un pan en pente : mettez-le en pente, ou retirez le coin entre eux
         [unbounded] une partie se trouve entre des pignons seuls et monterait sans fin
-        [open] ses faces ne se ferment pas : un pignon le long d'un côté dont le contour rentre le décale
+        [open] ses faces ne se ferment pas : un pignon le long d'un côté dont le contour rentre le décale, ou deux pans alignés ont des pentes différentes
        *[window] une fenêtre de toit doit rester dans le versant de son pan, à l'écart des autres
     }
 # Why an underlay is not placed by two points.

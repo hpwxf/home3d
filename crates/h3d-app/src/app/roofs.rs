@@ -16,7 +16,7 @@ use h3d_core::geometry::Polygon;
 use h3d_core::model::{Roof, RoofSideKind};
 use h3d_core::roofing::{self, RoofSettings, RoofShape};
 use h3d_core::snap::Snapped;
-use h3d_core::solid::{Refused, generates};
+use h3d_core::solid::generates;
 use h3d_core::units::{Angle, Length};
 use h3d_l10n::t;
 
@@ -391,8 +391,8 @@ impl App {
     }
 
     /// A roof over `outline`, its base `base` above the floor of the storey `index`, from the tool's settings, put on
-    /// that storey and selected; an outline a hair off square squared, said; the generator's refusal said. Whether it
-    /// was put.
+    /// that storey and selected, over the outline as drawn (the generator takes any, lot 11a); the generator's refusal
+    /// said. Whether it was put.
     fn roof_over(
         &mut self,
         index: usize,
@@ -417,33 +417,12 @@ impl App {
             turned: false,
         };
         let (id, level) = (project.fresh_id(), LevelRef::Storey(storey.id));
-        let mut roof = roofing::over(id, outline.clone(), base, &settings);
-        // An outline a hair off square: squared, said so, rather than refused as neither convex nor of right angles
-        // (the generator asks right angles to 10 µm).
-        let mut squared = None;
-        if generates(&roof) == Err(Refused::Shape) {
-            if let Some((square, turned)) = roofing::squared(outline) {
-                roof = roofing::over(id, square, base, &settings);
-                squared = Some(turned);
-            } else if let Some((at, degrees)) = roofing::least_square_corner(outline) {
-                self.error = Some(t!(
-                    "roof-not-built",
-                    x = h3d_l10n::number(at.x, 2),
-                    y = h3d_l10n::number(at.y, 2),
-                    degrees = h3d_l10n::number(degrees, 1)
-                ));
-                return false;
-            }
-        }
+        let roof = roofing::over(id, outline.clone(), base, &settings);
         if let (Err(refused), RoofShape::Gable) = (generates(&roof), settings.shape) {
             self.error = Some(t!("roof-no-gable", refused = crate::said::refused(refused)));
             return false;
         }
-        let put = self.put_roof(level, roof, Some(id), ctx);
-        if put && let Some(turned) = squared {
-            self.saving.notice = Some(t!("roof-squared", turned = h3d_l10n::number(turned, 1)));
-        }
-        put
+        self.put_roof(level, roof, Some(id), ctx)
     }
 
     /// The level whose walls enclose the regions a roof goes over, on the storey shown `index`: its own, or on a storey
