@@ -90,7 +90,8 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   `roofAttributes`: `count` its segments, stacked from the eaves up (one on every side of the user's project), and
   `_0`, `_1`… each segment's `"kind,value,height,thickness,overhang"`. Kind 0 is a slope whose `value` is the pitch's
   cotangent (5.671282 for 10°, 3.73205 for 15°), 1 a gable, 2 a hole (LH3D's Slope, Gable and Hole; the hole seen
-  once, on a side a couple of centimetres long, which draws no face); `value` is 1 on a gable or a hole; `height` is 2
+  once, on a side a couple of metres long, which has no face: the lean-to left open there; a side a couple of
+  centimetres long beside it is a gable); `value` is 1 on a gable or a hole; `height` is 2
   on every side seen, LH3D's Height, which it does not let the top or a sole segment set. `roofFaces` hold the faces
   LH3D computed: a `segment`, a `kind`, a `matrix4` and a `polyContour` each (below, "Roof faces").
 * **Measurement**: `measurementLimits` holds the two ends, each a `spatialPoint`, bound to an element
