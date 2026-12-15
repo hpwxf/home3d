@@ -66,10 +66,11 @@ const KINDS: &[(Tool, &str, &[ElementKind])] = &[
         "door",
         &[ElementKind::Door],
     ),
+    // The Window tool places windows on a roof's slope too.
     (
         Tool::Opening(FillingKind::Window),
         "window",
-        &[ElementKind::Window],
+        &[ElementKind::Window, ElementKind::RoofWindow],
     ),
     (
         Tool::Opening(FillingKind::None),
@@ -430,8 +431,8 @@ impl App {
         }
     }
 
-    /// Add: chosen, it waits for a kind, whose tool it then is; chosen while a kind's tool is, so that the kinds say
-    /// what a tap on them does (lot 9y).
+    /// Add: chosen, it is the tool of the kind Select was narrowed to, else waits for a kind, whose tool it then is;
+    /// chosen while a kind's tool is, so that the kinds say what a tap on them does (lot 9y).
     fn add_button(&mut self, ui: &mut egui::Ui) {
         let response = ui
             .add(
@@ -441,7 +442,12 @@ impl App {
             .on_hover_text(t!("tool-add-hint"));
         if response.clicked() && !self.editing.adding() {
             self.editing.picking = Picking::One;
-            self.editing.choose(Tool::Add);
+            let tool = self.editing.kind().unwrap_or(Tool::Add);
+            self.editing.choose(tool);
+            // The Object tool places what the catalogue chooses.
+            if tool == Tool::Object {
+                self.catalogue.open = true;
+            }
             self.error = None;
         }
     }

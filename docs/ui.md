@@ -65,9 +65,11 @@ added, the last the one whose fields, handles and tools show.
   every item of the element, of a family shown, inside it), as a tap would take it: the level shown's elements and
   the site's objects drawn under a storey, never underlays.
 * **Select narrowed to a kind** (D-009, R35): with Select chosen, a kind tapped in the edit mode's row of kinds narrows
-  what a tap or a rectangle takes, in the plan and in 3D, to that kind (Door: openings with a door; Slab: the storey's
-  floor slab; Roof: roofs and their windows; Measure: measurements), what lies over them passed by. Tapped again, Add
-  chosen, or the edit mode left, Select takes every kind again.
+  what a tap or a rectangle takes, in the plan and in 3D, to that kind (Door: openings with a door; Window: windows,
+  those on a roof's slope too; Slab: the storey's floor slab; Roof: roofs and their windows; Measure: measurements),
+  what lies over them passed by. Tapped again, or the edit mode left, Select takes every kind again. The kind stays
+  as Add and Select take turns: Select chosen after a kind's tool narrows to that kind, and Add chosen with Select
+  narrowed is that kind's tool.
 * **What a tap takes in the plan**: an opening anywhere in its gap (between its sides, across its wall's thickness)
   before whatever the plan draws there (a slab opening over it, say), and within the tap's reach of its gap after it;
   an object against the wall under a window stays the object's (D-009, R26). A storey's plan draws the site under it:
@@ -124,9 +126,10 @@ What a point snaps to is the core's (`h3d_core::snap`, D-009); the app gives the
 
 The panel's two rows (D-010): Add and Select, then Split, Merge with… and, with a wall selected on a storey with one
 below, Align with below; under them the kinds, Wall, Door, Window, Opening, Room, Slab opening, Slab, Object, Stair,
-Roof, Measure, Text. After Add, a kind tapped is the tool that adds it; after Select, it narrows Select (above). Each
-tool's rows in the side panel stay the same while it is chosen, within its field column (D-010). Any edit not the
-tool's own, another level, tool or project ends what the tool has under way.
+Roof, Measure, Text. After Add, a kind tapped is the tool that adds it; after Select, it narrows Select (above); the
+kind chosen stays from one to the other. Each tool's rows in the side panel stay the same while it is chosen, within
+its field column (D-010). Any edit not the tool's own, another level, tool or project ends what the tool has under
+way.
 
 ### Select
 

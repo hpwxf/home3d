@@ -509,11 +509,11 @@ fn add_then_wall_chooses_the_wall_tool() {
     harness.get_by_label("Door").click();
     harness.run();
     assert!(chosen_tool(&harness, "Door") && !chosen_tool(&harness, "Wall"));
-    // Select again: no kind narrows it.
+    // Select again: narrowed to the kind Add had, doors.
     harness.get_by_label("Select").click();
     harness.run();
-    assert!(chosen_tool(&harness, "Select"));
-    for kind in ["Add", "Wall", "Door"] {
+    assert!(chosen_tool(&harness, "Select") && chosen_tool(&harness, "Door"));
+    for kind in ["Add", "Wall"] {
         assert!(!chosen_tool(&harness, kind), "{kind}");
     }
     // Add and Select on one row, before Split and the kinds under them.
@@ -526,4 +526,47 @@ fn add_then_wall_chooses_the_wall_tool() {
     assert!((add.center().y - select.center().y).abs() < 1.0);
     assert!(add.right() < select.left() && select.right() < split.left());
     assert!(wall.top() > add.bottom());
+}
+
+#[test]
+fn the_kind_stays_chosen_between_add_and_select() {
+    let mut harness = editing_the_sample();
+    // Select narrowed to windows, then Add: the Window tool.
+    harness.get_by_label("Window").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Select") && chosen_tool(&harness, "Window"));
+    harness.get_by_label("Add").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Add") && chosen_tool(&harness, "Window"));
+    harness.get_by_label_contains("Window: tap a wall");
+    // Back to Select: still narrowed to windows.
+    harness.get_by_label("Select").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Select") && chosen_tool(&harness, "Window"));
+    assert!(!chosen_tool(&harness, "Add"));
+    // Window tapped again: Select takes every kind, and Add waits for one.
+    harness.get_by_label("Window").click();
+    harness.run();
+    assert!(!chosen_tool(&harness, "Window"));
+    harness.get_by_label("Add").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Add"));
+    harness.get_by_label_contains("Add: choose what to add");
+    for kind in ["Wall", "Door", "Window"] {
+        assert!(!chosen_tool(&harness, kind), "{kind}");
+    }
+    // Narrowed to doors, the edit mode left and back: every kind again, Add waiting for one.
+    harness.get_by_label("Door").click();
+    harness.run();
+    harness.get_by_label("Select").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Door"));
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Select") && !chosen_tool(&harness, "Door"));
+    harness.get_by_label("Add").click();
+    harness.run();
+    assert!(!chosen_tool(&harness, "Door"));
 }
