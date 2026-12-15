@@ -581,3 +581,118 @@ fn a_kept_project_chosen_while_changes_would_be_lost_asks_then_opens_shown() {
     harness.run();
     harness.get_by_label("Hinges: end side");
 }
+
+#[test]
+fn save_as_keeps_a_copy_under_the_name_typed_the_project_following_it() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    assert_eq!(status(&harness), "Saved in this browser as Sample house");
+    // A change, then Save as…: the name typed, a name taken refused, an empty one too.
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save as…").click();
+    harness.run();
+    type_into(&mut harness, "Name", "Sample house");
+    harness.get_by_label("Sample house is already taken.");
+    type_into(&mut harness, "Name", "  ");
+    harness.get_by_label("A name cannot be empty.");
+    type_into(&mut harness, "Name", " Variant ");
+    assert!(harness.query_by_label("Save a copy").is_none(), "closed");
+    // The copy kept with the change, the project open following it; the one it was copied from as last saved.
+    assert_eq!(disk.names(), ["Sample house", "Variant"]);
+    assert_eq!(status(&harness), "Saved in this browser as Variant");
+    assert_eq!(harness.state().project().unwrap().name, "Variant");
+    assert_eq!(
+        hinges(&disk.kept("Variant")),
+        h3d_core::model::HingeEnd::Start
+    );
+    assert_eq!(
+        hinges(&disk.kept("Sample house")),
+        h3d_core::model::HingeEnd::End
+    );
+    // The next save goes to the copy.
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    assert_eq!(
+        hinges(&disk.kept("Variant")),
+        h3d_core::model::HingeEnd::End
+    );
+    assert_eq!(disk.names(), ["Sample house", "Variant"]);
+    // Cancelled, nothing kept.
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save as…").click();
+    harness.run();
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    assert!(harness.query_by_label("Save a copy").is_none());
+    assert_eq!(disk.names(), ["Sample house", "Variant"]);
+}
+
+#[test]
+fn save_as_names_only_the_project_it_was_asked_for() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open the sample house").click();
+    harness.run();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save as…").click();
+    harness.run();
+    harness.get_by_label("Save a copy");
+    // Another project dropped meanwhile opens: the name asked was the sample's, which is no longer open.
+    let mut other = h3d_core::sample::bundle();
+    "Other".clone_into(&mut other.project.name);
+    harness
+        .input_mut()
+        .dropped_files
+        .push(std::sync::Arc::new(crate::projects::Dropped(
+            "other.h3d",
+            other.write().unwrap(),
+        )));
+    for _ in 0..4 {
+        harness.run();
+    }
+    assert_eq!(harness.state().project().unwrap().name, "Other");
+    assert!(harness.query_by_label("Save a copy").is_none(), "closed");
+    assert_eq!(disk.names(), Vec::<String>::new());
+}
+
+#[test]
+fn save_as_waits_while_a_save_is_under_way() {
+    let disk = Disk::browser();
+    let mut harness = harness_on(Capabilities::default(), None, disk.clone());
+    sample_door_selected(&mut harness);
+    harness.get_by_label("Flip hinges").click();
+    harness.run();
+    disk.store().hold();
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Save").click();
+    harness.run();
+    // The answer about the first name could come after the copy's: Save as… greyed until it does.
+    open_menu(&mut harness, "File");
+    assert!(
+        harness
+            .get_by_label("Save as…")
+            .accesskit_node()
+            .is_disabled()
+    );
+    disk.store().release();
+    harness.run();
+    open_menu(&mut harness, "File");
+    assert!(
+        !harness
+            .get_by_label("Save as…")
+            .accesskit_node()
+            .is_disabled()
+    );
+}

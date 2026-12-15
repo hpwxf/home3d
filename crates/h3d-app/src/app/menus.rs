@@ -125,6 +125,18 @@ impl App {
             let save_as = if self.platform.capabilities().file_system {
                 ui.button(t!("file-save-as")).clicked()
             } else {
+                // In a browser, Save as… keeps a copy there under a name typed, once the store has answered about
+                // the project's name; Export downloads it.
+                if store
+                    && ui
+                        .add_enabled(
+                            !self.naming_under_way(),
+                            egui::Button::new(t!("file-save-as")),
+                        )
+                        .clicked()
+                {
+                    self.ask_save_as();
+                }
                 ui.button(t!("file-export")).clicked()
             };
             if save && store {
@@ -266,9 +278,10 @@ impl App {
     }
 
     /// The windows the menus opened: the settings (modal), the elements, the diagnostics, the import's report, the
-    /// projects a browser keeps, the materials.
+    /// projects a browser keeps and the name of a copy kept there, the materials.
     pub(super) fn windows(&mut self, ctx: &egui::Context) {
         self.manage_window(ctx);
+        self.save_as_window(ctx);
         if self.windows.is_open(Window::Settings) {
             let mut read = false;
             let automatic = self.automatic_language().clone();

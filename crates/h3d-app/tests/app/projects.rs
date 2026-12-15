@@ -278,7 +278,7 @@ fn a_file_the_browser_cannot_read_ends_the_opening() {
 
 /// A file dropped on the app, read at once.
 #[derive(Debug)]
-struct Dropped(&'static str, Vec<u8>);
+pub(crate) struct Dropped(pub(crate) &'static str, pub(crate) Vec<u8>);
 
 impl egui::DroppedFile for Dropped {
     fn path(&self) -> &std::path::Path {

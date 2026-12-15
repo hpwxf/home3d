@@ -37,6 +37,9 @@ pub(super) struct State {
     pub(super) kept_projects: Vec<KeptEntry>,
     /// The window managing them: the ones chosen, the one renamed, the removal asked about.
     pub(super) manage: super::kept::Manage,
+    /// The name File > Save as… keeps a copy under, in a browser, while asked, with the project it is asked for
+    /// (`App::opened_at`).
+    pub(super) save_as: Option<(u64, super::kept::Renaming)>,
     /// What the last save or cleanup of the walls did, for the user.
     pub(super) notice: Option<String>,
     /// Whether the news (the notice, a refusal), tapped in the status bar, is shown whole in a window of its own.

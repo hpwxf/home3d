@@ -1,6 +1,7 @@
 //! The projects a browser keeps (journal/D-002, D-010): File > In this browser, with Autosave, each project with when
-//! it was last saved, a tap opening it; and Manage…, a window removing several at once, asked first, or renaming one,
-//! a name taken refused, the project open following its new name.
+//! it was last saved, a tap opening it; Manage…, a window removing several at once, asked first, or renaming one,
+//! a name taken refused, the project open following its new name; and File > Save as…, a copy kept under a name
+//! typed, the project open following it.
 
 use crate::app::typing::TypedFields as _;
 use std::collections::BTreeSet;
@@ -27,10 +28,10 @@ pub(super) struct Manage {
     pending: BTreeSet<String>,
 }
 
-/// A project kept being renamed in the window.
+/// A project kept being renamed in the window, or the project open being saved as a copy.
 #[derive(Debug)]
-struct Renaming {
-    /// The name it is kept under.
+pub(super) struct Renaming {
+    /// The name it is kept under, or the project's for a copy.
     from: String,
     /// The name typed.
     typed: String,
@@ -44,17 +45,26 @@ struct Renaming {
 ///
 /// Why not, for the user: the name is empty, or another project kept has it.
 fn new_name(kept: &[KeptEntry], from: &str, typed: &str) -> Result<Option<String>, String> {
+    if typed.trim() == from {
+        return Ok(None);
+    }
+    free_name(kept, typed).map(Some)
+}
+
+/// The name `typed`, its ends trimmed, for a project kept anew.
+///
+/// # Errors
+///
+/// Why not, for the user: the name is empty, or a project kept has it.
+fn free_name(kept: &[KeptEntry], typed: &str) -> Result<String, String> {
     let to = typed.trim();
     if to.is_empty() {
         return Err(t!("kept-name-empty"));
     }
-    if to == from {
-        return Ok(None);
-    }
     if kept.iter().any(|entry| entry.name == to) {
         return Err(t!("kept-name-taken", name = to));
     }
-    Ok(Some(to.to_owned()))
+    Ok(to.to_owned())
 }
 
 impl App {
@@ -221,7 +231,9 @@ impl App {
             let waits = busy(manage, name);
             if let Some(renaming) = manage.renaming.as_mut().filter(|r| &r.from == name) {
                 let (submitted, cancelled) = ui
-                    .add_enabled_ui(!waits, |ui| rename_row(ui, renaming))
+                    .add_enabled_ui(!waits, |ui| {
+                        rename_row(ui, renaming, t!("kept-new-name"), t!("kept-rename-button"))
+                    })
                     .inner;
                 if cancelled {
                     manage.renaming = None;
@@ -303,6 +315,82 @@ impl App {
         }
     }
 
+    /// Whether the project open waits for the store's answer about its name: a keeping or a renaming under way. A
+    /// copy asked meanwhile could be answered first, the earlier answer then naming the copy.
+    pub(super) fn naming_under_way(&self) -> bool {
+        self.opened.as_ref().is_some_and(|opened| {
+            opened.in_flight > 0 || opened.first_keeping.is_some() || opened.renaming.is_some()
+        })
+    }
+
+    /// File > Save as… in a browser: asks the name the copy is kept under, the project's at first.
+    pub(super) fn ask_save_as(&mut self) {
+        if let Some(opened) = &self.opened {
+            let name = opened.bundle.project.name.clone();
+            self.saving.save_as = Some((
+                self.opened_at,
+                Renaming {
+                    from: name.clone(),
+                    typed: name,
+                    refused: None,
+                },
+            ));
+        }
+    }
+
+    /// The window naming the copy Save as… keeps: a name taken or empty refused, as a renaming's. The copy kept, the
+    /// project open goes on under its name; the project it was copied from stays as last kept.
+    pub(super) fn save_as_window(&mut self, ctx: &egui::Context) {
+        // Another project opened meanwhile (a file dropped): the name was asked for one no longer open.
+        if self
+            .saving
+            .save_as
+            .as_ref()
+            .is_some_and(|(ticket, _)| *ticket != self.opened_at)
+        {
+            self.saving.save_as = None;
+        }
+        let busy = self.naming_under_way();
+        let Some((_, naming)) = self.saving.save_as.as_mut() else {
+            return;
+        };
+        let mut named = None;
+        let mut closed = false;
+        egui::Modal::new(egui::Id::unique("save as")).show(ctx, |ui| {
+            ui.heading(t!("kept-save-as-title"));
+            let (submitted, cancelled) =
+                rename_row(ui, naming, t!("kept-name"), t!("kept-save-as-button"));
+            if cancelled {
+                closed = true;
+            } else if submitted {
+                // The store's answer about the project's name awaited, which could otherwise name the copy.
+                match free_name(&self.saving.kept_projects, &naming.typed) {
+                    Ok(_) if busy => naming.refused = Some(t!("kept-save-as-busy")),
+                    Ok(name) => named = Some(name),
+                    Err(why) => naming.refused = Some(why),
+                }
+            }
+        });
+        if closed || named.is_some() {
+            self.saving.save_as = None;
+        }
+        if let Some(name) = named {
+            self.keep_copy(&name, ctx);
+        }
+    }
+
+    /// Keeps the project open as a new project `name`, whole, which it goes on as; asked once the store has
+    /// answered about its name.
+    fn keep_copy(&mut self, name: &str, ctx: &egui::Context) {
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        opened.kept_as = None;
+        opened.kept_files = None;
+        name.clone_into(&mut opened.bundle.project.name);
+        self.keep(ctx);
+    }
+
     /// The question before the projects chosen are removed from the browser, which cannot be undone. The project
     /// open, if among them, stays open with its changes not saved anywhere.
     pub(super) fn ask_to_delete(&mut self, ctx: &egui::Context) {
@@ -357,12 +445,17 @@ impl App {
     }
 }
 
-/// A row renaming a project: the name typed, Rename and Cancel, why the last name was refused; whether the user
-/// renamed (the button, or Enter) or cancelled (the button, or Escape).
-fn rename_row(ui: &mut egui::Ui, renaming: &mut Renaming) -> (bool, bool) {
+/// A row naming a project: the field's `label`, the name typed, the button `button` and Cancel, why the last name was
+/// refused; whether the user named it (the button, or Enter) or cancelled (the button, or Escape).
+fn rename_row(
+    ui: &mut egui::Ui,
+    renaming: &mut Renaming,
+    label: String,
+    button: String,
+) -> (bool, bool) {
     let (mut submitted, mut cancelled) = (false, false);
     ui.horizontal(|ui| {
-        let label = ui.label(t!("kept-new-name"));
+        let label = ui.label(label);
         let field = ui
             .add_typed(egui::TextEdit::singleline(&mut renaming.typed).desired_width(160.0))
             .labelled_by(label.id);
@@ -379,7 +472,7 @@ fn rename_row(ui: &mut egui::Ui, renaming: &mut Renaming) -> (bool, bool) {
             submitted |= enter;
             cancelled |= escape;
         }
-        submitted |= ui.button(t!("kept-rename-button")).clicked();
+        submitted |= ui.button(button).clicked();
         cancelled |= ui.button(t!("cancel")).clicked();
     });
     if let Some(why) = &renaming.refused {
@@ -390,7 +483,7 @@ fn rename_row(ui: &mut egui::Ui, renaming: &mut Renaming) -> (bool, bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::new_name;
+    use super::{free_name, new_name};
     use crate::platform::KeptEntry;
 
     fn kept(names: &[&str]) -> Vec<KeptEntry> {
@@ -417,5 +510,14 @@ mod tests {
                 .contains("taken")
         );
         assert!(new_name(&kept, "Attic", "   ").is_err());
+    }
+
+    #[test]
+    fn a_copy_s_name_is_trimmed_and_never_one_taken_nor_empty() {
+        let kept = kept(&["Attic", "Barn"]);
+        assert_eq!(free_name(&kept, " Loft "), Ok("Loft".to_owned()));
+        // Its own project's name too: the copy would overwrite what it was copied from.
+        assert!(free_name(&kept, "Attic").unwrap_err().contains("taken"));
+        assert!(free_name(&kept, " ").is_err());
     }
 }

@@ -159,6 +159,10 @@ kept-delete-button = { $count ->
         [one] Delete project
        *[other] Delete projects
     }
+kept-name = Name
+kept-save-as-title = Save a copy in this browser
+kept-save-as-button = Save a copy
+kept-save-as-busy = A save is under way: try again once it is done.
 kept-new-name = New name
 kept-rename-button = Rename
 kept-name-empty = A name cannot be empty.

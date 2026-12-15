@@ -147,6 +147,10 @@ kept-delete-button = { $count ->
         [one] Supprimer le projet
        *[other] Supprimer les projets
     }
+kept-name = Nom
+kept-save-as-title = Enregistrer une copie dans ce navigateur
+kept-save-as-button = Enregistrer une copie
+kept-save-as-busy = Un enregistrement est en cours : réessayez une fois terminé.
 kept-new-name = Nouveau nom
 kept-rename-button = Renommer
 kept-name-empty = Un nom ne peut pas être vide.
