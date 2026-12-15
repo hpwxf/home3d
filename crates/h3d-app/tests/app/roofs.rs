@@ -314,6 +314,35 @@ fn an_imported_side_of_another_kind_becomes_a_gable() {
 }
 
 #[test]
+fn an_imported_hole_is_said_left_open_and_kept() {
+    // LH3D's hole, built since lot 11c as a gable left open (11c's review): said so, kept a hole by an edit.
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.storeys[1].level.roofs[0].sides[1].kind = RoofSideKind::Other {
+        code: RoofSideKind::LH3D_HOLE,
+    };
+    let mut harness = roofing_bundle(&bundle);
+    let roof = first_floor(&harness).roofs[0].clone();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    harness.get_by_label("Next side").click();
+    harness.run();
+    harness.get_by_label_contains("left open");
+    harness.get_by_label("Previous side").click();
+    harness.run();
+    type_into(&mut harness, "Side overhang (m)", "0.5");
+    let edited = first_floor(&harness).roofs[0].clone();
+    assert_eq!(edited.imported_faces.len(), 0);
+    assert_eq!(
+        edited.sides[1].kind,
+        RoofSideKind::Other {
+            code: RoofSideKind::LH3D_HOLE
+        },
+        "still a hole"
+    );
+    assert_eq!(h3d_core::solid::generates(&edited), Ok(()));
+}
+
+#[test]
 fn another_roof_selected_shows_its_first_side() {
     let mut harness = roofing();
     tap_model(&mut harness, [3.0, 2.0]);

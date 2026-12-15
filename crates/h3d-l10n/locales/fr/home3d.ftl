@@ -415,6 +415,7 @@ roof-next-side = Pan suivant
 roof-side-of = Pan { $side } sur { $count }
 roof-sloped-side = Pan en pente
 roof-gable-side = Pignon
+roof-side-hole = Un trou, tel que Live Home 3D l'a donné : laissé ouvert, sans mur pour le fermer
 roof-side-other = Un pan d'un type donné par Live Home 3D ({ $code }), non construit ici : un pignon dès que le toit est modifié
 roof-same-for-every-side = Idem pour tous les pans
 roof-same-for-every-side-hint = Le débord et l'épaisseur de ce pan pour tous les pans, sa pente pour tous ceux en pente

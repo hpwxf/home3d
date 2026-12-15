@@ -997,6 +997,12 @@ pub enum RoofSideKind {
     },
 }
 
+impl RoofSideKind {
+    /// LH3D's code for its hole (`docs/lh3d-format.md`): a side left open, generated as a gable no wall closes (lot
+    /// 11c, journal/D-005, R-new-generated), until a side's segments give it a kind of its own (lot 11g).
+    pub const LH3D_HOLE: i32 = 2;
+}
+
 impl PanelLayout {
     /// Whether it lays something: a size and a thickness, a row and a column or more, its numbers finite, no
     /// length negative, a tilt from none to less than a right angle.

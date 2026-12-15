@@ -157,7 +157,8 @@ fn side_fields(
 }
 
 /// `roof` made ours to build, as its first edit does (journal/D-005, R14): LH3D's faces dropped, and its sides of a
-/// kind the generator does not build (LH3D's other kinds) made gables. How many were.
+/// kind the generator does not build (LH3D's other kinds but its hole, built as a gable left open since lot 11c) made
+/// gables. How many were.
 fn ours(roof: &mut Roof) -> usize {
     if roof.imported_faces.is_empty() {
         return 0;
@@ -165,7 +166,7 @@ fn ours(roof: &mut Roof) -> usize {
     roof.imported_faces.clear();
     let mut made = 0;
     for side in &mut roof.sides {
-        if matches!(side.kind, RoofSideKind::Other { .. }) {
+        if matches!(side.kind, RoofSideKind::Other { code } if code != RoofSideKind::LH3D_HOLE) {
             side.kind = RoofSideKind::Gable;
             made += 1;
         }
@@ -921,8 +922,16 @@ impl App {
                 changed.sides[side].kind = RoofSideKind::Gable;
             }
         });
-        if let RoofSideKind::Other { code } = current.kind {
-            ui.label(t!("roof-side-other", code = code.to_string()));
+        match current.kind {
+            RoofSideKind::Other {
+                code: RoofSideKind::LH3D_HOLE,
+            } => {
+                ui.label(t!("roof-side-hole"));
+            }
+            RoofSideKind::Other { code } => {
+                ui.label(t!("roof-side-other", code = code.to_string()));
+            }
+            _ => {}
         }
         if ui
             .button(t!("roof-same-for-every-side"))

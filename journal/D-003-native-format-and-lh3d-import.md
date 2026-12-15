@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-003 |
-| **Date** | 2026-12-09 (last revision, [R3](#r3)) |
+| **Date** | 2026-12-16 (last revision, [R-new-compared](#r-new-compared)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | the change recording the framing answers; bundles kept readable, at 4c ([R2](#r2)); stairs parametric, their void derived, at 9h ([R3](#r3)) |
+| **Changes** | the change recording the framing answers; bundles kept readable, at 4c ([R2](#r2)); stairs parametric, their void derived, at 9h ([R3](#r3)); LH3D's roofs generated where they come out alike, at 11c ([R-new-compared](#r-new-compared)) |
 | **Relations** | D-002 (the stack that reads it, the storage on the tablet); `docs/lh3d-format.md` (the observed LH3D format) |
 
 ## 1. Context
@@ -56,7 +56,8 @@ projects hold as a slab opening drawn by hand.
   computed; a stair's void in the slab above is part of that geometry, never stored ([R3](#r3)).
 * **A one-way importer** from `.lhzd`, in its own crate, also available as a command-line converter; the model's
   structure first (storeys, walls, slabs, openings, roofs, furniture placements), then meshes (Ogre-Next → glTF) and
-  materials ([R1](#r1)).
+  materials ([R1](#r1)). What LH3D computed from parameters it also gives is compared with what home3d derives
+  from them, and dropped when alike: a roof's faces ([R-new-compared](#r-new-compared)).
 * **No IFC** for now; it is not a requested output ([R1](#r1)).
 * **Bundles kept readable** ([R2](#r2)): from schema 3, every later version of `home3d` reads every
   schema's bundles. A change of schema adds fields with defaults or migrates the schema before it; a synthetic
@@ -113,3 +114,10 @@ bundle per schema is read by a test.
 Lot 9h, schema 7 (D-005): stairs join the parametric elements, and the void a stair opens in the slab of the storey
 it reaches is derived from it, never stored as a slab opening. The schema's synthetic bundle is committed and read by
 the test of every schema's bundle, as R2 asks.
+
+<a id="r-new-compared"></a>
+### R-new-compared — 2026-12-16
+
+Lot 11c (D-005): the importer generates a roof from its parameters when the result lies on LH3D's faces, and drops
+them; it keeps them, as an imported shape, otherwise. The parametric model is the import's aim; LH3D's computed
+geometry is a check of it rather than a second truth.

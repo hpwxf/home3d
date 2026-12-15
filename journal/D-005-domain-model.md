@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-15 (last revision, [R-new-bound](#r-new-bound)) |
+| **Date** | 2026-12-16 (last revision, [R-new-generated](#r-new-generated)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)); the project's layers, each element on one, schema 9, at 9za ([R22](#r22)); a roof made on a storey's floor where none of its walls stands under it, at 10a ([R23](#r23)); a wall's apex, schema 10, at 10b ([R24](#r24)); what a wall closing a gable keeps, at 10d ([R25](#r25)); a window with no leaf, fixed glazing, schema 11, outside a step ([R26](#r26)); a wall rising to a roof, schema 12, at 11b ([R-new-bound](#r-new-bound)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)); the project's layers, each element on one, schema 9, at 9za ([R22](#r22)); a roof made on a storey's floor where none of its walls stands under it, at 10a ([R23](#r23)); a wall's apex, schema 10, at 10b ([R24](#r24)); what a wall closing a gable keeps, at 10d ([R25](#r25)); a window with no leaf, fixed glazing, schema 11, outside a step ([R26](#r26)); a wall rising to a roof, schema 12, at 11b ([R-new-bound](#r-new-bound)); LH3D's roofs generated, its hole, at 11c ([R-new-generated](#r-new-generated)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -172,8 +172,10 @@ GUIDs.
     a `Stair`'s own void is derived, not one of these (D-003);
   * `Roof`: an outline, a base height, and per side of the outline a kind (`Slope` with its pitch, `Gable`, or
     `Other` keeping LH3D's code), an overhang and a thickness, from which its faces are generated (D-008; a flat roof
-    every side `Slope` at a pitch of 0, no kind of its own); and, for an imported roof, the faces LH3D computed, as an
-    **imported shape** drawn instead until the roof is edited, with its roof windows (their outline in space and their
+    every side `Slope` at a pitch of 0, no kind of its own; LH3D's hole kept as `Other` with its code, a gable's shape
+    left open, [R-new-generated](#r-new-generated)); and, for an imported roof the generator does not build as LH3D
+    drew it, the faces LH3D computed, as an **imported shape** drawn instead until the roof is edited (a roof it
+    builds alike is imported generated, its gables walls bound to it, [R-new-generated](#r-new-generated)), with its roof windows (their outline in space and their
     filling's mesh, in the level's frame), which stay in space once it is, then removed alone ([R5](#r5), [R14](#r14),
     [R19](#r19)); a window of ours put on such a roof is one of them, its asset the roof window kit, its outline in the face's plane,
     removed alone ([R21](#r21)); per side also its materials and,
@@ -617,3 +619,18 @@ it, so that a pitch, an overhang, a thickness or a base changed moves the walls 
 stored, stayed where they were, and Close the gables again only raised them. The top as stored holds where the roof
 does not reach (a wall running out past the eaves). Rather than a kind of wall of its own (LH3D's loft walls): the
 user's choice, any wall rising to its roof. Schema 12: an older reader would draw such a wall at its stored top.
+
+<a id="r-new-generated"></a>
+### R-new-generated — 2026-12-16
+
+Lot 11c: an imported roof is generated from its outline and sides when what the generator builds is LH3D's: each
+top face LH3D gave lies on its side's slope, within a centimetre, and each side's top covers no more in plan than
+LH3D's faces of it, within a strip a centimetre wide round them (its eaves no farther out). Its faces are then dropped, and it is imported as a
+roof of ours, editable without changing its look; its gables are closed by walls bound to it (D-009), LH3D's window in a
+gable becoming an opening of that wall, a window on a slope a window placed on it, its corner and size in the
+slope's frame, drawn from our kit (LH3D's mesh for it is not kept: a slope window naming a mesh draws its hole and
+lining alone). A roof unlike LH3D's faces keeps them, as before, the import report saying why. LH3D's hole (kind 2)
+stays `Other` with its code, drawn as a gable's shape left open, no wall put on it, kept a hole by an edit (LH3D's
+other kinds made gables), until a side's segments give it a kind of its own (11g). A roof's sides are paired with the outline's edges by where they start and which way they
+run, not by `roofIndex`, which the user's project does not always give in the outline's order. The model and the
+schema are unchanged.

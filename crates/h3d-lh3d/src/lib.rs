@@ -10,6 +10,7 @@ pub mod glb;
 pub mod joins;
 mod materials;
 pub mod ogre;
+mod roofs;
 pub mod xml;
 
 pub use archive::{Error, Inventory, Lh3dFile};

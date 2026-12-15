@@ -20,11 +20,16 @@ const MATERIALS: &str = r#"{ "pbs": { "{00000000-0000-4000-8000-0000000000b1}": 
 
 /// The fixture as `.lhzd` bytes, with an image per underlay, a mesh for the car and a textured material.
 pub fn fixture_lhzd() -> Vec<u8> {
+    fixture_lhzd_with(FIXTURE_XML)
+}
+
+/// [`fixture_lhzd`], its `project.xml` replaced by `xml`.
+pub fn fixture_lhzd_with(xml: &str) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let stored =
         zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     let entries: [(&str, &[u8]); 6] = [
-        ("project.xml", FIXTURE_XML.as_bytes()),
+        ("project.xml", xml.as_bytes()),
         (
             "Images/site_{00000000-0000-4000-8000-0000000000a1}.png",
             b"\x89PNG site",

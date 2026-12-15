@@ -1994,6 +1994,42 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_above_a_lean_to_s_underside_running_past_its_gable_is_closed() {
+        // A regression test, from lot 11c (the solid of such a wall was right already): a lean-to on a storey's
+        // floor, its high side a gable; a wall along that side, stored higher than the underside there, bound to it
+        // (Up to the roof) and running past its gable: under the roof, down to the underside; past it, up to its
+        // stored top: closed.
+        let roof = rectangle_roof(0x706, [3.0, 6.0], 0.0, 15.0, &[0, 2, 3]);
+        for (start, end) in [
+            ([0.0, 5.5], [0.0, -3.0]),
+            ([-0.017, 5.5], [0.0, -3.0]),
+            ([0.0, -3.0], [0.0, 5.5]),
+        ] {
+            let mut side = wall(start, end, 0.2, [4.0, 4.0]);
+            side.roof = Some(roof.id);
+            let level = Level {
+                walls: vec![side.clone()],
+                roofs: vec![roof.clone()],
+                ..Level::default()
+            };
+            let solids = super::level(
+                &level,
+                Length::ZERO,
+                None,
+                &BTreeMap::new(),
+                &[],
+                &Library::default(),
+            );
+            let mesh = whole(&solids, side.id);
+            assert_closed(&mesh, "the wall");
+            assert!(
+                (top_over(&mesh, DVec2::new(0.0, -2.0)) - 4.0).abs() < 1e-9,
+                "past the gable"
+            );
+        }
+    }
+
+    #[test]
     fn a_wall_running_out_past_the_eaves_takes_the_underside_where_it_is_under() {
         // Found at 11b's review: the east gable's wall from y = -3 to 6, out past the south eaves at y = -0.4: under
         // the roof, up to its underside; past the eaves, its stored 2.5 m. The fit of an opening reads as the solid is

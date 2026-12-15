@@ -136,20 +136,21 @@ pub fn cut(solids: &[Solids], plane: &CutPlane) -> Vec<Piece> {
         let crossings = groups.entry((part.element, cut, alone)).or_default();
         crossings.add(&part.mesh, &frame);
     }
-    groups
+    let found: Vec<(Option<Id>, Cut, Vec<Segment>)> = groups
         .into_iter()
-        .filter_map(|((element, cut, _), crossings)| {
-            let segments = crossings.segments();
-            if segments.is_empty() {
-                return None;
-            }
+        .map(|((element, cut, _), crossings)| (element, cut, crossings.segments()))
+        .filter(|(_, _, segments)| !segments.is_empty())
+        .collect();
+    joined(&found)
+        .into_iter()
+        .map(|(element, cut, segments)| {
             let (loops, mut open) = chained(&cancelled(&segments));
             if loops.is_empty() {
                 // Faces that close nothing (an imported roof's, seen from both sides, each face twice): their lines,
                 // each once.
                 open = chained(&once(&segments)).1;
             }
-            Some(Piece {
+            Piece {
                 element,
                 cut,
                 shapes: if loops.is_empty() {
@@ -158,9 +159,66 @@ pub fn cut(solids: &[Solids], plane: &CutPlane) -> Vec<Piece> {
                     wound(&loops)
                 },
                 open,
-            })
+            }
         })
         .collect()
+}
+
+/// The elements' crossings `found`, those of one solid kind (a wall, a slab) left open where they meet joined, as one
+/// solid's: a roof and the
+/// linings of the windows on its slopes, each a part of its window's, which close its holes (lot 11c). A group joined
+/// takes the element of its member with the most segments.
+fn joined(found: &[(Option<Id>, Cut, Vec<Segment>)]) -> Vec<(Option<Id>, Cut, Vec<Segment>)> {
+    let ends: Vec<std::collections::HashSet<Key>> = found
+        .iter()
+        .map(|(_, _, segments)| {
+            chained(&cancelled(segments))
+                .1
+                .iter()
+                .filter_map(|run| Some([*run.first()?, *run.last()?]))
+                .flatten()
+                .map(key)
+                .collect()
+        })
+        .collect();
+    let mut root: Vec<usize> = (0..found.len()).collect();
+    for one in 0..found.len() {
+        for other in one + 1..found.len() {
+            let solid = matches!(found[one].1, Cut::Wall | Cut::Slab);
+            if solid && found[one].1 == found[other].1 && !ends[one].is_disjoint(&ends[other]) {
+                let (a, b) = (find(&mut root, one), find(&mut root, other));
+                root[b] = a;
+            }
+        }
+    }
+    let mut merged: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for index in 0..found.len() {
+        let at = find(&mut root, index);
+        merged.entry(at).or_default().push(index);
+    }
+    merged
+        .into_values()
+        .map(|members| {
+            let lead = *members
+                .iter()
+                .max_by_key(|&&index| found[index].2.len())
+                .expect("a group has a member");
+            let segments = members
+                .iter()
+                .flat_map(|&index| found[index].2.iter().copied())
+                .collect();
+            (found[lead].0, found[lead].1, segments)
+        })
+        .collect()
+}
+
+/// The group `at` belongs to in the forest `root` (each index's parent, a root its own), the paths halved on the way.
+fn find(root: &mut [usize], mut at: usize) -> usize {
+    while root[at] != at {
+        root[at] = root[root[at]];
+        at = root[at];
+    }
+    at
 }
 
 /// A segment of a cut, directed so that its solid lies on its left: its outer loops turn counter-clockwise, its holes
@@ -278,10 +336,40 @@ impl Crossings {
 }
 
 /// `segments` less the pairs that run opposite ways along one another (a face between two closed pieces of one
-/// solid, a face seen from both sides), and each repeated once.
+/// solid, a face seen from both sides), and each repeated once; each first cut at the ends of the others lying on it
+/// (to [`SAME_POINT`]), so that such a face cancels whichever way either side's triangles cut it (lot 11c).
 fn cancelled(segments: &[Segment]) -> Vec<Segment> {
-    let mut count: BTreeMap<(Key, Key), (i64, Segment)> = BTreeMap::new();
+    // The ends by `x`, so that each segment looks only at those within its own span.
+    let mut ends: Vec<DVec2> = segments.iter().flatten().copied().collect();
+    ends.sort_by(|p, q| p.x.total_cmp(&q.x));
+    let mut pieces: Vec<Segment> = Vec::with_capacity(segments.len());
     for &[a, b] in segments {
+        let run = b - a;
+        let length = run.length_squared();
+        let (low, high) = (a.x.min(b.x) - SAME_POINT, a.x.max(b.x) + SAME_POINT);
+        let within =
+            &ends[ends.partition_point(|p| p.x < low)..ends.partition_point(|p| p.x <= high)];
+        // Cut at the others' ends themselves, not at their projections, which may round to another cell of the grid.
+        let mut at: Vec<(f64, DVec2)> = within
+            .iter()
+            .filter_map(|&point| {
+                let t = (point - a).dot(run) / length;
+                (t > 0.0 && t < 1.0 && (a + run * t).distance(point) <= SAME_POINT / 2.0)
+                    .then_some((t, point))
+            })
+            .collect();
+        at.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut from = a;
+        for (_, to) in at {
+            if key(to) != key(from) && key(to) != key(b) {
+                pieces.push([from, to]);
+                from = to;
+            }
+        }
+        pieces.push([from, b]);
+    }
+    let mut count: BTreeMap<(Key, Key), (i64, Segment)> = BTreeMap::new();
+    for &[a, b] in &pieces {
         let (ka, kb) = (key(a), key(b));
         if let Some(reverse) = count.get_mut(&(kb, ka))
             && reverse.0 > 0
@@ -791,6 +879,85 @@ mod tests {
         );
         // Along the plane from its first point, 1 m south of the wall's axis: the wall from 0.9 m to 1.1 m.
         assert!((low.x - 0.9).abs() < 1e-6 && low.y.abs() < 1e-6, "{low}");
+    }
+
+    #[test]
+    fn a_face_between_two_pieces_split_differently_cancels() {
+        // Found at lot 11c: a wall cut lengthwise where its roof's edge runs along it, its strip under the roof lower
+        // than the other; the face between them, each piece's own, triangulated at other heights on either side.
+        let p = |x: f64, y: f64| DVec2::new(x, y);
+        let segments = [
+            // The low strip, from x = 0 to 1, 1 high: its side at x = 1 cut at 0.4.
+            [p(0.0, 0.0), p(1.0, 0.0)],
+            [p(1.0, 0.0), p(1.0, 0.4)],
+            [p(1.0, 0.4), p(1.0, 1.0)],
+            [p(1.0, 1.0), p(0.0, 1.0)],
+            [p(0.0, 1.0), p(0.0, 0.0)],
+            // The high strip, from x = 1 to 2, 2 high: its side at x = 1 cut at 0.7.
+            [p(1.0, 0.0), p(2.0, 0.0)],
+            [p(2.0, 0.0), p(2.0, 2.0)],
+            [p(2.0, 2.0), p(1.0, 2.0)],
+            [p(1.0, 2.0), p(1.0, 0.7)],
+            [p(1.0, 0.7), p(1.0, 0.0)],
+        ];
+        let (loops, open) = super::chained(&super::cancelled(&segments));
+        assert!(open.is_empty(), "{open:?}");
+        assert_eq!(loops.len(), 1, "{loops:?}");
+    }
+
+    #[test]
+    fn a_roof_cut_through_a_window_on_its_slope_is_closed() {
+        // Found at lot 11c on the user's roofs: the window's lining, a part of the window's, closes the roof's hole;
+        // cut through the window, the roof is one closed piece with its lining, not two open ones.
+        let mut roof = crate::roofing::over(
+            Id::from_u128(0x700),
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)),
+            Length::metres(2.5),
+            &crate::roofing::RoofSettings {
+                shape: crate::roofing::RoofShape::Gable,
+                pitch: crate::units::Angle::degrees(35.0),
+                overhang: Length::metres(0.4),
+                thickness: Length::metres(0.2),
+                turned: false,
+            },
+        );
+        let side = (0..roof.sides.len())
+            .find(|&k| crate::roofing::frame(&roof, k).is_some())
+            .expect("a slope");
+        let frame = crate::roofing::frame(&roof, side).expect("a slope");
+        let centre = frame.at(DVec2::new(3.0, 1.5)).truncate();
+        let window = crate::roofing::window_at(
+            &roof,
+            side,
+            centre,
+            DVec2::new(1.0, 1.2),
+            Id::from_u128(0x701),
+        )
+        .expect("on the slope");
+        roof.sides[side].windows.push(window);
+        let level = Level {
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        // Square to the slope's edge, through the window's middle.
+        let across = frame.along.truncate().perp();
+        let plane = CutPlane {
+            from: centre - across * 10.0,
+            to: centre + across * 10.0,
+            depth: None,
+        };
+        let pieces = pieces(&project(level, None), &plane);
+        let open: Vec<_> = pieces
+            .iter()
+            .filter(|piece| !piece.open.is_empty())
+            .collect();
+        assert!(open.is_empty(), "{open:#?}");
+        let roofs: Vec<_> = pieces
+            .iter()
+            .filter(|piece| piece.element == Some(roof.id))
+            .collect();
+        assert_eq!(roofs.len(), 1);
+        assert_ne!(roofs[0].shapes.len(), 0, "filled");
     }
 
     #[test]

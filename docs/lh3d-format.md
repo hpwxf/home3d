@@ -86,7 +86,9 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
 * **Roof**: `customContour` its base outline (a custom roof, drawn by LH3D Pro's Roof Rect or Roof Poly: every roof
   of the user's project, `docs/research/lh3d-roofs.md`), `place` `z` its base height above the storey's floor (LH3D's
   Elevation), `soffitType` and `fasciaHeight` (LH3D's Soffit type and Fascia; which number is which soffit type is not
-  known). One `RoofSide` per edge (`roofIndex`, and the edge as `roofBasePt0`, `roofBaseOri`, `roofBaseLen`), with
+  known). One `RoofSide` per edge (`roofIndex`, and the edge as `roofBasePt0`, `roofBaseOri`, `roofBaseLen`; on most of
+  the user's roofs `roofIndex` runs against the contour's order, the edge given from either end: the importer
+  pairs a side with its edge by where it starts and which way it runs, lot 11c), with
   `roofAttributes`: `count` its segments, stacked from the eaves up (one on every side of the user's project), and
   `_0`, `_1`… each segment's `"kind,value,height,thickness,overhang"`. Kind 0 is a slope whose `value` is the pitch's
   cotangent (5.671282 for 10°, 3.73205 for 15°), 1 a gable, 2 a hole (LH3D's Slope, Gable and Hole; the hole seen

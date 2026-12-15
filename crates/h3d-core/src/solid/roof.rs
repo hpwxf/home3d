@@ -851,7 +851,11 @@ impl Side {
                         depth: thickness / pitch.cos(),
                     })
             }
-            RoofSideKind::Gable => Some(Self {
+            // LH3D's hole, a gable no wall closes (lot 11c).
+            RoofSideKind::Gable
+            | RoofSideKind::Other {
+                code: RoofSideKind::LH3D_HOLE,
+            } => Some(Self {
                 rise: None,
                 overhang,
                 depth: 0.0,

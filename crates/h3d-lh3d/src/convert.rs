@@ -97,6 +97,7 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
         materials,
         variants: HashMap::new(),
         hangings_unread: 0,
+        generating: Vec::new(),
     };
     for note in notes {
         importer.report.note(note);
@@ -140,6 +141,9 @@ pub fn import(file: &Lh3dFile) -> Result<Import, Error> {
         }
     }
     project.materials.clone_from(&importer.materials);
+    for generating in std::mem::take(&mut importer.generating) {
+        importer.generate(&mut project, generating);
+    }
     // One layer, Main, every element on it (journal/D-013).
     let project = project.with_layers();
     if importer.hangings_unread > 0 {
@@ -179,7 +183,23 @@ struct Importer<'f> {
     variants: HashMap<(Id, String), Id>,
     /// How many doors and windows hang as the import could not read (journal/D-005, R13).
     hangings_unread: usize,
+    /// The roofs generated once their storeys' walls are all in (lot 11c).
+    generating: Vec<Generating>,
 }
+
+/// A roof alike once generated (lot 11c), to put in place of LH3D's once the project's storeys are all in: its gables
+/// then closed by walls, its upright windows put in them.
+struct Generating {
+    /// The storey holding it.
+    storey: Id,
+    /// The roof generated, LH3D's faces and windows dropped, its windows on a slope on its sides.
+    generated: Roof,
+    /// Its upright windows, as LH3D placed them, each with its mesh in the level's frame and its parts' materials.
+    upright: Vec<(h3d_core::model::RoofWindow, Option<WindowMesh>)>,
+}
+
+/// A roof window's mesh in the level's frame and its parts' materials.
+type WindowMesh = (crate::ogre::Mesh, Vec<Option<h3d_core::model::Material>>);
 
 /// Our asset a tree LH3D draws as a picture becomes (journal/D-011), embedded in the app.
 pub const TREE_ASSET: &str = "broadleaf-tree";
@@ -241,13 +261,14 @@ impl Importer<'_> {
                 }
                 "BuildingStorey" => {
                     let place = Place::of(item)?;
+                    let id = guid(item)?;
                     let storey = Storey {
-                        id: guid(item)?,
+                        id,
                         name: item.attribute("customName").unwrap_or_default().to_owned(),
                         elevation: Length::metres(elevation + place.location.z),
                         height: Length::metres(number(item, "storeyHeight")?),
                         floor: floor.take(),
-                        level: self.level(item, frame.then(&place))?,
+                        level: self.level(item, frame.then(&place), id)?,
                     };
                     storeys.push(storey);
                     self.report.converted("BuildingStorey");
@@ -263,7 +284,7 @@ impl Importer<'_> {
     }
 
     /// A storey's elements. Openings come last: they need their walls.
-    fn level(&mut self, node: Node<'_, '_>, frame: Frame) -> Result<Level, Error> {
+    fn level(&mut self, node: Node<'_, '_>, frame: Frame, storey: Id) -> Result<Level, Error> {
         let mut level = Level::default();
         let mut openings = Vec::new();
         for item in child_objects(node) {
@@ -286,7 +307,7 @@ impl Importer<'_> {
                     self.report.converted("SlabOpening");
                 }
                 "Roof" => {
-                    let (roof, panels) = self.roof(item, frame)?;
+                    let (roof, panels) = self.roof(item, frame, storey)?;
                     level.roofs.push(roof);
                     level.panels.extend(panels);
                 }
@@ -713,6 +734,7 @@ impl Importer<'_> {
         &mut self,
         node: Node<'_, '_>,
         frame: Frame,
+        storey: Id,
     ) -> Result<(Roof, Vec<h3d_core::model::Panel>), Error> {
         let place = Place::of(node)?;
         let local = frame.then(&place);
@@ -723,29 +745,40 @@ impl Importer<'_> {
                 .map(|p| local.apply(p))
                 .collect(),
         );
-        let mut sides: Vec<(i64, RoofSide)> = Vec::new();
+        let mut sides: Vec<SideRead> = Vec::new();
         let mut faces = Vec::new();
+        let mut tops = Vec::new();
         let mut windows = Vec::new();
+        let mut meshes = HashMap::new();
         let mut panels = Vec::new();
         for item in child_objects(node) {
             match class(item) {
                 "RoofSide" => {
                     let slots = [0, 1, 2].map(|i| self.slot(item, i));
-                    let (side, side_faces) = Self::roof_side(item, local, place.location.z, slots)?;
+                    let (side, side_faces, edge, side_tops) =
+                        Self::roof_side(item, local, place.location.z, slots)?;
                     let index = item
                         .attribute("roofIndex")
                         .and_then(|text| text.parse().ok())
                         .unwrap_or(i64::MAX);
-                    sides.push((index, side));
+                    tops.push((sides.len(), side_tops));
+                    sides.push((index, edge, side));
                     faces.extend(side_faces);
                 }
-                "Opening" => windows.extend(self.roof_window(item, local, place.location.z)?),
+                "Opening" => {
+                    if let Some((window, mesh)) = self.roof_window(item, local, place.location.z)? {
+                        if let Some(mesh) = mesh {
+                            meshes.insert(window.id, mesh);
+                        }
+                        windows.push(window);
+                    }
+                }
                 "WallPanel" => panels.extend(self.panel(item, local, place.location.z)?),
                 other => self.skip(other),
             }
         }
-        sides.sort_by_key(|(index, _)| *index);
-        let sides: Vec<RoofSide> = sides.into_iter().map(|(_, side)| side).collect();
+        let edges = self.sides_on_edges(id, &outline, &sides);
+        let (sides, tops) = ordered(sides, &tops, edges.as_deref());
         if sides.len() != outline.points().len() {
             self.report.note(format!(
                 "roof {id}: {} sides for an outline of {} edges",
@@ -753,19 +786,216 @@ impl Importer<'_> {
                 outline.points().len()
             ));
         }
-        self.report.converted("Roof");
-        Ok((
-            Roof {
-                id,
-                name: node.attribute("customName").unwrap_or_default().to_owned(),
-                outline,
-                base: Length::metres(place.location.z),
-                sides,
-                imported_faces: faces,
-                windows,
-            },
-            panels,
-        ))
+        let roof = Roof {
+            id,
+            name: node.attribute("customName").unwrap_or_default().to_owned(),
+            outline,
+            base: Length::metres(place.location.z),
+            sides,
+            imported_faces: faces,
+            windows,
+        };
+        // Every window's mesh in the bundle, as LH3D placed it: a roof generated later takes back those on a slope
+        // and moves those upright into their walls' frames.
+        for window in &roof.windows {
+            if let Some((mesh, materials)) = meshes.get(&window.id) {
+                self.files.insert(
+                    format!("meshes/{}.glb", window.id),
+                    crate::glb::write_coloured(mesh, materials),
+                );
+            }
+        }
+        let generated = if edges.is_some() {
+            crate::roofs::generated(&roof, &tops)
+        } else {
+            Err("its sides not found on its outline's edges".to_owned())
+        };
+        match generated {
+            Ok(generated) => self.generating.push(Generating {
+                storey,
+                generated: generated.roof,
+                upright: generated
+                    .upright
+                    .into_iter()
+                    .map(|window| {
+                        let mesh = meshes.remove(&window.id);
+                        (window, mesh)
+                    })
+                    .collect(),
+            }),
+            Err(why) => self.keep(&roof, &why),
+        }
+        Ok((roof, panels))
+    }
+
+    /// Which of the roof `id`'s `sides`, as read, lies on each edge of its `outline`, the edges in order: each on the
+    /// edge its base point and its orientation lie along (within a centimetre), from either end, as LH3D places it;
+    /// `roofIndex` numbers them the other way round the outline on some roofs (three of the user's). `None`, noted,
+    /// where they do not all find an edge of their own: the caller takes them in `roofIndex`'s order.
+    fn sides_on_edges(
+        &mut self,
+        id: Id,
+        outline: &Polygon,
+        sides: &[SideRead],
+    ) -> Option<Vec<usize>> {
+        // How far from straight a side's direction may lie from its edge's and be the same: LH3D writes both apart,
+        // each to its own precision; a ten-thousandth of the cosine, under a degree, far inside any two edges' turn.
+        const SAME_WAY: f64 = 1e-4;
+        let near = crate::roofs::ALIKE;
+        let points = outline.points();
+        let n = points.len();
+        // LH3D lists a roof's sides either way round its outline: a side starts at its edge's first point running
+        // along it, or at its last running back.
+        let edge = |(start, along): (DVec2, DVec2)| {
+            (0..n).find(|&k| {
+                let (first, last) = (points[k], points[(k + 1) % n]);
+                let direction = (last - first).normalize_or_zero();
+                (first.distance(start) < near && direction.dot(along) > 1.0 - SAME_WAY)
+                    || (last.distance(start) < near && direction.dot(along) < SAME_WAY - 1.0)
+            })
+        };
+        let found: Vec<Option<usize>> = sides.iter().map(|(_, at, _)| edge(*at)).collect();
+        let mut taken: Vec<usize> = found.iter().flatten().copied().collect();
+        taken.sort_unstable();
+        taken.dedup();
+        if sides.len() == n && taken.len() == n && found.iter().all(Option::is_some) {
+            // The side read on each edge, the edges in order.
+            let mut placed: Vec<(usize, usize)> = found
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .map(|(read, edge)| (edge, read))
+                .collect();
+            placed.sort_unstable();
+            return Some(placed.into_iter().map(|(_, read)| read).collect());
+        }
+        self.report.note(format!(
+            "roof {id}: its sides not found on its outline's edges, taken in their roofIndex's order"
+        ));
+        None
+    }
+
+    /// The roof `roof` keeps LH3D's faces and windows, for `why`, said in the report (journal/D-005): the exception,
+    /// for what the generator cannot make like LH3D.
+    fn keep(&mut self, roof: &Roof, why: &str) {
+        self.report.converted("Roof (LH3D's faces kept)");
+        self.report
+            .note(format!("roof {}: LH3D's faces kept, {why}", roof.id));
+        for window in &roof.windows {
+            self.report.converted(if window.asset.is_some() {
+                "Roof window (with its mesh)"
+            } else {
+                "Roof window"
+            });
+        }
+    }
+
+    /// Puts `generating`'s roof in place of LH3D's in `project` (lot 11c): its gables closed by walls bound to it (Close
+    /// the gables, journal/D-009), each upright window put in the wall holding it, its mesh carried into its opening's
+    /// frame; the meshes of its windows on a slope dropped, our kit drawing them. Where the gables do not close or a
+    /// window finds no wall, `project` keeps LH3D's roof, said.
+    fn generate(&mut self, project: &mut Project, generating: Generating) {
+        let Generating {
+            storey,
+            generated,
+            upright,
+        } = generating;
+        let id = generated.id;
+        let mut trial = project.clone();
+
+        let slot = storey_level(&mut trial, storey)
+            .roofs
+            .iter_mut()
+            .find(|roof| roof.id == id)
+            .expect("the roof read in its storey");
+        let lh3d = std::mem::replace(slot, generated);
+        let fresh = trial.fresh_id();
+        let closing = h3d_core::edit::Edit::CloseGables {
+            level: h3d_core::edit::LevelRef::Storey(storey),
+            roof: id,
+            fresh,
+        };
+        let closed = match h3d_core::edit::apply(&mut trial, &closing) {
+            Ok(closed) => Some(closed),
+            Err(h3d_core::edit::EditError::NoGable) => None,
+            // Nothing left to close: another roof's walls close them, or walls of this roof's height already, or the
+            // gables come nowhere above the floor (11c's review).
+            Err(
+                error @ (h3d_core::edit::EditError::GablesOfAnother
+                | h3d_core::edit::EditError::GablesClosed
+                | h3d_core::edit::EditError::GablesUnderFloor),
+            ) => Some(format!("its gables left: {error}")),
+            Err(error) => {
+                return self.keep(&lh3d, &format!("its gables not closed: {error}"));
+            }
+        };
+        let level = storey_level(&mut trial, storey);
+        let mut openings = Vec::new();
+        for (window, mesh) in upright {
+            let Some(wall) = crate::roofs::host(level, id, &window) else {
+                return self.keep(
+                    &lh3d,
+                    &format!(
+                        "window {} in none of the walls closing its gables",
+                        window.id
+                    ),
+                );
+            };
+            let (position, outline) = crate::roofs::in_wall(wall, &window);
+            let asset = mesh.map(|(mut mesh, materials)| {
+                crate::roofs::carry_into_opening(&mut mesh, wall, position);
+                (mesh, materials)
+            });
+            openings.push((
+                Opening {
+                    id: window.id,
+                    wall: wall.id,
+                    position: Length::metres(position),
+                    outline,
+                    filling: Filling {
+                        kind: FillingKind::Window,
+                        name: window.name.clone(),
+                        asset: asset
+                            .as_ref()
+                            .map(|_| AssetRef::Bundle(format!("meshes/{}.glb", window.id))),
+                        leaf: Leaf::default(),
+                        leaves: 1,
+                        sliding: false,
+                        fitted: None,
+                        mesh_hanging: None,
+                        leaf_kind: LeafKind::Rigid,
+                    },
+                },
+                asset,
+            ));
+        }
+        for (opening, asset) in openings {
+            if let Some((mesh, materials)) = asset {
+                self.files.insert(
+                    format!("meshes/{}.glb", opening.id),
+                    crate::glb::write_coloured(&mesh, &materials),
+                );
+            }
+            // A window's hanging, which LH3D's symbol does not show (journal/D-005, R13).
+            self.hangings_unread += 1;
+            self.report.converted("Roof window (in its gable's wall)");
+            level.openings.push(opening);
+        }
+        let generated = level
+            .roofs
+            .iter()
+            .find(|roof| roof.id == id)
+            .expect("the roof put in");
+        for window in generated.slope_windows() {
+            self.files.remove(&format!("meshes/{}.glb", window.id));
+            self.report
+                .converted("Roof window (on its slope, drawn from our kit)");
+        }
+        self.report.converted("Roof (generated)");
+        if let Some(closed) = closed {
+            self.report.note(format!("roof {id}: generated; {closed}"));
+        }
+        *project = trial;
     }
 
     /// A wall panel among a roof's products (journal/D-005, R7), or `None`, noted, for one with no outline or no
@@ -828,7 +1058,7 @@ impl Importer<'_> {
         node: Node<'_, '_>,
         roof: Frame,
         base: f64,
-    ) -> Result<Option<h3d_core::model::RoofWindow>, Error> {
+    ) -> Result<Option<(h3d_core::model::RoofWindow, Option<WindowMesh>)>, Error> {
         let id = guid(node)?;
         let place = Place::of(node)?;
         let carry = |local: DVec3| roof.apply(local.truncate()).extend(base + local.z);
@@ -847,6 +1077,7 @@ impl Importer<'_> {
         }
         let filling = child_objects(node).find(|item| matches!(class(*item), "Door" | "Window"));
         let mut asset = None;
+        let mut kept = None;
         if let Some(item) = filling {
             let fill = Place::of(item)?;
             let what = format!("roof window {id}");
@@ -877,27 +1108,23 @@ impl Importer<'_> {
                         }
                     }
                 }
-                let path = format!("meshes/{id}.glb");
                 let materials = self.part_materials(item, &mesh);
-                self.files
-                    .insert(path.clone(), crate::glb::write_coloured(&mesh, &materials));
-                asset = Some(AssetRef::Bundle(path));
+                asset = Some(AssetRef::Bundle(format!("meshes/{id}.glb")));
+                kept = Some((mesh, materials));
             }
         }
-        self.report.converted(if asset.is_some() {
-            "Roof window (with its mesh)"
-        } else {
-            "Roof window"
-        });
-        Ok(Some(h3d_core::model::RoofWindow {
-            id,
-            name: filling
-                .and_then(|item| item.attribute("customName"))
-                .unwrap_or_default()
-                .to_owned(),
-            outline,
-            asset,
-        }))
+        Ok(Some((
+            h3d_core::model::RoofWindow {
+                id,
+                name: filling
+                    .and_then(|item| item.attribute("customName"))
+                    .unwrap_or_default()
+                    .to_owned(),
+                outline,
+                asset,
+            },
+            kept,
+        )))
     }
 
     /// A roof side and its faces, each in the material its kind takes of the side's `slots`: the outside for its top
@@ -908,7 +1135,7 @@ impl Importer<'_> {
         roof: Frame,
         base: f64,
         slots: [Option<Id>; 3],
-    ) -> Result<(RoofSide, Vec<h3d_core::model::RoofFace>), Error> {
+    ) -> Result<RoofSideRead, Error> {
         let attributes = child(node, "roofAttributes")
             .and_then(|list| list.attribute("_0"))
             .map_or_else(Vec::new, numbers);
@@ -936,6 +1163,7 @@ impl Importer<'_> {
             _ => DVec2::X,
         };
         let mut faces = Vec::new();
+        let mut tops = Vec::new();
         for face in child(node, "roofFaces")
             .into_iter()
             .flat_map(|list| list.children())
@@ -972,23 +1200,92 @@ impl Importer<'_> {
                     .map(|&[x, y]| transform(x, y))
                     .collect();
                 if points.len() >= 3 {
+                    if face.attribute("kind") == Some("2") {
+                        tops.push(points.clone());
+                    }
                     faces.push(h3d_core::model::RoofFace { points, material });
                 }
             }
         }
+        // Where its edge starts in the level's plan, and which way it runs.
+        let start = roof.apply(base_point.truncate());
+        let along = DVec2::from_angle(roof.rotation).rotate(orientation);
         Ok((
             RoofSide {
                 kind,
                 overhang: Length::metres(*overhang),
                 thickness: Length::metres(*thickness),
-                materials: RoofSideMaterials::default(),
+                // A generated roof's, as LH3D dresses its faces.
+                materials: RoofSideMaterials {
+                    top: slots[0],
+                    under: slots[1],
+                    edge: slots[2],
+                },
                 panels: None,
                 windows: Vec::new(),
             },
             faces,
+            (start, along),
+            tops,
         ))
     }
 }
+
+/// The level of `project`'s storey `storey`, which the import read.
+fn storey_level(project: &mut Project, storey: Id) -> &mut Level {
+    &mut project
+        .storeys
+        .iter_mut()
+        .find(|s| s.id == storey)
+        .expect("the storey the roof was read in")
+        .level
+}
+
+/// A roof side as read, before its edge is found: LH3D's `roofIndex`, where its edge starts in the level's plan and which
+/// way it runs, the side.
+type SideRead = (i64, (DVec2, DVec2), RoofSide);
+
+/// The `sides` read, and the top faces `tops` of each (by its place among them), in the order of the outline's
+/// edges: `edges`, the side read on each edge, else `roofIndex`'s order. The top faces each with their edge.
+fn ordered(
+    sides: Vec<SideRead>,
+    tops: &[(usize, Vec<Vec<DVec3>>)],
+    edges: Option<&[usize]>,
+) -> (Vec<RoofSide>, Vec<(usize, Vec<DVec3>)>) {
+    let read: Vec<usize> = edges.map_or_else(
+        || {
+            let mut order: Vec<usize> = (0..sides.len()).collect();
+            order.sort_by_key(|&k| sides[k].0);
+            order
+        },
+        <[usize]>::to_vec,
+    );
+    let mut taken: Vec<Option<RoofSide>> =
+        sides.into_iter().map(|(_, _, side)| Some(side)).collect();
+    let sides = read
+        .iter()
+        .map(|&k| taken[k].take().expect("each side read once"))
+        .collect();
+    let tops = read
+        .iter()
+        .enumerate()
+        .flat_map(|(edge, &k)| {
+            tops.iter()
+                .filter(move |(side, _)| *side == k)
+                .flat_map(move |(_, faces)| faces.iter().map(move |face| (edge, face.clone())))
+        })
+        .collect();
+    (sides, tops)
+}
+
+/// A roof side read: the side, its faces, where its edge starts in the level's plan and which way it runs, and its
+/// top faces (LH3D's kind 2).
+type RoofSideRead = (
+    RoofSide,
+    Vec<h3d_core::model::RoofFace>,
+    (DVec2, DVec2),
+    Vec<Vec<DVec3>>,
+);
 
 /// The wall an opening stands in, by geometry: parallel to it, its origin on the axis within half the thickness and
 /// between the ends.
@@ -1965,6 +2262,54 @@ mod tests {
         }
         let bytes = zip.finish().expect("a zip in memory").into_inner();
         crate::Lh3dFile::read(&bytes).expect("the fixture reads")
+    }
+
+    #[test]
+    fn a_roof_side_goes_with_the_edge_it_starts_on() {
+        // A roof's sides numbered from another corner than its outline (`roofIndex` shifted by one, as on the user's
+        // lean-to turned a degree): each side still on the edge starting at its base point, along its orientation,
+        // the slopes along x, the gables along y.
+        let xml = include_str!("../tests/fixtures/house.xml")
+            .replacen(
+                r#"roofBaseLen="8" roofIndex="0""#,
+                r#"roofBaseLen="8" roofIndex="1""#,
+                1,
+            )
+            .replacen(
+                r#"roofBaseLen="6" roofIndex="1""#,
+                r#"roofBaseLen="6" roofIndex="2""#,
+                1,
+            )
+            .replacen(
+                r#"roofBaseLen="8" roofIndex="2""#,
+                r#"roofBaseLen="8" roofIndex="3""#,
+                1,
+            )
+            .replacen(
+                r#"roofBaseLen="6" roofIndex="3""#,
+                r#"roofBaseLen="6" roofIndex="0""#,
+                1,
+            );
+        let fixture = fixture_with_a_door_mesh_and(|_| xml.clone());
+        let import = super::import(&fixture).expect("the fixture imports");
+        let roof = import
+            .bundle
+            .project
+            .levels()
+            .flat_map(|level| &level.roofs)
+            .next()
+            .expect("the fixture's roof");
+        let points = roof.outline.points();
+        for (k, side) in roof.sides.iter().enumerate() {
+            let edge = points[(k + 1) % points.len()] - points[k];
+            let along_x = edge.x.abs() > edge.y.abs();
+            assert_eq!(
+                matches!(side.kind, h3d_core::model::RoofSideKind::Slope { .. }),
+                along_x,
+                "side {k} on {edge}: {:?}",
+                side.kind
+            );
+        }
     }
 
     #[test]

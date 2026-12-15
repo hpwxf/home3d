@@ -443,6 +443,7 @@ roof-side-of = Side { $side } of { $count }
 roof-sloped-side = Sloped side
 roof-gable-side = Gable side
 # `code`: the kind's number in the LH3D file.
+roof-side-hole = A hole, as Live Home 3D gave it: left open, no wall closing it
 roof-side-other = A side of a kind Live Home 3D gave ({ $code }), not built here: a gable once the roof is edited
 roof-same-for-every-side = Same for every side
 roof-same-for-every-side-hint = This side's overhang and thickness for every side, its pitch for every sloped one

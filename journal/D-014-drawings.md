@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-014 |
-| **Date** | 2026-12-11 (last revision, [R1](#r1)) |
+| **Date** | 2026-12-16 (last revision, [R-new-joined](#r-new-joined)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | step 6's plan ([R0](#r0)); lots 6a to 6g; adopted at the user's check, 6h ([R1](#r1)) |
+| **Changes** | step 6's plan ([R0](#r0)); lots 6a to 6g; adopted at the user's check, 6h ([R1](#r1)); a section's segments cut at each other's ends, solids meeting joined, at 11c ([R-new-joined](#r-new-joined)) |
 | **Relations** | D-002 (the core knows no UI; the `Platform` trait; wasm32 first); D-003 (geometry derived, never stored); D-005 (measurements and their bindings); D-006 (the architecture rules, the definition of done); D-007 (the plan's drawing of primitives, sized in metres or output points); D-008 (the solids, tagged by element and surface) |
 
 ## 1. Context
@@ -104,7 +104,9 @@ Settled by step 6's lots and adopted at the user's check (6h, 2026-12-11).
     to the left of the first to the second (the first on the paper's left), within a depth or not, cutting the
     solids of every level (`solid::project`), each element's parts together: each triangle's segment directed so
     that its solid lies on its left, an edge on the plane counted only when triangles on both sides have it (a solid
-    touching the plane by a face is not cut), opposite pairs cancelled; the segments chained into loops (on a
+    touching the plane by a face is not cut), opposite pairs cancelled, once each cut at the others' ends lying on it
+    ([R-new-joined](#r-new-joined)); the pieces of walls, or of slabs, left open where they meet joined, as one solid
+    (a roof and its slope windows' linings); the segments chained into loops (on a
     micrometre grid) and merged as they turn (`shapes::wound`: holes kept), walls filled black, slabs, roofs and
     stairs grey, what does not close drawn as lines each once (an imported roof's faces, which LH3D gives open);
     rooms' floors and meshes outlined thin; beyond the plane, each part's faces turned to the viewer clipped to what
@@ -185,3 +187,12 @@ Adopted at the user's check (6h), as built by lots 6a to 6g: PDF natively only, 
 in the web build; sections cut element by element, their holes kept, a solid touching the plane not cut (6d's
 review); elevations titled by the compass; the painter's order by each face's nearest corner (6e's review); the app's
 export window (6f). What the check left to look at is in the roadmap's "after 6" row.
+
+<a id="r-new-joined"></a>
+### R-new-joined — 2026-12-16
+
+Lot 11c, on the user's roofs generated: a face between two pieces of one wall (a wall cut along a roof's edge, its
+strip under the roof lower) is triangulated differently on either side, so its segments did not pair and cancel;
+each segment is now cut at the ends of the others lying on it first. A roof's hole for a window on its slope is
+closed by the window's lining, a part of the window's: the pieces of walls, or of slabs, left open where they meet
+are joined, as one solid, named after the one with the most segments.

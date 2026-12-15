@@ -295,10 +295,15 @@ fn uncut_openings(project: &h3d_core::Project, all: &[h3d_core::solid::Solids]) 
             let (Some(wall), Some(extent)) = (level.wall(opening.wall), opening.extent()) else {
                 continue;
             };
-            let top = wall
-                .height_start
-                .in_metres()
-                .min(wall.height_end.in_metres());
+            // A wall bound to a roof rises to its underside, above the heights it keeps (lot 11c: a gable's wall put
+            // with its eaves' heights holds the gable's window).
+            let top = if wall.roof.is_some() {
+                f64::INFINITY
+            } else {
+                wall.height_start
+                    .in_metres()
+                    .min(wall.height_end.in_metres())
+            };
             let along = extent.start.in_metres() + extent.width.in_metres() / 2.0;
             let height = elevation
                 + f64::midpoint(

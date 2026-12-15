@@ -125,6 +125,194 @@ fn rooms_and_roofs() {
     );
 }
 
+/// The fixture with its roof as LH3D would write a gable roof over its walls (lot 11c): its outline on the walls'
+/// outer faces, 8.2 by 6.2 m, its two slopes at 35° rising from the long sides with their true top faces, a window on
+/// the south slope at the roof's mid-thickness, as LH3D places one, and one upright in the east gable, on the wall's
+/// axis; `top` moves the south slope's top face up, metres.
+fn fixture_with_a_gable_roof(top: f64) -> String {
+    let cot: f64 = 1.428_148;
+    let (rise, pitch) = (cot.recip(), cot.recip().atan());
+    let depth = 0.2 / pitch.cos();
+    // A slope's top face in its side's frame: `x` along the edge, `y` inwards, raised `y` times the rise.
+    let face = |lift: f64| {
+        format!(
+            r#"<roofFaces count="1"><_0 segment="0" kind="2" matrix4="1,0,0,0,0,1,0,0,0,{rise},1,{lift},0,0,0,1" height="2.17"><polyContour count="1" _0="-0.4,-0.4,8.6,-0.4,8.6,3.1,-0.4,3.1" /></_0></roofFaces>"#
+        )
+    };
+    let side = |k: usize,
+                base: &str,
+                orientation: &str,
+                length: f64,
+                attributes: &str,
+                faces: &str| {
+        format!(
+            r#"<_{k} class="RoofSide" GUID="{{00000000-0000-4000-8000-00000000009{k}}}" roofBasePt0="{base},0" roofBaseOri="{orientation}" roofBaseLen="{length}" roofIndex="{k}"><roofAttributes count="1" _0="{attributes}" />{faces}</_{k}>"#
+        )
+    };
+    let slope = format!("0,{cot},2,0.2,0.4");
+    let gable = "1,1,2,0.2,0.4";
+    // Tilted from upright onto the slope: a turn of the pitch less a right angle about `x`.
+    let (s, c) = ((pitch - std::f64::consts::FRAC_PI_2) / 2.0).sin_cos();
+    let up = 1.0;
+    let on_slope = format!(
+        r#"<_4 class="Opening" GUID="{{00000000-0000-4000-8000-0000000000c0}}" materialContour="F1M0 0 1 0 1 0.8 0 0.8 0 0" thickness="0.2"><place location="{x},{y},{z}" direction="{s},0,0,{c}" /><openingFillings count="1"><_0 class="Window" GUID="{{00000000-0000-4000-8000-0000000000c1}}" customName="Skylight"><place location="{x},{y},{z}" direction="{s},0,0,{c}" /></_0></openingFillings></_4>"#,
+        x = 2.0,
+        y = -0.1 + up * pitch.cos(),
+        z = up * pitch.sin() - depth / 2.0,
+    );
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let in_gable = format!(
+        r#"<_5 class="Opening" GUID="{{00000000-0000-4000-8000-0000000000c2}}" materialContour="F1M0 0 0.8 0 0.8 0.7 0 0.7 0 0" thickness="0.2"><place location="8,2.7,0.3" direction="0,0,{h},{h}" /><openingFillings count="1"><_0 class="Window" GUID="{{00000000-0000-4000-8000-0000000000c3}}" customName="Gable window"><place location="8,2.7,0.3" direction="0,0,{h},{h}" /></_0></openingFillings></_5>"#
+    );
+    let roof = format!(
+        r#"<_8 class="Roof" GUID="{{00000000-0000-4000-8000-000000000090}}" customName="Roof" soffitType="3" fasciaHeight="0.15" customContour="F1M-0.1 -0.1 8.1 -0.1 8.1 6.1 -0.1 6.1 -0.1 -0.1"><place location="0,0,2.5" direction="0,0,0,1" /><products count="6">{}{}{}{}{on_slope}{in_gable}</products></_8>"#,
+        side(0, "-0.1,-0.1", "1,0", 8.2, &slope, &face(top)),
+        side(1, "8.1,-0.1", "0,1", 6.2, gable, ""),
+        side(2, "8.1,6.1", "-1,0", 8.2, &slope, &face(0.0)),
+        side(3, "-0.1,6.1", "0,-1", 6.2, gable, ""),
+    );
+    let fixture = common::FIXTURE_XML;
+    let start = fixture.find(r#"<_8 class="Roof""#).unwrap();
+    let end = start + fixture[start..].find("</_8>").unwrap() + "</_8>".len();
+    format!("{}{roof}{}", &fixture[..start], &fixture[end..])
+}
+
+#[test]
+fn a_roof_whose_gables_another_closed_is_generated() {
+    // Two roofs over the same walls, the second without windows (11c's review): the first closes the gables, its walls
+    // bound to it; the second, nothing left to close, is generated all the same, its gables left to the first.
+    let xml = fixture_with_a_gable_roof(0.0);
+    let start = xml.find(r#"<_8 class="Roof""#).unwrap();
+    let end = start + xml[start..].find("</_8>").unwrap() + "</_8>".len();
+    let first = &xml[start..end];
+    let windows = first.find(r#"<_4 class="Opening""#).unwrap();
+    let second = format!(
+        "{}</products></_10>",
+        first[..windows]
+            .replace("<_8 ", "<_10 ")
+            .replace(r#"<products count="6">"#, r#"<products count="4">"#)
+            .replace("-00000000009", "-0000000000a")
+    );
+    let xml = format!("{}{second}{}", &xml[..end], &xml[end..]).replacen(
+        r#"<products count="10">"#,
+        r#"<products count="11">"#,
+        1,
+    );
+    let imported = import(&Lh3dFile::read(&common::fixture_lhzd_with(&xml)).unwrap()).unwrap();
+    let level = &imported.bundle.project.storeys[0].level;
+    assert_eq!(level.roofs.len(), 2);
+    assert_eq!(
+        imported.report.converted.get("Roof (generated)"),
+        Some(&2),
+        "{:#?}",
+        imported.report
+    );
+}
+
+#[test]
+fn an_imported_gable_roof_is_generated_with_walls_on_its_gables() {
+    let imported = import(
+        &Lh3dFile::read(&common::fixture_lhzd_with(&fixture_with_a_gable_roof(0.0))).unwrap(),
+    )
+    .unwrap();
+    let level = &imported.bundle.project.storeys[0].level;
+    let roof = &level.roofs[0];
+    assert!(
+        roof.imported_faces.is_empty(),
+        "generated: {:#?}",
+        imported.report
+    );
+    assert_eq!(imported.report.converted.get("Roof (generated)"), Some(&1));
+    // Its gables closed: the east and west walls, their outer faces on the gables' edges, raised to it and bound.
+    let bound: Vec<_> = level
+        .walls
+        .iter()
+        .filter(|wall| wall.roof == Some(roof.id))
+        .collect();
+    for x in [0.0, 8.0] {
+        assert!(
+            bound
+                .iter()
+                .any(|wall| (wall.start.x - x).abs() < 1e-9 && (wall.end.x - x).abs() < 1e-9),
+            "a wall at x = {x} bound to the roof: {bound:#?}"
+        );
+    }
+    // The window on the south slope, placed by the slope's frame: its top face's corners, where the hole square to
+    // the slope through LH3D's outline at mid-thickness comes out, 2.1 m along the edge from its first corner.
+    let windows: Vec<_> = roof.slope_windows().collect();
+    assert_eq!(windows.len(), 1, "{:#?}", imported.report);
+    assert!(roof.sides[0].windows.len() == 1, "on the south slope");
+    let pitch = 1.428_148_f64.recip().atan();
+    let expected = glam::DVec2::new(2.1, 1.0 - 0.1 * pitch.tan());
+    assert!(
+        (windows[0].offset - expected).length() < 1e-9,
+        "{:?}",
+        windows[0].offset
+    );
+    assert!(
+        (windows[0].size - glam::DVec2::new(1.0, 0.8)).length() < 1e-9,
+        "{:?}",
+        windows[0].size
+    );
+    assert!(roof.windows.is_empty(), "no window left as LH3D placed it");
+    // The gable's window, a window of the east wall: 0.8 m wide, from 2.8 m above the floor to 3.5 m.
+    let opening = level
+        .openings
+        .iter()
+        .find(|opening| opening.filling.name == "Gable window")
+        .expect("the gable's window in its wall");
+    let host = level.wall(opening.wall).unwrap();
+    assert_eq!(host.roof, Some(roof.id));
+    assert_eq!(opening.filling.kind, FillingKind::Window);
+    let extent = opening.extent().unwrap();
+    assert!((extent.width.in_metres() - 0.8).abs() < 1e-9, "{extent:?}");
+    assert!((extent.sill.in_metres() - 2.8).abs() < 1e-9, "{extent:?}");
+    assert!((extent.head.in_metres() - 3.5).abs() < 1e-9, "{extent:?}");
+    assert_eq!(imported.bundle.project.validate(), Vec::new());
+}
+
+#[test]
+fn a_roof_unlike_lh3d_s_faces_keeps_them() {
+    // The south slope's top face 2 cm higher than its sides give: LH3D's faces kept, the report saying where.
+    let imported = import(
+        &Lh3dFile::read(&common::fixture_lhzd_with(&fixture_with_a_gable_roof(0.02))).unwrap(),
+    )
+    .unwrap();
+    let roof = &imported.bundle.project.storeys[0].level.roofs[0];
+    assert_ne!(roof.imported_faces.len(), 0);
+    assert_eq!(roof.windows.len(), 2, "its windows as LH3D placed them");
+    assert_eq!(
+        imported.report.converted.get("Roof (LH3D's faces kept)"),
+        Some(&1)
+    );
+    assert!(
+        imported
+            .report
+            .notes
+            .iter()
+            .any(|note| note.contains("LH3D's faces kept") && note.contains("side 0")),
+        "{:#?}",
+        imported.report.notes
+    );
+}
+
+#[test]
+fn a_roof_reaching_past_lh3d_s_faces_keeps_them() {
+    // LH3D's slopes reaching 20 cm past their eaves, where their sides say 40: on our planes, but ours larger (11c's
+    // review): LH3D's faces kept.
+    let xml = fixture_with_a_gable_roof(0.0).replace(
+        "-0.4,-0.4,8.6,-0.4,8.6,3.1,-0.4,3.1",
+        "-0.4,-0.2,8.6,-0.2,8.6,3.1,-0.4,3.1",
+    );
+    let imported = import(&Lh3dFile::read(&common::fixture_lhzd_with(&xml)).unwrap()).unwrap();
+    assert_eq!(
+        imported.report.converted.get("Roof (LH3D's faces kept)"),
+        Some(&1),
+        "{:#?}",
+        imported.report
+    );
+}
+
 #[test]
 fn what_is_left_out_is_counted() {
     let report = fixture().report;
@@ -135,8 +323,15 @@ fn what_is_left_out_is_counted() {
         1
     );
     assert_eq!(report.converted["Wall"], 5);
-    assert_eq!(report.notes.len(), 4, "{:#?}", report.notes);
+    assert_eq!(report.notes.len(), 5, "{:#?}", report.notes);
     assert!(report.notes.iter().any(|note| note.contains("by geometry")));
+    // Its roof's one face, invented, unlike the roof its sides give: kept, said (lot 11c).
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|note| note.contains("LH3D's faces kept"))
+    );
     assert!(
         report
             .notes
@@ -281,6 +476,9 @@ struct Expectations {
     objects: usize,
     /// How many roof windows (windows, glazed bays) its roofs hold.
     roof_windows: usize,
+    /// How many of its roofs are generated, LH3D's faces dropped (lot 11c); absent, not checked.
+    #[serde(default)]
+    roofs_generated: Option<usize>,
     /// How many flat panels (solar panels) it holds.
     panels: usize,
     /// How many trees LH3D draws as pictures (`Sprite`), ours once imported (lot 5e); absent, not checked.
@@ -376,7 +574,6 @@ fn the_user_project_matches_what_lh3d_displays() {
         .flat_map(|level| &level.roofs)
         .flat_map(|roof| &roof.windows)
         .collect();
-    assert_eq!(roof_windows.len(), expected.roof_windows);
     assert!(
         roof_windows.iter().all(|window| window.asset.is_some()),
         "every roof window's mesh converts: {:#?}",
@@ -389,6 +586,215 @@ fn the_user_project_matches_what_lh3d_displays() {
     assert_eq!(panels, expected.panels);
     let invalid: Vec<_> = project.validate();
     assert!(invalid.is_empty(), "{invalid:#?}");
+}
+
+/// The user's project imported and what LH3D displays for it; `None`, said, without them.
+fn the_user_s_import() -> Option<(h3d_lh3d::Import, Expectations)> {
+    let Some(path) = common::user_project() else {
+        eprintln!("skipped: no .lhzd in projects/");
+        return None;
+    };
+    let Ok(text) = std::fs::read_to_string(path.with_file_name("expectations.toml")) else {
+        eprintln!("skipped: no projects/expectations.toml");
+        return None;
+    };
+    let imported = import(&Lh3dFile::read(&std::fs::read(&path).unwrap()).unwrap()).unwrap();
+    Some((imported, toml::from_str(&text).unwrap()))
+}
+
+#[test]
+fn the_user_s_roofs_are_generated_as_lh3d_drew_them() {
+    // Each of the user's roofs generated from its outline and sides, its top planes, eaves and ridge within a
+    // centimetre of LH3D's faces: none kept.
+    let Some((imported, expected)) = the_user_s_import() else {
+        return;
+    };
+    let roofs: Vec<_> = imported
+        .bundle
+        .project
+        .levels()
+        .flat_map(|level| &level.roofs)
+        .collect();
+    let generated = roofs
+        .iter()
+        .filter(|roof| roof.imported_faces.is_empty())
+        .count();
+    if let Some(expected) = expected.roofs_generated {
+        assert_eq!(generated, expected, "{:#?}", imported.report.notes);
+    }
+    assert_eq!(generated, roofs.len(), "{:#?}", imported.report.notes);
+}
+
+/// Whether `wall` closes the gable from `from` to `to`, `thickness` thick, of the roof `roof`, its underside `under`
+/// along it (shares of the edge and heights): standing along it, its footprint within the side's thickness of the edge
+/// at both ends (journal/D-009), and bound to the roof, or rising above its underside wherever it runs under it (a
+/// wall the roof leans against, 11c's review).
+fn closes(
+    wall: &h3d_core::model::Wall,
+    (from, to): (glam::DVec2, glam::DVec2),
+    thickness: h3d_core::Length,
+    roof: h3d_core::Id,
+    under: &[glam::DVec2],
+) -> bool {
+    let direction = (to - from).normalize();
+    let near = |point: glam::DVec2| {
+        (point - from).perp_dot(direction).abs() - wall.thickness.in_metres() / 2.0
+            < thickness.in_metres()
+    };
+    if !near(wall.start) || !near(wall.end) || (wall.end - wall.start).dot(direction) == 0.0 {
+        return false;
+    }
+    wall.roof == Some(roof)
+        || under.iter().all(|p| {
+            let along = (from.lerp(to, p.x) - wall.start).dot(wall.direction());
+            !(0.0..=wall.length().in_metres()).contains(&along)
+                || wall.top_at(h3d_core::Length::metres(along)).in_metres() >= p.y - 1e-3
+        })
+}
+
+/// Whether the spans `spans` (from, to) cover `needed`, but for gaps of a centimetre (where two walls' footprints meet
+/// at a joint, their axes stop short of each other's).
+fn covers(spans: &[(f64, f64)], needed: (f64, f64)) -> bool {
+    const GAP: f64 = 0.01;
+    let mut spans = spans.to_vec();
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut reached = needed.0;
+    for (a, b) in spans {
+        if a > reached + GAP {
+            break;
+        }
+        reached = reached.max(b);
+    }
+    reached >= needed.1 - GAP
+}
+
+#[test]
+fn the_user_s_gables_are_walls_bound_to_their_roof() {
+    let Some((imported, _)) = the_user_s_import() else {
+        return;
+    };
+    for level in imported.bundle.project.levels() {
+        for roof in level
+            .roofs
+            .iter()
+            .filter(|roof| roof.imported_faces.is_empty())
+        {
+            let points = roof.outline.points();
+            for (k, side) in roof.sides.iter().enumerate() {
+                let (from, to) = (points[k], points[(k + 1) % points.len()]);
+                let length = from.distance(to);
+                let direction = (to - from) / length;
+                let under = h3d_core::solid::underside_along(roof, from, to).expect("generated");
+                let standing = level
+                    .walls
+                    .iter()
+                    .filter(|wall| closes(wall, (from, to), side.thickness, roof.id, &under))
+                    .map(|wall| {
+                        let (a, b) = (
+                            (wall.start - from).dot(direction),
+                            (wall.end - from).dot(direction),
+                        );
+                        (a.min(b), a.max(b))
+                    })
+                    .collect::<Vec<_>>();
+                // And what the walls across the gable take of the band a wall closing it stands on (a corner).
+                let inward = if roof.outline.signed_area() > 0.0 {
+                    direction.perp()
+                } else {
+                    -direction.perp()
+                };
+                let band = vec![
+                    from,
+                    to,
+                    to + inward * side.thickness.in_metres(),
+                    from + inward * side.thickness.in_metres(),
+                ];
+                let across: Vec<(f64, f64)> = h3d_core::plan::footprints(&level.walls)
+                    .iter()
+                    .filter(|footprint| {
+                        level
+                            .wall(footprint.wall)
+                            .is_some_and(|wall| wall.direction().perp_dot(direction).abs() > 0.5)
+                    })
+                    .flat_map(|footprint| {
+                        h3d_core::plan::shapes::intersection(
+                            std::slice::from_ref(&band),
+                            &[footprint.outline().points().to_vec()],
+                        )
+                    })
+                    .map(|shape| {
+                        shape.contours().flatten().fold(
+                            (f64::INFINITY, f64::NEG_INFINITY),
+                            |(low, high), point| {
+                                let s = (*point - from).dot(direction);
+                                (low.min(s), high.max(s))
+                            },
+                        )
+                    })
+                    .collect();
+                match side.kind {
+                    RoofSideKind::Gable => {
+                        // Where the gable needs a wall: where its underside rises over a centimetre above the floor
+                        // (Close the gables' `LOWEST`), less a side's thickness at each corner; covered by walls
+                        // closing it, or by walls across it, at a corner.
+                        let (Some(low), Some(high)) = (
+                            under.iter().find(|p| p.y > 0.01),
+                            under.iter().rev().find(|p| p.y > 0.01),
+                        ) else {
+                            continue;
+                        };
+                        let corner = side.thickness.in_metres();
+                        let needed = (
+                            (low.x * length).max(corner),
+                            (high.x * length).min(length - corner),
+                        );
+                        assert!(
+                            covers(&[standing.clone(), across].concat(), needed),
+                            "roof {}'s gable {k} closed along {needed:?} by walls: {standing:?}",
+                            roof.id
+                        );
+                    }
+                    // LH3D's hole: left open, no wall put or raised to the roof along it.
+                    RoofSideKind::Other { code: 2 } => {
+                        let bound = level.walls.iter().any(|wall| {
+                            wall.roof == Some(roof.id)
+                                && closes(wall, (from, to), side.thickness, roof.id, &under)
+                        });
+                        assert!(!bound, "roof {}'s hole {k} left open", roof.id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert_eq!(imported.bundle.project.validate(), Vec::new());
+}
+
+#[test]
+fn the_user_s_roof_windows_are_on_their_slopes_or_gables() {
+    let Some((imported, expected)) = the_user_s_import() else {
+        return;
+    };
+    let project = &imported.bundle.project;
+    let on_slopes = project
+        .levels()
+        .flat_map(|level| &level.roofs)
+        .flat_map(h3d_core::model::Roof::slope_windows)
+        .count();
+    let kept = project
+        .levels()
+        .flat_map(|level| &level.roofs)
+        .map(|roof| roof.windows.len())
+        .sum::<usize>();
+    let in_gables = imported
+        .report
+        .converted
+        .get("Roof window (in its gable's wall)")
+        .copied()
+        .unwrap_or_default();
+    assert_eq!(kept, 0, "{:#?}", imported.report.notes);
+    assert_eq!(on_slopes + in_gables, expected.roof_windows);
+    assert!(in_gables > 0, "a window in a gable, its wall's");
 }
 
 #[test]
