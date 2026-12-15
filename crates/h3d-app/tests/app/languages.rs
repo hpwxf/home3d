@@ -153,8 +153,8 @@ fn the_menus_read_in_french() {
     harness.get_by_label("Défaire");
     harness.get_by_label("Refaire");
     harness.get_by_label("Vue en plan");
-    let ground = harness.state().project().unwrap().storeys[0].name.clone();
-    harness.get_by_label(&format!("Niveau\u{a0}: {ground}"));
+    // Opened on its site.
+    harness.get_by_label("Niveau\u{a0}: Terrain");
 }
 
 #[test]
@@ -231,6 +231,11 @@ fn sample_in_french() -> Harness<'static, App> {
     let mut harness = preferring(&["fr"], None);
     open_menu(&mut harness, "Fichier");
     harness.get_by_label("Ouvrir la maison exemple").click();
+    harness.run();
+    // Opened on its site: its ground floor shown.
+    harness.get_by_label_contains("Niveau\u{a0}: ").click();
+    harness.run();
+    harness.get_by_label("Ground floor").click();
     harness.run();
     harness
 }

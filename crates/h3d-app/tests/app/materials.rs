@@ -11,9 +11,7 @@ use crate::{ground_level, ground_wall, harness_picking, open_menu, show_level, t
 /// The sample open on its ground floor, `picked` what the file picker gives.
 fn sample_picking(picked: Option<PickedFile>) -> Harness<'static, App> {
     let mut harness = harness_picking(Capabilities::default(), picked);
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness
 }
 

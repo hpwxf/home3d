@@ -18,9 +18,7 @@ use crate::{
 #[test]
 fn a_door_flips_from_the_selection_panel() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let door = h3d_core::sample::house().storeys[0]
         .level
         .openings
@@ -90,9 +88,7 @@ fn a_door_flips_from_the_selection_panel() {
 #[test]
 fn a_window_flips_and_slides_from_the_selection_panel() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let window = h3d_core::sample::house().storeys[0]
         .level
         .openings
@@ -140,9 +136,7 @@ fn a_window_flips_and_slides_from_the_selection_panel() {
 #[test]
 fn symbols_follow_the_chosen_convention() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     // The convention is a setting, across projects.
     open_menu(&mut harness, "File");
     harness.get_by_label("Settings…").click();
@@ -226,9 +220,7 @@ fn a_flipped_hinge_keeps_the_textures() {
 fn a_door_selected_in_3d_on_another_storey_flips_its_hinges() {
     // The first floor shown; the ground floor's door selected, as a tap in 3D on the storey below selects it.
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     show_level(&mut harness, "First floor");
     harness.run();
     harness.state_mut().select_in_3d(Some(sample_door()));
@@ -756,6 +748,7 @@ fn editing(bundle: &h3d_core::Bundle) -> Harness<'static, App> {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
+    crate::show_level(&mut harness, "Ground floor");
     harness.get_by_label("Edit mode").click();
     harness.run();
     harness

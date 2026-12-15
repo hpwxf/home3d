@@ -24,6 +24,9 @@ parts of the app not yet translated read in English (step 12's plan says which).
 
 ## Views and gestures
 
+* **A project opens on its site** (a file, the sample, a project kept in the browser), the 3D view showing every level
+  from it, the plan fitted to its lowest storey that draws something when the site draws nothing; a new project
+  (File > New) opens on its storey, where its walls go.
 * **Outside the edit mode**, in the plan, one finger (or the mouse) pans and a tap selects; two fingers pan and zoom
   everywhere. The 3D view's gestures look and select only (D-008), but for a tap with the Object tool or the Window
   tool (below).

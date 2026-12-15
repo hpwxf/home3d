@@ -524,11 +524,20 @@ fn plan_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
     )
 }
 
-/// The sample's front door, selected on the ground floor shown.
-fn sample_door_selected(harness: &mut Harness<'_, App>) -> h3d_core::Id {
+/// Opens the sample house from the File menu, then shows its ground floor, a project opening on its site; unless the
+/// question before changes are lost waits for an answer.
+fn open_sample(harness: &mut Harness<'_, App>) {
     open_menu(harness, "File");
     harness.get_by_label("Open the sample house").click();
     harness.run();
+    if harness.query_by_label("Save the changes?").is_none() {
+        show_level(harness, "Ground floor");
+    }
+}
+
+/// The sample's front door, selected on the ground floor shown.
+fn sample_door_selected(harness: &mut Harness<'_, App>) -> h3d_core::Id {
+    open_sample(harness);
     let door = h3d_core::sample::house().storeys[0]
         .level
         .openings
@@ -611,9 +620,7 @@ fn ground_walls(harness: &Harness<'static, App>) -> Vec<h3d_core::model::Wall> {
 /// The sample open on its ground floor, in the edit mode.
 fn editing_the_sample() -> Harness<'static, App> {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    open_sample(&mut harness);
     harness.get_by_label("Edit mode").click();
     harness.run();
     harness
@@ -789,6 +796,7 @@ fn furnished() -> Harness<'static, App> {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
+    show_level(&mut harness, "Ground floor");
     harness.get_by_label("Edit mode").click();
     harness.run();
     harness

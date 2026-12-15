@@ -17,9 +17,7 @@ use crate::{
 #[test]
 fn the_element_list_finds_an_identifier_and_selects_it() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let house = h3d_core::sample::house();
     let wall = house.storeys[0].level.walls[2].id.short();
     open_menu(&mut harness, "View");
@@ -320,6 +318,7 @@ fn the_selected_element_is_shown_in_the_list() {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
+    crate::show_level(&mut harness, "Ground floor");
     // Selected first, then the window opened: scrolled to.
     harness.state_mut().select(Some(last));
     harness.run();
@@ -768,6 +767,7 @@ fn the_elements_window_is_resized_by_its_corner() {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
+    crate::show_level(&mut harness, "Ground floor");
     open_menu(&mut harness, "View");
     harness.get_by_label("Elements…").click();
     harness.run();
@@ -815,9 +815,7 @@ fn the_elements_window_is_resized_by_its_corner() {
 #[test]
 fn walls_see_through_in_the_edit_mode() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     // Outside the edit mode, the walls' fill as ever: opaque, the site's under the storey faded.
     let (walls, faded, outlines) = wall_paint(&harness);
     assert!(walls > 0 && outlines > 0, "{walls} {outlines}");
@@ -908,9 +906,7 @@ fn a_storey_s_elements_hidden_at_once_from_elements() {
     // Ordered by storey (lot 9y): every level from the top, its heading's eye and its categories' hiding or showing
     // what they list at once, as one edit.
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     open_menu(&mut harness, "View");
     harness.get_by_label("Elements…").click();
     harness.run();
@@ -977,9 +973,7 @@ fn the_elements_list_folds_as_a_tree() {
     // The user's check of 9za, a tree "à la Menu Tree": by storey, a level's triangle folds what it holds; a
     // category's folds its rows; the selection newly in a folded node opens it.
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     open_menu(&mut harness, "View");
     harness.get_by_label("Elements…").click();
     harness.run();
@@ -1023,9 +1017,7 @@ fn the_elements_list_folds_as_a_tree() {
 fn a_node_holding_the_selection_stays_folded() {
     // The review of the tree: a wall selected, its category folded, it stays folded; a roof's windows fold under it.
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.state_mut().select(Some(ground_wall(0)));
     harness.run();
     open_menu(&mut harness, "View");

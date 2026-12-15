@@ -23,9 +23,7 @@ fn picture(name: &str) -> PickedFile {
 /// The sample open on its ground floor, `picked` the file the platform's picker hands over.
 fn sample_picking(picked: PickedFile) -> Harness<'static, App> {
     let mut harness = harness_picking(Capabilities::default(), Some(picked));
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness
 }
 

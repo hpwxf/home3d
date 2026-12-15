@@ -384,6 +384,7 @@ fn a_merge_of_walls_out_of_line_asks_to_be_forced() {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
+    crate::show_level(&mut harness, "Ground floor");
     harness.get_by_label("Edit mode").click();
     harness.run();
     let count = ground_walls(&harness).len();

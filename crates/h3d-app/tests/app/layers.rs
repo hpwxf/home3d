@@ -13,9 +13,7 @@ use crate::{ground_level, ground_walls, harness, open_menu, tap_model, type_into
 /// The sample open, the Storeys window open, a layer added there and named Electricity: chosen, its identifier.
 fn with_electricity() -> (Harness<'static, App>, Id) {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     crate::open_storeys(&mut harness);
     harness.get_by_label("Add a layer").click();
     harness.run();

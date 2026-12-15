@@ -65,9 +65,7 @@ fn a_late_answer_keeps_each_project_under_its_own_name() {
     harness.get_by_label("Open…").click();
     harness.run();
     // The sample opened before the import's answer comes; then edited, its own keeping asked.
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.state_mut().select(Some(sample_door()));
     harness.run();
     harness.get_by_label("Flip hinges").click();
@@ -150,9 +148,7 @@ fn a_failed_keeping_is_said_and_tried_again() {
     assert_eq!(status(&harness), "Not saved in this browser");
     harness.get_by_label_contains("QuotaExceededError");
     // Not kept: opening another project asks first, offering an export.
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.get_by_label("Save the changes?");
     harness.get_by_label("Export first");
     harness.get_by_label("Cancel").click();
@@ -227,9 +223,7 @@ fn a_browser_keeps_a_project_only_when_saved_or_with_autosave_on() {
         hinges(&disk.kept("Sample house")),
         h3d_core::model::HingeEnd::End
     );
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.get_by_label("Save the changes?");
     harness.get_by_label("Export first");
     harness.get_by_label("Cancel").click();
@@ -276,9 +270,7 @@ fn save_first_keeps_in_the_browser_then_opens_the_other_project() {
     sample_door_selected(&mut harness);
     harness.get_by_label("Flip hinges").click();
     harness.run();
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.get_by_label("Save first").click();
     harness.run();
     assert_eq!(
@@ -431,9 +423,7 @@ fn the_project_open_follows_its_new_name_or_its_removal() {
     harness.run();
     assert_eq!(disk.names(), Vec::<String>::new());
     assert_eq!(status(&harness), "Changes not saved");
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.get_by_label("Save the changes?");
 }
 
