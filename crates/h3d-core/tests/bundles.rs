@@ -263,7 +263,7 @@ fn every_field() -> Bundle {
         },
     });
     stairs_and_texts(&mut bundle.project, material, id);
-    // Fixed glazing: a window with no leaf (journal/D-005, R-new-fixed), schema 11, on the first floor's first wall.
+    // Fixed glazing: a window with no leaf (journal/D-005, R26), schema 11, on the first floor's first wall.
     let upstairs = &mut bundle.project.storeys[1].level;
     let wall = upstairs.walls[0].clone();
     let mut fixed =

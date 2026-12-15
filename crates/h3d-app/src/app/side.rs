@@ -229,7 +229,7 @@ impl App {
             // A sectional leaf has no hinges, count nor sliding; it runs up to the face it opens to (journal/D-005,
             // R16).
             let sectional = filling.leaf_kind == LeafKind::Sectional;
-            // A window with no leaf is fixed glazing: nothing hangs, opens nor slides (journal/D-005, R-new-fixed).
+            // A window with no leaf is fixed glazing: nothing hangs, opens nor slides (journal/D-005, R26).
             let fixed = filling.fixed();
             in_column(ui, |ui| {
                 // Two leaves hang from both jambs, and sliding ones have no hinges: nothing to flip.

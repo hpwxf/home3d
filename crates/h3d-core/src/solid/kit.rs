@@ -247,7 +247,7 @@ fn assemble_in(
     filling: &Filling,
 ) -> Vec<Piece> {
     let parts = roles(kit);
-    // Fixed glazing (journal/D-005, R-new-fixed): one sash across the opening, which no handle opens, on no rail.
+    // Fixed glazing (journal/D-005, R26): one sash across the opening, which no handle opens, on no rail.
     let fixed = filling.fixed();
     let Some((mut built, along, up)) = framed(
         &parts,

@@ -651,7 +651,7 @@ pub struct Filling {
     #[serde(default)]
     pub leaf: Leaf,
     /// How many leaves side by side, from 1 to [`MAX_LEAVES`]; a window's from 0, fixed glazing, for which the
-    /// sliding and the hanging are not read (journal/D-005, R-new-fixed). Two leaves hang from both jambs.
+    /// sliding and the hanging are not read (journal/D-005, R26). Two leaves hang from both jambs.
     #[serde(default = "one")]
     pub leaves: u8,
     /// Whether its leaves slide along the wall rather than swing.
@@ -686,7 +686,7 @@ pub enum LeafKind {
 }
 
 impl Filling {
-    /// The fewest leaves it may have: a window none, fixed glazing (journal/D-005, R-new-fixed); a door one.
+    /// The fewest leaves it may have: a window none, fixed glazing (journal/D-005, R26); a door one.
     #[must_use]
     pub fn least_leaves(&self) -> u8 {
         u8::from(self.kind != FillingKind::Window)
