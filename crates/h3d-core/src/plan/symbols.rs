@@ -1,7 +1,7 @@
 //! Door and window symbols (journal/D-007, R5), on the openings' family, tied to their opening, in the convention the
 //! front end chooses: French architectural drawing by default, or LH3D's look to compare with it. Doors and windows
-//! have one, two or three leaves, swinging or sliding; LH3D's look draws no window's swing, as LH3D does not. A
-//! sectional door draws its leaf and where it lies open.
+//! have one, two or three leaves, swinging or sliding, a fixed window none, its glazing alone; LH3D's look draws no
+//! window's swing, as LH3D does not. A sectional door draws its leaf and where it lies open.
 
 use glam::DVec2;
 
@@ -68,7 +68,8 @@ pub(super) fn opening(drawing: &mut Drawing, wall: &Wall, opening: &Opening, sym
         WallFace::Left => normal,
         WallFace::Right => -normal,
     };
-    let leaves = usize::from(filling.leaves.max(1));
+    // A window's none is fixed glazing: no leaf drawn, nothing sliding.
+    let leaves = usize::from(filling.leaves.max(filling.least_leaves()));
     match filling.kind {
         // A bare opening, in French drawing: its jambs, across the wall.
         FillingKind::None if symbols == Symbols::French => {
@@ -92,7 +93,7 @@ pub(super) fn opening(drawing: &mut Drawing, wall: &Wall, opening: &Opening, sym
                 side * tall,
             );
         }
-        FillingKind::Door | FillingKind::Window if filling.sliding => {
+        FillingKind::Door | FillingKind::Window if filling.sliding && !filling.fixed() => {
             for panel in sliding(start, end, half, leaves) {
                 push(panel);
             }
@@ -732,6 +733,20 @@ mod tests {
                 .held(low, high, |family| family == Family::Openings)
                 .contains(&door.id)
         );
+    }
+
+    #[test]
+    fn a_fixed_window_draws_its_glazing_and_no_leaf() {
+        // French drawing: the wall's faces and the double line of glazing, nothing swept; sliding not read.
+        let (_, items) = items_of(FillingKind::Window, Symbols::French, |f| {
+            f.leaves = 0;
+            f.sliding = true;
+        });
+        assert_eq!(arcs(&items), []);
+        assert_eq!(items.len(), 4, "{items:?}");
+        // LH3D's look: the frame and the glazing, no mullion.
+        let (_, items) = items_of(FillingKind::Window, Symbols::Lh3d, |f| f.leaves = 0);
+        assert_eq!(items.len(), 2, "{items:?}");
     }
 
     #[test]

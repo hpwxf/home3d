@@ -672,6 +672,7 @@ describe-sill = Allège : { $sill }
 describe-size-3 = Dimensions : { $x } × { $y } × { $z } m
 describe-size-2 = Dimensions : { $x } × { $y } m
 describe-sectional = Vantail sectionnel
+describe-fixed = Châssis fixe
 describe-leaves = Vantaux : { $count }{ $sliding ->
         [yes] , coulissants
        *[no] {""}
@@ -712,6 +713,9 @@ side-sliding-no-hinges = Des vantaux coulissants n'ont pas de paumelles
 side-two-leaves = Deux vantaux pendent aux deux tableaux
 side-flip-side = Inverser le côté
 side-sliding-no-face = Des vantaux coulissants ne s'ouvrent vers aucune face
+side-fixed-no-hinges = Un châssis fixe n'a pas de paumelles
+side-fixed-no-face = Un châssis fixe ne s'ouvre vers aucune face
+side-fixed-no-slide = Un châssis fixe ne coulisse pas
 side-leaves = Vantaux :
 side-sectional-one = Un vantail sectionnel est unique
 side-mesh-hanging = La 3D montre cette pose
@@ -1003,7 +1007,7 @@ problem = { $problem ->
         [opening-too-long] ne tient pas le long de son mur
         [opening-below-floor] descend sous le sol de son niveau
         [sectional-not-door] seule une porte a un vantail sectionnel
-        [leaves] une porte ou une fenêtre a d'un à trois vantaux
+        [leaves] une porte a d'un à trois vantaux, une fenêtre de zéro à trois
        *[openings-overlap] chevauche une autre ouverture de son mur
     }
 # Why an edit is refused.

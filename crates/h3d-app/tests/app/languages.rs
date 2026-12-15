@@ -254,6 +254,22 @@ fn the_side_panel_reads_in_french() {
 }
 
 #[test]
+fn a_window_s_leaves_fit_one_row_in_french() {
+    // The longer name, "Vantaux :", and 0 to 3 after it, within the field column.
+    let mut harness = sample_in_french();
+    harness.state_mut().select(Some(crate::sample_window()));
+    harness.run();
+    let leaves = harness.get_by_label("Vantaux\u{a0}:").rect();
+    for count in ["0", "1", "2", "3"] {
+        let count = harness.get_by_label(count).rect();
+        assert!(
+            (count.top() - leaves.top()).abs() < 3.0 && count.left() > leaves.right(),
+            "{leaves:?} {count:?}"
+        );
+    }
+}
+
+#[test]
 fn the_windows_read_in_french() {
     let mut harness = sample_in_french();
     open_menu(&mut harness, "Affichage");

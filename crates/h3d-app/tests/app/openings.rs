@@ -1021,3 +1021,70 @@ fn an_opening_dragged_onto_a_lower_wall_fits_its_height() {
     assert!((extent.sill.in_metres() - 0.9).abs() < 1e-9, "{extent:?}");
     harness.get_by_label_contains("lowered to 1.80 m");
 }
+
+#[test]
+fn a_window_with_no_leaf_is_fixed() {
+    let mut harness = harness(Capabilities::default());
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    crate::open_sample(&mut harness);
+    // A door opens: no 0 to choose.
+    harness.state_mut().select(Some(crate::sample_door()));
+    harness.run();
+    harness.get_by_label("1");
+    assert!(harness.query_by_label("0").is_none());
+    let window = crate::sample_window();
+    harness.state_mut().select(Some(window));
+    harness.run();
+    let fields = ["Flip hinges", "Flip side", "0", "1", "2", "3", "Sliding"];
+    let before = fields.map(|label| harness.get_by_label(label).rect());
+    // 0 to 3 on one row after its name, in French too, whose name is longer.
+    let one_row = |harness: &Harness<'_, App>, name: &str| {
+        let leaves = harness.get_by_label(name).rect();
+        ["0", "1", "2", "3"].iter().all(|count| {
+            let count = harness.get_by_label(count).rect();
+            (count.top() - leaves.top()).abs() < 3.0 && count.left() > leaves.right()
+        })
+    };
+    assert!(one_row(&harness, "Leaves:"));
+    harness.get_by_label("0").click();
+    harness.run();
+    harness.get_by_label("Fixed glazing");
+    let leaves = |harness: &Harness<'_, App>| {
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .iter()
+            .find(|o| o.id == window)
+            .unwrap()
+            .filling
+            .leaves
+    };
+    assert_eq!(leaves(&harness), 0);
+    // Nothing opens: no swing in plan, nothing to flip nor slide, greyed where they were.
+    let arcs = harness
+        .state_mut()
+        .plan()
+        .unwrap()
+        .items
+        .iter()
+        .filter(|item| {
+            item.element == Some(window) && matches!(item.primitive, Primitive::Arc { .. })
+        })
+        .count();
+    assert_eq!(arcs, 0);
+    for greyed in ["Flip hinges", "Flip side", "Sliding"] {
+        assert!(
+            harness.get_by_label(greyed).accesskit_node().is_disabled(),
+            "{greyed}"
+        );
+    }
+    assert_eq!(
+        fields.map(|label| harness.get_by_label(label).rect()),
+        before,
+        "the fields in their places"
+    );
+    // One edit, undone.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(leaves(&harness), 1);
+}

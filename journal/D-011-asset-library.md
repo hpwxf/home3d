@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-011 |
-| **Date** | 2026-12-10 (last revision, [R4](#r4)) |
+| **Date** | 2026-12-15 (last revision, [R-new-fixed-kit](#r-new-fixed-kit)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)); a sectional door's kit and a roof window's, at step 9's G2 ([R2](#r2)); the roof window's embedded, at 9l ([R3](#r3)); an export laid on a slope, the solar panel embedded, at 9t ([R4](#r4)) |
+| **Changes** | lot 5a; a level of detail, detailed assets built locally for the native app, textured, at 5m and 5n ([R1](#r1)); a sectional door's kit and a roof window's, at step 9's G2 ([R2](#r2)); the roof window's embedded, at 9l ([R3](#r3)); an export laid on a slope, the solar panel embedded, at 9t ([R4](#r4)); a fixed window's sash, outside a step ([R-new-fixed-kit](#r-new-fixed-kit)) |
 | **Relations** | D-002 (the core knows no UI; the wasm downloaded by the iPad; the browser's stores; what differs goes through `Platform`; to be revised at 5k for the assets kept); D-003 (the bundle, read by every later version); D-004 (Blender sources and tracked exports; revised for this entry); D-005 (objects and openings' fillings, their assets; revised for this entry); D-008 (meshes placed in 3D); D-009 (edits and their undo); `docs/plan/avancement/etape-5.md` (the step) |
 
 ## 1. Context
@@ -161,13 +161,14 @@ units, sockets, switches, lights, basic furniture, trees, a car. The model alrea
   holds every file, an undo there naming one again.
 * **Doors and windows are assembled by the core** (`solid`) from a kit, one per kind (`door-kit`, `window-kit`,
   embedded): the nodes of one export, each node's role the prefix of its name before its first `_` or `.` (`jamb`,
-  `head`, `sill`, `rail`, `leaf`, `sash`, `glass`, `handle`, and a sectional door's `section`, [R2](#r2)), a part under an unnamed node taking its nearest named
-  ancestor's, the rest of the name free. Frames are stretched to the opening's outline, their width and the sill's
-  height kept; leaves and sashes share its width (one to three), their profile kept; a handle keeps its size on its
-  leaf's latch side, at its height above a door leaf's foot, at a sash's middle; sliding sashes overlap by their
-  profile (plain leaves by the frame's width), each on its own track within the frame's depth, their handles on
-  their outer edges, the rails drawn then only; the hinges' end and the face it opens to mirror the assembly. Mullions
-  wait for a kit that needs them.
+  `head`, `sill`, `rail`, `leaf`, `sash`, `glass`, `handle`, and a sectional door's `section`, [R2](#r2)), a part under
+  an unnamed node taking its nearest named ancestor's, the rest of the name free. Frames are stretched to the opening's
+  outline, their width and the sill's height kept; leaves and sashes share its width (one to three; a fixed window's one
+  sash, no handle, [R-new-fixed-kit](#r-new-fixed-kit)), their profile kept; a handle keeps its size on its leaf's latch
+  side, at its height above a door leaf's foot, at a sash's middle; sliding sashes overlap by their profile (plain
+  leaves by the frame's width), each on its own track within the frame's depth, their handles on their outer edges, the
+  rails drawn then only; the hinges' end and the face it opens to mirror the assembly. Mullions wait for a kit that
+  needs them.
   * A door or window **with no asset** is built from the kit of its kind: the kit is implied, never named in a
     bundle, so that one placed under schema 5 gets it too, and a later kit replaces it.
   * **A sectional door** (D-005), with no asset, is built from `sectional-door-kit` ([R2](#r2)): its frame stretched as
@@ -331,3 +332,10 @@ roof being a place for one: 117,391 bytes (its export 80,760, its picture 36,631
 of the budget's 1,048,576. At the user's check of 9t: a panel placed over their imported roof stood on the floor,
 and the roof the Roof tool puts on the top storey is not the level shown when placing from below: LH3D's faces read,
 and the levels above.
+
+<a id="r-new-fixed-kit"></a>
+### R-new-fixed-kit — 2026-12-15
+
+Outside a step, with a window's fixed glazing (D-005, R-new-fixed): the window kit assembled for no leaf is its frame
+and one sash with its glass across the opening, as a single leaf's, without its handle, on no rail whatever its
+sliding says. No new part: the kit's own sash stands for the fixed frame's glazing bead.

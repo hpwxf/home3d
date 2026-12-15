@@ -574,6 +574,8 @@ fn describe_opening(opening: &Opening) -> (String, Vec<String>) {
     let sectional = filling.leaf_kind == LeafKind::Sectional;
     if sectional {
         lines.push(t!("describe-sectional"));
+    } else if filling.fixed() {
+        lines.push(t!("describe-fixed"));
     } else if filling.kind != FillingKind::None {
         lines.push(t!(
             "describe-leaves",
@@ -581,7 +583,7 @@ fn describe_opening(opening: &Opening) -> (String, Vec<String>) {
             sliding = if filling.sliding { "yes" } else { "no" }
         ));
     }
-    if filling.kind != FillingKind::None && (!filling.sliding || sectional) {
+    if filling.kind != FillingKind::None && (!filling.sliding || sectional) && !filling.fixed() {
         if filling.leaves == 1 && !sectional {
             lines.push(t!(
                 "describe-hinges",
