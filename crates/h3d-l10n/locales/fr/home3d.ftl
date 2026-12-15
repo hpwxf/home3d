@@ -712,10 +712,7 @@ side-sliding-no-hinges = Des vantaux coulissants n'ont pas de paumelles
 side-two-leaves = Deux vantaux pendent aux deux tableaux
 side-flip-side = Inverser le côté
 side-sliding-no-face = Des vantaux coulissants ne s'ouvrent vers aucune face
-side-leaves = { $count ->
-        [one] 1 vantail
-       *[other] { $count } vantaux
-    }
+side-leaves = Vantaux :
 side-sectional-one = Un vantail sectionnel est unique
 side-mesh-hanging = La 3D montre cette pose
 side-mesh-hanging-hint = Indiquer que le maillage en 3D est posé comme réglé ici, pour que les inversions le tournent aussi

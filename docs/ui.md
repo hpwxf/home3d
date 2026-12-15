@@ -363,8 +363,8 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
 * **Wall**: thickness, heights, length (moves its end, as a drag does; D-009, R1); a gable's wall its apex's height
   last (D-005, R24).
 * **Door, window, opening**: width (keeping its middle), height (keeping its sill), sill (keeping its height), its
-  mesh following; a door's or window's leaves; Duplicate places a copy beside it where there is room, keeping its mesh
-  and leaves.
+  mesh following; a door's or window's leaves (Flip hinges, Flip side; Leaves: 1, 2, 3 on one row; Sliding, and a
+  door's Sectional); Duplicate places a copy beside it where there is room, keeping its mesh and leaves.
 * **Window on a slope**: its width and its length up the slope, put again at its middle in its face's plane; refused,
   said, where it would leave its slope (D-009, R34).
 * **Room**: its name; **Floor offset (m)**, a split level's raise or lowering, a drag one edit, within its storey's

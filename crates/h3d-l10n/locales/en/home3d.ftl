@@ -755,10 +755,7 @@ side-sliding-no-hinges = Sliding leaves have no hinges
 side-two-leaves = Two leaves hang from both jambs
 side-flip-side = Flip side
 side-sliding-no-face = Sliding leaves open to neither face
-side-leaves = { $count ->
-        [one] 1 leaf
-       *[other] { $count } leaves
-    }
+side-leaves = Leaves:
 side-sectional-one = A sectional leaf is one
 side-mesh-hanging = The 3D shows this hanging
 side-mesh-hanging-hint = Say that the mesh in 3D hangs as set here, so that flips turn it too

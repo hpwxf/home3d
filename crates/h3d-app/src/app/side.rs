@@ -208,8 +208,8 @@ impl App {
 
     /// A door's or window's leaves, set by hand: their hinges, the face they open to, their count, sliding or a
     /// door's sectional leaf, and which hanging its imported mesh shows; each an edit (journal/D-009). One row each,
-    /// whatever the leaves: a flip or a count that does not apply greyed where it is, the count on rows of their own
-    /// and sliding and sectional on one under them, within the field column.
+    /// whatever the leaves: a flip or a count that does not apply greyed where it is, the count on one row after its
+    /// name and sliding and sectional on one under it, within the field column.
     fn leaf_values(&mut self, ui: &mut egui::Ui, id: Id) {
         let Some(opened) = &mut self.opened else {
             return;
@@ -258,11 +258,13 @@ impl App {
             });
             in_column(ui, |ui| {
                 ui.add_enabled_ui(!sectional, |ui| {
+                    // The count in figures after the row's name: words beside each made three rows of one choice.
+                    ui.label(t!("side-leaves"));
                     for count in 1..=h3d_core::model::MAX_LEAVES {
                         ui.radio_value(
                             &mut filling.leaves,
                             count,
-                            t!("side-leaves", count = count),
+                            h3d_l10n::number(f64::from(count), 0),
                         )
                         .on_disabled_hover_text(t!("side-sectional-one"));
                     }

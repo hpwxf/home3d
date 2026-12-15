@@ -85,13 +85,22 @@ fn an_opening_s_fields_stay_put_from_one_leaf_to_two() {
         "Delete",
         "Flip hinges",
         "Flip side",
-        "1 leaf",
-        "2 leaves",
-        "3 leaves",
+        "1",
+        "2",
+        "3",
         "Sliding",
     ];
     let before = rects(&harness, fields);
-    harness.get_by_label("2 leaves").click();
+    // The count on one row after its name, in figures alone.
+    let leaves = harness.get_by_label("Leaves:").rect();
+    let counts = rects(&harness, ["1", "2", "3"]);
+    assert!(
+        counts
+            .iter()
+            .all(|count| (count.top() - leaves.top()).abs() < 1.0 && count.left() > leaves.right()),
+        "{leaves:?} {counts:?}"
+    );
+    harness.get_by_label("2").click();
     harness.run();
     harness.get_by_label("Leaves: 2");
     assert_eq!(rects(&harness, fields), before, "two leaves");
@@ -113,7 +122,7 @@ fn the_sliding_option_shows_in_a_narrow_panel() {
     let mut harness = harness(Capabilities::default());
     harness.set_size(egui::vec2(1280.0, 1400.0));
     sample_door_selected(&mut harness);
-    for option in ["1 leaf", "2 leaves", "3 leaves", "Sliding"] {
+    for option in ["1", "2", "3", "Sliding"] {
         let rect = harness.get_by_label(option).rect();
         assert!(
             rect.left() >= 0.0 && rect.right() <= SIDE,
@@ -318,9 +327,9 @@ fn the_edit_mode_s_panel_covers_no_field_in_the_narrowest_split_view() {
             "Duplicate",
             "Flip hinges",
             "Flip side",
-            "1 leaf",
-            "2 leaves",
-            "3 leaves",
+            "1",
+            "2",
+            "3",
             "Sliding",
         ],
         &["Width (m)", "Height (m)", "Sill (m)"],

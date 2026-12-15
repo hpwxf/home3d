@@ -69,7 +69,7 @@ fn a_door_flips_from_the_selection_panel() {
     harness.get_by_label("Opens to: right face");
     assert!(hinge(&mut harness).distance(flipped) > 0.1);
     // Two leaves: two arcs.
-    harness.get_by_label("2 leaves").click();
+    harness.get_by_label("2").click();
     harness.run();
     harness.get_by_label("Leaves: 2");
     let arcs = harness
@@ -421,7 +421,7 @@ fn changing_the_leaves_of_an_imported_window_builds_ours() {
     harness.run();
     harness.state_mut().select(Some(sample_window()));
     harness.run();
-    harness.get_by_label("2 leaves").click();
+    harness.get_by_label("2").click();
     harness.run();
     let window = ground_opening(&harness, sample_window()).unwrap();
     assert_eq!(window.filling.leaves, 2);
@@ -475,7 +475,7 @@ fn a_project_kept_in_the_browser_opens_after_its_mesh_comes_back() {
     harness.run();
     harness.state_mut().select(Some(sample_window()));
     harness.run();
-    harness.get_by_label("2 leaves").click();
+    harness.get_by_label("2").click();
     harness.run();
     open_menu(&mut harness, "File");
     harness.get_by_label("Save").click();
@@ -654,9 +654,9 @@ fn a_door_made_sectional_greys_its_leaves_in_their_places() {
         "Width (m)",
         "Flip hinges",
         "Flip side",
-        "1 leaf",
-        "2 leaves",
-        "3 leaves",
+        "1",
+        "2",
+        "3",
         "Sliding",
         "Sectional",
     ];
@@ -679,7 +679,7 @@ fn a_door_made_sectional_greys_its_leaves_in_their_places() {
         "the fields in their places"
     );
     // One leaf of sections, with no hinges, sliding, nor count: greyed; it still runs up to one face or the other.
-    for greyed in ["Flip hinges", "1 leaf", "2 leaves", "3 leaves", "Sliding"] {
+    for greyed in ["Flip hinges", "1", "2", "3", "Sliding"] {
         assert!(
             harness.get_by_label(greyed).accesskit_node().is_disabled(),
             "{greyed}"
