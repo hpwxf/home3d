@@ -301,11 +301,46 @@ fn walls(drawing: &mut Drawing, level: &Level) {
     }
     for shape in difference(&regions, &cuts) {
         for contour in shape.contours() {
-            drawing.push(
-                Family::Walls,
-                None,
-                Primitive::line(contour.to_vec(), true, HAIRLINE),
-            );
+            let contour = unrepeated(contour);
+            if contour.len() >= 3 {
+                drawing.push(
+                    Family::Walls,
+                    None,
+                    Primitive::line(contour, true, HAIRLINE),
+                );
+            }
+        }
+    }
+}
+
+/// Closer than this, metres, two points of the walls' merged outline in a row are one: two walls' footprints work out
+/// the corner they share each on its side, nanometres apart, and the booleans keep both, a stretch so short that a
+/// front end's stroke has no direction for it (the user's check of 11b: a spike running off the plan).
+const REPEATED: f64 = 1e-6;
+
+/// The closed `contour` without points repeated in a row within [`REPEATED`], the first kept, nor tails of no width:
+/// a point the outline turns back from along the line it came by (within [`REPEATED`]), where a wall's corner touches
+/// another's face.
+fn unrepeated(contour: &[DVec2]) -> Vec<DVec2> {
+    let mut points: Vec<DVec2> = contour.to_vec();
+    loop {
+        let n = points.len();
+        if n < 3 {
+            return points;
+        }
+        let repeated = (0..n).find(|&k| points[k].distance(points[(k + 1) % n]) < REPEATED);
+        let tail = || {
+            (0..n).find(|&k| {
+                let (before, at, after) = (points[(k + n - 1) % n], points[k], points[(k + 1) % n]);
+                let (came, goes) = (at - before, after - at);
+                came.dot(goes) < 0.0 && came.normalize().perp_dot(goes).abs() < REPEATED
+            })
+        };
+        match repeated.or_else(tail) {
+            Some(k) => {
+                points.remove(k);
+            }
+            None => return points,
         }
     }
 }
@@ -538,6 +573,71 @@ mod tests {
                 _ => None,
             })
             .sum()
+    }
+
+    #[test]
+    fn the_walls_merged_outline_repeats_no_point() {
+        // The user's check of 11b (the sample's first floor, its east wall pushed into a bay, Close the gables then
+        // putting a wall under the bay's ends): the booleans gave a point twice, 15 nm apart, which the front end's
+        // stroke turned into a spike running off the plan.
+        let wall = |id: u128, start: [f64; 2], end: [f64; 2]| crate::model::Wall {
+            id: Id::from_u128(id),
+            start: DVec2::from(start),
+            end: DVec2::from(end),
+            thickness: Length::metres(0.25),
+            height_start: Length::metres(2.3),
+            height_end: Length::metres(2.3),
+            materials: crate::model::WallMaterials::default(),
+            apex: None,
+            closes: None,
+            roof: None,
+        };
+        let level = Level {
+            walls: vec![
+                wall(1, [0.0, 0.0], [9.0, 0.0]),
+                wall(
+                    2,
+                    [9.0, 0.0],
+                    [10.694_152_832_031_25, 3.416_567_325_592_041],
+                ),
+                wall(
+                    3,
+                    [10.694_152_832_031_25, 3.416_567_325_592_041],
+                    [9.0, 7.0],
+                ),
+                wall(4, [9.0, 7.0], [0.0, 7.0]),
+                wall(5, [0.0, 7.0], [0.0, 0.0]),
+                wall(
+                    6,
+                    [9.0, 0.281_375_133_897_723_73],
+                    [9.0, 6.707_543_468_330_525],
+                ),
+            ],
+            ..Level::default()
+        };
+        let drawing = drawing(&level, Symbols::French);
+        let outlines: Vec<&Vec<DVec2>> = drawing
+            .items
+            .iter()
+            .filter(|item| item.family == Family::Walls && item.element.is_none())
+            .filter_map(|item| match &item.primitive {
+                Primitive::Line { points, .. } => Some(points),
+                _ => None,
+            })
+            .collect();
+        assert_ne!(outlines.len(), 0, "the walls merged outline");
+        for points in outlines {
+            let n = points.len();
+            for k in 0..n {
+                let (a, b, c) = (points[(k + n - 1) % n], points[k], points[(k + 1) % n]);
+                assert!(a.distance(b) > 1e-6, "a point repeated: {points:?}");
+                // No corner turning back on itself: its sides apart.
+                assert!(
+                    (a - b).normalize().angle_to((c - b).normalize()).abs() > 1e-3,
+                    "{points:?}"
+                );
+            }
+        }
     }
 
     #[test]
