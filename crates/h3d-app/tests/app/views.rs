@@ -71,9 +71,7 @@ fn diagnostics_list_the_platform_capabilities() {
 #[test]
 fn diagnostics_measure_the_3d_scene() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     open_menu(&mut harness, "View");
     harness.get_by_label("Diagnostics…").click();
     harness.run();
@@ -93,9 +91,7 @@ fn diagnostics_measure_the_3d_scene() {
 #[test]
 fn diagnostics_show_the_underlays_decoded() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     // The site's underlay draws under the ground floor: decoded once on screen.
     open_menu(&mut harness, "View");
     harness.get_by_label("Diagnostics…").click();
@@ -117,9 +113,7 @@ fn reset_views_is_a_button() {
 fn the_3d_view_draws_the_sample_house() {
     let mut harness = harness(Capabilities::default());
     assert_eq!(harness.state_mut().triangles_in_3d(), None);
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let bundle = h3d_core::sample::bundle();
     let solids =
         h3d_core::solid::project(&bundle.project, &bundle.files, h3d_app::library::embedded());
@@ -146,9 +140,7 @@ fn the_3d_view_draws_the_sample_house() {
 #[test]
 fn walking_stands_on_the_chosen_storey_and_steps_with_the_keys() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let house = h3d_core::sample::house();
     let eye_height = 1.6;
     open_menu(&mut harness, "View");
@@ -301,9 +293,7 @@ fn views_chosen(harness: &Harness<'_, App>, label: &str) -> bool {
 #[test]
 fn the_views_are_chosen_from_the_menu_bar() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let [three_d, plan] = harness.state().view_rects();
     let (three_d, plan) = (three_d.unwrap(), plan.unwrap());
     assert!(views_chosen(&harness, "3D and plan"));
@@ -335,9 +325,7 @@ fn the_views_are_chosen_from_the_menu_bar() {
 #[test]
 fn the_divider_between_the_views_moves_and_stops_short() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let drag = |harness: &mut Harness<'static, App>, by: f32| {
         let [three_d, _] = harness.state().view_rects();
         let start = three_d.unwrap().right_center();
@@ -393,9 +381,7 @@ fn hiding_the_plan_ends_its_gesture() {
 #[test]
 fn the_plan_keeps_room_for_its_tools_and_the_divider_stacks() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.set_size(egui::vec2(1000.0, 700.0));
     harness.run();
     let drag = |harness: &mut Harness<'static, App>, by: egui::Vec2| {
@@ -452,9 +438,7 @@ fn the_plan_keeps_room_for_its_tools_and_the_divider_stacks() {
 #[test]
 fn the_diagnostics_name_the_view_measured() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     open_menu(&mut harness, "View");
     harness.get_by_label("Diagnostics…").click();
     harness.run();

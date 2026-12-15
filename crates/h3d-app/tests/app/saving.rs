@@ -126,6 +126,7 @@ fn save_writes_where_the_bundle_was_read_and_never_over_an_lh3d_file() {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
+    crate::show_level(&mut harness, "Ground floor");
     let door = harness
         .state_mut()
         .plan()
@@ -201,18 +202,14 @@ fn opening_another_file_asks_before_losing_changes() {
     sample_door_selected(&mut harness);
     harness.get_by_label("Flip hinges").click();
     harness.run();
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.get_by_label("Save the changes?");
     harness.get_by_label("Cancel").click();
     harness.run();
     harness.state_mut().select(Some(sample_door()));
     harness.run();
     harness.get_by_label("Hinges: end side");
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness
         .get_by_label("Open the other project without saving")
         .click();
@@ -223,9 +220,7 @@ fn opening_another_file_asks_before_losing_changes() {
     // Saved first, then opened.
     harness.get_by_label("Flip hinges").click();
     harness.run();
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.get_by_label("Save first").click();
     harness.run();
     assert_eq!(
@@ -273,9 +268,7 @@ fn file_new_asks_before_losing_changes() {
     harness.run();
     assert!(harness.query_by_label("Save the changes?").is_none());
     // Saved first, then begun.
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     sample_door_selected(&mut harness);
     harness.get_by_label("Flip hinges").click();
     harness.run();

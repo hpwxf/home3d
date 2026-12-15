@@ -11,9 +11,7 @@ use super::{Disk, harness_on, open_menu, sample_door_selected, tap_model};
 /// The sample open on its ground floor, on a platform of `capabilities`, the export window open.
 fn exporting(capabilities: Capabilities, disk: &Disk) -> Harness<'static, App> {
     let mut harness = harness_on(capabilities, None, disk.clone());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     open_menu(&mut harness, "File");
     harness.get_by_label("Export drawing…").click();
     harness.run();

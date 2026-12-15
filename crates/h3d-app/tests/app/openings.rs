@@ -18,9 +18,7 @@ use crate::{
 #[test]
 fn a_door_flips_from_the_selection_panel() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let door = h3d_core::sample::house().storeys[0]
         .level
         .openings
@@ -71,7 +69,7 @@ fn a_door_flips_from_the_selection_panel() {
     harness.get_by_label("Opens to: right face");
     assert!(hinge(&mut harness).distance(flipped) > 0.1);
     // Two leaves: two arcs.
-    harness.get_by_label("2 leaves").click();
+    harness.get_by_label("2").click();
     harness.run();
     harness.get_by_label("Leaves: 2");
     let arcs = harness
@@ -90,9 +88,7 @@ fn a_door_flips_from_the_selection_panel() {
 #[test]
 fn a_window_flips_and_slides_from_the_selection_panel() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let window = h3d_core::sample::house().storeys[0]
         .level
         .openings
@@ -140,9 +136,7 @@ fn a_window_flips_and_slides_from_the_selection_panel() {
 #[test]
 fn symbols_follow_the_chosen_convention() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     // The convention is a setting, across projects.
     open_menu(&mut harness, "File");
     harness.get_by_label("Settings…").click();
@@ -226,9 +220,7 @@ fn a_flipped_hinge_keeps_the_textures() {
 fn a_door_selected_in_3d_on_another_storey_flips_its_hinges() {
     // The first floor shown; the ground floor's door selected, as a tap in 3D on the storey below selects it.
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     show_level(&mut harness, "First floor");
     harness.run();
     harness.state_mut().select_in_3d(Some(sample_door()));
@@ -429,7 +421,7 @@ fn changing_the_leaves_of_an_imported_window_builds_ours() {
     harness.run();
     harness.state_mut().select(Some(sample_window()));
     harness.run();
-    harness.get_by_label("2 leaves").click();
+    harness.get_by_label("2").click();
     harness.run();
     let window = ground_opening(&harness, sample_window()).unwrap();
     assert_eq!(window.filling.leaves, 2);
@@ -483,7 +475,7 @@ fn a_project_kept_in_the_browser_opens_after_its_mesh_comes_back() {
     harness.run();
     harness.state_mut().select(Some(sample_window()));
     harness.run();
-    harness.get_by_label("2 leaves").click();
+    harness.get_by_label("2").click();
     harness.run();
     open_menu(&mut harness, "File");
     harness.get_by_label("Save").click();
@@ -662,9 +654,9 @@ fn a_door_made_sectional_greys_its_leaves_in_their_places() {
         "Width (m)",
         "Flip hinges",
         "Flip side",
-        "1 leaf",
-        "2 leaves",
-        "3 leaves",
+        "1",
+        "2",
+        "3",
         "Sliding",
         "Sectional",
     ];
@@ -687,7 +679,7 @@ fn a_door_made_sectional_greys_its_leaves_in_their_places() {
         "the fields in their places"
     );
     // One leaf of sections, with no hinges, sliding, nor count: greyed; it still runs up to one face or the other.
-    for greyed in ["Flip hinges", "1 leaf", "2 leaves", "3 leaves", "Sliding"] {
+    for greyed in ["Flip hinges", "1", "2", "3", "Sliding"] {
         assert!(
             harness.get_by_label(greyed).accesskit_node().is_disabled(),
             "{greyed}"
@@ -756,6 +748,7 @@ fn editing(bundle: &h3d_core::Bundle) -> Harness<'static, App> {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
+    crate::show_level(&mut harness, "Ground floor");
     harness.get_by_label("Edit mode").click();
     harness.run();
     harness
@@ -1027,4 +1020,71 @@ fn an_opening_dragged_onto_a_lower_wall_fits_its_height() {
     assert!((extent.head.in_metres() - 1.8).abs() < 1e-9, "{extent:?}");
     assert!((extent.sill.in_metres() - 0.9).abs() < 1e-9, "{extent:?}");
     harness.get_by_label_contains("lowered to 1.80 m");
+}
+
+#[test]
+fn a_window_with_no_leaf_is_fixed() {
+    let mut harness = harness(Capabilities::default());
+    harness.set_size(egui::vec2(1280.0, 1400.0));
+    crate::open_sample(&mut harness);
+    // A door opens: no 0 to choose.
+    harness.state_mut().select(Some(crate::sample_door()));
+    harness.run();
+    harness.get_by_label("1");
+    assert!(harness.query_by_label("0").is_none());
+    let window = crate::sample_window();
+    harness.state_mut().select(Some(window));
+    harness.run();
+    let fields = ["Flip hinges", "Flip side", "0", "1", "2", "3", "Sliding"];
+    let before = fields.map(|label| harness.get_by_label(label).rect());
+    // 0 to 3 on one row after its name, in French too, whose name is longer.
+    let one_row = |harness: &Harness<'_, App>, name: &str| {
+        let leaves = harness.get_by_label(name).rect();
+        ["0", "1", "2", "3"].iter().all(|count| {
+            let count = harness.get_by_label(count).rect();
+            (count.top() - leaves.top()).abs() < 3.0 && count.left() > leaves.right()
+        })
+    };
+    assert!(one_row(&harness, "Leaves:"));
+    harness.get_by_label("0").click();
+    harness.run();
+    harness.get_by_label("Fixed glazing");
+    let leaves = |harness: &Harness<'_, App>| {
+        harness.state().project().unwrap().storeys[0]
+            .level
+            .openings
+            .iter()
+            .find(|o| o.id == window)
+            .unwrap()
+            .filling
+            .leaves
+    };
+    assert_eq!(leaves(&harness), 0);
+    // Nothing opens: no swing in plan, nothing to flip nor slide, greyed where they were.
+    let arcs = harness
+        .state_mut()
+        .plan()
+        .unwrap()
+        .items
+        .iter()
+        .filter(|item| {
+            item.element == Some(window) && matches!(item.primitive, Primitive::Arc { .. })
+        })
+        .count();
+    assert_eq!(arcs, 0);
+    for greyed in ["Flip hinges", "Flip side", "Sliding"] {
+        assert!(
+            harness.get_by_label(greyed).accesskit_node().is_disabled(),
+            "{greyed}"
+        );
+    }
+    assert_eq!(
+        fields.map(|label| harness.get_by_label(label).rect()),
+        before,
+        "the fields in their places"
+    );
+    // One edit, undone.
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(leaves(&harness), 1);
 }

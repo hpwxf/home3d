@@ -642,17 +642,22 @@ impl App {
     }
 
     /// What a level that draws nothing is fitted to (lot 9i): the nearest storey under it that draws something, else
-    /// the site, rather than the origin.
+    /// the site, rather than the origin; a site that draws nothing, the lowest storey that does, where a project
+    /// begun from scratch has its walls, since a project opens on its site.
     fn bounds_under(&self) -> Option<(glam::DVec2, glam::DVec2)> {
         let opened = self.opened.as_ref()?;
         let project = &opened.bundle.project;
-        let mut under = project.storeys
-            [..opened.level.saturating_sub(1).min(project.storeys.len())]
-            .iter()
-            .rev()
-            .map(|storey| &storey.level)
-            .chain((opened.level > 0).then_some(&project.site));
-        under.find_map(|level| {
+        let storeys = project.storeys.iter().map(|storey| &storey.level);
+        let under: Vec<&h3d_core::model::Level> = if opened.level == 0 {
+            storeys.collect()
+        } else {
+            storeys
+                .take(opened.level - 1)
+                .rev()
+                .chain(std::iter::once(&project.site))
+                .collect()
+        };
+        under.into_iter().find_map(|level| {
             h3d_core::plan::drawing_in(level, self.settings.symbols, &self.library).bounds()
         })
     }

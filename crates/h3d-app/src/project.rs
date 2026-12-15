@@ -140,10 +140,10 @@ pub struct Opened {
 }
 
 impl Opened {
-    /// The sample house, ground floor shown.
+    /// The sample house, its site shown.
     #[must_use]
     pub fn sample() -> Self {
-        Self::showing_ground(h3d_core::sample::bundle())
+        Self::on_site(h3d_core::sample::bundle())
     }
 
     /// A project begun from scratch (File > New, lot 9i): the site and one storey, shown.
@@ -159,10 +159,13 @@ impl Opened {
         for (storey, name) in project.storeys.iter_mut().zip(names) {
             storey.name = name;
         }
-        Self::showing_ground(Bundle {
+        let mut opened = Self::on_site(Bundle {
             project,
             files: std::collections::BTreeMap::new(),
-        })
+        });
+        // Begun from scratch, its storey is where the walls go.
+        opened.level = 1;
+        opened
     }
 
     /// The file `name`, by its extension: a bundle, or an LH3D project imported now.
@@ -180,13 +183,13 @@ impl Opened {
             let report = report(&imported);
             let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
             stem.clone_into(&mut imported.bundle.project.name);
-            let mut opened = Self::showing_ground(imported.bundle);
+            let mut opened = Self::on_site(imported.bundle);
             opened.report = Some(report);
             Ok(opened)
         } else {
             let bundle =
                 Bundle::read(bytes).map_err(|error| refused(name, &crate::said::bundle(&error)))?;
-            Ok(Self::showing_ground(bundle))
+            Ok(Self::on_site(bundle))
         }
     }
 
@@ -206,13 +209,12 @@ impl Opened {
         }
     }
 
-    /// A bundle opened on its lowest storey, or on the site when it has none.
-    fn showing_ground(bundle: Bundle) -> Self {
-        let level = usize::from(!bundle.project.storeys.is_empty());
+    /// A bundle opened on its site, the 3D view showing every level from it.
+    fn on_site(bundle: Bundle) -> Self {
         Self {
             bundle,
             report: None,
-            level,
+            level: 0,
             history: History::default(),
             place: None,
             kept_as: None,
@@ -572,6 +574,8 @@ fn describe_opening(opening: &Opening) -> (String, Vec<String>) {
     let sectional = filling.leaf_kind == LeafKind::Sectional;
     if sectional {
         lines.push(t!("describe-sectional"));
+    } else if filling.fixed() {
+        lines.push(t!("describe-fixed"));
     } else if filling.kind != FillingKind::None {
         lines.push(t!(
             "describe-leaves",
@@ -579,7 +583,7 @@ fn describe_opening(opening: &Opening) -> (String, Vec<String>) {
             sliding = if filling.sliding { "yes" } else { "no" }
         ));
     }
-    if filling.kind != FillingKind::None && (!filling.sliding || sectional) {
+    if filling.kind != FillingKind::None && (!filling.sliding || sectional) && !filling.fixed() {
         if filling.leaves == 1 && !sectional {
             lines.push(t!(
                 "describe-hinges",
@@ -961,7 +965,7 @@ impl Opened {
     pub fn kept(name: String, mut bundle: Bundle) -> Self {
         // The name kept under is the project's (journal/D-002): renamed in the browser, its model may say another.
         name.clone_into(&mut bundle.project.name);
-        let mut opened = Self::showing_ground(bundle);
+        let mut opened = Self::on_site(bundle);
         opened.kept_as = Some(name);
         opened
     }
@@ -1081,19 +1085,25 @@ mod tests {
     }
 
     #[test]
-    fn the_sample_opens_on_its_ground_floor() {
+    fn a_project_opens_on_its_site_a_new_one_on_its_storey() {
         let opened = Opened::sample();
-        assert_eq!(opened.level, 1);
+        assert_eq!(opened.level, 0);
         assert_eq!(
             opened.level_names(),
             ["Site", "Ground floor", "First floor"]
         );
-        assert_eq!(opened.shown().walls.len(), 5);
+        let bytes = opened.bundle.write().unwrap();
+        assert_eq!(Opened::read("house.h3d", &bytes).unwrap().level, 0);
+        let kept = Opened::kept("house".to_owned(), opened.bundle.clone());
+        assert_eq!(kept.level, 0);
+        // Begun from scratch, its storey is where the walls go.
+        assert_eq!(Opened::new_project().level, 1);
     }
 
     #[test]
     fn a_selection_describes_its_element() {
-        let opened = Opened::sample();
+        let mut opened = Opened::sample();
+        opened.level = 1;
         let ground = opened.shown();
         let (title, lines) = opened.describe(ground.walls[0].id).unwrap();
         assert_eq!(title, "Wall");

@@ -51,9 +51,7 @@ fn assets_zip() -> PickedFile {
 /// The sample open in the edit mode, `asset` imported through File's Import assets….
 fn editing_with_an_import(asset: PickedFile, capabilities: Capabilities) -> Harness<'static, App> {
     let mut harness = harness_picking(capabilities, Some(asset));
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     open_menu(&mut harness, "File");
     harness.get_by_label("Import assets…").click();
     harness.run();
@@ -166,6 +164,7 @@ fn a_site_object_is_selected_moved_and_deleted_from_a_storey_s_plan() {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
+    crate::show_level(&mut harness, "Ground floor");
     // The plan alone, the house and its west side in sight.
     harness.get_by_label("Plan view").click();
     harness.run();
@@ -297,6 +296,7 @@ fn a_project_using_an_imported_asset_opens_without_it() {
     open_menu(&mut again, "File");
     again.get_by_label("Open…").click();
     again.run();
+    crate::show_level(&mut again, "Ground floor");
     assert!(
         again
             .state()
@@ -339,9 +339,7 @@ fn an_imported_asset_is_listed_in_the_next_session() {
         first.get_by_label("Import assets…").click();
         first.run();
         let mut next = harness_on(capabilities, None, disk.clone());
-        open_menu(&mut next, "File");
-        next.get_by_label("Open the sample house").click();
-        next.run();
+        crate::open_sample(&mut next);
         next.get_by_label("Edit mode").click();
         next.run();
         crate::choose(&mut next, "Object");
@@ -369,9 +367,7 @@ fn a_directory_of_assets_is_read_at_start() {
     first.get_by_label("Close").click();
     first.run();
     // Read on Close, this session already.
-    open_menu(&mut first, "File");
-    first.get_by_label("Open the sample house").click();
-    first.run();
+    crate::open_sample(&mut first);
     first.get_by_label("Edit mode").click();
     first.run();
     crate::choose(&mut first, "Object");
@@ -394,9 +390,7 @@ fn a_directory_of_assets_is_read_at_start() {
             )
         });
     next.run();
-    open_menu(&mut next, "File");
-    next.get_by_label("Open the sample house").click();
-    next.run();
+    crate::open_sample(&mut next);
     next.get_by_label("Edit mode").click();
     next.run();
     crate::choose(&mut next, "Object");

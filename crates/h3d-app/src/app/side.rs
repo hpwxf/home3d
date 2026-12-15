@@ -208,8 +208,8 @@ impl App {
 
     /// A door's or window's leaves, set by hand: their hinges, the face they open to, their count, sliding or a
     /// door's sectional leaf, and which hanging its imported mesh shows; each an edit (journal/D-009). One row each,
-    /// whatever the leaves: a flip or a count that does not apply greyed where it is, the count on rows of their own
-    /// and sliding and sectional on one under them, within the field column.
+    /// whatever the leaves: a flip or a count that does not apply greyed where it is, the count on one row after its
+    /// name and sliding and sectional on one under it, within the field column.
     fn leaf_values(&mut self, ui: &mut egui::Ui, id: Id) {
         let Some(opened) = &mut self.opened else {
             return;
@@ -229,13 +229,17 @@ impl App {
             // A sectional leaf has no hinges, count nor sliding; it runs up to the face it opens to (journal/D-005,
             // R16).
             let sectional = filling.leaf_kind == LeafKind::Sectional;
+            // A window with no leaf is fixed glazing: nothing hangs, opens nor slides (journal/D-005, R26).
+            let fixed = filling.fixed();
             in_column(ui, |ui| {
                 // Two leaves hang from both jambs, and sliding ones have no hinges: nothing to flip.
-                let hinged = filling.leaves != 2 && !filling.sliding && !sectional;
+                let hinged = filling.leaves != 2 && !filling.sliding && !sectional && !fixed;
                 if ui
                     .add_enabled(hinged, egui::Button::new(t!("side-flip-hinges")))
                     .on_disabled_hover_text(if sectional {
                         t!("side-sectional-no-hinges")
+                    } else if fixed {
+                        t!("side-fixed-no-hinges")
                     } else if filling.sliding {
                         t!("side-sliding-no-hinges")
                     } else {
@@ -247,10 +251,14 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        !filling.sliding || sectional,
+                        (!filling.sliding || sectional) && !fixed,
                         egui::Button::new(t!("side-flip-side")),
                     )
-                    .on_disabled_hover_text(t!("side-sliding-no-face"))
+                    .on_disabled_hover_text(if fixed {
+                        t!("side-fixed-no-face")
+                    } else {
+                        t!("side-sliding-no-face")
+                    })
                     .clicked()
                 {
                     filling.leaf.flip_side();
@@ -258,13 +266,22 @@ impl App {
             });
             in_column(ui, |ui| {
                 ui.add_enabled_ui(!sectional, |ui| {
-                    for count in 1..=h3d_core::model::MAX_LEAVES {
-                        ui.radio_value(
-                            &mut filling.leaves,
-                            count,
-                            t!("side-leaves", count = count),
-                        )
-                        .on_disabled_hover_text(t!("side-sectional-one"));
+                    // The count in figures after the row's name: words beside each made three rows of one choice. A
+                    // window's 0 is fixed glazing.
+                    ui.label(t!("side-leaves"));
+                    // Buttons as narrow as their figure, close together: four radios after the name ran past the
+                    // field column.
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.spacing_mut().button_padding.x = 6.0;
+                    for count in filling.least_leaves()..=h3d_core::model::MAX_LEAVES {
+                        let figure = h3d_l10n::number(f64::from(count), 0);
+                        if ui
+                            .add(egui::Button::selectable(filling.leaves == count, figure))
+                            .on_disabled_hover_text(t!("side-sectional-one"))
+                            .clicked()
+                        {
+                            filling.leaves = count;
+                        }
                     }
                 });
             });
@@ -274,6 +291,7 @@ impl App {
             if filling.mesh_hanging.is_none()
                 && !filling.sliding
                 && !sectional
+                && !fixed
                 && matches!(filling.asset, Some(h3d_core::model::AssetRef::Bundle(_)))
                 && ui
                     .button(t!("side-mesh-hanging"))
@@ -307,14 +325,18 @@ impl App {
 }
 
 /// A door's or window's leaves sliding, or a door's one sectional leaf (journal/D-005, R16), side by side:
-/// Sliding greyed for a sectional leaf, Sectional for a window.
+/// Sliding greyed for a sectional leaf or fixed glazing, Sectional for a window.
 fn sliding_or_sectional(ui: &mut egui::Ui, filling: &mut h3d_core::model::Filling) {
     let sectional = filling.leaf_kind == LeafKind::Sectional;
     ui.add_enabled(
-        !sectional,
+        !sectional && !filling.fixed(),
         egui::Checkbox::new(&mut filling.sliding, t!("side-sliding")),
     )
-    .on_disabled_hover_text(t!("side-sectional-runs-up"));
+    .on_disabled_hover_text(if sectional {
+        t!("side-sectional-runs-up")
+    } else {
+        t!("side-fixed-no-slide")
+    });
     let mut chosen = sectional;
     if ui
         .add_enabled(

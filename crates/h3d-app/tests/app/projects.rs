@@ -14,9 +14,7 @@ use crate::{
 #[test]
 fn the_sample_house_is_in_the_file_menu() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     // The project's name.
     assert_eq!(harness.query_all_by_label("Sample house").count(), 1);
     // The level shown: the ground floor first, then the one chosen.
@@ -56,7 +54,8 @@ fn a_live_home_3d_project_opens_with_its_report() {
     harness.get_by_label("Open…").click();
     harness.run();
     harness.get_by_label("house");
-    harness.get_by_label("Level: Ground floor");
+    // Opened on its site.
+    harness.get_by_label("Level: Site");
     open_menu(&mut harness, "File");
     harness.get_by_label("Import report…").click();
     harness.run();
@@ -278,7 +277,7 @@ fn a_file_the_browser_cannot_read_ends_the_opening() {
 
 /// A file dropped on the app, read at once.
 #[derive(Debug)]
-struct Dropped(&'static str, Vec<u8>);
+pub(crate) struct Dropped(pub(crate) &'static str, pub(crate) Vec<u8>);
 
 impl egui::DroppedFile for Dropped {
     fn path(&self) -> &std::path::Path {
@@ -318,4 +317,25 @@ fn has_report(harness: &mut Harness<'_, App>) -> bool {
     let has = harness.query_by_label("Import report…").is_some();
     close_menus(harness);
     has
+}
+
+#[test]
+fn a_project_whose_site_draws_nothing_opens_on_it_fitted_to_its_lowest_storey() {
+    // Begun with File > New, its walls drawn on its storey: opened again on its empty site, the house in view.
+    let mut bundle = h3d_core::sample::bundle();
+    bundle.project.site = h3d_core::model::Level::default();
+    let picked = PickedFile {
+        name: "house.h3d".to_owned(),
+        bytes: bundle.write().unwrap(),
+    };
+    let mut harness = harness_picking(Capabilities::default(), Some(picked));
+    open_menu(&mut harness, "File");
+    harness.get_by_label("Open…").click();
+    harness.run();
+    harness.get_by_label("Level: Site");
+    let plan = harness.state().view_rects()[1].unwrap();
+    for corner in [[0.0, 0.0], [9.0, 7.0]] {
+        let at = harness.state().plan_to_screen(corner).unwrap();
+        assert!(plan.contains(at), "{corner:?} at {at:?} out of {plan:?}");
+    }
 }

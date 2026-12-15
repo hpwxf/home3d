@@ -7,16 +7,14 @@ use h3d_app::App;
 use h3d_app::platform::Capabilities;
 
 use crate::{
-    chosen_tool, editing_the_sample, ground_level, ground_wall, ground_walls, harness, open_menu,
-    select_room, tap, tap_model,
+    chosen_tool, editing_the_sample, ground_level, ground_wall, ground_walls, harness, select_room,
+    tap, tap_model,
 };
 
 #[test]
 fn the_edit_mode_unfolds_its_tools_in_two_groups() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     // Folded, the edit mode's header is no tool among others, and shows none.
     let header = harness.get_by_label("Edit mode");
     assert_eq!(
@@ -221,9 +219,7 @@ fn a_finger_pressing_a_field_is_told_to_the_page_for_the_keyboard() {
         None,
         disk.clone(),
     );
-    crate::open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.get_by_label("Edit mode").click();
     harness.run();
     harness.state_mut().select(Some(crate::ground_wall(0)));

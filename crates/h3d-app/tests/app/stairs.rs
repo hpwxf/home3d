@@ -154,6 +154,7 @@ fn a_stair_started_in_a_raised_room_climbs_from_its_floor() {
     crate::open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
+    crate::show_level(&mut harness, "Ground floor");
     harness.get_by_label("Edit mode").click();
     harness.run();
     crate::choose(&mut harness, "Stair");

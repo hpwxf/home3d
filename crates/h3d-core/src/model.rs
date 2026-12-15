@@ -650,7 +650,8 @@ pub struct Filling {
     /// R2).
     #[serde(default)]
     pub leaf: Leaf,
-    /// How many leaves side by side, from 1 to [`MAX_LEAVES`]. Two leaves hang from both jambs.
+    /// How many leaves side by side, from 1 to [`MAX_LEAVES`]; a window's from 0, fixed glazing, for which the
+    /// sliding and the hanging are not read (journal/D-005, R26). Two leaves hang from both jambs.
     #[serde(default = "one")]
     pub leaves: u8,
     /// Whether its leaves slide along the wall rather than swing.
@@ -685,6 +686,18 @@ pub enum LeafKind {
 }
 
 impl Filling {
+    /// The fewest leaves it may have: a window none, fixed glazing (journal/D-005, R26); a door one.
+    #[must_use]
+    pub fn least_leaves(&self) -> u8 {
+        u8::from(self.kind != FillingKind::Window)
+    }
+
+    /// Whether it is fixed glazing: a window with no leaf, which opens neither way.
+    #[must_use]
+    pub fn fixed(&self) -> bool {
+        self.kind == FillingKind::Window && self.leaves == 0
+    }
+
     /// Made ours to build: its mesh dropped, with the outline and the hanging it was made for, so that the 3D view
     /// builds it from the kit of its kind, as its count of leaves and sliding say (journal/D-011). The
     /// mesh's file stays in the bundle while an undo may want it; a save drops it.
@@ -1427,7 +1440,7 @@ impl Problem {
             Problem::OpeningTooLong => "it does not fit along its wall",
             Problem::OpeningBelowFloor => "it reaches below its level's floor",
             Problem::SectionalNotDoor => "only a door has a sectional leaf",
-            Problem::Leaves => "a door or window has one to three leaves",
+            Problem::Leaves => "a door has one to three leaves, a window none to three",
             Problem::OpeningsOverlap => "it overlaps another opening of its wall",
         }
     }
@@ -1977,7 +1990,7 @@ impl Level {
             {
                 issues.push(issue(opening.id, Problem::SectionalNotDoor));
             }
-            if !(1..=MAX_LEAVES).contains(&opening.filling.leaves) {
+            if !(opening.filling.least_leaves()..=MAX_LEAVES).contains(&opening.filling.leaves) {
                 issues.push(issue(opening.id, Problem::Leaves));
             }
         }
@@ -2529,9 +2542,20 @@ mod tests {
     #[test]
     fn a_count_of_leaves_out_of_range_is_an_issue() {
         let mut project = crate::sample::house();
-        project.storeys[0].level.openings[0].filling.leaves = 0;
-        assert_eq!(project.validate().len(), 1);
+        let openings = &mut project.storeys[0].level.openings;
+        assert_eq!(
+            (openings[0].filling.kind, openings[1].filling.kind),
+            (super::FillingKind::Door, super::FillingKind::Window)
+        );
+        openings[0].filling.leaves = 0;
+        assert_eq!(project.validate().len(), 1, "a door opens");
         project.storeys[0].level.openings[0].filling.leaves = 4;
+        assert_eq!(project.validate().len(), 1);
+        // A window may have none: fixed glazing.
+        project.storeys[0].level.openings[0].filling.leaves = 1;
+        project.storeys[0].level.openings[1].filling.leaves = 0;
+        assert_eq!(project.validate(), []);
+        project.storeys[0].level.openings[1].filling.leaves = 4;
         assert_eq!(project.validate().len(), 1);
     }
 

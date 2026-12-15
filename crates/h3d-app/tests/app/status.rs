@@ -12,9 +12,7 @@ use crate::{Disk, desktop, ground_wall, harness, harness_on, open_menu, select_r
 fn the_status_bar_says_what_the_tool_does() {
     let mut harness = harness(Capabilities::default());
     harness.get_by_label_contains("Open a project");
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.get_by_label_contains("Edit mode to change it");
     harness.get_by_label("Edit mode").click();
     harness.run();
@@ -97,6 +95,7 @@ fn the_status_bar_carries_the_news() {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…").click();
     harness.run();
+    crate::show_level(&mut harness, "Ground floor");
     open_menu(&mut harness, "Edit");
     harness.get_by_label("Clean up walls").click();
     harness.run();
@@ -150,9 +149,7 @@ fn the_status_bar_carries_the_news() {
     harness.get_by_label("Clean up walls").click();
     harness.run();
     harness.get_by_label("The walls are clean already");
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     harness.get_by_label_contains("without saving").click();
     harness.run();
     assert!(

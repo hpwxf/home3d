@@ -247,9 +247,15 @@ fn assemble_in(
     filling: &Filling,
 ) -> Vec<Piece> {
     let parts = roles(kit);
-    let Some((mut built, along, up)) =
-        framed(&parts, sizes, outline, filling.leaf.opens, filling.sliding)
-    else {
+    // Fixed glazing (journal/D-005, R26): one sash across the opening, which no handle opens, on no rail.
+    let fixed = filling.fixed();
+    let Some((mut built, along, up)) = framed(
+        &parts,
+        sizes,
+        outline,
+        filling.leaf.opens,
+        filling.sliding && !fixed,
+    ) else {
         return Vec::new();
     };
     let (Some(leaf), Some(frame_bounds)) = (
@@ -286,20 +292,21 @@ fn assemble_in(
             span,
             (leaf, (up.at(leaf.0.z), up.at(leaf.1.z))),
             profile,
-            sashes,
+            (sashes, !fixed),
         );
     }
     built.pieces
 }
 
-/// One leaf's parts, its kit's bounds `leaf.0` and its height in the opening `leaf.1`, placed on `span`.
+/// One leaf's parts, its kit's bounds `leaf.0` and its height in the opening `leaf.1`, placed on `span`; its handle
+/// only when `handled`, a sash's at its middle's height when `sashes`.
 fn leaf_parts(
     built: &mut Built,
     parts: &[(Group, &Piece)],
     span: &Span,
     ((low, high), (bottom, top)): ((DVec3, DVec3), (f64, f64)),
     profile: f64,
-    sashes: bool,
+    (sashes, handled): (bool, bool),
 ) {
     let across = Slice {
         from: (low.x, high.x),
@@ -344,7 +351,7 @@ fn leaf_parts(
                 span.hinged_at_end,
             ),
             // At its size, as far from the leaf's latch edge as in the kit.
-            Group::Handle => built.add(
+            Group::Handle if handled => built.add(
                 piece,
                 &|p| {
                     DVec3::new(
@@ -355,7 +362,7 @@ fn leaf_parts(
                 },
                 span.hinged_at_end,
             ),
-            Group::Frame | Group::Rail | Group::Section => {}
+            Group::Handle | Group::Frame | Group::Rail | Group::Section => {}
         }
     }
 }
@@ -759,6 +766,22 @@ mod tests {
             near(low.z, 0.9) && near(high.z, 2.1),
             "on its sill: {low} {high}"
         );
+    }
+
+    #[test]
+    fn a_fixed_window_is_its_frame_and_one_glazed_sash_without_a_handle() {
+        // Sliding not read: no rail.
+        let parts = built(FillingKind::Window, (1.6, 0.9, 1.2), |filling| {
+            filling.leaves = 0;
+            filling.sliding = true;
+        });
+        let [(low, high)] = of(&parts, LEAF)[..] else {
+            panic!("one sash: {:?}", of(&parts, LEAF));
+        };
+        assert!(high.x - low.x > 1.4, "across the opening: {low} {high}");
+        assert_eq!(of(&parts, GLASS).len(), 1);
+        assert_eq!(of(&parts, HANDLE), Vec::new());
+        assert_eq!(of(&parts, RAIL), Vec::new());
     }
 
     #[test]

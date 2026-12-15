@@ -85,13 +85,22 @@ fn an_opening_s_fields_stay_put_from_one_leaf_to_two() {
         "Delete",
         "Flip hinges",
         "Flip side",
-        "1 leaf",
-        "2 leaves",
-        "3 leaves",
+        "1",
+        "2",
+        "3",
         "Sliding",
     ];
     let before = rects(&harness, fields);
-    harness.get_by_label("2 leaves").click();
+    // The count on one row after its name, in figures alone.
+    let leaves = harness.get_by_label("Leaves:").rect();
+    let counts = rects(&harness, ["1", "2", "3"]);
+    assert!(
+        counts
+            .iter()
+            .all(|count| (count.top() - leaves.top()).abs() < 1.0 && count.left() > leaves.right()),
+        "{leaves:?} {counts:?}"
+    );
+    harness.get_by_label("2").click();
     harness.run();
     harness.get_by_label("Leaves: 2");
     assert_eq!(rects(&harness, fields), before, "two leaves");
@@ -113,7 +122,7 @@ fn the_sliding_option_shows_in_a_narrow_panel() {
     let mut harness = harness(Capabilities::default());
     harness.set_size(egui::vec2(1280.0, 1400.0));
     sample_door_selected(&mut harness);
-    for option in ["1 leaf", "2 leaves", "3 leaves", "Sliding"] {
+    for option in ["1", "2", "3", "Sliding"] {
         let rect = harness.get_by_label(option).rect();
         assert!(
             rect.left() >= 0.0 && rect.right() <= SIDE,
@@ -318,9 +327,9 @@ fn the_edit_mode_s_panel_covers_no_field_in_the_narrowest_split_view() {
             "Duplicate",
             "Flip hinges",
             "Flip side",
-            "1 leaf",
-            "2 leaves",
-            "3 leaves",
+            "1",
+            "2",
+            "3",
             "Sliding",
         ],
         &["Width (m)", "Height (m)", "Sill (m)"],
@@ -509,11 +518,11 @@ fn add_then_wall_chooses_the_wall_tool() {
     harness.get_by_label("Door").click();
     harness.run();
     assert!(chosen_tool(&harness, "Door") && !chosen_tool(&harness, "Wall"));
-    // Select again: no kind narrows it.
+    // Select again: narrowed to the kind Add had, doors.
     harness.get_by_label("Select").click();
     harness.run();
-    assert!(chosen_tool(&harness, "Select"));
-    for kind in ["Add", "Wall", "Door"] {
+    assert!(chosen_tool(&harness, "Select") && chosen_tool(&harness, "Door"));
+    for kind in ["Add", "Wall"] {
         assert!(!chosen_tool(&harness, kind), "{kind}");
     }
     // Add and Select on one row, before Split and the kinds under them.
@@ -526,4 +535,47 @@ fn add_then_wall_chooses_the_wall_tool() {
     assert!((add.center().y - select.center().y).abs() < 1.0);
     assert!(add.right() < select.left() && select.right() < split.left());
     assert!(wall.top() > add.bottom());
+}
+
+#[test]
+fn the_kind_stays_chosen_between_add_and_select() {
+    let mut harness = editing_the_sample();
+    // Select narrowed to windows, then Add: the Window tool.
+    harness.get_by_label("Window").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Select") && chosen_tool(&harness, "Window"));
+    harness.get_by_label("Add").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Add") && chosen_tool(&harness, "Window"));
+    harness.get_by_label_contains("Window: tap a wall");
+    // Back to Select: still narrowed to windows.
+    harness.get_by_label("Select").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Select") && chosen_tool(&harness, "Window"));
+    assert!(!chosen_tool(&harness, "Add"));
+    // Window tapped again: Select takes every kind, and Add waits for one.
+    harness.get_by_label("Window").click();
+    harness.run();
+    assert!(!chosen_tool(&harness, "Window"));
+    harness.get_by_label("Add").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Add"));
+    harness.get_by_label_contains("Add: choose what to add");
+    for kind in ["Wall", "Door", "Window"] {
+        assert!(!chosen_tool(&harness, kind), "{kind}");
+    }
+    // Narrowed to doors, the edit mode left and back: every kind again, Add waiting for one.
+    harness.get_by_label("Door").click();
+    harness.run();
+    harness.get_by_label("Select").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Door"));
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    assert!(chosen_tool(&harness, "Select") && !chosen_tool(&harness, "Door"));
+    harness.get_by_label("Add").click();
+    harness.run();
+    assert!(!chosen_tool(&harness, "Door"));
 }

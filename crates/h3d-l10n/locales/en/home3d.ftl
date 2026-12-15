@@ -159,6 +159,10 @@ kept-delete-button = { $count ->
         [one] Delete project
        *[other] Delete projects
     }
+kept-name = Name
+kept-save-as-title = Save a copy in this browser
+kept-save-as-button = Save a copy
+kept-save-as-busy = A save is under way: try again once it is done.
 kept-new-name = New name
 kept-rename-button = Rename
 kept-name-empty = A name cannot be empty.
@@ -710,6 +714,7 @@ describe-sill = Sill: { $sill }
 describe-size-3 = Size: { $x } × { $y } × { $z } m
 describe-size-2 = Size: { $x } × { $y } m
 describe-sectional = Sectional leaf
+describe-fixed = Fixed glazing
 describe-leaves = Leaves: { $count }{ $sliding ->
         [yes] , sliding
        *[no] {""}
@@ -751,10 +756,10 @@ side-sliding-no-hinges = Sliding leaves have no hinges
 side-two-leaves = Two leaves hang from both jambs
 side-flip-side = Flip side
 side-sliding-no-face = Sliding leaves open to neither face
-side-leaves = { $count ->
-        [one] 1 leaf
-       *[other] { $count } leaves
-    }
+side-fixed-no-hinges = Fixed glazing has no hinges
+side-fixed-no-face = Fixed glazing opens to neither face
+side-fixed-no-slide = Fixed glazing does not slide
+side-leaves = Leaves:
 side-sectional-one = A sectional leaf is one
 side-mesh-hanging = The 3D shows this hanging
 side-mesh-hanging-hint = Say that the mesh in 3D hangs as set here, so that flips turn it too
@@ -1055,7 +1060,7 @@ problem = { $problem ->
         [opening-too-long] it does not fit along its wall
         [opening-below-floor] it reaches below its level's floor
         [sectional-not-door] only a door has a sectional leaf
-        [leaves] a door or window has one to three leaves
+        [leaves] a door has one to three leaves, a window none to three
        *[openings-overlap] it overlaps another opening of its wall
     }
 # Why an edit is refused.

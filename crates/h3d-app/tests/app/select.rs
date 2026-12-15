@@ -49,9 +49,7 @@ fn view_3d_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
 #[test]
 fn a_tap_in_3d_selects_what_the_plan_selects() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     // The 3D view fits the house: its middle shows an element of it, the selection the plan's panel describes.
     let centre = view_3d_centre(&harness);
     tap(&mut harness, centre);
@@ -107,9 +105,7 @@ pub(crate) fn in_3d_view(harness: &Harness<'static, App>, point: glam::Vec3) -> 
 #[test]
 fn a_tap_in_3d_on_a_room_s_floor_selects_the_room() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let house = h3d_core::sample::house();
     let storey = &house.storeys[0];
     let room = storey
@@ -132,9 +128,7 @@ fn a_tap_in_3d_on_a_room_s_floor_selects_the_room() {
 #[test]
 fn a_finger_selects_a_wall_from_further_than_a_mouse() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let wall_at = |harness: &mut Harness<'static, App>, pos, touch| {
         tap_by(harness, pos, touch);
         harness.query_by_label("Wall").is_some()
@@ -154,9 +148,7 @@ fn a_finger_selects_a_wall_from_further_than_a_mouse() {
 #[test]
 fn a_tap_on_the_plan_selects_and_describes() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let centre = plan_centre(&harness);
     tap(&mut harness, centre);
     // The plan fits the ground floor: its middle is in the living room.
@@ -168,9 +160,7 @@ fn a_tap_on_the_plan_selects_and_describes() {
 #[test]
 fn hidden_families_are_not_selected() {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     crate::toggle_family(&mut harness, "Rooms");
     // The menu closed first: a tap that closes it selects nothing.
     close_menus(&mut harness);
@@ -228,9 +218,7 @@ fn hiding_a_family_keeps_a_selection_made_in_3d() {
     // Made in 3D, the selection stays when its family is hidden in plan, the 3D view showing it still: on the storey
     // shown, or on another.
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let id = format!("Id: {}", sample_door().short());
     for storey in ["Ground floor", "First floor"] {
         show_level(&mut harness, storey);
@@ -253,9 +241,7 @@ fn hiding_a_family_keeps_a_selection_made_in_3d() {
 fn dragging_a_wall_end_moves_it_and_its_join_follows() {
     // Outside the edit mode, a drag pans: nothing moves.
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let before = ground_walls(&harness);
     let south = before[0].id;
     harness.state_mut().select(Some(south));

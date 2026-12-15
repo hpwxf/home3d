@@ -8,9 +8,7 @@ use super::{Capabilities, harness, open_menu, show_level};
 /// The sample open on its ground floor, its walls selected.
 fn the_ground_walls_selected() -> egui_kittest::Harness<'static, h3d_app::App> {
     let mut harness = harness(Capabilities::default());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     let walls: Vec<Id> = h3d_core::sample::house().storeys[0]
         .level
         .walls

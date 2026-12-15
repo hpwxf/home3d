@@ -47,8 +47,8 @@ pub(super) struct Editing {
     /// What a tap with Select does to the selection: several, Select tapped again, for a finger (journal/D-009,
     /// R18).
     pub(super) picking: Picking,
-    /// The kind Select is narrowed to, named by the tool that adds it, tapped in the panel's kinds while Select is
-    /// chosen (lot 9y); `None`, every kind.
+    /// The kind chosen, named by the tool that adds it: the tool chosen after Add, or the kind Select is narrowed to
+    /// (lot 9y); kept as Add and Select take turns, so that either goes on with it. `None`, every kind.
     narrowed: Option<Tool>,
     /// What the drag under way moves, if any.
     grab: Option<Grab>,
@@ -259,13 +259,21 @@ impl Editing {
         self.annotations.end();
     }
 
-    /// `tool` chosen, the gesture under way forgotten; any tool but Select takes every kind again.
+    /// `tool` chosen, the gesture under way forgotten: a kind's tool is the kind chosen, Add alone none; Select and
+    /// the other tools keep it.
     pub(super) fn choose(&mut self, tool: Tool) {
         self.tool = tool;
-        if tool != Tool::Select {
+        if panel::narrowed_kinds(tool).is_some() {
+            self.narrowed = Some(tool);
+        } else if tool == Tool::Add {
             self.narrowed = None;
         }
         self.forget_gesture();
+    }
+
+    /// The kind chosen, whatever the tool: Add goes on with it.
+    pub(super) fn kind(&self) -> Option<Tool> {
+        self.narrowed
     }
 
     /// Select narrowed to the kind `kind` adds, or to every kind again (`None`), Select chosen (lot 9y).

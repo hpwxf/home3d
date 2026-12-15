@@ -24,6 +24,9 @@ parts of the app not yet translated read in English (step 12's plan says which).
 
 ## Views and gestures
 
+* **A project opens on its site** (a file, the sample, a project kept in the browser), the 3D view showing every level
+  from it, the plan fitted to its lowest storey that draws something when the site draws nothing; a new project
+  (File > New) opens on its storey, where its walls go.
 * **Outside the edit mode**, in the plan, one finger (or the mouse) pans and a tap selects; two fingers pan and zoom
   everywhere. The 3D view's gestures look and select only (D-008), but for a tap with the Object tool or the Window
   tool (below).
@@ -62,9 +65,11 @@ added, the last the one whose fields, handles and tools show.
   every item of the element, of a family shown, inside it), as a tap would take it: the level shown's elements and
   the site's objects drawn under a storey, never underlays.
 * **Select narrowed to a kind** (D-009, R35): with Select chosen, a kind tapped in the edit mode's row of kinds narrows
-  what a tap or a rectangle takes, in the plan and in 3D, to that kind (Door: openings with a door; Slab: the storey's
-  floor slab; Roof: roofs and their windows; Measure: measurements), what lies over them passed by. Tapped again, Add
-  chosen, or the edit mode left, Select takes every kind again.
+  what a tap or a rectangle takes, in the plan and in 3D, to that kind (Door: openings with a door; Window: windows,
+  those on a roof's slope too; Slab: the storey's floor slab; Roof: roofs and their windows; Measure: measurements),
+  what lies over them passed by. Tapped again, or the edit mode left, Select takes every kind again. The kind stays
+  as Add and Select take turns: Select chosen after a kind's tool narrows to that kind, and Add chosen with Select
+  narrowed is that kind's tool.
 * **What a tap takes in the plan**: an opening anywhere in its gap (between its sides, across its wall's thickness)
   before whatever the plan draws there (a slab opening over it, say), and within the tap's reach of its gap after it;
   an object against the wall under a window stays the object's (D-009, R26). A storey's plan draws the site under it:
@@ -121,9 +126,10 @@ What a point snaps to is the core's (`h3d_core::snap`, D-009); the app gives the
 
 The panel's two rows (D-010): Add and Select, then Split, Merge with… and, with a wall selected on a storey with one
 below, Align with below; under them the kinds, Wall, Door, Window, Opening, Room, Slab opening, Slab, Object, Stair,
-Roof, Measure, Text. After Add, a kind tapped is the tool that adds it; after Select, it narrows Select (above). Each
-tool's rows in the side panel stay the same while it is chosen, within its field column (D-010). Any edit not the
-tool's own, another level, tool or project ends what the tool has under way.
+Roof, Measure, Text. After Add, a kind tapped is the tool that adds it; after Select, it narrows Select (above); the
+kind chosen stays from one to the other. Each tool's rows in the side panel stay the same while it is chosen, within
+its field column (D-010). Any edit not the tool's own, another level, tool or project ends what the tool has under
+way.
 
 ### Select
 
@@ -357,8 +363,9 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
 * **Wall**: thickness, heights, length (moves its end, as a drag does; D-009, R1); a gable's wall its apex's height
   last (D-005, R24).
 * **Door, window, opening**: width (keeping its middle), height (keeping its sill), sill (keeping its height), its
-  mesh following; a door's or window's leaves; Duplicate places a copy beside it where there is room, keeping its mesh
-  and leaves.
+  mesh following; a door's or window's leaves (Flip hinges, Flip side; Leaves: 1, 2, 3 on one row, a window's 0 before
+  them, fixed glazing, its flips and Sliding greyed; Sliding, and a door's Sectional); Duplicate places a copy beside it
+  where there is room, keeping its mesh and leaves.
 * **Window on a slope**: its width and its length up the slope, put again at its middle in its face's plane; refused,
   said, where it would leave its slope (D-009, R34).
 * **Room**: its name; **Floor offset (m)**, a split level's raise or lowering, a drag one edit, within its storey's

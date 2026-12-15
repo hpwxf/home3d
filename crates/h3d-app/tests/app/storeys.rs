@@ -10,9 +10,7 @@ use crate::{close_menus, desktop, harness, open_menu, type_into};
 /// The sample open on its ground floor, the Storeys window open.
 fn storeys_window() -> Harness<'static, App> {
     let mut harness = harness(desktop());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     crate::open_storeys(&mut harness);
     harness
 }
@@ -247,9 +245,7 @@ fn on(harness: &Harness<'static, App>, name: &str) -> bool {
 #[test]
 fn the_storeys_window_opens_from_view() {
     let mut harness = harness(desktop());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_sample(&mut harness);
     // No longer in the Level menu, which keeps the levels and Import underlay… (lot 9y).
     open_menu(&mut harness, "Level: Ground floor");
     assert!(harness.query_by_label("Storeys…").is_none());
@@ -353,15 +349,15 @@ fn a_storey_shown_in_plan_is_drawn_faded() {
 #[test]
 fn another_project_opened_follows_the_level_shown_again() {
     // The eyes' choice is of the project's levels (the review of 9y): another project opened, the views follow its
-    // level shown, its storeys drawn.
+    // level shown, its site, from which every level is drawn.
     let mut harness = storeys_window();
     harness.get_by_label("Site in 3D").click();
     harness.run();
     assert_eq!(harness.state().levels_in_3d(), [1]);
-    open_menu(&mut harness, "File");
+    crate::open_menu(&mut harness, "File");
     harness.get_by_label("Open the sample house").click();
     harness.run();
-    assert_eq!(harness.state().levels_in_3d(), [0, 1]);
+    assert_eq!(harness.state().levels_in_3d(), [0, 1, 2]);
     assert!(
         harness
             .get_by_label("Follow the level shown")

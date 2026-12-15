@@ -150,6 +150,7 @@ The words the app shows, as the French pack writes them (`crates/h3d-l10n/locale
 | hinge side, swing | côté des paumelles, sens d'ouverture | which jamb a door turns on, and to which side it opens |
 | mullion | meneau | the bar between two leaves of a window |
 | sliding (leaf) | coulissant | a leaf that slides along the wall rather than swing |
+| fixed glazing | châssis fixe | a window with no leaf: its frame and glass, which open neither way (D-005) |
 | jamb | tableau, jambage | the side of an opening, where a leaf hangs or closes |
 | leaf | vantail | the moving part of a door or window |
 | sash | ouvrant | a window's leaf: a frame of a narrow profile holding its glass |
