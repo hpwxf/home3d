@@ -385,6 +385,7 @@ fn wall(id: u128, start: [f64; 2], end: [f64; 2], thickness: f64) -> Wall {
         materials: WallMaterials::default(),
         apex: None,
         closes: None,
+        roof: None,
     }
 }
 

@@ -697,7 +697,7 @@ mod tests {
                 &mut house,
                 &Edit::Put {
                     level,
-                    element: Element::Wall(thick),
+                    element: Element::Wall(Box::new(thick)),
                 },
             )
             .unwrap();
@@ -805,6 +805,7 @@ mod tests {
                 materials: crate::model::WallMaterials::default(),
                 apex: None,
                 closes: None,
+                roof: None,
             })
             .collect();
         let room = Room {
@@ -842,6 +843,7 @@ mod tests {
             materials: crate::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         }
     }
 
@@ -872,8 +874,8 @@ mod tests {
                 &Edit::PutSeveral {
                     level,
                     elements: vec![
-                        crate::edit::Element::Wall(east),
-                        crate::edit::Element::Wall(next),
+                        crate::edit::Element::Wall(Box::new(east)),
+                        crate::edit::Element::Wall(Box::new(next)),
                     ],
                 },
             )
@@ -1251,7 +1253,7 @@ mod tests {
             &mut house,
             &Edit::Put {
                 level,
-                element: crate::edit::Element::Wall(wall),
+                element: crate::edit::Element::Wall(Box::new(wall)),
             },
         )
         .unwrap();

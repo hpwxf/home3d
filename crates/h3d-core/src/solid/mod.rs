@@ -21,7 +21,8 @@ use glam::{DVec2, DVec3};
 pub use mesh::Mesh;
 pub(crate) use meshes::ROOF_WINDOW_KIT;
 pub use roof::{
-    Refused, SideSurfaces, Slope, generates, roof_side_at, roof_sides, slope_at, underside_along,
+    Refused, SideSurfaces, Slope, Stretch, generates, roof_side_at, roof_sides, slope_at,
+    underside_along, underside_stretches,
 };
 
 use crate::id::Id;
@@ -197,6 +198,7 @@ pub fn level(
         rise: None,
         below: None,
         bearing: Vec::new(),
+        above: None,
     };
     assembled(&at, files, materials, library)
 }
@@ -222,6 +224,10 @@ pub fn level_at(
             rise: project.stair_rise(0),
             below: None,
             bearing: Vec::new(),
+            above: project
+                .storeys
+                .first()
+                .map(|above| (&above.level, above.elevation.in_metres())),
         },
         Some(storey) => {
             let below = project.levels().nth(storey);
@@ -231,7 +237,17 @@ pub fn level_at(
                 .map_or(Length::ZERO, |below| below.elevation);
             let storey = project.storeys.get(storey)?;
             let bearing = match (below, &storey.floor) {
-                (Some(below), Some(_)) => slab::bearing(below, below_elevation, storey.elevation),
+                (Some(below), Some(_)) => {
+                    // The walls below rise to their roofs where bound: their lowest top as drawn.
+                    let over = crate::roofing::RoofsOver::at(project, index - 1);
+                    let lowest = |wall: &crate::model::Wall| {
+                        over.profile(wall)
+                            .into_iter()
+                            .map(|(_, height)| height)
+                            .fold(Length::metres(f64::INFINITY), Length::min)
+                    };
+                    slab::bearing(below, below_elevation, storey.elevation, &lowest)
+                }
                 _ => Vec::new(),
             };
             Placed {
@@ -242,6 +258,12 @@ pub fn level_at(
                 rise: project.stair_rise(index),
                 below,
                 bearing,
+                above: project.storeys.get(index).map(|above| {
+                    (
+                        &above.level,
+                        (above.elevation - storey.elevation).in_metres(),
+                    )
+                }),
             }
         }
     };
@@ -258,6 +280,9 @@ struct Placed<'a> {
     slab: Option<Id>,
     rise: Option<Length>,
     below: Option<&'a Level>,
+    /// The level above, and how far its floor stands over this one's, metres: its roofs a wall of this level may
+    /// rise to (journal/D-005, R-new-bound).
+    above: Option<(&'a Level, f64)>,
     bearing: Vec<Vec<DVec2>>,
 }
 
@@ -274,7 +299,8 @@ fn assembled(
     let floors = crate::floors::is_split(level).then(|| crate::floors::Floors::of(level));
     let standing = crate::floors::from_the_storey_floor(level, at.floor, floors.as_ref());
     let voids = slab::voids(level, at.below);
-    let mut parts = wall::walls(&standing, elevation, floors.as_ref(), colours);
+    let over = unders(at.level, at.above);
+    let mut parts = wall::walls(&standing, elevation, floors.as_ref(), colours, &over);
     if let Some(floor) = at.floor {
         // The walls it rests on go through it, their faces and tops not doubled by its own (journal/D-008).
         let cuts = [voids.as_slice(), at.bearing.as_slice()].concat();
@@ -322,6 +348,26 @@ impl Colours<'_> {
             .find(|material| material.id == id)
             .map(|material| material.colour)
     }
+}
+
+/// The undersides of the roofs `level`'s walls rise to, of its own or of the level `above` (how far its floor stands
+/// over this one's), their heights from this level's floor (journal/D-005, R-new-bound).
+fn unders(level: &Level, above: Option<(&Level, f64)>) -> Vec<wall::Under> {
+    let wanted: Vec<Id> = level.walls.iter().filter_map(|wall| wall.roof).collect();
+    std::iter::once((level, 0.0))
+        .chain(above)
+        .flat_map(|(level, offset)| level.roofs.iter().map(move |roof| (roof, offset)))
+        .filter(|(roof, _)| wanted.contains(&roof.id))
+        .filter_map(|(roof, offset)| {
+            Some(wall::Under {
+                roof: roof.id,
+                faces: roof::underside_faces(roof)?
+                    .into_iter()
+                    .map(|(shape, origin, slope)| (shape, origin + offset, slope))
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 /// The solids of every level, in [`Project::levels`]' order: the site, then the storeys upwards, each as
@@ -493,6 +539,7 @@ mod tests {
             materials: crate::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         }
     }
 
@@ -1830,6 +1877,280 @@ mod tests {
         // Its top's height along it: straight up to the apex and down from it.
         assert!((gable.top_at(Length::metres(1.5)).in_metres() - 1.5).abs() < 1e-12);
         assert!((gable.top_at(Length::metres(4.5)).in_metres() - 1.5).abs() < 1e-12);
+    }
+
+    /// A roof `id` over the rectangle from the origin to `size`, its base `base` above its level's floor, every side
+    /// sloped at `pitch`, 40 cm out and 20 cm thick, but those `gables`.
+    fn rectangle_roof(id: u128, size: [f64; 2], base: f64, pitch: f64, gables: &[usize]) -> Roof {
+        let mut roof = crate::roofing::over(
+            Id::from_u128(id),
+            Polygon::rectangle(DVec2::ZERO, DVec2::from(size)),
+            Length::metres(base),
+            &crate::roofing::RoofSettings {
+                shape: crate::roofing::RoofShape::Hip,
+                pitch: crate::units::Angle::degrees(pitch),
+                overhang: Length::metres(0.4),
+                thickness: Length::metres(0.2),
+                turned: false,
+            },
+        );
+        for &k in gables {
+            roof.sides[k].kind = crate::model::RoofSideKind::Gable;
+            roof.sides[k].overhang = Length::metres(0.3);
+        }
+        roof
+    }
+
+    /// The height of `mesh`'s top over the plan point `at`, as a ray down from high above meets it.
+    fn top_over(mesh: &super::Mesh, at: DVec2) -> f64 {
+        let distance = mesh
+            .hit(at.extend(100.0), DVec3::NEG_Z, true)
+            .expect("the mesh under the point");
+        100.0 - distance
+    }
+
+    /// The underside of `roof` along `from` to `to`, at the share `t`, metres above its level's floor.
+    fn underside(roof: &Roof, from: DVec2, to: DVec2, t: f64) -> f64 {
+        let profile = super::underside_along(roof, from, to).expect("under the roof");
+        let k = profile
+            .partition_point(|p| p.x < t)
+            .clamp(1, profile.len() - 1);
+        let (a, b) = (profile[k - 1], profile[k]);
+        a.y + (b.y - a.y) * (t - a.x) / (b.x - a.x)
+    }
+
+    #[test]
+    fn a_wall_bound_to_its_roof_follows_its_underside() {
+        // A gable roof over 10 by 6 m at 2.5 m, sloped from its long sides, its east end a gable; the wall along that
+        // end, 20 cm thick, stored 2.5 m high, rises to the roof: its top is the underside, up to the ridge's, and
+        // follows the roof when its pitch, then its base, changes.
+        let mut end = wall([10.0, 0.0], [10.0, 6.0], 0.2, [2.5, 2.5]);
+        end.roof = Some(Id::from_u128(0x700));
+        for (pitch, base, overhang) in [
+            (35.0, 2.5, 0.4),
+            (45.0, 2.5, 0.4),
+            (20.0, 2.5, 0.4),
+            (35.0, 3.0, 0.4),
+            (35.0, 2.5, 0.9),
+        ] {
+            let mut roof = rectangle_roof(0x700, [10.0, 6.0], base, pitch, &[1, 3]);
+            for k in [0, 2] {
+                roof.sides[k].overhang = Length::metres(overhang);
+            }
+            let level = Level {
+                walls: vec![end.clone()],
+                roofs: vec![roof.clone()],
+                ..Level::default()
+            };
+            let solids = super::level(
+                &level,
+                Length::ZERO,
+                None,
+                &BTreeMap::new(),
+                &[],
+                &Library::default(),
+            );
+            let mesh = whole(&solids, end.id);
+            assert_closed(&mesh, "the gable's wall");
+            let ridge = underside(&roof, end.start, end.end, 0.5);
+            let (_, high) = mesh.bounds().expect("a solid");
+            assert!(
+                (high.z - ridge).abs() < 1e-6,
+                "{pitch}°, base {base}: {} m, the ridge's underside {ridge} m",
+                high.z
+            );
+            assert!(
+                ridge > base + 0.5,
+                "the ridge above the stored top: {ridge}"
+            );
+            for t in [0.1, 0.3, 0.7, 0.9] {
+                let point = end.start + (end.end - end.start) * t;
+                let expected = underside(&roof, end.start, end.end, t);
+                // On the axis the top runs under the slope across the wall: within its slope over half its thickness.
+                let slack = 0.1 * f64::to_radians(pitch).tan() + 1e-6;
+                assert!(
+                    (top_over(&mesh, point) - expected).abs() <= slack,
+                    "{pitch}° at {t}"
+                );
+            }
+        }
+        // Not bound, its stored top.
+        end.roof = None;
+        let level = Level {
+            walls: vec![end.clone()],
+            roofs: vec![rectangle_roof(0x700, [10.0, 6.0], 2.5, 35.0, &[1, 3])],
+            ..Level::default()
+        };
+        let solids = super::level(
+            &level,
+            Length::ZERO,
+            None,
+            &BTreeMap::new(),
+            &[],
+            &Library::default(),
+        );
+        let (_, high) = whole(&solids, end.id).bounds().expect("a solid");
+        assert!((high.z - 2.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_wall_running_out_past_the_eaves_takes_the_underside_where_it_is_under() {
+        // Found at 11b's review: the east gable's wall from y = -3 to 6, out past the south eaves at y = -0.4: under
+        // the roof, up to its underside; past the eaves, its stored 2.5 m. The fit of an opening reads as the solid is
+        // built.
+        let roof = rectangle_roof(0x705, [10.0, 6.0], 2.5, 35.0, &[1, 3]);
+        let mut end = wall([10.0, -3.0], [10.0, 6.0], 0.2, [2.5, 2.5]);
+        end.roof = Some(roof.id);
+        let level = Level {
+            walls: vec![end.clone()],
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        let solids = super::level(
+            &level,
+            Length::ZERO,
+            None,
+            &BTreeMap::new(),
+            &[],
+            &Library::default(),
+        );
+        let mesh = whole(&solids, end.id);
+        assert_closed(&mesh, "the wall");
+        assert!(
+            (top_over(&mesh, DVec2::new(10.0, -2.0)) - 2.5).abs() < 1e-9,
+            "past the eaves"
+        );
+        let under = |y: f64| {
+            underside(
+                &roof,
+                DVec2::new(10.0, -0.4),
+                DVec2::new(10.0, 6.0),
+                (y + 0.4) / 6.4,
+            )
+        };
+        assert!((top_over(&mesh, DVec2::new(10.0, 2.0)) - under(2.0)).abs() < 1e-6);
+        let mut project = sample::house();
+        project.storeys.truncate(1);
+        project.storeys[0].level = level;
+        let over = crate::roofing::RoofsOver::at(&project, 1);
+        // From 3.2 to 3.8 m along it (y = 0.2 to 0.8): the underside's, rising from the eaves.
+        let lowest = over.lowest(&end, Length::metres(3.2), Length::metres(3.8));
+        assert!(
+            (lowest.in_metres() - under(0.2)).abs() < 1e-6,
+            "{lowest:?}, {} m",
+            under(0.2)
+        );
+        // Wholly past the eaves: the stored top.
+        assert_eq!(
+            over.lowest(&end, Length::metres(0.5), Length::metres(1.5)),
+            Length::metres(2.5)
+        );
+    }
+
+    #[test]
+    fn a_wall_rising_to_a_roof_under_the_slab_above_leaves_it_whole() {
+        // Found at 11b's review: a ground-floor wall stored up to the slab above, risen to a hip roof standing on the
+        // first floor: its top stops under the slab, which stays whole over it, no slot left.
+        let mut project = sample::house();
+        project.storeys.truncate(2);
+        let height = (project.storeys[1].elevation - project.storeys[0].elevation).in_metres();
+        let mut south = wall([0.0, 0.1], [10.0, 0.1], 0.2, [height, height]);
+        south.id = Id::from_u128(0x706);
+        south.roof = Some(Id::from_u128(0x707));
+        project.storeys[0].level = Level {
+            walls: vec![south.clone()],
+            ..Level::default()
+        };
+        project.storeys[1].level.roofs = vec![rectangle_roof(0x707, [10.0, 6.0], 0.0, 30.0, &[])];
+        let solids = super::project(&project, &BTreeMap::new(), &Library::default());
+        let (_, high) = whole(&solids[1], south.id).bounds().expect("a solid");
+        let top = project.storeys[1].elevation.in_metres();
+        assert!(high.z < top - 0.05, "under the slab: {} m", high.z);
+        let slab = solids[2]
+            .parts
+            .iter()
+            .filter(|part| part.element == Some(project.storeys[1].id))
+            .filter_map(|part| {
+                part.mesh
+                    .hit(DVec3::new(5.0, 0.1, top + 10.0), DVec3::NEG_Z, true)
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            (slab - 10.0).abs() < 1e-6,
+            "the slab whole over the wall: {slab} m down"
+        );
+    }
+
+    #[test]
+    fn a_partition_under_a_hip_roof_turns_at_each_of_its_hips() {
+        // A hip roof over 10 by 6 m at 2.5 m, 30°; a partition along its middle from x = 1 to 9 rises to it: up the
+        // hip to x = 3, along the ridge to x = 7, down the hip to x = 9.
+        let roof = rectangle_roof(0x701, [10.0, 6.0], 2.5, 30.0, &[]);
+        let mut partition = wall([1.0, 3.0], [9.0, 3.0], 0.1, [2.5, 2.5]);
+        partition.roof = Some(roof.id);
+        let level = Level {
+            walls: vec![partition.clone()],
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        let solids = super::level(
+            &level,
+            Length::ZERO,
+            None,
+            &BTreeMap::new(),
+            &[],
+            &Library::default(),
+        );
+        let mesh = whole(&solids, partition.id);
+        assert_closed(&mesh, "the partition");
+        let tan = 30_f64.to_radians().tan();
+        let depth = 0.2 / 30_f64.to_radians().cos();
+        let height = |x: f64| 2.5 + tan * x.min(10.0 - x).min(3.0) - depth;
+        for x in [1.0, 2.0, 3.0, 5.0, 7.0, 8.0, 9.0] {
+            let found = top_over(&mesh, DVec2::new(x, 3.0));
+            // Across the partition, the hips' slope over half its thickness.
+            assert!(
+                (found - height(x)).abs() <= 0.05 * tan + 1e-6,
+                "{x}: {found} m, {} m",
+                height(x)
+            );
+        }
+    }
+
+    #[test]
+    fn a_wall_bound_to_a_roof_on_the_level_above() {
+        // A storey of 2.5 m whose walls carry a roof standing on the floor of the storey above, as LH3D's main roof
+        // does: the west wall, bound to it, rises from its storey through the floor above to the roof's underside.
+        let mut project = sample::house();
+        project.storeys.truncate(1);
+        let height = project.storeys[0].height.in_metres();
+        let mut west = wall([0.0, 0.0], [0.0, 6.0], 0.2, [height, height]);
+        west.id = Id::from_u128(0x702);
+        west.roof = Some(Id::from_u128(0x703));
+        project.storeys[0].level = Level {
+            walls: vec![west.clone()],
+            ..Level::default()
+        };
+        let mut above = project.storeys[0].clone();
+        above.id = Id::from_u128(0x704);
+        above.elevation = project.storeys[0].elevation + project.storeys[0].height;
+        above.floor = None;
+        above.level = Level {
+            roofs: vec![rectangle_roof(0x703, [10.0, 6.0], 0.0, 35.0, &[1, 3])],
+            ..Level::default()
+        };
+        let roof = above.level.roofs[0].clone();
+        project.storeys.push(above);
+        let solids = super::project(&project, &BTreeMap::new(), &Library::default());
+        let mesh = whole(&solids[1], west.id);
+        assert_closed(&mesh, "the west wall");
+        let (_, high) = mesh.bounds().expect("a solid");
+        let ridge = height + underside(&roof, west.start, west.end, 0.5);
+        assert!(
+            (high.z - project.storeys[0].elevation.in_metres() - ridge).abs() < 1e-6,
+            "{} m, {ridge} m",
+            high.z
+        );
     }
 
     #[test]

@@ -52,6 +52,7 @@ fn the_user_s_extension_redrawn_is_enclosed() {
             materials: WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         })
         .collect();
     let level = Level {

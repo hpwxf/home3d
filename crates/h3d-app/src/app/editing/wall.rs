@@ -369,9 +369,13 @@ impl App {
             materials: h3d_core::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         };
         let mut elements = match chain_walls(&chain, opened.shown(), new, closing) {
-            Ok(walls) => walls.into_iter().map(Element::Wall).collect::<Vec<_>>(),
+            Ok(walls) => walls
+                .into_iter()
+                .map(|wall| Element::Wall(Box::new(wall)))
+                .collect::<Vec<_>>(),
             Err(refused) => {
                 self.error = Some(refused);
                 return;

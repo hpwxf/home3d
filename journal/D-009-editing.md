@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-10 (last revision, [R40](#r40)) |
+| **Date** | 2026-12-15 (last revision, [R-new-bind](#r-new-bind)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R39](#r39)); measurements' ends following the walls they are bound to, at 6g ([R40](#r40)) |
+| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R39](#r39)); measurements' ends following the walls they are bound to, at 6g ([R40](#r40)); walls closing gables bound to their roof, a wall risen to its roof, at 11b ([R-new-bind](#r-new-bind)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); D-010 (where the tools and commands sit); D-013 (layers); `docs/ui.md` (the edit mode's tools as built); `docs/plan/avancement/etape-4.md`, `etape-9.md` (the steps) |
 
 ## 1. Context
@@ -163,8 +163,9 @@ Each axis lists its options, the one chosen in bold.
   an imported roof drops LH3D's faces (D-005). Windows on a slope are placed by the Window tool and removed alone; an
   imported roof window goes only with its roof while that keeps LH3D's faces ([R34](#r34)). `Edit::CloseGables`
   closes a generated roof's gables with walls rising to its underside ([R39](#r39)): those standing
-  along a gable raised, never lowered, others put where none stands; stored, not derived, so a roof edited later
-  leaves them, and the edit again raises them to it; `Edit::TurnRidge` turns a roof's ridge, the walls closing its
+  along a gable raised, never lowered, others put where none stands; each bound to the roof
+  ([R-new-bind](#r-new-bind)), its top derived from it since, a roof edited later carrying them up or down; their
+  stored top kept as it was set where the roof does not reach; `Edit::TurnRidge` turns a roof's ridge, the walls closing its
   gables following: those raised brought back down, those put removed, the new gables closed.
 * **The hidden mark is an edit** (`Edit::SetHidden`, [R7](#r7)), in the level's snapshot, set on several levels'
   elements at once (`Edit::SetHiddenSeveral`, [R35](#r35)). **Layers** (D-013, [R37](#r37)): added, renamed, removed
@@ -554,3 +555,11 @@ project (two ends: 1 at its start on its left face, 3 at its end on its right fa
 its footprint (`docs/lh3d-format.md`); not read, where the end stands saying it. After the lot's review, which found
 a first version, keeping an end's share of the wall's length, moving a corner when the other end moved, and the
 ends of walls cut or merged.
+
+<a id="r-new-bind"></a>
+### R-new-bind — 2026-12-15
+
+Lot 11b: Close the gables binds the walls it raises or puts to the roof (D-005), so that a pitch changed afterwards
+carries them up or down; 10b's stored walls stayed above a roof lowered, the edit again raising them only. Turning
+the ridge or removing the roof gives back what the closing changed, the binding with it. `Edit::RiseToRoof` binds a
+wall to a roof over it, or lets it go: the side panel's Up to the roof, on a wall selected.

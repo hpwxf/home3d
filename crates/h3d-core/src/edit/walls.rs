@@ -148,6 +148,7 @@ fn closing_cut(
                 },
                 // A cut the user makes stays when the gables open: the second part a wall of its own then.
                 from: if second { new } else { raised.from },
+                roof: raised.roof,
             }),
             ..closing
         })
@@ -672,6 +673,7 @@ mod tests {
                 height: Length::metres(2.5),
             }),
             closes: None,
+            roof: None,
         }
     }
 
@@ -931,7 +933,7 @@ mod tests {
                 &mut house,
                 &Edit::Put {
                     level,
-                    element: Element::Wall(back.clone()),
+                    element: Element::Wall(Box::new(back.clone())),
                 },
             )
             .unwrap();
@@ -1046,7 +1048,7 @@ mod tests {
                 &mut house,
                 &Edit::Put {
                     level,
-                    element: Element::Wall(back.clone()),
+                    element: Element::Wall(Box::new(back.clone())),
                 },
             )
             .unwrap();
@@ -1116,7 +1118,7 @@ mod tests {
                 &mut house,
                 &Edit::Put {
                     level,
-                    element: Element::Wall(back.clone()),
+                    element: Element::Wall(Box::new(back.clone())),
                 },
             )
             .unwrap();
@@ -1204,7 +1206,7 @@ mod tests {
                 &mut house,
                 &Edit::Put {
                     level,
-                    element: Element::Wall(part),
+                    element: Element::Wall(Box::new(part)),
                 },
             )
             .unwrap();
@@ -1230,12 +1232,12 @@ mod tests {
                 &mut house,
                 &Edit::Put {
                     level,
-                    element: Element::Wall(Wall {
+                    element: Element::Wall(Box::new(Wall {
                         id: Id::from_u128(0xd4_0003),
                         start: DVec2::new(4.0, 0.0),
                         end: DVec2::new(4.0, 3.0),
                         ..south.clone()
-                    }),
+                    })),
                 },
             )
             .unwrap();
@@ -1275,7 +1277,7 @@ mod tests {
                 &mut house,
                 &Edit::Put {
                     level,
-                    element: Element::Wall(skewed.clone()),
+                    element: Element::Wall(Box::new(skewed.clone())),
                 },
             )
             .unwrap();
@@ -1309,7 +1311,7 @@ mod tests {
                 &mut stepped,
                 &Edit::Put {
                     level,
-                    element: Element::Wall(low),
+                    element: Element::Wall(Box::new(low)),
                 },
             )
             .unwrap();
@@ -1345,6 +1347,7 @@ mod tests {
             materials: WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         };
         let tilt = 0.5 * 0.5f64.to_radians().tan();
         let (short, long) = (0xd2_0001, 0xd2_0002);
@@ -1426,7 +1429,7 @@ mod tests {
                 &mut house,
                 &Edit::Put {
                     level,
-                    element: Element::Wall(thick),
+                    element: Element::Wall(Box::new(thick)),
                 },
             )
             .unwrap();

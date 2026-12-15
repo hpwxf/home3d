@@ -46,14 +46,26 @@ struct Cut {
     head: f64,
 }
 
+/// A roof's underside a wall may rise to (journal/D-005, R-new-bound), as [`super::roof::underside_faces`] gives it,
+/// its heights from the floor of the wall's level.
+#[derive(Debug, Clone)]
+pub(super) struct Under {
+    /// The roof.
+    pub(super) roof: Id,
+    /// Its underside's faces: each region in plan, its height over the plan's origin and its rise per metre.
+    pub(super) faces: Vec<(Shape, f64, DVec2)>,
+}
+
 /// The parts of every wall of `level`, whose floor stands at `elevation`: per wall, its two faces, its edges and
 /// its reveals. A wall beside a lowered room of a split level, `floors`, goes down to its floor
-/// ([`Floors::foot`]).
+/// ([`Floors::foot`]); a wall rising to one of the roofs `over` (of its level, or of the level above), up to its
+/// underside where that lies over it.
 pub(super) fn walls(
     level: &Level,
     elevation: Length,
     floors: Option<&Floors>,
     colours: Colours<'_>,
+    over: &[Under],
 ) -> Vec<Part> {
     let cuts: Vec<Cut> = level
         .openings
@@ -98,19 +110,23 @@ pub(super) fn walls(
             .filter(|o| o.wall == wall.id)
             .collect();
         let foot = floors.map_or(0.0, |floors| floors.foot(wall.id));
+        let under = wall
+            .roof
+            .and_then(|roof| over.iter().find(|under| under.roof == roof));
         parts.extend(solid(
             wall,
             &footprint,
             (&cuts, &own),
             (elevation.in_metres(), foot),
-            colours,
+            (colours, under),
         ));
     }
     parts
 }
 
 /// The wall's top, as a plane over the plan: the height above the level's floor at any point, the slope from
-/// `height_start` to `height_end` carried along the axis and across it unchanged.
+/// `height_start` to `height_end` carried along the axis and across it unchanged; or a roof's underside's.
+#[derive(Clone)]
 struct Top {
     start: DVec2,
     height: f64,
@@ -180,13 +196,13 @@ fn solid(
     footprint: &Footprint,
     (cuts, own): (&[Cut], &[&Opening]),
     (floor, foot): (f64, f64),
-    colours: Colours<'_>,
+    (colours, under): (Colours<'_>, Option<&Under>),
 ) -> Vec<Part> {
     let outline = tagged(footprint);
     let points: Vec<DVec2> = outline.iter().map(|&(point, _)| point).collect();
     let mut faces = Faces::default();
     let mut lowest = f64::INFINITY;
-    for (top, piece) in halves(wall, &points) {
+    for (top, piece) in tops(wall, &points, under) {
         let low = bands(
             &mut faces,
             wall.id,
@@ -203,7 +219,74 @@ fn solid(
     parts(wall, faces, colours)
 }
 
-/// The footprint `points` under each plane of the wall's top: whole under one, or cut across the axis at the apex
+/// The footprint `points` under each plane of the wall's top: under the roof it rises to, `under`, each piece under a
+/// face of the roof's underside up to that face's plane, the rest as its stored top gives ([`halves`]); pieces side
+/// by side, their sides inside the wall facing each other (journal/D-008, R-new-walltop).
+fn tops(wall: &Wall, points: &[DVec2], under: Option<&Under>) -> Vec<(Top, Vec<DVec2>)> {
+    let Some(under) = under.filter(|under| !under.faces.is_empty()) else {
+        return halves(wall, points);
+    };
+    let footprint = vec![points.to_vec()];
+    // The points the booleans would find a hair off: the footprint's, the faces', and where their edges cross.
+    let mut exact: Vec<DVec2> = points.to_vec();
+    for (shape, _, _) in &under.faces {
+        for contour in shape.contours() {
+            exact.extend(contour);
+            for i in 0..contour.len() {
+                let (a, b) = (contour[i], contour[(i + 1) % contour.len()]);
+                for k in 0..points.len() {
+                    if let Some(x) = crossing((a, b), (points[k], points[(k + 1) % points.len()])) {
+                        exact.push(x);
+                    }
+                }
+            }
+        }
+    }
+    let mut pieces = Vec::new();
+    for (shape, origin, slope) in &under.faces {
+        let top = Top {
+            start: DVec2::ZERO,
+            height: *origin,
+            gradient: *slope,
+        };
+        let within = snapped(
+            intersection(&footprint, std::slice::from_ref(&shape.outline)),
+            &exact,
+        );
+        let outlines: Vec<Vec<DVec2>> = within.into_iter().map(|piece| piece.outline).collect();
+        for piece in snapped(difference(&outlines, &shape.holes), &exact) {
+            if piece.area() > NO_AREA {
+                pieces.push((top.clone(), piece.outline));
+            }
+        }
+    }
+    let covered: Vec<Vec<DVec2>> = under
+        .faces
+        .iter()
+        .map(|(shape, _, _)| shape.outline.clone())
+        .collect();
+    for rest in snapped(difference(&footprint, &covered), &exact) {
+        if rest.area() > NO_AREA {
+            pieces.extend(halves(wall, &rest.outline));
+        }
+    }
+    pieces
+}
+
+/// Where the segment `one` crosses the segment `other`, ends included; `None` when they do not, or run in line.
+fn crossing(one: (DVec2, DVec2), other: (DVec2, DVec2)) -> Option<DVec2> {
+    let (along, across) = (one.1 - one.0, other.1 - other.0);
+    let det = along.perp_dot(across);
+    if det == 0.0 {
+        return None;
+    }
+    let gap = other.0 - one.0;
+    let (on_one, on_other) = (gap.perp_dot(across) / det, gap.perp_dot(along) / det);
+    ((0.0..=1.0).contains(&on_one) && (0.0..=1.0).contains(&on_other))
+        .then(|| one.0 + along * on_one)
+}
+
+/// The footprint `points` under each plane of the wall's stored top: whole under one, or cut across the axis at the apex
 /// into the half under the rise to it and the half under the fall from it (journal/D-005, R24). The cut's
 /// sides, inside the wall, face each other.
 fn halves(wall: &Wall, points: &[DVec2]) -> Vec<(Top, Vec<DVec2>)> {

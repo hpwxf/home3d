@@ -281,6 +281,9 @@ wall-values-start-height = Hauteur au début (m)
 wall-values-end-height = Hauteur à la fin (m)
 wall-values-length = Longueur (m)
 wall-values-apex-height = Hauteur du sommet (m)
+wall-up-to-roof = Jusqu'au toit
+wall-up-to-roof-hint = Son sommet suit le dessous du toit au-dessus, quelle que soit sa pente ; ses hauteurs valent là où le toit n'arrive pas
+wall-up-to-roof-none = Aucun toit ne couvre ce mur, à son niveau ni au niveau au-dessus
 
 ## The Door, Window and Opening tools
 
@@ -422,7 +425,7 @@ roof-turn-ridge-disabled = Un toit construit ici, de deux pans et deux pignons a
 roof-close-gables = Fermer les pignons par des murs
 roof-close-gables-hint = Des murs le long de chaque pignon jusqu'à la sous-face du toit, en rehaussant ceux qui s'y trouvent : une porte ou une fenêtre s'y pose comme dans tout mur
 roof-close-gables-disabled = Un toit construit ici avec un pignon ; modifiez d'abord un pan d'un toit importé
-roof-gables-closed = { $edit } : ils restent tels quels si le toit change, refermez-les alors
+roof-gables-closed = { $edit } : ils montent jusqu'au toit et le suivent s'il change
 roof-made-gables = Le toit est désormais construit par ses pans : { $count ->
         [one] { $count } pan d'un type donné par Live Home 3D est devenu un pignon
        *[other] { $count } pans d'un type donné par Live Home 3D sont devenus des pignons

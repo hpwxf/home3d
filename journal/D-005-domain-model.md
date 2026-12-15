@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-005 |
-| **Date** | 2026-12-15 (last revision, [R26](#r26)) |
+| **Date** | 2026-12-15 (last revision, [R-new-bound](#r-new-bound)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)); the project's layers, each element on one, schema 9, at 9za ([R22](#r22)); a roof made on a storey's floor where none of its walls stands under it, at 10a ([R23](#r23)); a wall's apex, schema 10, at 10b ([R24](#r24)); what a wall closing a gable keeps, at 10d ([R25](#r25)); a window with no leaf, fixed glazing, schema 11, outside a step ([R26](#r26)) |
+| **Changes** | lot 1a; the model's code at 1b; a material's texture at 3k ([R6](#r6)); panels at 3l ([R7](#r7)); panels left as imported by step 4, at 4a ([R8](#r8)); new elements' identifiers, at 4g ([R9](#r9)); a resized opening's mesh, at 4h ([R10](#r10)); hidden elements, at 4o ([R11](#r11)); an element's own texture scale and turn, at 4k ([R12](#r12)); the hanging a mesh shows, library meshes scaled, at 5a ([R13](#r13)); roofs generated, their imported faces kept until edited, at 9a ([R14](#r14)); stairs, free texts, a roof side's materials and panels, a sectional leaf, a room's floor offset and what heights are measured from, at 9h ([R15](#r15)); the face a sectional leaf runs up to, at G2 ([R16](#r16)); a stair's risers kept climbable, at 9m ([R17](#r17)); a split level's floors (rooms' zones, doorways) and what stands on them, at 9x ([R18](#r18)); where a roof made in home3d stands, the slope's frame and a split edge, at 9l ([R19](#r19)); an object's tilt, schema 8, at 9t ([R20](#r20)); a window of ours on a roof keeping LH3D's faces, at the user's check of 9t ([R21](#r21)); the project's layers, each element on one, schema 9, at 9za ([R22](#r22)); a roof made on a storey's floor where none of its walls stands under it, at 10a ([R23](#r23)); a wall's apex, schema 10, at 10b ([R24](#r24)); what a wall closing a gable keeps, at 10d ([R25](#r25)); a window with no leaf, fixed glazing, schema 11, outside a step ([R26](#r26)); a wall rising to a roof, schema 12, at 11b ([R-new-bound](#r-new-bound)) |
 | **Relations** | D-002 (the core knows no UI and builds for wasm32); D-003 (the bundle that stores the model; geometry derived); `docs/lh3d-format.md` (what the importer reads); D-011 (our assets, how a project names and carries them) |
 
 ## 1. Context
@@ -145,7 +145,12 @@ GUIDs.
     [R25](#r25)): the roof whose gable it closes and, raised, its top as it was and the wall it was
     cut from, so that turning the roof's ridge, or removing the roof, gives the walls back exactly; a cut shares it
     between the parts, the second a wall of its own when they are given back; a top the user sets, a copy and a merge
-    drop it; a wall closing another roof's gable is left to that roof. Schema 10;
+    drop it; a wall closing another roof's gable is left to that roof. Schema 10. A wall may rise to a roof
+    (`Wall::roof`, [R-new-bound](#r-new-bound)): one of its level, or of the level above; where that roof's underside
+    lies over the wall, its top is derived from it, following it however it turns (D-008), and its top as stored
+    holds elsewhere. A cut keeps it on both parts, a merge on the wall it keeps; a copy rises to the copy of its roof
+    when copied with it, else to none. A roof on neither level (removed, or a storey put between them) leaves the wall at
+    its stored top, the binding kept, so that an undo or the roof back raises it again. Schema 12;
   * `Opening`: its wall, its position along the wall (distance from the wall's start to the opening's left edge), its
     outline in the wall's plane (rectangle in the common case), a sill height, and its filling: door, window or none,
     with an optional asset (without one, a door or window is built from our kit of its kind,
@@ -603,3 +608,12 @@ one to three. Its sliding and hanging are kept but not read: the plan draws its 
 leaf of none), the 3D view its frame and one glazed sash across it, no handle, no rail (D-011's kit), the side panel
 greys its flips and Sliding. Schema 11: an older reader would draw such a window hinged, with a handle, and refuse it
 as an issue.
+
+<a id="r-new-bound"></a>
+### R-new-bound — 2026-12-15
+
+Lot 11b: a wall may rise to a roof (`Wall::roof`), its top derived from the roof's underside where that lies over
+it, so that a pitch, an overhang, a thickness or a base changed moves the walls under the roof too; 10b's walls,
+stored, stayed where they were, and Close the gables again only raised them. The top as stored holds where the roof
+does not reach (a wall running out past the eaves). Rather than a kind of wall of its own (LH3D's loft walls): the
+user's choice, any wall rising to its roof. Schema 12: an older reader would draw such a wall at its stored top.

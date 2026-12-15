@@ -451,6 +451,9 @@ impl Scene {
                         && !index.checked_sub(1).is_some_and(|below| {
                             changed.contains(&below) && scene.under.get(below) != under.get(below)
                         })
+                        // A level whose walls rise to roofs changes with the level above, which may hold them
+                        // (journal/D-005, R-new-bound).
+                        && !(changed.contains(&(index + 1)) && rises(project, index))
                 })
                 .map(|(scene, _)| scene)
         };
@@ -692,6 +695,14 @@ fn gpu_texture_bytes(layers: &[Vec<RgbaImage>]) -> usize {
     crate::render::array_layers(layers.len()) * chain
 }
 
+/// Whether a wall of the level at `index` in `project`'s levels rises to a roof (journal/D-005, R-new-bound).
+fn rises(project: &h3d_core::Project, index: usize) -> bool {
+    project
+        .levels()
+        .nth(index)
+        .is_some_and(|level| level.walls.iter().any(|wall| wall.roof.is_some()))
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, HashSet};
@@ -774,6 +785,45 @@ mod tests {
         }
         let raised = scene.rebuilt(&bundle, library, 2, (&[1], &HashSet::new()), vec![0; 3]);
         assert!(slab(&raised) < whole - 1e-3, "{} of {whole}", slab(&raised));
+    }
+
+    #[test]
+    fn walls_rising_to_the_roof_above_follow_it_in_the_scene() {
+        // Found at 11b's review: a ground-floor wall risen to the first floor's roof (generated, LH3D's faces dropped)
+        // is built again when that roof changes, though the edit names the first floor alone.
+        let mut bundle = h3d_core::sample::bundle();
+        let library = (crate::library::embedded(), 0);
+        bundle.project.storeys[1].level.roofs[0]
+            .imported_faces
+            .clear();
+        bundle.project.storeys[1].level.roofs[0].windows.clear();
+        let roof = bundle.project.storeys[1].level.roofs[0].id;
+        let wall = bundle.project.storeys[0].level.walls[0].id;
+        bundle.project.storeys[0].level.walls[0].roof = Some(roof);
+        let scene = Scene::of(&bundle, 1);
+        let top = |scene: &Scene| {
+            scene.solids[1]
+                .of(wall)
+                .filter_map(|part| part.mesh.bounds())
+                .map(|(_, high)| high.z)
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        let base = bundle.project.storeys[1].level.roofs[0].base;
+        bundle.project.storeys[1].level.roofs[0].base = base + h3d_core::Length::metres(1.0);
+        let raised = scene.rebuilt(&bundle, library, 2, (&[2], &HashSet::new()), vec![0; 3]);
+        let fresh = Scene::of(&bundle, 3);
+        assert!(
+            (top(&raised) - top(&fresh)).abs() < 1e-9,
+            "{} m, {} m",
+            top(&raised),
+            top(&fresh)
+        );
+        assert!(
+            top(&raised) > top(&scene) + 0.5,
+            "{} m, {} m before",
+            top(&raised),
+            top(&scene)
+        );
     }
 
     #[test]

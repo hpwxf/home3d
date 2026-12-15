@@ -36,8 +36,14 @@ pub(super) fn voids(level: &Level, below: Option<&Level>) -> Vec<Vec<DVec2>> {
 /// that a wall's faces and top and the slab's edge and top never lie in one plane, which the depth buffer cannot
 /// order (the user's check of 2b, a slab laid under the walls' outer faces). A wall stopping under the slab, within
 /// it, or sloping down into it at one end cuts nothing: the slab stays whole over it, no slot nor hole left above
-/// its top. The walls the user hid are left out: no hole where nothing is drawn.
-pub(super) fn bearing(below: &Level, elevation: Length, top: Length) -> Vec<Vec<DVec2>> {
+/// its top. The walls the user hid are left out: no hole where nothing is drawn. A wall's lowest top is `lowest`'s:
+/// its stored top's, or under the roof it rises to, the underside's (journal/D-005, R-new-bound).
+pub(super) fn bearing(
+    below: &Level,
+    elevation: Length,
+    top: Length,
+    lowest: &dyn Fn(&crate::model::Wall) -> Length,
+) -> Vec<Vec<DVec2>> {
     let hidden = below.hidden_ids();
     let reach = top.in_metres() - elevation.in_metres() - BEARING_TOLERANCE;
     crate::plan::footprints(&below.walls)
@@ -46,7 +52,7 @@ pub(super) fn bearing(below: &Level, elevation: Length, top: Length) -> Vec<Vec<
         .filter(|footprint| {
             below
                 .wall(footprint.wall)
-                .is_some_and(|wall| wall.tops().0.in_metres() >= reach)
+                .is_some_and(|wall| lowest(wall).in_metres() >= reach)
         })
         .map(|footprint| footprint.outline().points().to_vec())
         .collect()

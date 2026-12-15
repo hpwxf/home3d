@@ -883,7 +883,37 @@ impl App {
             names.push(t!("wall-values-apex-height"));
             values.push(apex.height.in_metres());
         }
-        let Some(touched) = length_fields(ui, ("wall values", id), &names, &values, 0.001) else {
+        let touched = length_fields(ui, ("wall values", id), &names, &values, 0.001);
+        // Up to the roof over it (journal/D-009, R-new-bind): its top the roof's underside; greyed where none is.
+        let index = project
+            .levels()
+            .position(|held| held.wall(id).is_some())
+            .unwrap_or_default();
+        let over = h3d_core::roofing::RoofsOver::at(project, index);
+        let roof = wall.roof.or_else(|| over.over(&wall));
+        let mut rises = wall.roof.is_some();
+        let checkbox = ui
+            .add_enabled(
+                roof.is_some(),
+                egui::Checkbox::new(&mut rises, t!("wall-up-to-roof")),
+            )
+            .on_hover_text(t!("wall-up-to-roof-hint"))
+            .on_disabled_hover_text(t!("wall-up-to-roof-none"));
+        if checkbox.changed() {
+            let edit = Edit::RiseToRoof {
+                level,
+                wall: id,
+                roof: if rises { roof } else { None },
+            };
+            if let Some(opened) = &mut self.opened {
+                match opened.apply(&edit) {
+                    Ok(levels) => self.changed(ui.ctx(), &levels),
+                    Err(error) => self.error = Some(error.to_string()),
+                }
+            }
+            return;
+        }
+        let Some(touched) = touched else {
             return;
         };
         let metres = Length::metres(touched.value);
@@ -908,7 +938,7 @@ impl App {
             }
             Edit::Put {
                 level,
-                element: Element::Wall(changed),
+                element: Element::Wall(Box::new(changed)),
             }
         };
         self.field_edit(ui.ctx(), &edit, touched);

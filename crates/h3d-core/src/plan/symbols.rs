@@ -494,7 +494,9 @@ mod tests {
                     height_start: Length::metres(2.5),
                     height_end: Length::metres(2.5),
                     materials: crate::model::WallMaterials::default(),
-                    apex: None,closes: None,
+                    apex: None,
+                    closes: None,
+                    roof: None,
                 };
                 let mut leaf = Leaf::default();
                 if hinges != flipped {

@@ -355,6 +355,11 @@ pub struct Wall {
     /// gables open again (journal/D-005, R25). None in bundles before schema 10.
     #[serde(default)]
     pub closes: Option<Closing>,
+    /// The roof it rises to, of its level or of the level above: where that roof's underside lies over it, its top
+    /// is the underside, its stored top holding elsewhere (journal/D-005, R-new-bound). None in bundles before
+    /// schema 12.
+    #[serde(default)]
+    pub roof: Option<Id>,
 }
 
 /// What a wall closing a roof's gable remembers (lot 10d): the roof, and, for a wall the closing raised rather than
@@ -380,6 +385,9 @@ pub struct Raised {
     pub height_end: Length,
     /// Its apex, before.
     pub apex: Option<Apex>,
+    /// The roof it rose to, before (journal/D-005, R-new-bound). None in bundles before schema 12.
+    #[serde(default)]
+    pub roof: Option<Id>,
 }
 
 /// The point where a wall's top turns, in the wall's plane: a gable's wall rises to it under the ridge.

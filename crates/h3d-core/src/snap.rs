@@ -1327,6 +1327,7 @@ mod tests {
             materials: WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         };
         let mut level = sample::house().storeys[0].level.clone();
         level.walls = vec![

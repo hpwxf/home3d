@@ -176,6 +176,8 @@ fn put_walls(
                         height: Length::metres(apex.y),
                     }),
                     closes: Some(Closing { roof, raised: None }),
+                    // Rising to the roof since (journal/D-009, R-new-bind).
+                    roof: Some(roof),
                 });
                 *next += 1;
                 put += 1;
@@ -470,6 +472,7 @@ fn raise(
                         height_start: part.height_start,
                         height_end: part.height_end,
                         apex: part.apex,
+                        roof: part.roof,
                     }),
                 });
             }
@@ -480,6 +483,8 @@ fn raise(
             along: Length::metres((apex.x - first.x).abs()),
             height: Length::metres(apex.y),
         });
+        // Rising to the roof since (journal/D-009, R-new-bind), its stored top where the roof does not reach.
+        part.roof = Some(roof);
     }
     Ok(true)
 }
@@ -570,6 +575,7 @@ pub(super) fn reopen(level: &mut Level, roof: Id) -> Result<(usize, usize), Edit
                 wall.height_start = raised.height_start;
                 wall.height_end = raised.height_end;
                 wall.apex = raised.apex;
+                wall.roof = raised.roof;
                 wall.closes = None;
                 parts.push((raised.from, id));
             }
@@ -702,6 +708,7 @@ mod tests {
                     materials: WallMaterials::default(),
                     apex: None,
                     closes: None,
+                    roof: None,
                 })
                 .collect(),
             ..Level::default()
@@ -776,6 +783,80 @@ mod tests {
             close_gables(&mut level, roof.id, Id::from_u128(0x910)),
             Err(EditError::GablesClosed)
         );
+    }
+
+    #[test]
+    fn closing_the_gables_binds_its_walls() {
+        // Raised or put, the walls closing the gables rise to the roof since (journal/D-009, R-new-bind): the 3D view
+        // builds them under its underside, a pitch lowered later carrying them down. The gables opened again, each
+        // wall is given back what it rose to before: the west wall risen to the roof already, the east one to none.
+        let mut level = four_walls();
+        let outline = Polygon::rectangle(DVec2::splat(-0.1), DVec2::new(8.2, 6.2));
+        let roof = gable_roof(outline, 2.5);
+        level.roofs.push(roof.clone());
+        let west = at_x(&level, 0.0)[0].id;
+        level.walls.iter_mut().find(|w| w.id == west).unwrap().roof = Some(roof.id);
+        let mut on_level = level.clone();
+        on_level.roofs.clear();
+        close_gables(&mut level, roof.id, Id::from_u128(0x900)).expect("two gables closed");
+        let closing: Vec<&Wall> = level
+            .walls
+            .iter()
+            .filter(|wall| wall.closes.is_some_and(|c| c.roof == roof.id))
+            .collect();
+        assert_ne!(closing.len(), 0, "walls closing the gables");
+        for wall in &closing {
+            assert_eq!(wall.roof, Some(roof.id), "{wall:?}");
+        }
+        // The pitch lowered: the walls' solids come down with the underside, their stored tops as Close set them.
+        let mut lowered = level.clone();
+        for side in &mut lowered.roofs[0].sides {
+            if let crate::model::RoofSideKind::Slope { pitch } = &mut side.kind {
+                *pitch = crate::units::Angle::degrees(20.0);
+            }
+        }
+        let height = |level: &Level| {
+            let solids = crate::solid::level(
+                level,
+                Length::ZERO,
+                None,
+                &std::collections::BTreeMap::new(),
+                &[],
+                &crate::library::Library::default(),
+            );
+            solids
+                .parts
+                .iter()
+                .filter(|part| closing.iter().any(|wall| part.element == Some(wall.id)))
+                .filter_map(|part| part.mesh.bounds())
+                .map(|(_, high)| high.z)
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        assert!(
+            height(&lowered) < height(&level) - 0.3,
+            "{} m, {} m",
+            height(&lowered),
+            height(&level)
+        );
+        let ridge = crate::solid::underside_along(
+            &lowered.roofs[0],
+            DVec2::new(-0.1, -0.1),
+            DVec2::new(-0.1, 6.1),
+        )
+        .expect("under the roof")
+        .iter()
+        .map(|p| p.y)
+        .fold(f64::NEG_INFINITY, f64::max);
+        assert!(
+            (height(&lowered) - ridge).abs() < 0.05,
+            "{} m, the ridge's underside {ridge} m",
+            height(&lowered)
+        );
+        super::reopen(&mut level, roof.id).expect("the gables opened");
+        for wall in &level.walls {
+            let expected = (wall.id == west).then_some(roof.id);
+            assert_eq!(wall.roof, expected, "{wall:?}");
+        }
     }
 
     #[test]
@@ -881,6 +962,7 @@ mod tests {
                     materials: WallMaterials::default(),
                     apex: None,
                     closes: None,
+                    roof: None,
                 })
                 .collect(),
             ..Level::default()
@@ -938,6 +1020,7 @@ mod tests {
                 materials: WallMaterials::default(),
                 apex: None,
                 closes: None,
+                roof: None,
             })
             .collect();
         let roof = gable_roof(
@@ -1006,6 +1089,7 @@ mod tests {
                 materials: WallMaterials::default(),
                 apex: None,
                 closes: None,
+                roof: None,
             })
             .collect();
         let mut roof = gable_roof(
@@ -1251,7 +1335,10 @@ mod tests {
             height: Length::metres(5.0),
             ..middle.apex.unwrap()
         });
-        super::super::elements::put(&mut level, crate::edit::Element::Wall(middle.clone()));
+        super::super::elements::put(
+            &mut level,
+            crate::edit::Element::Wall(Box::new(middle.clone())),
+        );
         assert_eq!(level.wall(middle.id).unwrap().closes, None);
         super::reopen(&mut level, roof.id).unwrap();
         assert_eq!(level.wall(middle.id).unwrap().apex, middle.apex);

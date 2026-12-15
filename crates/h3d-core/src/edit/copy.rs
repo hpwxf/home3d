@@ -318,6 +318,11 @@ fn copies(
             Some(b)
         });
     }
+    // A wall rising to a roof copied with it rises to the roof's copy; to another, to none (journal/D-005,
+    // R-new-bound): the roof stays over the level copied from.
+    for wall in &mut level.walls {
+        wall.roof = wall.roof.and_then(|roof| renamed.get(&roof).copied());
+    }
     Copies(level)
 }
 

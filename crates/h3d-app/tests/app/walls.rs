@@ -607,6 +607,7 @@ fn rooms(off: impl Fn(usize) -> glam::DVec2, first: u128) -> Vec<h3d_core::model
             materials: h3d_core::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         })
         .collect()
 }

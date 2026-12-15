@@ -1371,6 +1371,7 @@ mod tests {
             materials: crate::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         }
     }
 

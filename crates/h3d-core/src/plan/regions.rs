@@ -654,6 +654,7 @@ mod tests {
                     materials: crate::model::WallMaterials::default(),
                     apex: None,
                     closes: None,
+                    roof: None,
                 })
                 .collect(),
             ..crate::model::Level::default()
@@ -708,6 +709,7 @@ mod tests {
                     materials: crate::model::WallMaterials::default(),
                     apex: None,
                     closes: None,
+                    roof: None,
                 })
                 .collect(),
             ..crate::model::Level::default()
@@ -999,6 +1001,7 @@ mod tests {
             materials: crate::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         }
     }
 

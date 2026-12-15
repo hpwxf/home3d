@@ -73,8 +73,8 @@ impl LevelRef {
 /// An element an edit puts into a level: the kinds the user edits.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Element {
-    /// A wall.
-    Wall(Wall),
+    /// A wall, boxed: the largest element, and an edit holding one moves often.
+    Wall(Box<Wall>),
     /// An opening, in one of the level's walls.
     Opening(Opening),
     /// A room.
@@ -417,8 +417,8 @@ pub enum Edit {
     },
     /// Closes the gables of a generated roof with walls rising to its underside (lot 10b): the walls standing along a
     /// gable raised, never lowered, others put where none stands, a wall's top turning at an apex under the ridge
-    /// (journal/D-005, R24). Stored, not derived: a roof edited later leaves them as they are, and the edit
-    /// again raises them to it.
+    /// (journal/D-005, R24). Each rises to the roof since (journal/D-009, R-new-bind): a roof edited later carries it up
+    /// or down.
     CloseGables {
         /// The level holding the roof, where the walls stand.
         level: LevelRef,
@@ -436,6 +436,17 @@ pub enum Edit {
         roof: Id,
         /// The first new wall's identifier, the next ones after it.
         fresh: Id,
+    },
+    /// Makes the wall `wall` of `level` rise to the roof `roof`, of its level or of the level above, its top derived
+    /// from the roof's underside where that lies over it; `None` lets it go, its stored top holding (journal/D-009,
+    /// R-new-bind). Refused for a roof on neither level.
+    RiseToRoof {
+        /// The level holding the wall.
+        level: LevelRef,
+        /// The wall.
+        wall: Id,
+        /// The roof, or none.
+        roof: Option<Id>,
     },
 }
 
@@ -535,7 +546,8 @@ impl Edit {
             | Self::PutSeveral { level, .. }
             | Self::SetMaterial { level, .. }
             | Self::CloseGables { level, .. }
-            | Self::TurnRidge { level, .. } => vec![*level],
+            | Self::TurnRidge { level, .. }
+            | Self::RiseToRoof { level, .. } => vec![*level],
             Self::CopyToLevel { to, .. } => vec![*to],
             Self::SetFloor { storey, .. }
             | Self::AlignWithBelow { storey }
@@ -783,8 +795,58 @@ fn dispatch(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
             fresh,
         } => copy::copy_to(project, *from, ids, *to, *fresh),
         Edit::WallsFromBelow { storey, fresh } => copy::walls_from_below(project, *storey, *fresh),
+        // The roof may be the level above's: apart from the edits of one level.
+        Edit::RiseToRoof { level, wall, roof } => rise_to_roof(project, *level, *wall, *roof),
         _ => change(project, edit),
     }
+}
+
+/// The identifiers of the roofs a wall of the level at `index` in [`Project::levels`]' order may rise to: its own
+/// level's and the level above's.
+fn roofs_over(project: &Project, index: usize) -> Vec<Id> {
+    project
+        .levels()
+        .skip(index)
+        .take(2)
+        .flat_map(|level| level.roofs.iter().map(|roof| roof.id))
+        .collect()
+}
+
+/// Makes the wall `wall` of `level` rise to `roof`, or lets it go ([`Edit::RiseToRoof`]).
+fn rise_to_roof(
+    project: &mut Project,
+    level: LevelRef,
+    wall: Id,
+    roof: Option<Id>,
+) -> Result<String, EditError> {
+    let index = match level {
+        LevelRef::Site => 0,
+        LevelRef::Storey(id) => {
+            1 + project
+                .storeys
+                .iter()
+                .position(|storey| storey.id == id)
+                .ok_or(EditError::NoLevel)?
+        }
+    };
+    if let Some(roof) = roof
+        && !roofs_over(project, index).contains(&roof)
+    {
+        return Err(EditError::NoElement(roof));
+    }
+    let held = level_of_mut(project, level).ok_or(EditError::NoLevel)?;
+    let wall = held
+        .walls
+        .iter_mut()
+        .find(|w| w.id == wall)
+        .ok_or(EditError::NoElement(wall))?;
+    wall.roof = roof;
+    Ok(if roof.is_some() {
+        "raise a wall to its roof"
+    } else {
+        "let a wall go from its roof"
+    }
+    .to_owned())
 }
 
 /// The issues counted by element and problem.
@@ -885,6 +947,9 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         Edit::SetHidden { id, hidden, .. } => set_hidden(level, *id, *hidden),
         Edit::CloseGables { roof, fresh, .. } => gables::close_gables(level, *roof, *fresh),
         Edit::TurnRidge { roof, fresh, .. } => gables::turn_ridge(level, *roof, *fresh),
+        Edit::RiseToRoof { .. } => {
+            unreachable!("dispatched apart, its roof possibly the level above's")
+        }
         Edit::SetFloor { .. }
         | Edit::CleanUpWalls { .. }
         | Edit::RemoveSeveral { .. }
@@ -1108,6 +1173,111 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_rising_to_its_roof_keeps_it_cut_copied_and_undone() {
+        // The sample's ground-floor wall risen to the first floor's roof (journal/D-005, R-new-bind): cut, both parts
+        // rise to it; copied to the site with the roof, it rises to the roof's copy, without it to none; the roof
+        // removed, the wall keeps its binding at its stored top, and the removal undone, it rises to it again.
+        let mut house = sample::house();
+        let (ground, first) = (ground(&house), LevelRef::Storey(house.storeys[1].id));
+        let wall = house.storeys[0].level.walls[0].clone();
+        let roof = house.storeys[1].level.roofs[0].id;
+        let mut history = History::default();
+        let rise = Edit::RiseToRoof {
+            level: ground,
+            wall: wall.id,
+            roof: Some(roof),
+        };
+        history.apply(&mut house, &rise).expect("risen");
+        // A roof on neither its level nor the level above: refused.
+        let far = Edit::RiseToRoof {
+            level: LevelRef::Site,
+            wall: house.site.walls.first().map_or(wall.id, |w| w.id),
+            roof: Some(roof),
+        };
+        assert!(super::apply(&mut house.clone(), &far).is_err());
+        let mut cut = house.clone();
+        super::apply(
+            &mut cut,
+            &Edit::SplitWall {
+                level: ground,
+                wall: wall.id,
+                at: wall.length() / 2.0,
+                new: Id::from_u128(0xb1_0000),
+            },
+        )
+        .expect("cut");
+        for id in [wall.id, Id::from_u128(0xb1_0000)] {
+            assert_eq!(
+                cut.storeys[0].level.wall(id).unwrap().roof,
+                Some(roof),
+                "{id:?}"
+            );
+        }
+        // Copied alone, to the site, it rises to none: the roof stays over the ground floor.
+        let mut copied = house.clone();
+        super::apply(
+            &mut copied,
+            &Edit::CopyToLevel {
+                from: ground,
+                ids: vec![wall.id],
+                to: LevelRef::Site,
+                fresh: Id::from_u128(0xb2_0000),
+            },
+        )
+        .expect("the wall copied");
+        assert_eq!(copied.site.walls.last().unwrap().roof, None);
+        let removed = Edit::Remove {
+            level: first,
+            id: roof,
+        };
+        history.apply(&mut house, &removed).expect("removed");
+        assert_eq!(
+            house.storeys[0].level.wall(wall.id).unwrap().roof,
+            Some(roof)
+        );
+        history.undo(&mut house).expect("undone");
+        assert!(house.storeys[1].level.roofs.iter().any(|r| r.id == roof));
+        assert_eq!(
+            house.storeys[0].level.wall(wall.id).unwrap().roof,
+            Some(roof)
+        );
+    }
+
+    #[test]
+    fn a_wall_copied_with_its_roof_rises_to_the_roof_s_copy() {
+        // A wall and the roof it rises to on one level, copied together to another: the copy rises to the roof's copy.
+        let mut house = sample::house();
+        let first = LevelRef::Storey(house.storeys[1].id);
+        let wall = house.storeys[1].level.walls[0].id;
+        let roof = house.storeys[1].level.roofs[0].id;
+        super::apply(
+            &mut house,
+            &Edit::RiseToRoof {
+                level: first,
+                wall,
+                roof: Some(roof),
+            },
+        )
+        .expect("risen");
+        let to = ground(&house);
+        super::apply(
+            &mut house,
+            &Edit::CopyToLevel {
+                from: first,
+                ids: vec![wall, roof],
+                to,
+                fresh: Id::from_u128(0xb3_0000),
+            },
+        )
+        .expect("copied");
+        let level = &house.storeys[0].level;
+        let copy = level.walls.last().unwrap();
+        let roof_copy = level.roofs.last().unwrap().id;
+        assert_ne!(roof_copy, roof);
+        assert_eq!(copy.roof, Some(roof_copy));
+    }
+
+    #[test]
     fn a_wall_put_with_the_one_before_it_is_undone_at_once() {
         // A wall drawn by its face moves the end of the wall drawn before it to their corner: one edit.
         let mut house = sample::house();
@@ -1121,7 +1291,7 @@ mod tests {
         let mut history = History::default();
         let put = Edit::Put {
             level,
-            element: Element::Wall(first.clone()),
+            element: Element::Wall(Box::new(first.clone())),
         };
         history.apply(&mut house, &put).unwrap();
         let drawn = house.clone();
@@ -1132,7 +1302,10 @@ mod tests {
             (Id::from_u128(999_999), cornered.end, DVec2::new(3.1, 4.0));
         let several = Edit::PutSeveral {
             level,
-            elements: vec![Element::Wall(cornered.clone()), Element::Wall(next.clone())],
+            elements: vec![
+                Element::Wall(Box::new(cornered.clone())),
+                Element::Wall(Box::new(next.clone())),
+            ],
         };
         history.apply(&mut house, &several).unwrap();
         let walls = &house.storeys[0].level.walls;
@@ -1412,7 +1585,7 @@ mod tests {
                     layer: electricity,
                     edit: Box::new(Edit::Put {
                         level,
-                        element: Element::Wall(wall),
+                        element: Element::Wall(Box::new(wall)),
                     }),
                 },
             )
@@ -1600,7 +1773,7 @@ mod tests {
                     wall.start += by;
                     wall.end += by;
                 }
-                put(Element::Wall(wall))
+                put(Element::Wall(Box::new(wall)))
             }
             6 => {
                 let mut room = level.rooms[pick(level.rooms.len())?].clone();
@@ -1646,7 +1819,7 @@ mod tests {
         (next.id, next.start, next.end) = (fresh, wall.end, wall.end + by.perp());
         Edit::PutSeveral {
             level: level_ref,
-            elements: vec![Element::Wall(wall), Element::Wall(next)],
+            elements: vec![Element::Wall(Box::new(wall)), Element::Wall(Box::new(next))],
         }
     }
 

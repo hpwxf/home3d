@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-15 (last revision, [R-new-skeleton](#r-new-skeleton)) |
+| **Date** | 2026-12-15 (last revision, [R-new-walltop](#r-new-walltop)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)); any set of levels shown by their eyes, at 9y ([R20](#r20)); roofs over any simple outline by a weighted straight skeleton, at 11a ([R-new-skeleton](#r-new-skeleton)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)); any set of levels shown by their eyes, at 9y ([R20](#r20)); roofs over any simple outline by a weighted straight skeleton, at 11a ([R-new-skeleton](#r-new-skeleton)); walls rising to their roof built under its underside, at 11b ([R-new-walltop](#r-new-walltop)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -116,7 +116,10 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
   keep their own vertices (each face of a wall its own normals).
 * **Walls are built in horizontal bands, cut by every opening that crosses them** ([R4](#r4)):
   * each wall's joined footprint (D-007) is extruded from the floor to its top, which follows the wall's slope from
-    `height_start` to `height_end` along its axis;
+    `height_start` to `height_end` along its axis; under the roof a wall rises to (D-005), each piece of its
+    footprint under a face of the roof's underside takes that face's plane as its top, across its thickness too, its
+    pieces side by side ([R-new-walltop](#r-new-walltop)); along its axis, its top is the underside's (the higher where
+    it steps), for the openings fitted under it;
     * every opening of the level lying along its wall (overlapping it, or within the slack of its ends; one wholly
     past them is in no wall and cuts none, in plan as in 3D, [R11](#r11)) cuts every wall its cut
     crosses, its own or a neighbour's, between its sill and head: its own wall by the plan's rectangle, a little beyond both faces (D-007), a neighbour only between the
@@ -611,3 +614,11 @@ pitch under 0.5° but not flat refused; a side at 0° beside a pitched one refus
 gable nearly in line with a slope, and sides in line of different pitches, refused by name (`NearGable`, `InLine`),
 the user's choice over a slope covering them; the steps found by the edge holding them; a wall under a step rising to
 the higher underside; two edges moving together along their bisector, exactly. The squaring (`roofing::squared`) goes: an outline is roofed as drawn.
+
+<a id="r-new-walltop"></a>
+### R-new-walltop — 2026-12-15
+
+Lot 11b: a wall rising to its roof (D-005) is built under the roof's underside: its footprint cut by the underside's
+faces, each piece a prism up to that face's plane, square to the slope across the wall as along it; the rest up to
+its stored top. Rather than a top along the axis carried across the wall, which leaves a gap on one face and pokes
+into the slab on the other under a slope running across it.

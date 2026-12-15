@@ -154,6 +154,100 @@ pub fn roof_side_at(roof: &Roof, point: DVec2) -> Option<usize> {
     }
 }
 
+/// `roof`'s generated underside along the plan segment from `from` to `to`, stretch by stretch: each stretch's
+/// shares of the segment at its ends (0 at `from`, 1 at `to`), and the heights there of the face over it, above the
+/// roof's level's floor, `None` where no face is (past the eaves). Two stretches meeting where the underside steps give
+/// each its own height there: what a wall's top follows, as its solid does (journal/D-008, R-new-walltop). `None`
+/// for a roof keeping LH3D's faces, or not generated, or a segment of no length.
+#[must_use]
+pub fn underside_stretches(roof: &Roof, from: DVec2, to: DVec2) -> Option<Vec<Stretch>> {
+    if !roof.imported_faces.is_empty() {
+        return None;
+    }
+    let generated = generated(roof).ok()?;
+    let along = to - from;
+    let length = along.length();
+    if length < SAME {
+        return None;
+    }
+    let share = |p: DVec2| (p - from).dot(along) / along.length_squared();
+    let mut at: Vec<f64> = vec![0.0, 1.0];
+    for face in &generated.underside {
+        for contour in face.shape.contours() {
+            for i in 0..contour.len() {
+                let (a, b) = (contour[i], contour[(i + 1) % contour.len()]);
+                if segment_distance(a, from, to) < ON {
+                    at.push(share(a));
+                }
+                let (side_a, side_b) = (along.perp_dot(a - from), along.perp_dot(b - from));
+                if side_a * side_b < 0.0 {
+                    let crossing = a + (b - a) * (side_a / (side_a - side_b));
+                    if segment_distance(crossing, from, to) < ON {
+                        at.push(share(crossing));
+                    }
+                }
+            }
+        }
+    }
+    at.retain(|t| (0.0..=1.0).contains(t));
+    at.sort_by(f64::total_cmp);
+    at.dedup_by(|x, y| (*x - *y).abs() * length < SAME);
+    Some(
+        at.windows(2)
+            .map(|stretch| {
+                let (p, q) = (from + along * stretch[0], from + along * stretch[1]);
+                let middle = p.midpoint(q);
+                let over = generated
+                    .underside
+                    .iter()
+                    .find(|face| {
+                        Polygon::new(face.shape.outline.clone()).contains(middle)
+                            && !face
+                                .shape
+                                .holes
+                                .iter()
+                                .any(|hole| Polygon::new(hole.clone()).contains(middle))
+                    })
+                    .map(|face| (face.plane.at(p), face.plane.at(q)));
+                Stretch {
+                    from: stretch[0],
+                    to: stretch[1],
+                    heights: over,
+                }
+            })
+            .collect(),
+    )
+}
+
+/// A stretch of a segment under a roof's underside ([`underside_stretches`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stretch {
+    /// Its start's share of the segment, 0 at the segment's start.
+    pub from: f64,
+    /// Its end's share of the segment, 1 at the segment's end.
+    pub to: f64,
+    /// The heights of the face over it at its start and its end, metres above the roof's level's floor; `None` where
+    /// no face is.
+    pub heights: Option<(f64, f64)>,
+}
+
+/// The faces of `roof`'s generated underside, each its region in plan and its plane: its height over the plan's
+/// origin, metres above the roof's level's floor, and its rise per metre along `x` and `y`. What a wall rising to the
+/// roof stands under (journal/D-008, R-new-walltop). `None` for a roof keeping LH3D's faces, or not generated.
+pub(super) fn underside_faces(roof: &Roof) -> Option<Vec<(Shape, f64, DVec2)>> {
+    if !roof.imported_faces.is_empty() {
+        return None;
+    }
+    let generated = generated(roof).ok()?;
+    Some(
+        generated
+            .underside
+            .into_iter()
+            .map(|face| (face.shape, face.plane.origin, face.plane.slope))
+            .collect(),
+    )
+}
+
 /// The height of `roof`'s generated underside above its level's floor along the plan segment from `from` to `to`, as
 /// points `(share, height)`: the share along the segment, from 0 at `from` to 1 at `to`, and the height there, at
 /// every point where the underside changes plane, the segment's ends included; linear between them, the higher

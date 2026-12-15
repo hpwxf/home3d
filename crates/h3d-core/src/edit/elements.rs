@@ -33,7 +33,7 @@ pub(super) fn put(level: &mut Level, element: Element) -> String {
             {
                 e.closes = None;
             }
-            place(&mut level.walls, e, |e| e.id)
+            place(&mut level.walls, *e, |e| e.id)
         }
         Element::Opening(e) => place(&mut level.openings, e, |e| e.id),
         Element::Room(e) => place(&mut level.rooms, e, |e| e.id),

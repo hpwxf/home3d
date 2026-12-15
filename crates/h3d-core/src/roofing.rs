@@ -549,6 +549,133 @@ pub fn split_side(roof: &Roof, side: usize, at: Length) -> Option<Roof> {
     })
 }
 
+/// The roofs a wall of a level may rise to (journal/D-005, R-new-bound): its own level's and the level above's, each
+/// with how far that level's floor stands over this one's.
+#[derive(Debug, Clone)]
+pub struct RoofsOver<'a> {
+    roofs: Vec<(&'a Roof, Length)>,
+}
+
+impl<'a> RoofsOver<'a> {
+    /// Those over the level at `index` in [`crate::model::Project::levels`]' order (0 the site, then the storeys
+    /// upwards).
+    #[must_use]
+    pub fn at(project: &'a crate::model::Project, index: usize) -> Self {
+        let elevation = |index: usize| {
+            index
+                .checked_sub(1)
+                .and_then(|storey| project.storeys.get(storey))
+                .map_or(Length::ZERO, |storey| storey.elevation)
+        };
+        let roofs = project
+            .levels()
+            .enumerate()
+            .skip(index)
+            .take(2)
+            .flat_map(|(at, level)| {
+                let offset = elevation(at) - elevation(index);
+                level.roofs.iter().map(move |roof| (roof, offset))
+            })
+            .collect();
+        Self { roofs }
+    }
+
+    /// The top of `wall` along the plan segment from `from` to `to` (its axis, or a face's line), stretch by
+    /// stretch: each stretch's ends, as distances along the wall from its start, and the top's heights there above
+    /// its level's floor. Under the roof it rises to, the underside's where that lies over the stretch, the higher
+    /// and the lower given each to its own stretch where it steps; its stored top
+    /// ([`crate::model::Wall::top_at`]) elsewhere, as its solid is built (journal/D-008, R-new-walltop).
+    fn stretches(
+        &self,
+        wall: &crate::model::Wall,
+        (from, to): (DVec2, DVec2),
+    ) -> Vec<(Length, Length, Length, Length)> {
+        let length = wall.length();
+        let stored = |s0: Length, s1: Length| {
+            let mut ends = vec![s0];
+            ends.extend(
+                wall.apex_within()
+                    .map(|apex| apex.along)
+                    .filter(|&along| along > s0 && along < s1),
+            );
+            ends.push(s1);
+            ends.windows(2)
+                .map(|pair| (pair[0], pair[1], wall.top_at(pair[0]), wall.top_at(pair[1])))
+                .collect::<Vec<_>>()
+        };
+        let under = wall.roof.and_then(|id| {
+            let (roof, offset) = self.roofs.iter().find(|(roof, _)| roof.id == id)?;
+            Some((crate::solid::underside_stretches(roof, from, to)?, *offset))
+        });
+        let Some((under, offset)) = under else {
+            return stored(Length::ZERO, length);
+        };
+        under
+            .into_iter()
+            .flat_map(|stretch| {
+                let (s0, s1) = (length * stretch.from, length * stretch.to);
+                match stretch.heights {
+                    Some((h0, h1)) => vec![(
+                        s0,
+                        s1,
+                        Length::metres(h0) + offset,
+                        Length::metres(h1) + offset,
+                    )],
+                    None => stored(s0, s1),
+                }
+            })
+            .collect()
+    }
+
+    /// The top of `wall` along its axis, as points `(along, height)`: the distance from its start and the height above
+    /// its level's floor, straight between them, two points at one place where it steps
+    /// ([`RoofsOver::stretches`]).
+    #[must_use]
+    pub fn profile(&self, wall: &crate::model::Wall) -> Vec<(Length, Length)> {
+        let mut points: Vec<(Length, Length)> = Vec::new();
+        for (s0, s1, h0, h1) in self.stretches(wall, (wall.start, wall.end)) {
+            if points.last() != Some(&(s0, h0)) {
+                points.push((s0, h0));
+            }
+            points.push((s1, h1));
+        }
+        points
+    }
+
+    /// The lowest of `wall`'s top over the stretch from `from` to `to` along its axis, on either face (under a slope
+    /// running across the wall, one face's top lies lower than the axis's), as an opening fitted under it is.
+    #[must_use]
+    pub fn lowest(&self, wall: &crate::model::Wall, from: Length, to: Length) -> Length {
+        let across = wall.direction().perp() * (wall.thickness.in_metres() / 2.0);
+        [across, -across]
+            .into_iter()
+            .flat_map(|offset| self.stretches(wall, (wall.start + offset, wall.end + offset)))
+            .filter(|&(s0, s1, _, _)| s1 > from && s0 < to)
+            .flat_map(|(s0, s1, h0, h1)| {
+                let at = |s: Length| {
+                    if (s1 - s0).in_metres() <= 0.0 {
+                        h0
+                    } else {
+                        h0 + (h1 - h0) * ((s - s0).in_metres() / (s1 - s0).in_metres())
+                    }
+                };
+                [at(s0.max(from)), at(s1.min(to))]
+            })
+            .fold(Length::metres(f64::INFINITY), Length::min)
+    }
+
+    /// The roof whose underside lies over `wall`'s whole axis, of those generated (not keeping LH3D's faces): what it
+    /// may rise to, the first so found.
+    #[must_use]
+    pub fn over(&self, wall: &crate::model::Wall) -> Option<Id> {
+        self.roofs
+            .iter()
+            .filter(|(roof, _)| roof.imported_faces.is_empty())
+            .find(|(roof, _)| crate::solid::underside_along(roof, wall.start, wall.end).is_some())
+            .map(|(roof, _)| roof.id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use glam::{DVec2, DVec3};
@@ -574,6 +701,7 @@ mod tests {
                     materials: crate::model::WallMaterials::default(),
                     apex: None,
                     closes: None,
+                    roof: None,
                 })
                 .collect(),
             ..Level::default()
@@ -588,6 +716,60 @@ mod tests {
             thickness: Length::metres(0.25),
             turned: false,
         }
+    }
+
+    #[test]
+    fn an_opening_fits_under_a_derived_top() {
+        // A gable roof over 10 by 6 m standing on the floor of the storey above, its gables at x = 0 and 10; the
+        // west wall of the storey under it rises to it: an opening over its middle fits under the ridge's underside,
+        // the storey's height higher, not under the wall's stored top; let go, under its stored top again.
+        let mut project = crate::sample::house();
+        project.storeys.truncate(1);
+        let height = project.storeys[0].height;
+        let mut west = walls_along(&[[0.0, 0.0], [0.0, 6.0]], false).walls[0].clone();
+        west.roof = Some(Id::from_u128(0x600));
+        project.storeys[0].level = Level {
+            walls: vec![west.clone()],
+            ..Level::default()
+        };
+        let mut above = project.storeys[0].clone();
+        above.id = Id::from_u128(0x601);
+        above.elevation = project.storeys[0].elevation + height;
+        let mut roof = over(
+            Id::from_u128(0x600),
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(10.0, 6.0)),
+            Length::ZERO,
+            &settings(RoofShape::Gable),
+        );
+        for k in [1, 3] {
+            roof.sides[k].kind = RoofSideKind::Gable;
+        }
+        for k in [0, 2] {
+            roof.sides[k].kind = RoofSideKind::Slope {
+                pitch: Angle::degrees(35.0),
+            };
+        }
+        above.level = Level {
+            roofs: vec![roof.clone()],
+            ..Level::default()
+        };
+        project.storeys.push(above);
+        let over = super::RoofsOver::at(&project, 1);
+        assert_eq!(over.over(&west), Some(roof.id));
+        let under =
+            crate::solid::underside_along(&roof, west.start, west.end).expect("under the roof");
+        let ridge = under.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+        let (from, to) = (Length::metres(2.5), Length::metres(3.5));
+        let lowest = over.lowest(&west, from, to);
+        // At the stretch's ends, half a metre each side of the ridge.
+        let fall = 0.5 * 35_f64.to_radians().tan();
+        assert!(
+            (lowest.in_metres() - (height.in_metres() + ridge - fall)).abs() < 1e-9,
+            "{lowest:?}, the ridge's underside {ridge} m up the storey's height"
+        );
+        assert!(lowest > west.height_start);
+        west.roof = None;
+        assert_eq!(over.lowest(&west, from, to), west.height_start);
     }
 
     #[test]
@@ -667,6 +849,7 @@ mod tests {
                     materials: crate::model::WallMaterials::default(),
                     apex: None,
                     closes: None,
+                    roof: None,
                 })
                 .collect(),
             ..Level::default()

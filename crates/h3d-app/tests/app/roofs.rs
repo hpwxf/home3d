@@ -996,6 +996,56 @@ fn a_door_goes_under_a_gable_s_apex_and_the_apex_is_set() {
 }
 
 #[test]
+fn up_to_the_roof_binds_the_wall_selected() {
+    // The attic's roof closed at its gables: their walls rise to it, ticked; let go and risen again from the
+    // panel (journal/D-009, R-new-bind). A wall no roof lies over: greyed.
+    let mut harness = roofing_a_level_without_walls();
+    harness.get_by_label("A rectangle").click();
+    harness.run();
+    tap_model(&mut harness, [1.5, 1.5]);
+    tap_model(&mut harness, [4.5, 5.0]);
+    let roof = attic(&harness).roofs[0].id;
+    harness.get_by_label("Close the gables with walls").click();
+    harness.run();
+    let south = attic(&harness)
+        .walls
+        .iter()
+        .find(|w| w.start.y < 2.0)
+        .expect("the south gable's wall")
+        .id;
+    let rises = |harness: &Harness<'static, App>| {
+        attic(harness)
+            .walls
+            .iter()
+            .find(|w| w.id == south)
+            .unwrap()
+            .roof
+    };
+    assert_eq!(rises(&harness), Some(roof));
+    harness.state_mut().select(Some(south));
+    harness.run();
+    harness.get_by_label("Up to the roof").click();
+    harness.run();
+    assert_eq!(rises(&harness), None, "let go");
+    harness.get_by_label("Up to the roof").click();
+    harness.run();
+    assert_eq!(rises(&harness), Some(roof), "risen again");
+    // A wall no generated roof lies over (the sample's roof keeps LH3D's faces): greyed.
+    let bundle = first_floor_walls(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]);
+    let mut harness = roofing_bundle(&bundle);
+    harness
+        .state_mut()
+        .select(Some(h3d_core::Id::from_u128(0x9_1000)));
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("Up to the roof")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
 fn a_roof_s_ridge_is_turned_from_its_panel() {
     // No such row before the roof is made: the tool makes the ridge along the longest side.
     let mut harness = roofing();

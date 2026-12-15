@@ -303,6 +303,9 @@ wall-values-start-height = Start height (m)
 wall-values-end-height = End height (m)
 wall-values-length = Length (m)
 wall-values-apex-height = Apex height (m)
+wall-up-to-roof = Up to the roof
+wall-up-to-roof-hint = Its top follows the underside of the roof over it, whatever its pitch; its heights hold where the roof does not reach
+wall-up-to-roof-none = No roof lies over this wall, on its level or the level above
 
 ## The Door, Window and Opening tools
 
@@ -451,7 +454,7 @@ roof-close-gables = Close the gables with walls
 roof-close-gables-hint = Walls along each gable up to the roof's underside, raising those there: a door or a window goes in them as in any wall
 roof-close-gables-disabled = A roof built here with a gable side; edit an imported roof's side first
 # `edit`: the edit's name, said as done.
-roof-gables-closed = { $edit }: they stay as they are if the roof changes, close them again then
+roof-gables-closed = { $edit }: they rise to the roof, following it if it changes
 roof-made-gables = The roof is built from its sides now: { $count } of a kind Live Home 3D gave made gables
 
 ## The Stair tool

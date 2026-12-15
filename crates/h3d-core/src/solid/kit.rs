@@ -637,6 +637,7 @@ mod tests {
             materials: WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         };
         let mut opening = Opening::new(Id::from_u128(2), &wall, kind, Length::metres(2.0));
         opening.position = Length::metres(1.0);
@@ -1016,6 +1017,7 @@ mod tests {
                 materials: WallMaterials::default(),
                 apex: None,
                 closes: None,
+                roof: None,
             };
             let mut door = Opening::new(
                 Id::from_u128(2),

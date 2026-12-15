@@ -13,6 +13,7 @@ use h3d_core::Id;
 use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::model::{FillingKind, Level, Opening, OpeningExtent, Wall, WallMaterials};
 use h3d_core::plan::Family;
+use h3d_core::roofing::RoofsOver;
 use h3d_core::snap::{Snapped, along_wall, fitted_to_free_span, free_spans, within_free_span};
 use h3d_core::units::Length;
 use h3d_l10n::t;
@@ -125,6 +126,7 @@ impl Size {
             materials: WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         };
         let extent = Opening::new(Id::from_u128(1), &wall, kind, Length::metres(5.0))
             .extent()
@@ -268,7 +270,9 @@ impl App {
             self.error = Some(t!("opening-no-room", kind = kind_key(kind)));
             return;
         };
-        let (sill, head) = size.within(wall_top(&wall, fitted.start, fitted.start + fitted.width));
+        let over = RoofsOver::at(&opened.bundle.project, opened.level);
+        let (sill, head) =
+            size.within(over.lowest(&wall, fitted.start, fitted.start + fitted.width));
         if head - sill < Length::metres(0.01) {
             self.error = Some(t!("opening-wall-too-low", kind = kind_key(kind)));
             return;
@@ -448,7 +452,9 @@ impl App {
         along: f64,
         reach: f64,
     ) -> Option<(Edit, Option<Snapped>, Option<String>)> {
-        let shown = self.opened.as_ref()?.shown();
+        let opened = self.opened.as_ref()?;
+        let shown = opened.shown();
+        let over = RoofsOver::at(&opened.bundle.project, opened.level);
         let original = &dragged.opening;
         let extent = original.extent()?;
         let fitted = fitted_to_free_span(
@@ -471,7 +477,7 @@ impl App {
             height,
             sill: extent.sill,
         };
-        let (sill, head) = size.within(wall_top(onto, slide.start, slide.start + extent.width));
+        let (sill, head) = size.within(over.lowest(onto, slide.start, slide.start + extent.width));
         if head - sill < Length::metres(0.01) {
             return None;
         }
@@ -633,18 +639,6 @@ pub(super) fn on_wall(level: &Level, id: Id, wall: Id) -> Cow<'_, Level> {
     let mut placed = level.clone();
     placed.openings[index].wall = wall;
     Cow::Owned(placed)
-}
-
-/// The top of `wall` over the stretch from `from` to `to` along its axis: the lowest of its heights there (at its ends,
-/// or at the wall's apex between them), measured from the floor as an opening's are.
-fn wall_top(wall: &Wall, from: Length, to: Length) -> Length {
-    let length = wall.length();
-    let at = |along: Length| wall.top_at(along.max(Length::ZERO).min(length));
-    let apex = wall
-        .apex_within()
-        .filter(|apex| apex.along > from && apex.along < to)
-        .map(|apex| apex.height);
-    apex.into_iter().fold(at(from).min(at(to)), Length::min)
 }
 
 /// The opening `id` of `project`, with its level, named and held.

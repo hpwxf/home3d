@@ -780,6 +780,7 @@ mod tests {
             materials: crate::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         };
         let mut door = Opening::new(
             Id::from_u128(2),
@@ -861,6 +862,7 @@ mod tests {
             materials: crate::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         };
         let mut door = Opening::new(
             Id::from_u128(2),
@@ -1108,6 +1110,7 @@ mod tests {
             materials: crate::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         };
         let opening = Opening {
             id: Id::from_u128(2),
@@ -1162,6 +1165,7 @@ mod tests {
             materials: crate::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         };
         let mut window = Opening::new(
             Id::from_u128(2),
@@ -1200,6 +1204,7 @@ mod tests {
             materials: crate::model::WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         };
         let mut opening = Opening::new(
             Id::from_u128(2),

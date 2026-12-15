@@ -361,7 +361,9 @@ The selection panel edits whatever is selected, in the plan or in 3D, in the edi
 kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By kind:
 
 * **Wall**: thickness, heights, length (moves its end, as a drag does; D-009, R1); a gable's wall its apex's height
-  last (D-005, R24).
+  last (D-005, R24); **Up to the roof** (lot 11b, D-009, R-new-bind): ticked, its top is the underside of the roof
+  over it (of its level, or of the level above), following it, its heights holding where the roof does not reach;
+  greyed where no generated roof lies over its whole axis. A door or a window is fitted under that top.
 * **Door, window, opening**: width (keeping its middle), height (keeping its sill), sill (keeping its height), its
   mesh following; a door's or window's leaves (Flip hinges, Flip side; Leaves: 1, 2, 3 on one row, a window's 0 before
   them, fixed glazing, its flips and Sliding greyed; Sliding, and a door's Sectional); Duplicate places a copy beside it
@@ -385,9 +387,9 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   gives back the walls closing its gables as they were. **Close the gables with walls** (greyed but on a generated roof
   with a gable, D-010; lot 10b, D-009, R39): along each gable, the walls there rise to the roof's underside,
   never lowered, others are put where none stands (the side's thickness, from the floor, stopping a centimetre above it
-  near the eaves), a wall's top turning at an apex under the ridge; they take doors and windows as any wall. Said in the
-  status bar, with what they will not do: follow the roof if it changes (closing them again raises them to it); on
-  gables closed already, said so.
+  near the eaves), a wall's top turning at an apex under the ridge; they take doors and windows as any wall. Each rises
+  to the roof since (lot 11b, D-009, R-new-bind): its top the roof's underside, following a pitch, an overhang, a
+  thickness or a base changed, up or down. Said in the status bar; on gables closed already, said so.
 * **Object**: Angle (°), Tilt (°, short of 90° either way, D-009, R33), height above the floor (m); Duplicate puts its
   copy beside it along its width, 10 cm apart, with its mesh, size, angle, tilt and height; Replace with….
 * **Stair** (D-009, R32): its shape and turn, its risers (shared between its flights as the Stair tool shares them),

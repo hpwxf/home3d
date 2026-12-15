@@ -26,8 +26,9 @@ use crate::model::{AssetRef, Project};
 /// layers and each element's (journal/D-013), which an older reader would drop, every element then shown. 10: a
 /// wall's apex (journal/D-005, R24), which an older reader would drop, a gable's wall then cutting through its
 /// roof. 11: a window with no leaf, fixed glazing (journal/D-005, R26), which an older reader would draw
-/// hinged and refuse as an issue.
-pub const SCHEMA_VERSION: u32 = 11;
+/// hinged and refuse as an issue. 12: a wall rising to a roof (journal/D-005, R-new-bound), which an older reader would drop,
+/// the wall then at its stored top.
+pub const SCHEMA_VERSION: u32 = 12;
 
 /// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
 /// with defaults or migrating the one before (journal/D-003, R2). Older ones came before the user saved any

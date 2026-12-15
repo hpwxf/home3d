@@ -722,6 +722,7 @@ mod tests {
             materials: WallMaterials::default(),
             apex: None,
             closes: None,
+            roof: None,
         }
     }
 

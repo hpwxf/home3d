@@ -432,8 +432,12 @@ fn gables(project: &mut h3d_core::Project) {
                 height_start: gable.height_start,
                 height_end: gable.height_end,
                 apex: gable.apex,
+                // Risen to a roof before (journal/D-005, R-new-bound).
+                roof: Some(Id::from_u128(0xf1e1_d000 + 96)),
             }),
         });
+        // Risen to its roof (journal/D-005, R-new-bound).
+        gable.roof = Some(Id::from_u128(0xf1e1_d000 + 95));
     }
 }
 
