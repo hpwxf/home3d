@@ -164,7 +164,9 @@ Each axis lists its options, the one chosen in bold.
   imported roof window goes only with its roof while that keeps LH3D's faces ([R34](#r34)). `Edit::CloseGables`
   closes a generated roof's gables with walls rising to its underside ([R39](#r39)): those standing
   along a gable (within their thickness of its edge, either side) raised, never lowered, those reaching its underside
-  already bound, those passing its top left as they are (the roof leans against them), others put where none stands, cut where a wall's footprint takes their band; each bound to the roof
+  already bound, those passing its top left as they are (the roof leans against them), a wall raised running past a
+  gable's end by more than its thickness cut there, the part past it keeping its top, free for another roof's gable,
+  merged back when the gable opens unless another roof took it meanwhile, others put where none stands, cut where a wall's footprint takes their band; each bound to the roof
   ([R-new-bind](#r-new-bind)), its top derived from it since, a roof edited later carrying them up or down; their
   stored top kept as it was set where the roof does not reach; `Edit::TurnRidge` turns a roof's ridge, the walls closing its
   gables following: those raised brought back down, those put removed, the new gables closed.
@@ -569,5 +571,10 @@ Lot 11c, closing the gables of the user's roofs on import: LH3D's gable edges li
 footprint, or a few centimetres out of it, the wall a little turned. A wall stands along a gable when both its ends
 lie within its thickness of the edge, either side, rather than inside the band the edge leaves inward; one reaching
 the underside already is bound rather than left alone, unless it passes the roof's top somewhere, a wall the roof
-leans against, which binding would cut down to the underside (after review); and a wall put is cut where another's footprint takes its
+leans against, which binding would cut down to the underside (after review); a wall running past a gable's end by
+more than its thickness, where it rises under the gable, is cut there, only the part under the gable raised, the
+part past it keeping its top and merged back when the gable opens again; that part is free for another roof's gable,
+a wall another roof's closing raised or bound being that roof's, one it only cut off not; taken, it keeps the link to
+the wall it was cut from but stays a wall of its own once both gables open (the user's check: two lean-tos side by
+side, their long walls raised to the higher gable all along); and a wall put is cut where another's footprint takes its
 band, rather than where another's axis crosses the edge, so that none overlaps a corner beside it.

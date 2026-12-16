@@ -73,10 +73,19 @@ impl Comparison {
 }
 
 /// Our joins on every level of `project` against LH3D's `corners`, a corner counting as matched within `tolerance`.
-/// A side LH3D leaves crossed (its two corners past each other) is untangled first, as ours are.
+/// A side LH3D leaves crossed (its two corners past each other) is untangled first, as ours are. A wall the import
+/// cut since (closing a roof's gables) keeps its start and its identifier, its end now at the cut: that end is not
+/// compared.
 #[must_use]
 pub fn compare(project: &Project, corners: &[WallCorners], tolerance: Length) -> Comparison {
     let walls: Vec<_> = project.levels().flat_map(|level| &level.walls).collect();
+    let cut: std::collections::HashSet<h3d_core::Id> = walls
+        .iter()
+        .filter_map(|wall| {
+            let from = wall.closes?.raised?.from;
+            (from != wall.id).then_some(from)
+        })
+        .collect();
     let ours: Vec<Footprint> = project
         .levels()
         .flat_map(|level| footprints(&level.walls))
@@ -89,7 +98,11 @@ pub fn compare(project: &Project, corners: &[WallCorners], tolerance: Length) ->
         let lh3d = &untangled(lh3d, walls.iter().find(|w| w.id == lh3d.wall));
         let ends = [
             (["start left", "start right"], lh3d.start, footprint.start),
-            (["end left", "end right"], lh3d.end, footprint.end),
+            (
+                ["end left", "end right"],
+                lh3d.end.filter(|_| !cut.contains(&lh3d.wall)),
+                footprint.end,
+            ),
         ];
         for (names, theirs, ours) in ends {
             let Some(theirs) = theirs else { continue };
