@@ -1211,3 +1211,148 @@ fn a_roof_over_regions_covers_a_garage_and_its_utility_room() {
         "on the walls' top"
     );
 }
+
+/// The point of `roof`'s outline at `index`, as an array for the plan's helpers.
+fn corner_of(roof: &h3d_core::model::Roof, index: usize) -> DVec2 {
+    roof.outline.points()[index]
+}
+
+#[test]
+fn a_roof_s_corner_is_dragged_in_the_plan() {
+    // Lot 11d: a roof selected shows a handle on each corner; dragged, its corner moves, one edit.
+    let (mut harness, roof) = gable_roof_alone();
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    let from = corner_of(&roof, 2);
+    let to = from + DVec2::new(0.5, 0.35);
+    crate::drag_in_plan(&mut harness, from.into(), to.into());
+    let moved = first_floor(&harness).roofs[0].clone();
+    // The pointer's position is an `f32` in points: a few micrometres off where the model's point lies.
+    assert!(
+        corner_of(&moved, 2).distance(to) < 1e-5,
+        "{:?}",
+        moved.outline
+    );
+    assert_eq!(moved.sides, roof.sides);
+    assert_eq!(harness.state().selection(), vec![roof.id], "still selected");
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(first_floor(&harness).roofs[0], roof, "one edit");
+    // Snapped as the Wall tool's points: dropped near the walls' outer corner, it lands on it.
+    crate::drag_in_plan(&mut harness, from.into(), to.into());
+    crate::drag_in_plan(
+        &mut harness,
+        to.into(),
+        (from + DVec2::new(0.03, -0.02)).into(),
+    );
+    let back = first_floor(&harness).roofs[0].clone();
+    assert!(
+        corner_of(&back, 2).distance(from) < 1e-9,
+        "{:?}",
+        back.outline
+    );
+}
+
+#[test]
+fn an_imported_roof_s_corner_dragged_makes_it_ours() {
+    let mut harness = roofing();
+    harness.get_by_label("Select").click();
+    harness.run();
+    let roof = first_floor(&harness).roofs[0].clone();
+    assert!(
+        !roof.imported_faces.is_empty(),
+        "the sample's roof keeps LH3D's faces"
+    );
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    let from = corner_of(&roof, 2);
+    let to = from + DVec2::new(0.6, 0.4);
+    crate::drag_in_plan(&mut harness, from.into(), to.into());
+    let moved = first_floor(&harness).roofs[0].clone();
+    assert!(moved.imported_faces.is_empty(), "generated since");
+    assert!(
+        corner_of(&moved, 2).distance(to) < 1e-6,
+        "{:?}",
+        moved.outline
+    );
+    assert_eq!(h3d_core::solid::generates(&moved), Ok(()));
+}
+
+#[test]
+fn a_corner_is_added_by_dragging_a_side_s_middle() {
+    let (mut harness, roof) = gable_roof_alone();
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    let (a, b) = (corner_of(&roof, 0), corner_of(&roof, 1));
+    let middle = (a + b) / 2.0;
+    let out = (b - a).normalize().perp() * -1.0;
+    let to = middle + out;
+    crate::drag_in_plan(&mut harness, middle.into(), to.into());
+    let added = first_floor(&harness).roofs[0].clone();
+    assert_eq!(added.outline.points().len(), 5, "{:?}", added.outline);
+    assert!(
+        corner_of(&added, 1).distance(to) < 1e-6,
+        "{:?}",
+        added.outline
+    );
+    assert_eq!(added.sides[0].kind, roof.sides[0].kind);
+    assert_eq!(added.sides[1].kind, roof.sides[0].kind);
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(first_floor(&harness).roofs[0], roof, "one edit");
+    // The corner the drag added is no longer chosen once taken back.
+    harness.get_by_label("No corner chosen");
+}
+
+#[test]
+fn a_roof_s_corner_is_removed_from_the_panel() {
+    let (mut harness, roof) = gable_roof_alone();
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    let (a, b) = (corner_of(&roof, 0), corner_of(&roof, 1));
+    let middle = (a + b) / 2.0;
+    let to = middle + (b - a).normalize().perp() * -1.0;
+    crate::drag_in_plan(&mut harness, middle.into(), to.into());
+    assert_eq!(first_floor(&harness).roofs[0].outline.points().len(), 5);
+    // Another corner tapped is the one chosen, then the one added again.
+    tap_model(&mut harness, corner_of(&roof, 2).into());
+    harness.get_by_label("Corner 4 of 5");
+    tap_model(&mut harness, to.into());
+    harness.get_by_label("Corner 2 of 5");
+    assert_eq!(
+        harness.state().selection(),
+        vec![roof.id],
+        "the roof still selected"
+    );
+    harness.get_by_label("Remove the corner").click();
+    harness.run();
+    let removed = first_floor(&harness).roofs[0].clone();
+    assert_eq!(removed.outline, roof.outline);
+    assert_eq!(removed.sides, roof.sides);
+}
+
+#[test]
+fn a_roof_s_corner_dragged_where_the_generator_refuses_is_said() {
+    // An outline crossing itself: the roof stays where it last was built, the refusal said once the drag ends.
+    let (mut harness, roof) = gable_roof_alone();
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    // The north-west corner taken east past the east side: its two edges cross that side.
+    let from = corner_of(&roof, 3);
+    let across = DVec2::new(
+        corner_of(&roof, 1).x + 1.4,
+        f64::midpoint(corner_of(&roof, 1).y, corner_of(&roof, 2).y),
+    );
+    crate::drag_in_plan(&mut harness, from.into(), across.into());
+    let after = first_floor(&harness).roofs[0].clone();
+    assert_eq!(h3d_core::solid::generates(&after), Ok(()));
+    harness.get_by_label_contains("cannot be built");
+}

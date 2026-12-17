@@ -440,6 +440,10 @@ roof-regions-apart = the regions chosen are not joined, or the walls changed: ch
 roof-previous-side = Previous side
 roof-next-side = Next side
 roof-side-of = Side { $side } of { $count }
+roof-corner-of = Corner { $corner } of { $count }
+roof-no-corner = No corner chosen
+roof-remove-corner = Remove the corner
+roof-remove-corner-hint = Joins the two sides meeting at the corner chosen, the first's settings kept; a corner is chosen by a tap on it in the edit mode
 roof-sloped-side = Sloped side
 roof-gable-side = Gable side
 # `code`: the kind's number in the LH3D file.

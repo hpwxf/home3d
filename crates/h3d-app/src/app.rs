@@ -1430,6 +1430,15 @@ impl App {
     /// Selects the element `id` alone, of any level, as a tap on it in the plan does (or a click in the element
     /// list); `None` clears the selection.
     pub fn select(&mut self, id: Option<Id>) {
+        // A roof's corner chosen goes with its roof's selection (lot 11d).
+        if self
+            .editing
+            .roofs
+            .corner
+            .is_some_and(|(roof, _)| Some(roof) != id)
+        {
+            self.editing.roofs.corner = None;
+        }
         self.selected = id;
         self.also_selected.clear();
         self.picked_in_3d.clear();

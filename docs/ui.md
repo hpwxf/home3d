@@ -136,7 +136,10 @@ way.
 A tap selects (above). A drag moves what it starts on:
 
 * a handle of the selection: a wall's end (carrying what is joined to it, D-009), a polygon's corner, an object's
-  turning handle, a measurement's end;
+  turning handle, a measurement's end; a roof's corner, snapped as the Wall tool's points, or a side's middle (a round
+  handle), which adds a corner there and drags it, both halves keeping the side's settings (lot 11d, D-009,
+  R-new-outline): the windows on a slope keep their share of its edge; an outline the generator refuses is not shown,
+  the roof staying as last built, said when the drag ends. The corner dragged, or tapped, is the one chosen;
 * else a wall (moved whole), an opening, an object, a free text or a stair under the finger, which it selects; a
   stair's start snaps as the Stair tool's first tap (D-009, R32);
 * a window on a roof's slope (a generated roof's, or one of ours on a roof keeping LH3D's faces) moves along its slope
@@ -374,7 +377,9 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   height (D-009, R28).
 * **Floor slab**: its thickness, its top staying at the storey's floor (D-009, R32); Remove the slab is the Slab
   tool's.
-* **Roof** (D-009, R29): its **Elevation (m)**, its base above its level's floor (lot 10a); one side at a time, Previous
+* **Roof** (D-009, R29): its **Elevation (m)**, its base above its level's floor (lot 10a); the corner chosen (Corner
+  2 of 5, filled in the plan) and **Remove the corner**, greyed with none chosen or three left, joining the two sides
+  meeting there, the first's settings kept, its windows where they were (lot 11d); one side at a time, Previous
   side and Next side (the side drawn along its edge in the plan from its first point; another roof selected shows its
   first); Sloped side or Gable side (an imported side of another kind shown as neither); its pitch, overhang and
   thickness, a drag one edit; Same for every side copies them to the others. The first such edit of an imported roof

@@ -253,6 +253,9 @@ impl Editing {
         self.end_chain();
         self.regions.end();
         self.roofs.end();
+        // A roof's corner chosen may no longer be where it was (an undo): chosen again by a tap.
+        self.roofs.corner = None;
+        self.roofs.refused = None;
         self.splits.end();
         self.underlays.end();
         self.stairs.end();
@@ -426,6 +429,16 @@ enum Grab {
         index: usize,
         targets: Targets,
     },
+    /// A corner of a roof's outline, by its index, from the corner before it; the roof as it was when the drag began,
+    /// a side split at its middle when the drag started there (lot 11d).
+    RoofCorner {
+        level: LevelRef,
+        roof: h3d_core::model::Roof,
+        index: usize,
+        /// How many of an imported roof's sides were made gables as it became ours, to say once the drag is recorded.
+        made: usize,
+        targets: Targets,
+    },
     /// A stair whole, its start `at` as it was, from where the drag started (the user's check of 2b).
     Stair {
         level: LevelRef,
@@ -561,7 +574,8 @@ impl App {
             return false;
         }
         match self.editing.tool {
-            Tool::Select => return false,
+            // A roof's corner chosen, else a selection (lot 11d).
+            Tool::Select => return self.roof_corner_tap(point, reach),
             // A kind to choose first.
             Tool::Add => return true,
             Tool::Opening(kind) => {
@@ -692,6 +706,59 @@ impl App {
         self.select_drag(ui, response, rect, plan)
     }
 
+    /// The selection's handles, as [`handles`] gives them, and an object's turning line: a roof's sides' middles, after
+    /// its corners, round, a drag there adding a corner (lot 11d), its corner chosen filled. Selecting several, a drag
+    /// draws a rectangle: no handle to show.
+    fn paint_handles(
+        &self,
+        painter: &egui::Painter,
+        to_pos: &impl Fn(DVec2) -> Pos2,
+        orange: Color32,
+    ) {
+        if !self.editing.several()
+            && let Some(id) = self.shown_selection()
+            && let Some((level, _)) = self.holding_level(id)
+        {
+            if let Some(object) = level.objects.iter().find(|o| o.id == id) {
+                painter.line_segment(
+                    [
+                        to_pos(object.position.truncate()),
+                        to_pos(super::objects::turn_handle(object)),
+                    ],
+                    Stroke::new(1.5, orange),
+                );
+            }
+            let roof = level.roofs.iter().find(|roof| roof.id == id);
+            let corners = roof.map(|roof| roof.outline.points().len());
+            let chosen = self
+                .editing
+                .roofs
+                .corner
+                .filter(|&(roof, _)| roof == id)
+                .map(|(_, corner)| corner);
+            for (index, handle) in handles(level, id).into_iter().enumerate() {
+                if corners.is_some_and(|corners| index >= corners) {
+                    painter.circle_filled(to_pos(handle), 4.5, Color32::WHITE);
+                    painter.circle_stroke(to_pos(handle), 4.5, Stroke::new(1.5, orange));
+                    continue;
+                }
+                let fill = if chosen == Some(index) {
+                    orange
+                } else {
+                    Color32::WHITE
+                };
+                let square = Rect::from_center_size(to_pos(handle), egui::vec2(9.0, 9.0));
+                painter.rect_filled(square, 1.0, fill);
+                painter.rect_stroke(
+                    square,
+                    1.0,
+                    Stroke::new(1.5, orange),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+    }
+
     /// In the edit mode, the selection's handles and the snap's guide, over the plan.
     pub(super) fn paint_edit(&self, painter: &egui::Painter, rect: Rect, plan: &PlanView) {
         if !self.editing.on {
@@ -725,31 +792,7 @@ impl App {
         if let Some(Grab::Rectangle { from, to }) = self.editing.grab {
             paint_rectangle(painter, Rect::from_two_pos(to_pos(from), to_pos(to)));
         }
-        // Selecting several, a drag draws a rectangle: no handle to show.
-        if !self.editing.several()
-            && let Some(id) = self.shown_selection()
-            && let Some((level, _)) = self.holding_level(id)
-        {
-            if let Some(object) = level.objects.iter().find(|o| o.id == id) {
-                painter.line_segment(
-                    [
-                        to_pos(object.position.truncate()),
-                        to_pos(super::objects::turn_handle(object)),
-                    ],
-                    Stroke::new(1.5, orange),
-                );
-            }
-            for handle in handles(level, id) {
-                let square = Rect::from_center_size(to_pos(handle), egui::vec2(9.0, 9.0));
-                painter.rect_filled(square, 1.0, Color32::WHITE);
-                painter.rect_stroke(
-                    square,
-                    1.0,
-                    Stroke::new(1.5, orange),
-                    egui::StrokeKind::Inside,
-                );
-            }
-        }
+        self.paint_handles(painter, &to_pos, orange);
         let guide = Stroke::new(1.0, Color32::from_rgb(40, 150, 220));
         self.paint_wall_preview(painter, &to_pos);
         self.paint_regions(

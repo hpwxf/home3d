@@ -549,6 +549,98 @@ pub fn split_side(roof: &Roof, side: usize, at: Length) -> Option<Roof> {
     })
 }
 
+/// `roof` with its corner `index` put at `to`, in plan (lot 11d): its sides as they were; the windows on the two sides
+/// meeting there each with its middle at the same share of its edge as before, and their panels' layout its corner,
+/// so that they keep their place along a slope stretched or shrunk. `None` when the corner is missing or the roof has
+/// not one side per edge. Whether the generator builds it is the edit's to say ([`crate::solid::generates`]).
+#[must_use]
+pub fn corner_moved(roof: &Roof, index: usize, to: DVec2) -> Option<Roof> {
+    let points = roof.outline.points();
+    let n = points.len();
+    if index >= n || roof.sides.len() != n {
+        return None;
+    }
+    let mut outline = points.to_vec();
+    outline[index] = to;
+    let length = |points: &[DVec2], k: usize| points[k].distance(points[(k + 1) % n]);
+    let mut sides = roof.sides.clone();
+    for k in [(index + n - 1) % n, index] {
+        let before = length(points, k);
+        if before <= 0.0 {
+            continue;
+        }
+        let scale = length(&outline, k) / before;
+        for window in &mut sides[k].windows {
+            let middle = window.offset.x + window.size.x / 2.0;
+            window.offset.x = middle * scale - window.size.x / 2.0;
+        }
+        if let Some(layout) = &mut sides[k].panels {
+            layout.offset.x *= scale;
+        }
+    }
+    Some(Roof {
+        outline: Polygon::new(outline),
+        sides,
+        ..roof.clone()
+    })
+}
+
+/// `roof` without its corner `index` (lot 11d): the two sides meeting there joined into one, the first's kind,
+/// overhang, thickness and materials kept; the windows on either taken to the joined edge, each with its middle where
+/// it lay along the edge, its place up the slope kept; the first side's panels' layout, else the second's, likewise.
+/// `None` when the corner is missing, the roof has not one side per edge, or three corners would not be left.
+#[must_use]
+pub fn corner_removed(roof: &Roof, index: usize) -> Option<Roof> {
+    let points = roof.outline.points();
+    let n = points.len();
+    if index >= n || roof.sides.len() != n || n < 4 {
+        return None;
+    }
+    let before = (index + n - 1) % n;
+    let (from, to) = (points[before], points[(index + 1) % n]);
+    let along = (to - from).normalize_or_zero();
+    // A point `x` metres along side `k`'s edge, as far along the joined edge.
+    let onto = |k: usize, x: f64| {
+        let (a, b) = (points[k], points[(k + 1) % n]);
+        (a + (b - a).normalize_or_zero() * x - from).dot(along)
+    };
+    let mut joined = RoofSide {
+        windows: Vec::new(),
+        panels: None,
+        ..roof.sides[before].clone()
+    };
+    for k in [before, index] {
+        joined
+            .windows
+            .extend(roof.sides[k].windows.iter().map(|window| SlopeWindow {
+                offset: DVec2::new(
+                    onto(k, window.offset.x + window.size.x / 2.0) - window.size.x / 2.0,
+                    window.offset.y,
+                ),
+                ..window.clone()
+            }));
+    }
+    joined.panels = [before, index].into_iter().find_map(|k| {
+        roof.sides[k]
+            .panels
+            .clone()
+            .map(|layout| crate::model::PanelLayout {
+                offset: DVec2::new(onto(k, layout.offset.x), layout.offset.y),
+                ..layout
+            })
+    });
+    let mut outline = points.to_vec();
+    outline.remove(index);
+    let mut sides = roof.sides.clone();
+    sides[before] = joined;
+    sides.remove(index);
+    Some(Roof {
+        outline: Polygon::new(outline),
+        sides,
+        ..roof.clone()
+    })
+}
+
 /// The roofs a wall of a level may rise to (journal/D-005, R-new-bound): its own level's and the level above's, each
 /// with how far that level's floor stands over this one's.
 #[derive(Debug, Clone)]
@@ -680,7 +772,10 @@ impl<'a> RoofsOver<'a> {
 mod tests {
     use glam::{DVec2, DVec3};
 
-    use super::{RoofSettings, RoofShape, frame, over, split_side, window_at, window_outline};
+    use super::{
+        RoofSettings, RoofShape, corner_moved, corner_removed, frame, over, split_side, window_at,
+        window_outline,
+    };
     use crate::geometry::Polygon;
     use crate::id::Id;
     use crate::model::{Level, RoofSideKind, Wall};
@@ -1087,6 +1182,92 @@ mod tests {
             assert!(middle.truncate().abs_diff_eq(at, 1e-12), "{middle}");
             assert!((corners[0].distance(corners[1]) - 0.78).abs() < 1e-12);
             assert!((corners[1].distance(corners[2]) - 1.18).abs() < 1e-12);
+        }
+    }
+
+    /// A gable roof over a rectangle of 8 by 6 m, its ridge along `x`: its first side a slope.
+    fn gable_roof() -> crate::model::Roof {
+        over(
+            Id::from_u128(1),
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)),
+            Length::metres(2.5),
+            &settings(RoofShape::Gable),
+        )
+    }
+
+    #[test]
+    fn a_roof_s_corner_moved_keeps_its_sides() {
+        let roof = gable_roof();
+        let moved = corner_moved(&roof, 2, DVec2::new(9.0, 7.0)).expect("a corner");
+        assert_eq!(moved.outline.points()[2], DVec2::new(9.0, 7.0));
+        assert_eq!(moved.sides, roof.sides);
+        assert_eq!(crate::solid::generates(&moved), Ok(()));
+        assert!(corner_moved(&roof, 4, DVec2::ZERO).is_none());
+    }
+
+    #[test]
+    fn a_corner_added_splits_a_side() {
+        let roof = gable_roof();
+        let split = split_side(&roof, 0, Length::metres(4.0)).expect("inside the edge");
+        let moved = corner_moved(&split, 1, DVec2::new(4.0, -1.0)).expect("the corner added");
+        assert_eq!(moved.outline.points().len(), 5);
+        assert_eq!(moved.sides[0], roof.sides[0]);
+        assert_eq!(moved.sides[1], roof.sides[0]);
+        assert_eq!(crate::solid::generates(&moved), Ok(()));
+    }
+
+    #[test]
+    fn a_corner_removed_joins_two_sides() {
+        let roof = gable_roof();
+        let mut split = split_side(&roof, 0, Length::metres(4.0)).expect("inside the edge");
+        split.sides[1].overhang = Length::metres(0.2);
+        let joined = corner_removed(&split, 1).expect("five corners");
+        assert_eq!(joined.outline, roof.outline);
+        assert_eq!(joined.sides, roof.sides, "the first side's settings kept");
+        // The first corner too, its side the last's.
+        let first = corner_removed(&split, 0).expect("five corners");
+        assert_eq!(first.outline.points().len(), 4);
+        assert_eq!(first.sides.len(), 4);
+        assert_eq!(first.sides[3], split.sides[4]);
+        let triangle = crate::model::Roof {
+            outline: Polygon::new(vec![DVec2::ZERO, DVec2::X, DVec2::Y]),
+            sides: roof.sides[..3].to_vec(),
+            ..roof.clone()
+        };
+        assert!(corner_removed(&triangle, 0).is_none());
+    }
+
+    #[test]
+    fn a_roof_s_outline_changed_keeps_its_windows_on_their_slopes() {
+        let mut roof = gable_roof();
+        let window = |id: u128, x: f64| crate::model::SlopeWindow {
+            id: Id::from_u128(id),
+            name: String::new(),
+            offset: DVec2::new(x, 0.5),
+            size: DVec2::new(0.8, 1.2),
+            asset: None,
+        };
+        roof.sides[0].windows = vec![window(2, 1.0), window(3, 5.0)];
+        // The edge from 8 to 10 m long: each window's middle at the same share of it.
+        let moved = corner_moved(&roof, 1, DVec2::new(10.0, 0.0)).expect("a corner");
+        for (was, now) in roof.sides[0].windows.iter().zip(&moved.sides[0].windows) {
+            let share =
+                |w: &crate::model::SlopeWindow, length: f64| (w.offset.x + w.size.x / 2.0) / length;
+            assert!(
+                (share(was, 8.0) - share(now, 10.0)).abs() < 1e-12,
+                "{now:?}"
+            );
+            assert_eq!(now.offset.y, was.offset.y);
+        }
+        assert_eq!(crate::solid::generates(&moved), Ok(()));
+        // Split between them, then joined again: each where it was.
+        let split = split_side(&roof, 0, Length::metres(3.0)).expect("inside the edge");
+        assert_eq!(split.sides[1].windows.len(), 1);
+        let joined = corner_removed(&split, 1).expect("five corners");
+        assert_eq!(joined.sides[0].windows.len(), 2);
+        for (was, now) in roof.sides[0].windows.iter().zip(&joined.sides[0].windows) {
+            assert_eq!(now.id, was.id);
+            assert!(now.offset.abs_diff_eq(was.offset, 1e-12), "{now:?}");
         }
     }
 

@@ -15,10 +15,16 @@ use crate::app::regions::Region;
 use crate::camera::PlanView;
 
 /// The handles of an element of `level`, as the edit mode draws them: a wall's ends, a polygon's corners, an object's
-/// turning handle.
+/// turning handle; a roof's corners, then its sides' middles in its sides' order (lot 11d).
 pub(super) fn handles(level: &Level, id: Id) -> Vec<DVec2> {
     if let Some(wall) = level.wall(id) {
         return vec![wall.start, wall.end];
+    }
+    if let Some(roof) = level.roofs.iter().find(|roof| roof.id == id) {
+        let points = roof.outline.points();
+        let n = points.len();
+        let middles = (0..n).map(|k| (points[k] + points[(k + 1) % n]) / 2.0);
+        return points.iter().copied().chain(middles).collect();
     }
     if let Some(object) = level.objects.iter().find(|object| object.id == id) {
         return vec![crate::app::objects::turn_handle(object)];
@@ -80,6 +86,9 @@ impl App {
             };
             if let Some(id) = grab_element(&grab) {
                 self.select(Some(id));
+            }
+            if let Grab::RoofCorner { roof, index, .. } = &grab {
+                self.editing.roofs.corner = Some((roof.id, *index));
             }
             self.editing.grab = Some(grab);
         }
@@ -244,22 +253,14 @@ impl App {
             .map(|level| (shown, level))
     }
 
-    /// What a drag starting at `point` grabs: a handle of the selection, else a wall, an opening or an object under
-    /// it (on a visible family); a room's or a slab opening's inside is no handle, and pans.
-    fn grab_at(&self, point: DVec2, reach: f64, scale: f64) -> Grab {
-        let (Some(opened), Some(_)) = (&self.opened, &self.plans) else {
-            return Grab::Pan;
-        };
-        let Some(level_ref) = LevelRef::at(&opened.bundle.project, opened.level) else {
-            return Grab::Pan;
-        };
-        let level = opened.shown();
-        // The storey's floor slab: its corners are targets too.
-        let polygons = floor_polygons(opened);
-        // What the grab moves, and what the plan does not draw, are no targets.
-        let hidden = self.hidden_out();
-        let targets =
-            |moving: Vec<Id>| self.targets(opened, &polygons, &[moving, hidden.clone()].concat());
+    /// The grab of the selection's handle nearest `point` within `reach`, if any: a wall's end, an object's turning
+    /// handle, a measurement's end, a roof's corner or side's middle, a polygon's corner.
+    fn handle_grab(
+        &self,
+        point: DVec2,
+        reach: f64,
+        targets: &dyn Fn(Vec<Id>) -> super::Targets,
+    ) -> Option<Grab> {
         if let Some(id) = self.shown_selection()
             && let Some((level, level_ref)) = self.holding_level(id)
         {
@@ -277,35 +278,60 @@ impl App {
                         (AxisEnd::End, wall.start)
                     };
                     let moving = carried(level, id, Some(end));
-                    return Grab::WallEnd {
+                    return Some(Grab::WallEnd {
                         level: level_ref,
                         wall: id,
                         end,
                         other,
                         targets: targets(moving),
-                    };
+                    });
                 }
                 if let Some(grab) = turn_grab(level, level_ref, id, point) {
-                    return grab;
+                    return Some(grab);
                 }
                 if let Some(measurement) = level.measurements.iter().find(|m| m.id == id) {
-                    return Grab::MeasureEnd {
+                    return Some(Grab::MeasureEnd {
                         level: level_ref,
                         measurement: measurement.clone(),
                         end: index,
                         targets: targets(vec![id]),
-                    };
+                    });
                 }
                 let targets = targets(vec![id]);
+                if let Some(roof) = level.roofs.iter().find(|roof| roof.id == id) {
+                    return Some(roof_corner_grab(level_ref, roof, index, targets));
+                }
                 if let Some(polygon) = outlined(level, id) {
-                    return Grab::Corner {
+                    return Some(Grab::Corner {
                         level: level_ref,
                         polygon,
                         index,
                         targets,
-                    };
+                    });
                 }
             }
+        }
+        None
+    }
+
+    /// What a drag starting at `point` grabs: a handle of the selection, else a wall, an opening or an object under
+    /// it (on a visible family); a room's or a slab opening's inside is no handle, and pans.
+    fn grab_at(&self, point: DVec2, reach: f64, scale: f64) -> Grab {
+        let (Some(opened), Some(_)) = (&self.opened, &self.plans) else {
+            return Grab::Pan;
+        };
+        let Some(level_ref) = LevelRef::at(&opened.bundle.project, opened.level) else {
+            return Grab::Pan;
+        };
+        let level = opened.shown();
+        // The storey's floor slab: its corners are targets too.
+        let polygons = floor_polygons(opened);
+        // What the grab moves, and what the plan does not draw, are no targets.
+        let hidden = self.hidden_out();
+        let targets =
+            |moving: Vec<Id>| self.targets(opened, &polygons, &[moving, hidden.clone()].concat());
+        if let Some(grab) = self.handle_grab(point, reach, &targets) {
+            return grab;
         }
         // An opening's gap first: what the plan draws over it (a slab opening) would take it (lot 9o). A roof window
         // over what the drag would only pan (a room's inside, a slab, its roof) takes it (the user's check of 9t); an
@@ -488,21 +514,54 @@ impl App {
                 let edit = polygon.with_corner(*level, *index, snapped.point);
                 (edit, Some(snapped))
             }
+            Grab::RoofCorner {
+                level,
+                roof,
+                index,
+                targets,
+                ..
+            } => {
+                let Some((edit, snapped)) =
+                    roof_corner_followed(*level, roof, *index, (targets, point, reach))
+                else {
+                    return;
+                };
+                (edit, Some(snapped))
+            }
             Grab::Rectangle { .. } | Grab::Pan => return,
         };
+        self.drag_step(&edit, snapped, matches!(grab, Grab::RoofCorner { .. }));
+    }
+
+    /// Shows `edit` as the drag's current step, snapped at `snapped`; refused, the last step stays shown. A roof's
+    /// corner (`roof`) where the generator refuses it: why kept, said once the drag ends (lot 11d).
+    fn drag_step(&mut self, edit: &Edit, snapped: Option<h3d_core::snap::Snapped>, roof: bool) {
         let Some(opened) = &mut self.opened else {
             return;
         };
-        if let Ok(levels) = opened.history.drag(&mut opened.bundle.project, &edit) {
-            self.editing.snapped = snapped;
-            self.redraw(&levels);
+        match opened.history.drag(&mut opened.bundle.project, edit) {
+            Ok(levels) => {
+                self.editing.roofs.refused = None;
+                self.editing.snapped = snapped;
+                self.redraw(&levels);
+            }
+            Err(error) if roof => {
+                self.editing.roofs.refused = Some(crate::said::edit_error(&error, &[]));
+            }
+            Err(_) => {}
         }
     }
 
     /// Records the drag under way, if any, as one edit.
     pub(in crate::app) fn end_gesture(&mut self, ctx: &egui::Context) {
+        // An imported roof's handle made it ours: the sides it made gables said once recorded (lot 11d).
+        let made = match &self.editing.grab {
+            Some(Grab::RoofCorner { roof, made, .. }) => Some((roof.id, *made)),
+            _ => None,
+        };
         self.editing.grab = None;
         self.editing.snapped = None;
+        let refused = self.editing.roofs.refused.take();
         // An opening fitted to the wall it was dragged onto: said once recorded (lot 9o).
         let fitted = self.editing.openings.take_fitted();
         let Some(opened) = &mut self.opened else {
@@ -513,6 +572,15 @@ impl App {
             if fitted.is_some() {
                 self.saving.notice = fitted;
             }
+            if let Some((roof, made)) = made {
+                self.say_made_gables(roof, made);
+            }
+        } else if made.is_some() {
+            // Every step refused, or none: no corner was added.
+            self.editing.roofs.corner = None;
+        }
+        if refused.is_some() {
+            self.error = refused;
         }
     }
 
@@ -521,6 +589,9 @@ impl App {
         self.editing.grab = None;
         self.editing.snapped = None;
         self.editing.openings.take_fitted();
+        self.editing.roofs.refused = None;
+        // A side's middle grabbed chose the corner its drag would have added.
+        self.editing.roofs.corner = None;
         let Some(opened) = &mut self.opened else {
             return;
         };
@@ -742,11 +813,67 @@ fn outlined(level: &Level, id: Id) -> Option<Movable> {
         })
 }
 
+/// The grab of `roof`'s handle `index`, in `level`, as [`handles`] orders them: a corner, or a side's middle, the side
+/// split there into two that keep its settings ([`h3d_core::roofing::split_side`]), the corner added the one dragged.
+/// An imported roof is ours from then on, its faces dropped as by any edit of its outline.
+fn roof_corner_grab(
+    level: LevelRef,
+    roof: &h3d_core::model::Roof,
+    index: usize,
+    targets: super::Targets,
+) -> Grab {
+    let mut roof = roof.clone();
+    let made = crate::app::roofs::ours(&mut roof);
+    let points = roof.outline.points();
+    let n = points.len();
+    if index < n {
+        return Grab::RoofCorner {
+            level,
+            roof,
+            index,
+            made,
+            targets,
+        };
+    }
+    let side = index - n;
+    let half = points[side].distance(points[(side + 1) % n]) / 2.0;
+    match h3d_core::roofing::split_side(&roof, side, Length::metres(half)) {
+        Some(split) => Grab::RoofCorner {
+            level,
+            roof: split,
+            index: side + 1,
+            made,
+            targets,
+        },
+        None => Grab::Pan,
+    }
+}
+
+/// The edit putting `roof`'s corner `index`, in `level`, at `point` snapped to `targets` within `reach`, from the corner
+/// before it, with where it snapped; `None` for a corner it lacks.
+fn roof_corner_followed(
+    level: LevelRef,
+    roof: &h3d_core::model::Roof,
+    index: usize,
+    (targets, point, reach): (&super::Targets, DVec2, f64),
+) -> Option<(Edit, h3d_core::snap::Snapped)> {
+    let points = roof.outline.points();
+    let before = points[(index + points.len() - 1) % points.len()];
+    let snapped = targets.snap(point, reach, Some(before));
+    let moved = h3d_core::roofing::corner_moved(roof, index, snapped.point)?;
+    let edit = Edit::Put {
+        level,
+        element: Element::Roof(moved),
+    };
+    Some((edit, snapped))
+}
+
 /// The element a grab holds, to select it.
 fn grab_element(grab: &Grab) -> Option<Id> {
     match grab {
         Grab::WallEnd { wall, .. } | Grab::Wall { wall, .. } => Some(*wall),
         Grab::Stair { stair, .. } => Some(*stair),
+        Grab::RoofCorner { roof, .. } => Some(roof.id),
         Grab::RoofWindow { window, .. } => Some(*window),
         Grab::Opening(dragged) => Some(dragged.opening.id),
         Grab::Element { object, .. } | Grab::Turn { object, .. } => Some(object.id),

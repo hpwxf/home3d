@@ -61,6 +61,12 @@ pub(super) struct Roofs {
     regions: Vec<Polygon>,
     /// Where the next corner would go, snapped, as the pointer hovers or a finger aims.
     pub(super) preview: Option<Snapped>,
+    /// The corner of a roof's outline chosen, by the roof and the corner's index, for **Remove the corner** (lot 11d):
+    /// the corner last tapped or dragged.
+    pub(super) corner: Option<(Id, usize)>,
+    /// Why the generator refused the drag of a roof's corner under way at its last step, said once the drag ends: the
+    /// roof stays as its last step built it.
+    pub(super) refused: Option<String>,
 }
 
 impl Roofs {
@@ -101,6 +107,8 @@ impl Default for Roofs {
             corners: Vec::new(),
             regions: Vec::new(),
             preview: None,
+            corner: None,
+            refused: None,
         }
     }
 }
@@ -159,7 +167,7 @@ fn side_fields(
 /// `roof` made ours to build, as its first edit does (journal/D-005, R14): LH3D's faces dropped, and its sides of a
 /// kind the generator does not build (LH3D's other kinds but its hole, built as a gable left open since lot 11c) made
 /// gables. How many were.
-fn ours(roof: &mut Roof) -> usize {
+pub(super) fn ours(roof: &mut Roof) -> usize {
     if roof.imported_faces.is_empty() {
         return 0;
     }
@@ -875,6 +883,69 @@ impl App {
         self.field_edit(ui.ctx(), &edit, touched);
     }
 
+    /// The corner of `roof`'s outline chosen, in `level`, and **Remove the corner** (lot 11d), greyed with no corner
+    /// chosen or three left (journal/D-010): the two sides meeting there joined, the first's settings kept
+    /// ([`roofing::corner_removed`]), the generator's refusal said. Not while `elevated` changes the roof this frame.
+    fn outline_corner(&mut self, ui: &mut egui::Ui, level: LevelRef, roof: &Roof, elevated: bool) {
+        let count = roof.outline.points().len();
+        let chosen = self
+            .editing
+            .roofs
+            .corner
+            .filter(|&(id, corner)| id == roof.id && corner < count)
+            .map(|(_, corner)| corner);
+        match chosen {
+            Some(corner) => ui.label(t!("roof-corner-of", corner = corner + 1, count = count)),
+            None => ui.label(t!("roof-no-corner")),
+        };
+        let removable = chosen.is_some() && count > 3;
+        let clicked = ui
+            .add_enabled(removable, egui::Button::new(t!("roof-remove-corner")))
+            .on_hover_text(t!("roof-remove-corner-hint"))
+            .clicked();
+        if clicked
+            && !elevated
+            && let Some(mut joined) =
+                chosen.and_then(|corner| roofing::corner_removed(roof, corner))
+        {
+            let made = ours(&mut joined);
+            if self.put_roof(level, joined, None, ui.ctx()) {
+                self.editing.roofs.corner = None;
+                self.say_made_gables(roof.id, made);
+            }
+        }
+    }
+
+    /// With Select, a tap within reach of a corner of the roof selected, at `point`, chooses that corner (lot 11d), the
+    /// roof staying selected; whether it did.
+    pub(super) fn roof_corner_tap(&mut self, point: DVec2, reach: f64) -> bool {
+        if self.editing.several() {
+            return false;
+        }
+        let Some(id) = self.shown_selection() else {
+            return false;
+        };
+        let Some((level, _)) = self.holding_level(id) else {
+            return false;
+        };
+        let Some(roof) = level.roofs.iter().find(|roof| roof.id == id) else {
+            return false;
+        };
+        let nearest = roof
+            .outline
+            .points()
+            .iter()
+            .enumerate()
+            .map(|(corner, at)| (at.distance(point), corner))
+            .filter(|(distance, _)| *distance <= reach)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, corner)) = nearest else {
+            return false;
+        };
+        self.editing.roofs.corner = Some((id, corner));
+        true
+    }
+
     /// The fields of the side chosen of `roof`, in `level`: its first side when the roof was not the one shown. An
     /// imported side of a kind not built here is shown as neither sloped nor a gable.
     fn roof_sides(&mut self, ui: &mut egui::Ui, level: LevelRef, roof: &Roof) {
@@ -891,6 +962,7 @@ impl App {
         // Its rows drawn all the same while the elevation changes, in their places (journal/D-010); their own edits
         // wait for the next frame, which shows the roof the elevation made.
         let elevated = self.roof_elevation(ui, level, roof);
+        self.outline_corner(ui, level, roof, elevated);
         let roofs = &mut self.editing.roofs;
         let mut chosen = side;
         super::side::in_column(ui, |ui| {
@@ -1092,7 +1164,7 @@ impl App {
     }
 
     /// Says that `made` sides of LH3D's other kinds became gables, once the roof `id` holds no imported faces.
-    fn say_made_gables(&mut self, id: Id, made: usize) {
+    pub(super) fn say_made_gables(&mut self, id: Id, made: usize) {
         let edited = self.opened.as_ref().is_some_and(|opened| {
             opened
                 .bundle
