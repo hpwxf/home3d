@@ -919,11 +919,13 @@ impl Importer<'_> {
             Ok(closed) => Some(closed),
             Err(h3d_core::edit::EditError::NoGable) => None,
             // Nothing left to close: another roof's walls close them, or walls of this roof's height already, or the
-            // gables come nowhere above the floor (11c's review).
+            // gables come nowhere above the floor (11c's review), or lie off a storey's slab above the ground, open
+            // there as an overhang (the user's check of 11e).
             Err(
                 error @ (h3d_core::edit::EditError::GablesOfAnother
                 | h3d_core::edit::EditError::GablesClosed
-                | h3d_core::edit::EditError::GablesUnderFloor),
+                | h3d_core::edit::EditError::GablesUnderFloor
+                | h3d_core::edit::EditError::GablesOffFloor),
             ) => Some(format!("its gables left: {error}")),
             Err(error) => {
                 return self.keep(&lh3d, &format!("its gables not closed: {error}"));

@@ -393,7 +393,9 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   gable's edge moved by the outline's handles, on a roof whose gables walls close, takes the closing again in the same
   edit: the walls along a gable no longer there given back (the doors and windows in the walls the closing put going
   with them, said), the new gable closed; the walls of a gable whose edge stays are left where they stand, their doors
-  kept, their top following the roof (lot 11e, D-009, R-new-outline). Once no gable is left closed, the roof is no
+  kept, their top following the roof (lot 11e, D-009, R-new-outline); so is a wall of the storey the closing raised
+  that still stands under the roof by a gable: a gable pulled out past it keeps it rising to the roof, nothing put
+  past the floor slab (the user's check of 11e); one left outside the roof, or by a gable made a slope, is given back. Once no gable is left closed, the roof is no
   longer closed: a side made a gable afterwards waits for Close the gables. The first such edit of an imported roof
   drops LH3D's faces, its sides of another kind made gables, said so. **Turn the ridge** (greyed but on a roof built
   here of two slopes and two gables alternating, lot 10d; an imported roof's windows staying in space once edited): each
@@ -404,7 +406,10 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   gives back the walls closing its gables as they were. **Close the gables with walls** (greyed but on a generated roof
   with a gable, D-010; lot 10b, D-009, R39): along each gable, the walls there rise to the roof's underside,
   never lowered, others are put where none stands (the side's thickness, from the floor, stopping a centimetre above it
-  near the eaves), a wall's top turning at an apex under the ridge; they take doors and windows as any wall. Each rises
+  near the eaves), on a storey above the ground only over its floor slab when it has one: a gable past it stays open
+  there, as an overhang, said, and on gables all past it the closing is refused, said (the walls of the ground storey
+  and of those under it stand on the ground); a wall's top turning at an apex under the
+  ridge; they take doors and windows as any wall. Each rises
   to the roof since (lot 11b, D-009, R-new-bind): its top the roof's underside, following a pitch, an overhang, a
   thickness or a base changed, up or down. Said in the status bar; on gables closed already, said so.
 * **Object**: Angle (°), Tilt (°, short of 90° either way, D-009, R33), height above the floor (m); Duplicate puts its

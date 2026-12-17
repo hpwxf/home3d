@@ -166,7 +166,7 @@ Each axis lists its options, the one chosen in bold.
   along a gable (within their thickness of its edge, either side) raised, never lowered, those reaching its underside
   already bound, those passing its top left as they are (the roof leans against them), a wall raised running past a
   gable's end by more than its thickness cut there, the part past it keeping its top, free for another roof's gable,
-  merged back when the gable opens unless another roof took it meanwhile, others put where none stands, cut where a wall's footprint takes their band; each bound to the roof
+  merged back when the gable opens unless another roof took it meanwhile, others put where none stands, cut where a wall's footprint takes their band, and, on a storey above the ground (`Project::rank_at`), only over its floor slab when it has one (a gable past it left open, refused when all are, `GablesOffFloor`; the ground storey's and those under it stand on the ground, as the user's entrance lean-to's); each bound to the roof
   ([R-new-bind](#r-new-bind)), its top derived from it since, a roof edited later carrying them up or down; their
   stored top kept as it was set where the roof does not reach; `Edit::TurnRidge` turns a roof's ridge, the walls closing its
   gables following: those raised brought back down, those put removed, the new gables closed. A roof's outline is
@@ -174,7 +174,8 @@ Each axis lists its options, the one chosen in bold.
   (both halves keeping its settings), a corner removed (its two sides joined, the first's settings kept); the windows
   on a slope keep their middle's share of their edge, or its place along the edge joined; the outline stays as made,
   never following the walls. A roof put whose gables' edges change, its gables closed, takes the closing again in the
-  same edit for the gables gone or new; the walls of a gable whose edge stays are left.
+  same edit for the gables gone or new; the walls of a gable whose edge stays are left, and those the closing raised
+  standing under the roof by a gable still.
 * **The hidden mark is an edit** (`Edit::SetHidden`, [R7](#r7)), in the level's snapshot, set on several levels'
   elements at once (`Edit::SetHiddenSeveral`, [R35](#r35)). **Layers** (D-013, [R37](#r37)): added, renamed, removed
   (the last refused), elements put on one (`SetLayer`); `Edit::OnLayer` puts what an edit adds on the layer chosen,
@@ -604,7 +605,12 @@ no edge changes (a pitch, an overhang), since giving them back would remove the 
 openings (the reserve of 11c's user's check and of 11d's review; after 11e's review, which found every gable given
 back for one changed). The walls left keep the extent they were put with: a fresh closing would trim them elsewhere
 where the underside meets the floor at another pitch or elevation (a reserve). What is left to close being another
-roof's gable, the edit goes through. In the plan, a roof is taken by a
+roof's gable, the edit goes through. A wall the closing raised (the storey's own) that still stands under the roof, its
+nearest side a gable, is left too, its gable's edge gone or not, rising to the roof; one no longer under the roof, or
+by a gable made a slope, is given back, so that a roof whose gables are all slopes is no longer closed: the user's check of 11e pulled a gable's middle out past
+the walls, and the closing gave the wall back and put walls along the new edges, off the floor slab, standing on
+nothing; none is put there since, at any closing, but on the ground storey and under it, where the ground bears them
+(the user's project closes a lean-to's gable beside the house so). In the plan, a roof is taken by a
 tap inside its outline where nothing else is, a room there keeping it, and anywhere inside by Select narrowed to roofs
 (step 9's reserve): rooms fill a storey under its roof, and taking the roof over them would leave them to the Elements
 window. A tap near a side's edge on a roof selected, or on its face in the 3D view, shows that side. The outline is stored, not

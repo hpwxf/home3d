@@ -1108,6 +1108,7 @@ edit-error = { $error ->
         [no-gable] the roof has no gable
         [gables-closed] its gables are closed already
         [gables-under-floor] the roof's underside does not rise above the floor along its gables
+        [gables-off-floor] its gables lie off the storey's floor slab: no wall stands there
         [no-ridge-to-turn] only a roof of two slopes and two gables has a ridge to turn
        *[gables-of-another] the walls along its gables close another roof's: they are that roof's
     }

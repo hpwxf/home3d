@@ -133,6 +133,7 @@ pub fn edit_error(error: &EditError, called: &[(Id, String)]) -> String {
         EditError::NoGable => "no-gable",
         EditError::GablesClosed => "gables-closed",
         EditError::GablesUnderFloor => "gables-under-floor",
+        EditError::GablesOffFloor => "gables-off-floor",
         EditError::NoRidgeToTurn => "no-ridge-to-turn",
         EditError::GablesOfAnother => "gables-of-another",
     };
@@ -300,6 +301,7 @@ mod tests {
             EditError::NoGable,
             EditError::GablesClosed,
             EditError::GablesUnderFloor,
+            EditError::GablesOffFloor,
             EditError::NoRidgeToTurn,
             EditError::GablesOfAnother,
         ] {

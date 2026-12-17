@@ -1055,6 +1055,7 @@ edit-error = { $error ->
         [no-gable] le toit n'a pas de pignon
         [gables-closed] ses pignons sont déjà fermés
         [gables-under-floor] la sous-face du toit ne monte pas au-dessus du sol le long de ses pignons
+        [gables-off-floor] ses pignons sont hors de la dalle de l'étage : aucun mur n'y tient
         [no-ridge-to-turn] seul un toit de deux pans et deux pignons a un faîtage à tourner
        *[gables-of-another] les murs le long de ses pignons ferment ceux d'un autre toit : ils sont à ce toit
     }

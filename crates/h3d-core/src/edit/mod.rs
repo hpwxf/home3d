@@ -701,6 +701,10 @@ pub enum EditError {
     /// set far below its level's floor.
     #[error("the roof's underside does not rise above the floor along its gables")]
     GablesUnderFloor,
+    /// Gables closed where every wall to put would stand off the storey's floor slab (the user's check of 11e): a roof's
+    /// gables pulled out past the walls, or a roof over a terrace.
+    #[error("its gables lie off the storey's floor slab: no wall stands there")]
+    GablesOffFloor,
     /// A ridge turned on a roof that is not of two slopes and two gables alternating (lot 10d).
     #[error("only a roof of two slopes and two gables has a ridge to turn")]
     NoRidgeToTurn,
@@ -804,8 +808,19 @@ fn dispatch(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         } => {
             built(element)?;
             let fresh = project.fresh_id();
+            let floor = floor_of(project, *level);
             let level = level_of_mut(project, *level).ok_or(EditError::NoLevel)?;
-            gables::put_roof(level, roof.clone(), fresh)
+            gables::put_roof(level, floor.as_ref(), roof.clone(), fresh)
+        }
+        // The walls the closing puts stand on the storey's floor slab (the user's check of 11e).
+        Edit::CloseGables { level, roof, fresh } | Edit::TurnRidge { level, roof, fresh } => {
+            let floor = floor_of(project, *level);
+            let at = level_of_mut(project, *level).ok_or(EditError::NoLevel)?;
+            if matches!(edit, Edit::CloseGables { .. }) {
+                gables::close_gables(at, floor.as_ref(), *roof, *fresh)
+            } else {
+                gables::turn_ridge(at, floor.as_ref(), *roof, *fresh)
+            }
         }
         _ => change(project, edit),
     }
@@ -955,10 +970,8 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
             keep, other, force, ..
         } => merge_walls(level, *keep, *other, *force),
         Edit::SetHidden { id, hidden, .. } => set_hidden(level, *id, *hidden),
-        Edit::CloseGables { roof, fresh, .. } => gables::close_gables(level, *roof, *fresh),
-        Edit::TurnRidge { roof, fresh, .. } => gables::turn_ridge(level, *roof, *fresh),
-        Edit::RiseToRoof { .. } => {
-            unreachable!("dispatched apart, its roof possibly the level above's")
+        Edit::RiseToRoof { .. } | Edit::CloseGables { .. } | Edit::TurnRidge { .. } => {
+            unreachable!("dispatched apart, with the project's other parts they read")
         }
         Edit::SetFloor { .. }
         | Edit::CleanUpWalls { .. }
@@ -1037,6 +1050,18 @@ fn level_of(project: &Project, level: LevelRef) -> Option<&Level> {
             .find(|s| s.id == id)
             .map(|s| &s.level),
     }
+}
+
+/// The outline of the floor slab the walls Close the gables puts on the storey `level` stand on, if they need one: a
+/// storey above the ground ([`Project::rank_at`]), holding a slab. None for the site and the storeys at or under the
+/// ground, whose walls off the slab stand on it (the user's project: an entrance's lean-to beside the house; a cellar
+/// under it changes nothing).
+fn floor_of(project: &Project, level: LevelRef) -> Option<crate::geometry::Polygon> {
+    let LevelRef::Storey(id) = level else {
+        return None;
+    };
+    let storey = project.storeys.iter().find(|s| s.id == id)?;
+    (project.rank_at(storey.elevation) > 0).then_some(storey.floor.as_ref()?.outline.clone())
 }
 
 fn level_of_mut(project: &mut Project, level: LevelRef) -> Option<&mut Level> {
