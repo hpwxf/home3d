@@ -440,6 +440,7 @@ roof-regions-apart = the regions chosen are not joined, or the walls changed: ch
 roof-previous-side = Previous side
 roof-next-side = Next side
 roof-side-of = Side { $side } of { $count }
+roof-every-slope-pitch = Pitch of every slope (°)
 roof-corner-of = Corner { $corner } of { $count }
 roof-no-corner = No corner chosen
 roof-remove-corner = Remove the corner
@@ -461,6 +462,10 @@ roof-close-gables-disabled = A roof built here with a gable side; edit an import
 # `edit`: the edit's name, said as done.
 roof-gables-closed = { $edit }: they rise to the roof, following it if it changes
 roof-made-gables = The roof is built from its sides now: { $count } of a kind Live Home 3D gave made gables
+roof-closing-openings-gone = The walls closing a gable no longer there were given back: { $count ->
+        [one] { $count } door or window in the walls the closing had put removed
+       *[other] { $count } doors or windows in the walls the closing had put removed
+    }
 
 ## The Stair tool
 

@@ -6,7 +6,7 @@
 | **Date** | 2026-12-17 (last revision, [R-new-outline](#r-new-outline)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R39](#r39)); measurements' ends following the walls they are bound to, at 6g ([R40](#r40)); walls closing gables bound to their roof, a wall risen to its roof, at 11b and 11c ([R-new-bind](#r-new-bind)); a roof's outline shaped by handles, at 11d ([R-new-outline](#r-new-outline)) |
+| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R39](#r39)); measurements' ends following the walls they are bound to, at 6g ([R40](#r40)); walls closing gables bound to their roof, a wall risen to its roof, at 11b and 11c ([R-new-bind](#r-new-bind)); a roof's outline shaped by handles, its gables closed again where their edges change, at 11d and 11e ([R-new-outline](#r-new-outline)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); D-010 (where the tools and commands sit); D-013 (layers); `docs/ui.md` (the edit mode's tools as built); `docs/plan/avancement/etape-4.md`, `etape-9.md` (the steps) |
 
 ## 1. Context
@@ -173,7 +173,8 @@ Each axis lists its options, the one chosen in bold.
   shaped by its corners ([R-new-outline](#r-new-outline)), each edit a roof put: a corner moved, a side split at a point
   (both halves keeping its settings), a corner removed (its two sides joined, the first's settings kept); the windows
   on a slope keep their middle's share of their edge, or its place along the edge joined; the outline stays as made,
-  never following the walls.
+  never following the walls. A roof put whose gables' edges change, its gables closed, takes the closing again in the
+  same edit for the gables gone or new; the walls of a gable whose edge stays are left.
 * **The hidden mark is an edit** (`Edit::SetHidden`, [R7](#r7)), in the level's snapshot, set on several levels'
   elements at once (`Edit::SetHiddenSeveral`, [R35](#r35)). **Layers** (D-013, [R37](#r37)): added, renamed, removed
   (the last refused), elements put on one (`SetLayer`); `Edit::OnLayer` puts what an edit adds on the layer chosen,
@@ -586,7 +587,7 @@ band, rather than where another's axis crosses the edge, so that none overlaps a
 <a id="r-new-outline"></a>
 ### R-new-outline — 2026-12-17
 
-Lot 11d: a roof's outline is shaped in the plan rather than redrawn (`roofing::corner_moved`, `split_side`,
+Lots 11d and 11e. Lot 11d: a roof's outline is shaped in the plan rather than redrawn (`roofing::corner_moved`, `split_side`,
 `corner_removed`), each change a roof put, which the generator builds or refuses, said, as any roof edit; no edit of
 its own, since a roof is edited whole ([R29](#r29)). A corner moved keeps every side's settings, the windows on the two
 sides meeting there each keeping its middle's share of its edge, so that a slope stretched keeps them spread as they
@@ -594,5 +595,17 @@ were, rather than at their distance from the edge's first point, which would lea
 side split keeps its settings on both halves, its windows on the half holding their middle, unmoved. A corner removed
 joins its two sides, the first's settings kept (the user's choice at the step's design), the windows of both projected
 onto the edge joined, so that removing a corner just added gives the roof back. The walls bound to the roof follow it
-by themselves (R-new-bind); those closing a gable whose edge moved are not moved with it. The outline is stored, not
+by themselves (R-new-bind). Lot 11e: where walls close its gables, a roof put whose gables' edges changed (a side
+made a gable or a slope, a corner moved, added or removed at a gable) takes the closing again in the same edit, as
+turning the ridge does: the walls given back, the roof put, its gables closed, new walls numbered after the project's
+(`Project::fresh_id`, so that the edit stays a value). Only the walls along a gable gone are given back, with the
+parts cut of the same walls; those of a gable whose edge stays are left, a door in one kept, as are all of them when
+no edge changes (a pitch, an overhang), since giving them back would remove the walls the closing put and their
+openings (the reserve of 11c's user's check and of 11d's review; after 11e's review, which found every gable given
+back for one changed). The walls left keep the extent they were put with: a fresh closing would trim them elsewhere
+where the underside meets the floor at another pitch or elevation (a reserve). What is left to close being another
+roof's gable, the edit goes through. In the plan, a roof is taken by a
+tap inside its outline where nothing else is, a room there keeping it, and anywhere inside by Select narrowed to roofs
+(step 9's reserve): rooms fill a storey under its roof, and taking the roof over them would leave them to the Elements
+window. A tap near a side's edge on a roof selected, or on its face in the 3D view, shows that side. The outline is stored, not
 following the walls: LH3D's auto roof is not made (to be asked again at the user's check of the step).

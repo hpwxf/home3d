@@ -53,7 +53,7 @@ pub(super) struct Roofs {
     thickness: f64,
     /// The side of the roof selected shown in the side panel, by its index among the roof's sides.
     side: usize,
-    /// The roof whose side that is: another roof selected shows its first side.
+    /// The roof whose side that is: another roof selected, or this one selected anew, shows its first sloped side.
     side_of: Option<Id>,
     /// The corners of the outline being drawn; with Over regions, a point in each region chosen.
     corners: Vec<DVec2>,
@@ -86,6 +86,30 @@ impl Roofs {
     /// chosen, which a finger must pan between.
     pub(super) fn aiming(&self) -> bool {
         self.drawing() && self.by_corners()
+    }
+
+    /// Forgets the side shown: the roof selected next, the same again too, shows its first sloped side (lot 11e).
+    pub(super) fn forget_side(&mut self) {
+        self.side_of = None;
+    }
+
+    /// `roof`'s side `side` the one the side panel shows (lot 11e).
+    pub(super) fn show_side(&mut self, roof: Id, side: usize) {
+        self.side_of = Some(roof);
+        self.side = side;
+    }
+
+    /// The side of `roof` the side panel shows: the one chosen, or, for a roof selected anew, its first sloped side,
+    /// else its first (10c's reserve). `roof` has a side.
+    fn side_shown(&mut self, roof: &Roof) -> usize {
+        if self.side_of != Some(roof.id) {
+            let sloped = roof
+                .sides
+                .iter()
+                .position(|side| matches!(side.kind, RoofSideKind::Slope { .. }));
+            self.show_side(roof.id, sloped.unwrap_or(0));
+        }
+        self.side.min(roof.sides.len() - 1)
     }
 
     /// Whether a tap draws a corner rather than roofing what it falls in.
@@ -687,6 +711,7 @@ impl App {
         selected: Option<Id>,
         ctx: &egui::Context,
     ) -> bool {
+        let openings = self.openings_in(level);
         let Some(opened) = &mut self.opened else {
             return false;
         };
@@ -696,6 +721,7 @@ impl App {
         }) {
             Ok(levels) => {
                 self.changed(ctx, &levels);
+                self.say_openings_gone(level, openings);
                 if selected.is_some() {
                     self.select(selected);
                 }
@@ -916,6 +942,115 @@ impl App {
         }
     }
 
+    /// **Pitch of every slope** (lot 11e, 10c's request): `roof`'s first sloped side's pitch shown, one typed or dragged
+    /// given to every sloped side, as one edit; greyed on a roof without a slope. Not while `elevated` changes the roof
+    /// this frame.
+    fn every_slope(&mut self, ui: &mut egui::Ui, level: LevelRef, roof: &Roof, elevated: bool) {
+        let first = roof.sides.iter().find_map(|side| match side.kind {
+            RoofSideKind::Slope { pitch } => Some(pitch.in_degrees()),
+            _ => None,
+        });
+        let shown = first.unwrap_or(self.editing.roofs.pitch.min(STEEPEST));
+        let mut touched = None;
+        egui::Grid::new(("roof every slope", roof.id)).show(ui, |ui| {
+            let label = ui.label(t!("roof-every-slope-pitch"));
+            let mut value = shown;
+            let response = ui
+                .add_enabled_typed(
+                    first.is_some(),
+                    crate::app::typing::number(&mut value)
+                        .speed(0.25)
+                        .range(0.0..=STEEPEST)
+                        // Shown, a roof is never edited: only what the user types or drags.
+                        .clamp_existing_to_range(false)
+                        .update_while_editing(false)
+                        .max_decimals(2),
+                )
+                .labelled_by(label.id);
+            if (value - shown).abs() > 1e-9 || response.drag_stopped() {
+                touched = Some(super::Touched {
+                    index: 0,
+                    value,
+                    dragging: response.dragged(),
+                    stopped: response.drag_stopped(),
+                });
+            }
+            ui.end_row();
+        });
+        let Some(touched) = touched.filter(|_| !elevated) else {
+            return;
+        };
+        let mut changed = roof.clone();
+        for side in &mut changed.sides {
+            if matches!(side.kind, RoofSideKind::Slope { .. }) {
+                side.kind = RoofSideKind::Slope {
+                    pitch: Angle::degrees(touched.value),
+                };
+            }
+        }
+        let made = ours(&mut changed);
+        let edit = Edit::Put {
+            level,
+            element: Element::Roof(changed),
+        };
+        self.field_edit(ui.ctx(), &edit, touched);
+        self.say_made_gables(roof.id, made);
+    }
+
+    /// On the roof selected, a tap within `reach` of a side's edge at `point` shows that side in the side panel, the
+    /// roof staying selected (lot 11e), before what else lies there (a wall along the edge), unless Select is narrowed
+    /// to another kind; whether it did.
+    pub(super) fn roof_side_tap(&mut self, point: DVec2, reach: f64) -> bool {
+        let Some(id) = self.shown_selection() else {
+            return false;
+        };
+        // Select narrowed to another kind takes the tap for it: a wall along the roof's edge.
+        if self.narrowed_to().is_some_and(|ids| !ids.contains(&id)) {
+            return false;
+        }
+        let Some((level, _)) = self.holding_level(id) else {
+            return false;
+        };
+        let Some(roof) = level.roofs.iter().find(|roof| roof.id == id) else {
+            return false;
+        };
+        let points = roof.outline.points();
+        let n = points.len();
+        let nearest = (0..n)
+            .map(|k| {
+                let (a, b) = (points[k], points[(k + 1) % n]);
+                let t = ((point - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+                (point.distance(a + (b - a) * t), k)
+            })
+            .filter(|(distance, _)| *distance <= reach)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, side)) = nearest else {
+            return false;
+        };
+        self.editing.roofs.show_side(id, side);
+        true
+    }
+
+    /// The roof of the level shown whose outline holds `point`, the last drawn first, on the plan's roofs shown and not
+    /// hidden, as Select narrowed to a kind takes them: a tap there where nothing else is selects it (lot 11e).
+    pub(super) fn roof_inside(&self, point: DVec2) -> Option<Id> {
+        if !self.families.contains(&h3d_core::plan::Family::Roofs) {
+            return None;
+        }
+        let opened = self.opened.as_ref()?;
+        let hidden = self.hidden_out();
+        let narrowed = self.narrowed_to();
+        opened
+            .shown()
+            .roofs
+            .iter()
+            .rev()
+            .filter(|roof| !hidden.contains(&roof.id))
+            .filter(|roof| narrowed.as_ref().is_none_or(|ids| ids.contains(&roof.id)))
+            .find(|roof| roof.outline.contains(point))
+            .map(|roof| roof.id)
+    }
+
     /// With Select, a tap within reach of a corner of the roof selected, at `point`, chooses that corner (lot 11d), the
     /// roof staying selected; whether it did.
     pub(super) fn roof_corner_tap(&mut self, point: DVec2, reach: f64) -> bool {
@@ -953,16 +1088,12 @@ impl App {
         if count == 0 {
             return;
         }
-        let roofs = &mut self.editing.roofs;
-        if roofs.side_of != Some(roof.id) {
-            roofs.side_of = Some(roof.id);
-            roofs.side = 0;
-        }
-        let side = roofs.side.min(count - 1);
+        let side = self.editing.roofs.side_shown(roof);
         // Its rows drawn all the same while the elevation changes, in their places (journal/D-010); their own edits
         // wait for the next frame, which shows the roof the elevation made.
         let elevated = self.roof_elevation(ui, level, roof);
         self.outline_corner(ui, level, roof, elevated);
+        self.every_slope(ui, level, roof, elevated);
         let roofs = &mut self.editing.roofs;
         let mut chosen = side;
         super::side::in_column(ui, |ui| {
@@ -1160,6 +1291,25 @@ impl App {
                 let why = error.to_string();
                 self.error = Some(why);
             }
+        }
+    }
+
+    /// How many openings `level` holds.
+    fn openings_in(&self, level: LevelRef) -> usize {
+        self.opened.as_ref().map_or(0, |opened| {
+            opened
+                .index_of(level)
+                .and_then(|index| opened.bundle.project.levels().nth(index))
+                .map_or(0, |level| level.openings.len())
+        })
+    }
+
+    /// Says how many doors and windows the walls a roof's closing gave back took with them (lot 11e): `level` held
+    /// `before` openings before the roof was put.
+    pub(super) fn say_openings_gone(&mut self, level: LevelRef, before: usize) {
+        let gone = before.saturating_sub(self.openings_in(level));
+        if gone > 0 {
+            self.saving.notice = Some(t!("roof-closing-openings-gone", count = gone));
         }
     }
 

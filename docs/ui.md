@@ -55,7 +55,9 @@ The selection is the app's, never saved nor undone, and a set (D-009, R18): its 
 added, the last the one whose fields, handles and tools show.
 
 * A tap selects one element alone; a tap on nothing clears the selection. A shift or command tap, in the plan, in 3D
-  or in the Elements window, adds an element or takes it out.
+  or in the Elements window, adds an element or takes it out. In the plan, a roof is taken by its dashed outline, or
+  inside it where nothing else is (a room there keeps the tap; Select narrowed to roofs takes it anywhere inside, lot
+  11e).
 * **Select several** (D-009, R19): in the edit mode, Select tapped again once chosen is named Select several and does
   what shift does, for a finger: taps add or take out, in the plan, in 3D and in the Elements window. Tapped again, or
   another tool chosen, it is back to one. While it is on, one finger draws a selection rectangle wherever it starts,
@@ -379,10 +381,20 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   tool's.
 * **Roof** (D-009, R29): its **Elevation (m)**, its base above its level's floor (lot 10a); the corner chosen (Corner
   2 of 5, filled in the plan) and **Remove the corner**, greyed with none chosen or three left, joining the two sides
-  meeting there, the first's settings kept, its windows where they were (lot 11d); one side at a time, Previous
+  meeting there, the first's settings kept, its windows where they were (lot 11d); **Pitch of every slope** (°), the
+  first sloped side's shown, one typed given to every sloped side, greyed without one (lot 11e); one side at a time
+  (its first sloped side when selected in the plan; in the 3D view, the side tapped; lot 11e), chosen by a tap near its
+  edge in the plan, which takes it before a wall along the edge unless Select is narrowed to another kind, or on its
+  face in the 3D view (a generated roof's: one keeping LH3D's faces has no side there), the roof staying selected, or by
+  Previous
   side and Next side (the side drawn along its edge in the plan from its first point; another roof selected shows its
   first); Sloped side or Gable side (an imported side of another kind shown as neither); its pitch, overhang and
-  thickness, a drag one edit; Same for every side copies them to the others. The first such edit of an imported roof
+  thickness, a drag one edit; Same for every side copies them to the others. A side made a gable or a slope, or a
+  gable's edge moved by the outline's handles, on a roof whose gables walls close, takes the closing again in the same
+  edit: the walls along a gable no longer there given back (the doors and windows in the walls the closing put going
+  with them, said), the new gable closed; the walls of a gable whose edge stays are left where they stand, their doors
+  kept, their top following the roof (lot 11e, D-009, R-new-outline). Once no gable is left closed, the roof is no
+  longer closed: a side made a gable afterwards waits for Close the gables. The first such edit of an imported roof
   drops LH3D's faces, its sides of another kind made gables, said so. **Turn the ridge** (greyed but on a roof built
   here of two slopes and two gables alternating, lot 10d; an imported roof's windows staying in space once edited): each
   side takes what the one before it held (its kind, pitch, overhang, thickness, materials and windows), as if the roof

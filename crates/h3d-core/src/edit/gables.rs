@@ -344,6 +344,7 @@ fn marked(wall: &Wall) -> bool {
 }
 
 /// A gable's edge of a roof's outline, in plan: from its first point along `direction`, `inward` into the roof.
+#[derive(Debug, Clone, Copy)]
 struct Edge {
     from: DVec2,
     direction: DVec2,
@@ -659,6 +660,76 @@ fn raise(
     Ok(true)
 }
 
+/// Puts `roof` in `level` (lot 11e, journal/D-009, R-new-outline): where walls close its gables and some gable's edge
+/// is gone or new (a side made a slope or a gable, a corner moved, added or removed at a gable), the closing follows in
+/// the same edit: the walls along the gables gone given back ([`reopen`]'s rules, the parts cut of one wall with them),
+/// the roof put, its new gables closed, new walls' identifiers from `fresh` on. The walls of a gable whose edge stays
+/// are left as they are, a door in one kept, as are all of them when no edge changes (a pitch, an overhang).
+pub(super) fn put_roof(
+    level: &mut Level,
+    roof: crate::model::Roof,
+    fresh: Id,
+) -> Result<String, EditError> {
+    let id = roof.id;
+    let closed = level
+        .walls
+        .iter()
+        .any(|wall| wall.closes.is_some_and(|closing| closing.roof == id));
+    let old = level.roofs.iter().find(|old| old.id == id).cloned();
+    let (gone, new) = old.map_or((Vec::new(), false), |old| changed_gables(&old, &roof));
+    if !closed || (gone.is_empty() && !new) {
+        return Ok(super::elements::put(level, super::Element::Roof(roof)));
+    }
+    let counts = reopen_where(level, id, |wall| {
+        gone.iter()
+            .any(|(edge, length, thickness)| edge.holds(wall, *length, *thickness))
+    })?;
+    let name = super::elements::put(level, super::Element::Roof(roof));
+    // The gables left another roof's, closed already, or none: nothing more to close.
+    match close_gables(level, id, fresh) {
+        Ok(_)
+        | Err(
+            EditError::GablesClosed
+            | EditError::GablesUnderFloor
+            | EditError::GablesOfAnother
+            | EditError::NoGable,
+        ) => {}
+        Err(error) => return Err(error),
+    }
+    Ok(format!(
+        "{name}, the walls closing its gables following{}",
+        reopened(counts)
+    ))
+}
+
+/// The gables of `old` whose edge `new` no longer has (each with its edge, its length and its side's thickness), and
+/// whether `new` has a gable along an edge `old` had none on.
+fn changed_gables(
+    old: &crate::model::Roof,
+    new: &crate::model::Roof,
+) -> (Vec<(Edge, f64, Length)>, bool) {
+    let ends = |edge: &Edge, length: f64| (edge.from, edge.from + edge.direction * length);
+    let same = |(a0, a1): (DVec2, DVec2), (b0, b1): (DVec2, DVec2)| {
+        a0.distance(b0) <= SAME && a1.distance(b1) <= SAME
+    };
+    let (before, after) = (gables(old), gables(new));
+    let gone = before
+        .iter()
+        .filter(|(_, edge, length)| {
+            !after
+                .iter()
+                .any(|(_, other, l)| same(ends(edge, *length), ends(other, *l)))
+        })
+        .map(|&(k, edge, length)| (edge, length, old.sides[k].thickness))
+        .collect();
+    let new = after.iter().any(|(_, edge, length)| {
+        !before
+            .iter()
+            .any(|(_, other, l)| same(ends(edge, *length), ends(other, *l)))
+    });
+    (gone, new)
+}
+
 /// Turns the ridge of the roof `roof` of `level` a quarter ([`crate::roofing::ridge_turned`], lot 10d), the walls
 /// closing its gables following ([`Wall::closes`]): those Close the gables put go, those it raised get their top back
 /// and the parts it cut of one wall are merged again, then the new gables are closed, new walls' identifiers from
@@ -719,15 +790,39 @@ pub(super) fn reopened((gone, above): (usize, usize)) -> String {
 /// it put removed with their openings, those it raised their top back, the parts it cut of one wall merged again. How
 /// many openings went with the walls removed, and how many of those left now rise above their wall's top.
 pub(super) fn reopen(level: &mut Level, roof: Id) -> Result<(usize, usize), EditError> {
-    let closing: Vec<(Id, Closing)> = level
+    reopen_where(level, roof, |_| true)
+}
+
+/// The walls of `level` closing `roof` that `along` takes, and the parts cut of the same walls as those, each with
+/// what it keeps of the closing.
+fn closing_along(level: &Level, roof: Id, along: impl Fn(&Wall) -> bool) -> Vec<(Id, Closing)> {
+    let of_roof = |wall: &Wall| wall.closes.filter(|closing| closing.roof == roof);
+    let cut_from: Vec<Id> = level
+        .walls
+        .iter()
+        .filter(|wall| along(wall))
+        .filter_map(|wall| Some(of_roof(wall)?.raised?.from))
+        .collect();
+    level
         .walls
         .iter()
         .filter_map(|wall| {
-            wall.closes
-                .filter(|closing| closing.roof == roof)
-                .map(|closing| (wall.id, closing))
+            let closing = of_roof(wall)?;
+            let part = closing
+                .raised
+                .is_some_and(|raised| cut_from.contains(&raised.from));
+            (along(wall) || part).then_some((wall.id, closing))
         })
-        .collect();
+        .collect()
+}
+
+/// As [`reopen`], for the walls closing `roof` that `along` takes, and the parts cut of the same walls as those.
+fn reopen_where(
+    level: &mut Level,
+    roof: Id,
+    along: impl Fn(&Wall) -> bool,
+) -> Result<(usize, usize), EditError> {
+    let closing = closing_along(level, roof, along);
     let mut gone = 0;
     let mut parts: Vec<(Id, Id)> = Vec::new();
     for &(id, closing) in &closing {
@@ -1954,5 +2049,272 @@ mod tests {
         )
         .expect("a door in the gable's wall, as in any wall");
         assert_eq!(project.storeys[2].level.openings.len(), 1);
+    }
+
+    /// The sample with an attic holding a gable roof over 8 by 6 m on its floor, its gables closed by walls Close the
+    /// gables put; the attic's level.
+    fn attic_closed() -> (
+        crate::model::Project,
+        crate::edit::LevelRef,
+        crate::model::Roof,
+    ) {
+        let mut project = crate::sample::bundle().project;
+        let roof = gable_roof(Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)), 0.0);
+        project.storeys.push(crate::model::Storey {
+            id: Id::from_u128(0xA771C),
+            name: "Attic".to_owned(),
+            elevation: Length::metres(5.2),
+            height: Length::metres(2.0),
+            floor: None,
+            level: Level {
+                roofs: vec![roof.clone()],
+                ..Level::default()
+            },
+        });
+        let level = crate::edit::LevelRef::Storey(Id::from_u128(0xA771C));
+        crate::edit::apply(
+            &mut project,
+            &crate::edit::Edit::CloseGables {
+                level,
+                roof: roof.id,
+                fresh: Id::from_u128(0x900),
+            },
+        )
+        .expect("closed");
+        (project, level, roof)
+    }
+
+    /// `roof` put in `level` of `project`, as the side panel puts it.
+    fn put_roof(
+        project: &mut crate::model::Project,
+        level: crate::edit::LevelRef,
+        roof: crate::model::Roof,
+    ) -> Result<String, EditError> {
+        crate::edit::apply(
+            project,
+            &crate::edit::Edit::Put {
+                level,
+                element: crate::edit::Element::Roof(roof),
+            },
+        )
+    }
+
+    /// The walls of the attic closing its roof: their ends, `x` and `y` rounded to the centimetre.
+    fn closing(project: &crate::model::Project) -> Vec<[i64; 4]> {
+        #[expect(clippy::cast_possible_truncation, reason = "centimetres of a house")]
+        let cm = |v: f64| (v * 100.0).round() as i64;
+        let mut ends: Vec<[i64; 4]> = project.storeys[2]
+            .level
+            .walls
+            .iter()
+            .filter(|wall| wall.closes.is_some() && wall.roof.is_some())
+            .map(|wall| {
+                [
+                    cm(wall.start.x),
+                    cm(wall.start.y),
+                    cm(wall.end.x),
+                    cm(wall.end.y),
+                ]
+            })
+            .collect();
+        ends.sort_unstable();
+        ends
+    }
+
+    #[test]
+    fn a_slope_made_a_gable_is_closed_like_the_others() {
+        // Lot 11e: the south slope made a gable, its wall is put as Close the gables would; the others stay.
+        let (mut project, level, roof) = attic_closed();
+        let before = closing(&project);
+        assert_eq!(before.len(), 2, "{before:?}");
+        let mut shed = roof.clone();
+        shed.sides[0].kind = RoofSideKind::Gable;
+        put_roof(&mut project, level, shed).expect("a shed roof");
+        let after = closing(&project);
+        assert_eq!(after.len(), 3, "{after:?}");
+        assert!(after.iter().any(|e| e[1] == 13 && e[3] == 13), "{after:?}");
+    }
+
+    #[test]
+    fn a_gable_made_a_slope_lets_its_walls_go() {
+        let (mut project, level, roof) = attic_closed();
+        let mut hip = roof.clone();
+        hip.sides[1].kind = RoofSideKind::Slope {
+            pitch: Angle::degrees(PITCH),
+        };
+        put_roof(&mut project, level, hip).expect("a hip at the east");
+        let after = closing(&project);
+        assert_eq!(after.len(), 1, "the west's alone: {after:?}");
+        assert!(after[0][0] == 13 && after[0][2] == 13, "{after:?}");
+        assert_eq!(
+            project.storeys[2].level.walls.len(),
+            1,
+            "the east's wall, put, gone"
+        );
+    }
+
+    #[test]
+    fn a_gable_s_corner_moved_takes_the_closing_again() {
+        // The reserve of 11d's review: the east gable's south corner moved a metre east, its wall goes along the edge
+        // slanted now, its outer face on it.
+        let (mut project, level, roof) = attic_closed();
+        let moved = crate::roofing::corner_moved(&roof, 1, DVec2::new(9.0, 0.0)).expect("a corner");
+        put_roof(&mut project, level, moved).expect("built");
+        let after = closing(&project);
+        assert_eq!(after.len(), 2, "{after:?}");
+        assert!(
+            after.iter().any(|e| e[0] == 880 && e[2] == 795),
+            "{after:?}"
+        );
+        assert!(after.iter().all(|e| e[0] != 788), "{after:?}");
+        // A corner removed joining the east gable into the south slope, which comes first: its wall goes.
+        let (mut project, level, roof) = attic_closed();
+        let joined = crate::roofing::corner_removed(&roof, 1).expect("four corners");
+        put_roof(&mut project, level, joined).expect("built");
+        let after = closing(&project);
+        assert!(
+            after.iter().all(|e| e[0] < 100 && e[2] < 100),
+            "the west's alone: {after:?}"
+        );
+    }
+
+    #[test]
+    fn a_roof_s_pitch_changed_keeps_the_walls_closing_its_gables() {
+        // The gables' edges unchanged: no closing again, the walls and a door in one kept, following the underside.
+        let (mut project, level, roof) = attic_closed();
+        let wall = project.storeys[2].level.walls[0].clone();
+        let apex = wall.apex_within().expect("an apex").along;
+        let mut door = Opening::new(Id::from_u128(0x990), &wall, FillingKind::Door, apex);
+        door.position = apex - Length::metres(0.45);
+        door.outline = Polygon::rectangle(DVec2::ZERO, DVec2::new(0.9, 1.2));
+        crate::edit::apply(
+            &mut project,
+            &crate::edit::Edit::Put {
+                level,
+                element: crate::edit::Element::Opening(door),
+            },
+        )
+        .expect("a door");
+        let walls = project.storeys[2].level.walls.clone();
+        let mut steeper = roof.clone();
+        for side in &mut steeper.sides {
+            if matches!(side.kind, RoofSideKind::Slope { .. }) {
+                side.kind = RoofSideKind::Slope {
+                    pitch: Angle::degrees(45.0),
+                };
+            }
+        }
+        put_roof(&mut project, level, steeper).expect("steeper");
+        assert_eq!(project.storeys[2].level.walls, walls);
+        assert_eq!(project.storeys[2].level.openings.len(), 1);
+    }
+
+    /// `project`'s attic with a door 0.9 by 1.2 m under the apex of its west gable's wall; that wall.
+    fn door_in_the_west_gable(
+        project: &mut crate::model::Project,
+        level: crate::edit::LevelRef,
+    ) -> Wall {
+        let wall = project.storeys[2]
+            .level
+            .walls
+            .iter()
+            .find(|w| w.start.x < 1.0)
+            .expect("the west gable's wall")
+            .clone();
+        let apex = wall.apex_within().expect("an apex").along;
+        let mut door = Opening::new(Id::from_u128(0x990), &wall, FillingKind::Door, apex);
+        door.position = apex - Length::metres(0.45);
+        door.outline = Polygon::rectangle(DVec2::ZERO, DVec2::new(0.9, 1.2));
+        crate::edit::apply(
+            project,
+            &crate::edit::Edit::Put {
+                level,
+                element: crate::edit::Element::Opening(door),
+            },
+        )
+        .expect("a door");
+        wall
+    }
+
+    #[test]
+    fn a_gable_whose_edge_stays_keeps_its_walls_and_their_doors() {
+        // 11e's review: the east gable changed, by a side switched or a corner moved, the west's wall and its door stay.
+        for change in 0..3 {
+            let (mut project, level, roof) = attic_closed();
+            let west = door_in_the_west_gable(&mut project, level);
+            let changed = match change {
+                0 => {
+                    let mut hip = roof.clone();
+                    hip.sides[1].kind = RoofSideKind::Slope {
+                        pitch: Angle::degrees(PITCH),
+                    };
+                    hip
+                }
+                1 => {
+                    crate::roofing::corner_moved(&roof, 1, DVec2::new(9.0, 0.0)).expect("a corner")
+                }
+                _ => {
+                    let mut shed = roof.clone();
+                    shed.sides[0].kind = RoofSideKind::Gable;
+                    shed
+                }
+            };
+            put_roof(&mut project, level, changed).expect("built");
+            let walls = &project.storeys[2].level.walls;
+            // The same wall where it stood, still closing the roof; its stored top may follow the new underside.
+            let now = walls.iter().find(|w| w.id == west.id).expect("kept");
+            assert_eq!(
+                (now.start, now.end, now.closes, now.roof),
+                (west.start, west.end, west.closes, west.roof),
+                "change {change}"
+            );
+            assert_eq!(
+                project.storeys[2].level.openings.len(),
+                1,
+                "change {change}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_gable_left_to_another_roof_s_wall_lets_the_edit_through() {
+        // 11e's review: roof A's east gable stands on the wall closing roof B's west gable; A's west gable made a slope,
+        // what is left to close is B's: the edit goes through.
+        let wall = wall_along(1, [8.0, 0.0], [8.0, 6.0], 2.5);
+        let a = gable_roof(
+            Polygon::rectangle(DVec2::new(0.0, 0.0), DVec2::new(8.0, 6.0)),
+            2.5,
+        );
+        let mut b = gable_roof(
+            Polygon::rectangle(DVec2::new(8.0, 0.0), DVec2::new(8.0, 6.0)),
+            2.5,
+        );
+        b.id = Id::from_u128(0x501);
+        let mut level = Level {
+            walls: vec![wall],
+            roofs: vec![a.clone(), b.clone()],
+            ..Level::default()
+        };
+        close_gables(&mut level, b.id, Id::from_u128(0x900)).expect("B closed");
+        close_gables(&mut level, a.id, Id::from_u128(0x910))
+            .expect("A's west closed, its east B's");
+        assert_eq!(
+            level.walls[0].closes.map(|closing| closing.roof),
+            Some(b.id),
+            "the wall between them B's"
+        );
+        let mut hip = a.clone();
+        hip.sides[3].kind = RoofSideKind::Slope {
+            pitch: Angle::degrees(PITCH),
+        };
+        super::put_roof(&mut level, hip, Id::from_u128(0x920)).expect("A's west a slope");
+        assert!(
+            level
+                .walls
+                .iter()
+                .all(|wall| wall.closes.is_none_or(|closing| closing.roof == b.id)),
+            "{:#?}",
+            level.walls
+        );
     }
 }

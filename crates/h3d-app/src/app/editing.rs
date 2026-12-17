@@ -437,6 +437,9 @@ enum Grab {
         index: usize,
         /// How many of an imported roof's sides were made gables as it became ours, to say once the drag is recorded.
         made: usize,
+        /// How many openings its level held when the drag began: those the closing following it removed are said
+        /// (lot 11e).
+        openings: usize,
         targets: Targets,
     },
     /// A stair whole, its start `at` as it was, from where the drag started (the user's check of 2b).

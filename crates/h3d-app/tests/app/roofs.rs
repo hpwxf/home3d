@@ -1356,3 +1356,136 @@ fn a_roof_s_corner_dragged_where_the_generator_refuses_is_said() {
     assert_eq!(h3d_core::solid::generates(&after), Ok(()));
     harness.get_by_label_contains("cannot be built");
 }
+
+/// The gable roof alone, Select chosen, nothing selected.
+fn selecting_the_gable_roof() -> (Harness<'static, App>, h3d_core::model::Roof) {
+    let (mut harness, roof) = gable_roof_alone();
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(None);
+    harness.run();
+    (harness, roof)
+}
+
+#[test]
+fn a_roof_is_selected_by_a_tap_in_the_plan() {
+    // Lot 11e, step 9's reserve: inside its outline, where nothing else is, or Select narrowed to roofs, as the Roof
+    // tool chosen before leaves it.
+    let (mut harness, roof) = selecting_the_gable_roof();
+    tap_model(&mut harness, [4.5, 3.5]);
+    assert_eq!(harness.state().selected(), Some(roof.id));
+    // Not narrowed, a room there keeps the tap.
+    crate::select::kind(&harness, "Roof").click();
+    harness.run();
+    harness.state_mut().select(None);
+    harness.run();
+    tap_model(&mut harness, [4.5, 3.5]);
+    assert_ne!(harness.state().selected(), Some(roof.id));
+    // The room deleted, nothing else there: the tap takes the roof, Select not narrowed.
+    let deleted = harness.state().selected().expect("the room under the roof");
+    harness.get_by_label("Delete").click();
+    harness.run();
+    assert!(first_floor(&harness).rooms.iter().all(|r| r.id != deleted));
+    tap_model(&mut harness, [4.5, 3.5]);
+    assert_eq!(harness.state().selected(), Some(roof.id));
+}
+
+#[test]
+fn a_side_tapped_in_the_plan_is_shown_and_made_a_gable() {
+    let (mut harness, roof) = selecting_the_gable_roof();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    harness.get_by_label("Side 1 of 4");
+    // Its gables closed first: the side made a gable is closed as they are, in the same edit.
+    harness.get_by_label("Close the gables with walls").click();
+    harness.run();
+    let closing = |harness: &Harness<'static, App>| {
+        first_floor(harness)
+            .walls
+            .iter()
+            .filter(|wall| wall.closes.is_some_and(|closing| closing.roof == roof.id))
+            .count()
+    };
+    let closed = closing(&harness);
+    assert!(closed >= 2, "{closed}");
+    // Near the north edge, a little off its middle's handle: its side shown, the roof still selected.
+    let (a, b) = (corner_of(&roof, 2), corner_of(&roof, 3));
+    let near = a + (b - a) * 0.3 + DVec2::new(0.0, -0.05);
+    tap_model(&mut harness, near.into());
+    assert_eq!(harness.state().selected(), Some(roof.id));
+    harness.get_by_label("Side 3 of 4");
+    harness.get_by_label("Gable side").click();
+    harness.run();
+    let made = first_floor(&harness).roofs[0].clone();
+    assert_eq!(made.sides[2].kind, h3d_core::model::RoofSideKind::Gable);
+    assert_eq!(made.sides[0].kind, roof.sides[0].kind);
+    assert!(
+        closing(&harness) > closed,
+        "the north wall raised under its gable"
+    );
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(closing(&harness), closed, "one edit");
+}
+
+#[test]
+fn a_side_tapped_in_the_3d_view_is_shown() {
+    let (mut harness, roof) = selecting_the_gable_roof();
+    // The roof selected, its north side shown by a tap near its edge in the plan.
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    let (a, b) = (corner_of(&roof, 2), corner_of(&roof, 3));
+    tap_model(&mut harness, (a + (b - a) * 0.3).into());
+    harness.get_by_label("Side 3 of 4");
+    // Its south slope, which the 3D view faces, tapped there over (3.0, 1.5): that side shown, the roof kept.
+    let at = DVec2::new(3.0, 1.5);
+    let top = h3d_core::solid::slope_at(&roof, at).expect("its south slope");
+    let project = harness.state().project().unwrap().clone();
+    let z = top.height.in_metres() + project.storeys[1].elevation.in_metres();
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "metres of a house, well within f32"
+    )]
+    let point = glam::Vec3::new(at.x as f32, at.y as f32, z as f32);
+    let pos = crate::select::in_3d_view(&harness, point);
+    crate::tap(&mut harness, pos);
+    assert_eq!(harness.state().selected(), Some(roof.id));
+    harness.get_by_label("Side 1 of 4");
+}
+
+#[test]
+fn a_roof_selected_shows_its_first_sloped_side() {
+    let (mut harness, roof) = selecting_the_gable_roof();
+    // Its ridge turned: its first side a gable now, its second sloped.
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    harness.get_by_label("Turn the ridge").click();
+    harness.run();
+    let turned = first_floor(&harness).roofs[0].clone();
+    assert_eq!(turned.sides[0].kind, h3d_core::model::RoofSideKind::Gable);
+    harness.state_mut().select(None);
+    harness.run();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    harness.get_by_label("Side 2 of 4");
+}
+
+#[test]
+fn the_pitch_of_every_slope_is_set_at_once() {
+    let (mut harness, roof) = selecting_the_gable_roof();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    type_into(&mut harness, "Pitch of every slope (°)", "42");
+    let set = first_floor(&harness).roofs[0].clone();
+    for (side, was) in set.sides.iter().zip(&roof.sides) {
+        match was.kind {
+            h3d_core::model::RoofSideKind::Slope { .. } => assert_eq!(
+                side.kind,
+                h3d_core::model::RoofSideKind::Slope {
+                    pitch: h3d_core::Angle::degrees(42.0)
+                }
+            ),
+            _ => assert_eq!(side.kind, was.kind),
+        }
+    }
+}

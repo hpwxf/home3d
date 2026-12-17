@@ -299,7 +299,12 @@ impl App {
                 }
                 let targets = targets(vec![id]);
                 if let Some(roof) = level.roofs.iter().find(|roof| roof.id == id) {
-                    return Some(roof_corner_grab(level_ref, roof, index, targets));
+                    return Some(roof_corner_grab(
+                        level_ref,
+                        roof,
+                        (index, level.openings.len()),
+                        targets,
+                    ));
                 }
                 if let Some(polygon) = outlined(level, id) {
                     return Some(Grab::Corner {
@@ -556,7 +561,13 @@ impl App {
     pub(in crate::app) fn end_gesture(&mut self, ctx: &egui::Context) {
         // An imported roof's handle made it ours: the sides it made gables said once recorded (lot 11d).
         let made = match &self.editing.grab {
-            Some(Grab::RoofCorner { roof, made, .. }) => Some((roof.id, *made)),
+            Some(Grab::RoofCorner {
+                level,
+                roof,
+                made,
+                openings,
+                ..
+            }) => Some((roof.id, *made, (*level, *openings))),
             _ => None,
         };
         self.editing.grab = None;
@@ -572,8 +583,9 @@ impl App {
             if fitted.is_some() {
                 self.saving.notice = fitted;
             }
-            if let Some((roof, made)) = made {
+            if let Some((roof, made, (level, openings))) = made {
                 self.say_made_gables(roof, made);
+                self.say_openings_gone(level, openings);
             }
         } else if made.is_some() {
             // Every step refused, or none: no corner was added.
@@ -819,7 +831,7 @@ fn outlined(level: &Level, id: Id) -> Option<Movable> {
 fn roof_corner_grab(
     level: LevelRef,
     roof: &h3d_core::model::Roof,
-    index: usize,
+    (index, openings): (usize, usize),
     targets: super::Targets,
 ) -> Grab {
     let mut roof = roof.clone();
@@ -832,6 +844,7 @@ fn roof_corner_grab(
             roof,
             index,
             made,
+            openings,
             targets,
         };
     }
@@ -843,6 +856,7 @@ fn roof_corner_grab(
             roof: split,
             index: side + 1,
             made,
+            openings,
             targets,
         },
         None => Grab::Pan,

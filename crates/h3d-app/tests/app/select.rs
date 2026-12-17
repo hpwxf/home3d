@@ -811,7 +811,10 @@ fn select_several_moves_no_tool_and_the_status_bar_tells_a_finger() {
 }
 
 /// The edit mode's kind `label`, not the side panel's heading of the same name ("Wall" for a wall selected).
-fn kind<'h>(harness: &'h Harness<'static, App>, label: &'h str) -> egui_kittest::Node<'h> {
+pub(crate) fn kind<'h>(
+    harness: &'h Harness<'static, App>,
+    label: &'h str,
+) -> egui_kittest::Node<'h> {
     harness
         .query_all_by_label(label)
         .find(|node| node.accesskit_node().role() != egui::accesskit::Role::Label)

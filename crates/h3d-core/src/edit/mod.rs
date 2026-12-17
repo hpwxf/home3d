@@ -797,6 +797,16 @@ fn dispatch(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
         Edit::WallsFromBelow { storey, fresh } => copy::walls_from_below(project, *storey, *fresh),
         // The roof may be the level above's: apart from the edits of one level.
         Edit::RiseToRoof { level, wall, roof } => rise_to_roof(project, *level, *wall, *roof),
+        // A roof put may close its gables again: the walls it puts numbered after the project's (lot 11e).
+        Edit::Put {
+            level,
+            element: element @ Element::Roof(roof),
+        } => {
+            built(element)?;
+            let fresh = project.fresh_id();
+            let level = level_of_mut(project, *level).ok_or(EditError::NoLevel)?;
+            gables::put_roof(level, roof.clone(), fresh)
+        }
         _ => change(project, edit),
     }
 }

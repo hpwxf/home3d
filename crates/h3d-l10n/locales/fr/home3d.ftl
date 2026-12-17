@@ -413,6 +413,7 @@ roof-regions-apart = les zones choisies ne se touchent pas, ou les murs ont chan
 roof-previous-side = Pan précédent
 roof-next-side = Pan suivant
 roof-side-of = Pan { $side } sur { $count }
+roof-every-slope-pitch = Pente de tous les pans en pente (°)
 roof-corner-of = Coin { $corner } sur { $count }
 roof-no-corner = Aucun coin choisi
 roof-remove-corner = Retirer le coin
@@ -434,6 +435,10 @@ roof-gables-closed = { $edit } : ils montent jusqu'au toit et le suivent s'il c
 roof-made-gables = Le toit est désormais construit par ses pans : { $count ->
         [one] { $count } pan d'un type donné par Live Home 3D est devenu un pignon
        *[other] { $count } pans d'un type donné par Live Home 3D sont devenus des pignons
+    }
+roof-closing-openings-gone = Les murs fermant un pignon disparu ont été rendus : { $count ->
+        [one] { $count } porte ou fenêtre des murs que la fermeture avait posés supprimée
+       *[other] { $count } portes ou fenêtres des murs que la fermeture avait posés supprimées
     }
 
 ## The Stair tool

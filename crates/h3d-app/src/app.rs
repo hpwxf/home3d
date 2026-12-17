@@ -1439,6 +1439,10 @@ impl App {
         {
             self.editing.roofs.corner = None;
         }
+        // A roof selected anew shows its first sloped side (lot 11e).
+        if self.selected != id {
+            self.editing.roofs.forget_side();
+        }
         self.selected = id;
         self.also_selected.clear();
         self.picked_in_3d.clear();
@@ -1507,11 +1511,19 @@ impl App {
     /// command tap, Select several in the edit mode), the element added to the selection or taken out of it. The plan
     /// shown at `scale` points a metre: a text too small to be drawn there is not taken (lot 9q).
     fn select_in_plan(&mut self, point: glam::DVec2, tolerance: f64, scale: f64, adding: bool) {
-        // An opening's gap first: what the plan draws over it (a slab opening) would take it (lot 9o).
-        let hit = self.element_at(point, tolerance, scale).or_else(|| {
-            self.site_object_at(point, tolerance)
-                .map(|object| object.id)
-        });
+        // On a roof selected, a tap near a side's edge shows that side, the roof kept (lot 11e).
+        if !adding && self.roof_side_tap(point, tolerance) {
+            return;
+        }
+        // An opening's gap first: what the plan draws over it (a slab opening) would take it (lot 9o); a roof's inside
+        // last, where nothing else is (lot 11e).
+        let hit = self
+            .element_at(point, tolerance, scale)
+            .or_else(|| {
+                self.site_object_at(point, tolerance)
+                    .map(|object| object.id)
+            })
+            .or_else(|| self.roof_inside(point));
         match hit {
             Some(id) if adding => {
                 self.toggle_selected(id);
@@ -1805,6 +1817,12 @@ impl App {
             // The face met, for the materials' picker (lot 9k).
             if let Some((level, element, slot)) = met {
                 self.material_tapped_in_3d(level, element, slot);
+                // A roof's side met shows that side (lot 11e).
+                if let Some(h3d_core::model::MaterialSlot::RoofSide { roof, side, .. }) = slot
+                    && self.selected == Some(roof)
+                {
+                    self.editing.roofs.show_side(roof, side);
+                }
             }
         }
         let painter = ui.painter_at(rect);
