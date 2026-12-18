@@ -50,4 +50,5 @@ Details and dependencies: `docs/plan/roadmap.md`.
 Step 11, on the line `step-11` ([its plan](docs/plan/etape-11-roofs.md)), wave 1 (11a, the generator for any simple
 outline, 11b, walls rising to their roof, 11c, LH3D's roofs generated, 11d, the outline shaped by handles, and 11e, the sides tapped, done,
 [progress](docs/plan/avancement/etape-11.md)): 11f the
-user's check. Wave 2 (segments, templates) and wave 3 (soffits, fascias, dormers) after it.
+user's check. Wave 2 (segments, templates, roofs meeting roofs) and wave 3 (soffits, fascias, dormers, vertical steps between
+sides, outlines with holes) after it.
