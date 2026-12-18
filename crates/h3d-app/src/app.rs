@@ -1800,7 +1800,7 @@ impl App {
                     })
                 })
             };
-            let picked = met.and_then(|(_, element, _)| element);
+            let picked = met.and_then(|(_, element, _, _)| element);
             match picked {
                 _ if placing.is_some() => {}
                 // A shift or command tap, or Select several, adds to the selection or takes out, as in the plan.
@@ -1815,13 +1815,13 @@ impl App {
                 _ => self.select_in_3d(picked),
             }
             // The face met, for the materials' picker (lot 9k).
-            if let Some((level, element, slot)) = met {
+            if let Some((level, element, slot, point)) = met {
                 self.material_tapped_in_3d(level, element, slot);
-                // A roof's side met shows that side (lot 11e).
+                // A roof's side met shows that side (lot 11e), and the segment of it met (lot 11g).
                 if let Some(h3d_core::model::MaterialSlot::RoofSide { roof, side, .. }) = slot
                     && self.selected == Some(roof)
                 {
-                    self.editing.roofs.show_side(roof, side);
+                    self.show_side_met(roof, side, point);
                 }
             }
         }
@@ -1831,12 +1831,14 @@ impl App {
         painter.rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
         if self.backend.is_some() {
             let shown = self.shown_levels();
+            let segment = self.segment_in_3d();
             let callback = SceneCallback {
                 view_projection,
                 rect,
                 scene: self.scene().cloned(),
                 shown,
                 selected: self.selection(),
+                segment,
             };
             painter.add(eframe::egui_wgpu::Callback::new_paint_callback(
                 rect, callback,
@@ -1964,6 +1966,7 @@ impl App {
             Stroke::new(1.0, Color32::GRAY),
             StrokeKind::Inside,
         );
+        self.refresh_segment_shown();
         self.paint_edit(&painter, rect, &plan);
         self.paint_section_lines(&painter, rect, &plan);
         view_title(&painter, rect, &t!("view-title-plan"));

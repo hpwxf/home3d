@@ -1528,3 +1528,79 @@ fn a_segment_is_added_above_and_its_pitch_set() {
             .is_disabled()
     );
 }
+
+#[test]
+fn the_segment_shown_is_drawn_and_a_tap_in_3d_chooses_one() {
+    // Lot 11g: the segment the side panel shows drawn over the roof, the one added at once; a tap on another in the
+    // 3D view shows it. The window's size set before the sample opens: the 3D view's fit, made then, is the one
+    // `in_3d_view` reckons; tall enough for the side's fields, wide enough for the views side by side.
+    let mut harness = crate::harness(Capabilities::default());
+    harness.set_size(egui::vec2(1800.0, 1400.0));
+    crate::open_demo(&mut harness, "A sample house");
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    show_level(&mut harness, "First floor");
+    crate::choose(&mut harness, "Roof");
+    harness.run();
+    let roof = first_floor(&harness).roofs[0].clone();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    // The sample's roof keeps LH3D's faces, which the 3D view draws: none of ours to draw over them.
+    assert_eq!(harness.state().segment_drawn(), None);
+    harness.get_by_label("Add a segment above").click();
+    harness.run();
+    let (side, segment, triangles) = harness.state().segment_drawn().expect("the segment added");
+    assert_eq!((side, segment), (0, 1));
+    assert!(triangles > 0);
+    harness.get_by_label("Lower segment").click();
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .segment_drawn()
+            .map(|(_, segment, _)| segment),
+        Some(0)
+    );
+
+    // The upper one tapped in 3D with Select, inwards from the side's middle.
+    harness.get_by_label("Select").click();
+    harness.run();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    let edited = first_floor(&harness).roofs[0].clone();
+    let points = edited.outline.points();
+    let (a, b) = (points[0], points[1 % points.len()]);
+    let inwards = (b - a).normalize().perp()
+        * if edited.outline.signed_area() > 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+    // The middle of its stretch there, away from where it meets the segment under it.
+    let over: Vec<DVec2> = (1..200)
+        .map(|step| a.midpoint(b) + inwards * (f64::from(step) * 0.05))
+        .filter(|&p| h3d_core::solid::roof_segment_at(&edited, p) == Some((0, 1)))
+        .collect();
+    let at = *over
+        .get(over.len() / 2)
+        .expect("a point over the upper segment");
+    let top = h3d_core::solid::slope_at(&edited, at).expect("its slope");
+    let project = harness.state().project().unwrap().clone();
+    let z = top.height.in_metres() + project.storeys[1].elevation.in_metres();
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "metres of a house, well within f32"
+    )]
+    let point = glam::Vec3::new(at.x as f32, at.y as f32, z as f32);
+    let pos = crate::select::in_3d_view(&harness, point);
+    crate::tap(&mut harness, pos);
+    assert_eq!(harness.state().selected(), Some(roof.id));
+    harness.get_by_label_contains("Segment 2 of 2");
+    assert_eq!(
+        harness
+            .state()
+            .segment_drawn()
+            .map(|(side, segment, _)| (side, segment)),
+        Some((0, 1))
+    );
+}

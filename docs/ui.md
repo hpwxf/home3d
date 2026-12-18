@@ -395,7 +395,12 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   Previous
   side and Next side (the side drawn along its edge in the plan from its first point; another roof selected shows its
   first); its segments, from the eaves up (lot 11g): **Lower segment** and **Higher segment**, greyed at either end,
-  and which is shown (Segment 1 of 2, from the eaves), the first when another side is shown; the segment's kind:
+  and which is shown (Segment 1 of 2, from the eaves), the first when another side is shown, the one added at once,
+  in the 3D view the one tapped (a vertical one by its face; a side in line with the one whose face is tapped, its
+  own; the one shown kept for a tap on an edge); the segment shown drawn in yellow over the roof's selection in both
+  views, while the edit mode is on: in 3D its top (a vertical one's face out), in the plan its top filled, a vertical
+  one along its line; a flat roof's one face for any side; nothing on a roof keeping LH3D's faces, nor for a gable or
+  an open side, which have no top (asked by the user after 11g's demo); the segment's kind:
   Sloped side, Gable side (a side's first segment only: a gable stands on the floor, closed by walls), Vertical side (a
   side of the roof's own, a slope at 90°, over another segment only) or Open side (left open, no wall closing it; LH3D's hole), an imported
   segment of another kind shown as none of them; **Add a segment above** and **Add a segment below** (sloped at the

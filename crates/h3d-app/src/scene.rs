@@ -79,6 +79,22 @@ fn colour(surface: Surface) -> [u8; 4] {
 /// The selection's tint, sRGB, blended over the element's own colours: the plan's selection orange.
 pub(crate) const SELECTION: [u8; 4] = [255, 140, 0, 120];
 
+/// The tint of a roof's segment the side panel shows (lot 11g), sRGB, blended over the selection's, in both views: a
+/// yellow that stands out of the selection's orange.
+pub(crate) const SEGMENT: [u8; 4] = [255, 225, 40, 150];
+
+/// The segment of the roof selected that the side panel shows (lot 11g), drawn again over the roof in both views.
+#[derive(Debug, Clone)]
+pub(crate) struct SegmentDrawn {
+    /// What it was made for: the project's generation, the roof, its side and the segment, from the eaves up.
+    pub(crate) key: SegmentKey,
+    /// Its triangles, as [`h3d_core::solid::roof_segment`] gives them, the very ones of the roof's solid.
+    pub(crate) mesh: Arc<h3d_core::solid::Mesh>,
+}
+
+/// What a [`SegmentDrawn`] was made for: the project's generation, the roof, its side and the segment.
+pub(crate) type SegmentKey = (u64, Id, usize, usize);
+
 /// A colour from the core, linear RGBA, as the vertex holds it: sRGB-encoded, 8 bits per channel.
 fn srgb(colour: Colour) -> [u8; 4] {
     let linear = colour.to_array();
@@ -544,14 +560,14 @@ impl Scene {
     /// What a ray from `origin` along `direction` meets first among the levels `shown`, of the parts whose element
     /// `accept` takes (lot 9y): the level's index, the
     /// element (a storey's identifier for its floor slab, lot 9u; `None` for a part of no element, which hides what is
-    /// behind it) and the surface whose material dresses the part, for the materials' picker; `None` when it meets
-    /// nothing.
+    /// behind it), the surface whose material dresses the part, for the materials' picker, and the point met, for a
+    /// roof's segment (lot 11g); `None` when it meets nothing.
     pub(crate) fn pick_part(
         &self,
         shown: &[usize],
         (origin, direction): (glam::DVec3, glam::DVec3),
         accept: impl Fn(Option<Id>) -> bool,
-    ) -> Option<(usize, Option<Id>, Option<MaterialSlot>)> {
+    ) -> Option<(usize, Option<Id>, Option<MaterialSlot>, glam::DVec3)> {
         shown
             .iter()
             .filter_map(|&level| {
@@ -562,7 +578,9 @@ impl Scene {
                 Some(((level, part.element, part.slot), distance))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(met, _)| met)
+            .map(|((level, element, slot), distance)| {
+                (level, element, slot, origin + direction * distance)
+            })
     }
 
     /// Where the ray from `origin` along `direction` first meets the levels `shown`, in space (lot 9t: an object
@@ -581,14 +599,22 @@ impl Scene {
     }
 
     /// The parts of the elements `ids` in the levels `shown`, tinted with [`SELECTION`], to draw over the scene:
-    /// every triangle see-through, blended (journal/D-008). Empty when no shown level holds any of them.
-    pub(crate) fn selection(&self, ids: &[Id], shown: &[usize]) -> LevelMesh {
+    /// every triangle see-through, blended (journal/D-008); then a roof's `segment` (lot 11g), tinted with [`SEGMENT`]
+    /// over them, when the roof is among them, shown. Empty when no shown level holds any of them.
+    pub(crate) fn selection(
+        &self,
+        ids: &[Id],
+        shown: &[usize],
+        segment: Option<&SegmentDrawn>,
+    ) -> LevelMesh {
+        let mut roof_shown = false;
         let mut mesh = LevelMesh::default();
         for part in shown
             .iter()
             .filter_map(|&level| self.solids.get(level))
             .flat_map(|solids| ids.iter().flat_map(|&id| solids.of(id)))
         {
+            roof_shown |= segment.is_some_and(|segment| part.element == Some(segment.key.1));
             let first = u32::try_from(mesh.vertices.len())
                 .expect("an element holds fewer than 4 billion vertices");
             mesh.vertices
@@ -603,6 +629,22 @@ impl Scene {
                 ));
             mesh.see_through
                 .extend(part.mesh.indices.iter().map(|index| first + index));
+        }
+        if let Some(segment) = segment.filter(|_| roof_shown).map(|segment| &*segment.mesh) {
+            let first = u32::try_from(mesh.vertices.len())
+                .expect("an element holds fewer than 4 billion vertices");
+            mesh.vertices
+                .extend(segment.positions.iter().zip(&segment.normals).map(
+                    |(position, normal)| Vertex {
+                        position: position.as_vec3().to_array(),
+                        normal: normal.as_vec3().to_array(),
+                        colour: SEGMENT,
+                        uv: [0.0; 2],
+                        layer: NO_TEXTURE,
+                    },
+                ));
+            mesh.see_through
+                .extend(segment.indices.iter().map(|index| first + index));
         }
         mesh
     }
@@ -932,7 +974,7 @@ mod tests {
             .map(|part| part.mesh.triangles())
             .sum();
         assert!(triangles > 0);
-        let selection = scene.selection(&[wall], &[0, 1]);
+        let selection = scene.selection(&[wall], &[0, 1], None);
         assert_eq!(selection.triangles(), triangles);
         assert!(selection.indices.is_empty(), "drawn over, blended");
         assert!(
@@ -942,10 +984,52 @@ mod tests {
                 .all(|v| v.colour == super::SELECTION)
         );
         // An element on a level not shown, or no element: nothing.
-        assert_eq!(scene.selection(&[wall], &[0]).triangles(), 0);
+        assert_eq!(scene.selection(&[wall], &[0], None).triangles(), 0);
         assert_eq!(
             scene
-                .selection(&[h3d_core::Id::from_u128(999_999)], &[0, 1, 2])
+                .selection(&[h3d_core::Id::from_u128(999_999)], &[0, 1, 2], None)
+                .triangles(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_roof_s_segment_is_drawn_over_its_selection_alone() {
+        // Lot 11g: the roof demo's first floor roof, its first side's first segment drawn again over the roof's tint.
+        let bundle = h3d_core::demo::bundle();
+        let scene = Scene::of(&bundle, 1);
+        let storey = &bundle.project.storeys[1];
+        let roof = &storey.level.roofs[0];
+        let mesh = h3d_core::solid::roof_segment(roof, storey.elevation, 0, 0).expect("generated");
+        assert!(mesh.triangles() > 0);
+        let segment = super::SegmentDrawn {
+            key: (scene.generation, roof.id, 0, 0),
+            mesh: Arc::new(mesh),
+        };
+        let alone = scene.selection(&[roof.id], &[2], None);
+        let over = scene.selection(&[roof.id], &[2], Some(&segment));
+        assert_eq!(
+            over.triangles(),
+            alone.triangles() + segment.mesh.triangles()
+        );
+        let tinted = over
+            .vertices
+            .iter()
+            .filter(|vertex| vertex.colour == super::SEGMENT)
+            .count();
+        assert_eq!(tinted, segment.mesh.positions.len());
+        // The roof not selected, or its level not shown: no segment drawn alone.
+        let wall = storey.level.walls[0].id;
+        let others = scene.selection(&[wall], &[2], Some(&segment));
+        assert!(
+            others
+                .vertices
+                .iter()
+                .all(|vertex| vertex.colour != super::SEGMENT)
+        );
+        assert_eq!(
+            scene
+                .selection(&[roof.id], &[1], Some(&segment))
                 .triangles(),
             0
         );

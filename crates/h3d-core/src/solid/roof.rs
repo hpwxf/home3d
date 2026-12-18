@@ -154,6 +154,96 @@ pub fn roof_side_at(roof: &Roof, point: DVec2) -> Option<usize> {
     }
 }
 
+/// The side and the segment of `roof`, their indices among its sides and that side's segments from the eaves up (lot
+/// 11g), whose generated top holds `point` in plan, as [`roof_side_at`] finds the side, but a side in line with an
+/// earlier one is itself here, not the earlier one: the segment a tap on a slope chooses. `None` where
+/// [`roof_side_at`] finds none, and over a flat roof, whose one face is every side's.
+#[must_use]
+pub fn roof_segment_at(roof: &Roof, point: DVec2) -> Option<(usize, usize)> {
+    let generated = generated(roof).ok()?;
+    let holding: Vec<Option<(usize, usize)>> = holding(&generated, point)
+        .map(|face| generated.segment_of(face))
+        .collect();
+    match holding[..] {
+        [first, ..] if holding.iter().all(|&other| other == first) => first,
+        _ => None,
+    }
+}
+
+/// The side and the segment of `roof` whose solid a tap met at `point`, in space (absolute `x`, `y`, `z` from the
+/// project's zero), the roof's level's floor at `elevation` (lot 11g): a vertical segment's slab where the point lies in
+/// it, else the segment whose top lies over the point in plan, as [`roof_segment_at`] finds it (a tap on the underside
+/// or an edge takes the top's over it). `None` where neither holds.
+#[must_use]
+pub fn roof_segment_met(roof: &Roof, elevation: Length, point: DVec3) -> Option<(usize, usize)> {
+    let generated = generated(roof).ok()?;
+    let lift = elevation.in_metres();
+    let flat = point.truncate();
+    for slab in &generated.slabs {
+        let across = slab.normal.dot(flat) - slab.offset;
+        if !(-ON..=slab.thickness + ON).contains(&across) {
+            continue;
+        }
+        // Within the slab's face out, along its line and up it.
+        let [outer, _, _] = generated.slab_meshes(slab, lift);
+        let along = slab.normal.perp();
+        let (low, high) = outer.positions.iter().fold(
+            (
+                (f64::INFINITY, f64::INFINITY),
+                (f64::NEG_INFINITY, f64::NEG_INFINITY),
+            ),
+            |((a, z), (b, w)), p| {
+                let at = along.dot(p.truncate());
+                ((a.min(at), z.min(p.z)), (b.max(at), w.max(p.z)))
+            },
+        );
+        let at = along.dot(flat);
+        if (low.0 - ON..=high.0 + ON).contains(&at) && (low.1 - ON..=high.1 + ON).contains(&point.z)
+        {
+            return Some((generated.sides[slab.edge], slab.segment));
+        }
+    }
+    let holding: Vec<Option<(usize, usize)>> = holding(&generated, flat)
+        .map(|face| generated.segment_of(face))
+        .collect();
+    match holding[..] {
+        [first, ..] if holding.iter().all(|&other| other == first) => first,
+        _ => None,
+    }
+}
+
+/// What shows the segment `segment` of `roof`'s side `side`, from the eaves up (lot 11g): its top's faces, or a
+/// vertical segment's face out, the very triangles the roof's solid draws, lifted by `elevation`, its level's floor's,
+/// for the front end to draw again, tinted, over them. Empty for a segment with no top (a gable, a hole); a flat roof's
+/// one face for every side's first segment. `None` when the roof is not generated, or keeps LH3D's faces, which it
+/// draws instead.
+#[must_use]
+pub fn roof_segment(roof: &Roof, elevation: Length, side: usize, segment: usize) -> Option<Mesh> {
+    if !roof.imported_faces.is_empty() {
+        return None;
+    }
+    let generated = generated(roof).ok()?;
+    let lift = elevation.in_metres();
+    let mut mesh = Mesh::default();
+    // A flat roof's one face, every side's first segment.
+    for face in generated.top.iter().filter(|face| {
+        generated
+            .segment_of(face)
+            .map_or(segment == 0, |of| of == (side, segment))
+    }) {
+        face.add_to(&mut mesh, lift, true);
+    }
+    for slab in generated
+        .slabs
+        .iter()
+        .filter(|slab| (generated.sides[slab.edge], slab.segment) == (side, segment))
+    {
+        let [outer, _, _] = generated.slab_meshes(slab, lift);
+        mesh.append(&outer);
+    }
+    Some(mesh)
+}
+
 /// `roof`'s generated underside along the plan segment from `from` to `to`, stretch by stretch: each stretch's
 /// shares of the segment at its ends (0 at `from`, 1 at `to`), and the heights there of the face over it, above the
 /// roof's level's floor, `None` where no face is (past the eaves). Two stretches meeting where the underside steps give
@@ -550,6 +640,9 @@ struct Face {
     plane: Plane,
     /// The first edge of the counter-clockwise outline whose plane it lies in: the side whose materials dress it.
     side: usize,
+    /// The edge of the counter-clockwise outline whose line swept it, itself even for sides in line, and the segment
+    /// of that edge's side it lies over, from the eaves up (lot 11g): what the front end shows as the segment chosen.
+    segment: (usize, usize),
 }
 
 impl Face {
@@ -561,6 +654,21 @@ impl Face {
             .iter()
             .map(|&p| p.extend(self.plane.at(p)))
             .collect()
+    }
+
+    /// Adds its triangles to `mesh`, lifted by `lift`, metres, facing up, or down for an underside's.
+    fn add_to(&self, mesh: &mut Mesh, lift: f64, up: bool) {
+        let triangles = triangles(&self.shape);
+        let placed: Vec<DVec3> = triangles
+            .points
+            .iter()
+            .map(|&p| p.extend(self.plane.at(p) + lift))
+            .collect();
+        if up {
+            mesh.add_placed(&placed, &triangles.indices, self.plane.normal());
+        } else {
+            mesh.add_placed(&placed, &reversed(&triangles.indices), -self.plane.normal());
+        }
     }
 
     /// Its plane's height at `point`, when `point` lies on one of its contours.
@@ -609,6 +717,12 @@ struct End {
 }
 
 impl Generated {
+    /// The side, its index among the roof's sides, and the segment `face` lies over; `None` for a flat roof's, level,
+    /// which is every side's.
+    fn segment_of(&self, face: &Face) -> Option<(usize, usize)> {
+        (face.plane.slope != DVec2::ZERO).then(|| (self.sides[face.segment.0], face.segment.1))
+    }
+
     /// Its solid, lifted by `lift`, metres: the top facing up, the underside down, an edge round the eaves facing
     /// out, as one closed mesh.
     fn mesh(&self, lift: f64) -> Mesh {
@@ -654,18 +768,7 @@ impl Generated {
         for (faces, up) in [(&self.top, true), (&self.underside, false)] {
             for face in faces {
                 let face_of = if up { SheetFace::Top } else { SheetFace::Under };
-                let mesh = piece(&mut pieces, self.sides[face.side], face_of);
-                let triangles = triangles(&face.shape);
-                let placed: Vec<DVec3> = triangles
-                    .points
-                    .iter()
-                    .map(|&p| p.extend(face.plane.at(p) + lift))
-                    .collect();
-                if up {
-                    mesh.add_placed(&placed, &triangles.indices, face.plane.normal());
-                } else {
-                    mesh.add_placed(&placed, &reversed(&triangles.indices), -face.plane.normal());
-                }
+                face.add_to(piece(&mut pieces, self.sides[face.side], face_of), lift, up);
             }
         }
         let n = self.eaves.len();
@@ -819,68 +922,73 @@ impl Generated {
     fn slab_pieces(&self, lift: f64) -> Vec<(usize, SheetFace, Mesh)> {
         let mut pieces = Vec::new();
         for slab in &self.slabs {
-            let on = |p: DVec2| (slab.normal.dot(p) - slab.offset).abs() < ON;
-            let inwards = slab.normal * slab.thickness;
-            let (mut outer, mut inner, mut edge) =
-                (Mesh::default(), Mesh::default(), Mesh::default());
-            for face in &self.underside {
-                for contour in face.shape.contours() {
-                    let m = contour.len();
-                    for i in 0..m {
-                        let (from, to) = (contour[i], contour[(i + 1) % m]);
-                        if !(on(from) && on(to)) || from.distance(to) < SAME {
-                            continue;
-                        }
-                        // Above the foot only: cut where the face comes down to it.
-                        let (rise_from, rise_to) = (
-                            face.plane.at(from) - slab.foot,
-                            face.plane.at(to) - slab.foot,
-                        );
-                        if rise_from <= SAME && rise_to <= SAME {
-                            continue;
-                        }
-                        let share = rise_from / (rise_from - rise_to);
-                        let (from, to) = match (rise_from > SAME, rise_to > SAME) {
-                            (true, false) => (from, from + (to - from) * share),
-                            (false, true) => (from + (to - from) * share, to),
-                            _ => (from, to),
-                        };
-                        let (from_in, to_in) = (from + inwards, to + inwards);
-                        let foot = |p: DVec2| p.extend(slab.foot + lift);
-                        let head = |p: DVec2| p.extend(face.plane.at(p).max(slab.foot) + lift);
-                        let (out, inn) = (
-                            [foot(from), foot(to), head(to), head(from)],
-                            [foot(from_in), foot(to_in), head(to_in), head(from_in)],
-                        );
-                        let centre = (out.iter().chain(&inn).sum::<DVec3>()) / 8.0;
-                        // Each quad turned to face out of the slab.
-                        let quad = |mesh: &mut Mesh, points: [DVec3; 4]| {
-                            let mut normal = newell_of(&points);
-                            let middle = points.iter().sum::<DVec3>() / 4.0;
-                            let indices = if normal.dot(middle - centre) >= 0.0 {
-                                [0, 1, 2, 0, 2, 3]
-                            } else {
-                                normal = -normal;
-                                [0, 2, 1, 0, 3, 2]
-                            };
-                            mesh.add_placed(&points, &indices, normal.normalize_or_zero());
-                        };
-                        quad(&mut outer, out);
-                        quad(&mut inner, inn);
-                        // Its head, its foot and its two ends, joining the face out to the face in.
-                        quad(&mut edge, [out[3], out[2], inn[2], inn[3]]);
-                        quad(&mut edge, [out[0], out[1], inn[1], inn[0]]);
-                        quad(&mut edge, [out[0], out[3], inn[3], inn[0]]);
-                        quad(&mut edge, [out[1], out[2], inn[2], inn[1]]);
-                    }
-                }
-            }
+            let [outer, inner, edge] = self.slab_meshes(slab, lift);
             let side = self.sides[slab.edge];
             pieces.push((side, SheetFace::Top, outer));
             pieces.push((side, SheetFace::Under, inner));
             pieces.push((side, SheetFace::Edge, edge));
         }
         pieces
+    }
+
+    /// `slab`'s faces, lifted by `lift`: out, in, and its edges.
+    fn slab_meshes(&self, slab: &Slab, lift: f64) -> [Mesh; 3] {
+        let on = |p: DVec2| (slab.normal.dot(p) - slab.offset).abs() < ON;
+        let inwards = slab.normal * slab.thickness;
+        let (mut outer, mut inner, mut edge) = (Mesh::default(), Mesh::default(), Mesh::default());
+        for face in &self.underside {
+            for contour in face.shape.contours() {
+                let m = contour.len();
+                for i in 0..m {
+                    let (from, to) = (contour[i], contour[(i + 1) % m]);
+                    if !(on(from) && on(to)) || from.distance(to) < SAME {
+                        continue;
+                    }
+                    // Above the foot only: cut where the face comes down to it.
+                    let (rise_from, rise_to) = (
+                        face.plane.at(from) - slab.foot,
+                        face.plane.at(to) - slab.foot,
+                    );
+                    if rise_from <= SAME && rise_to <= SAME {
+                        continue;
+                    }
+                    let share = rise_from / (rise_from - rise_to);
+                    let (from, to) = match (rise_from > SAME, rise_to > SAME) {
+                        (true, false) => (from, from + (to - from) * share),
+                        (false, true) => (from + (to - from) * share, to),
+                        _ => (from, to),
+                    };
+                    let (from_in, to_in) = (from + inwards, to + inwards);
+                    let foot = |p: DVec2| p.extend(slab.foot + lift);
+                    let head = |p: DVec2| p.extend(face.plane.at(p).max(slab.foot) + lift);
+                    let (out, inn) = (
+                        [foot(from), foot(to), head(to), head(from)],
+                        [foot(from_in), foot(to_in), head(to_in), head(from_in)],
+                    );
+                    let centre = (out.iter().chain(&inn).sum::<DVec3>()) / 8.0;
+                    // Each quad turned to face out of the slab.
+                    let quad = |mesh: &mut Mesh, points: [DVec3; 4]| {
+                        let mut normal = newell_of(&points);
+                        let middle = points.iter().sum::<DVec3>() / 4.0;
+                        let indices = if normal.dot(middle - centre) >= 0.0 {
+                            [0, 1, 2, 0, 2, 3]
+                        } else {
+                            normal = -normal;
+                            [0, 2, 1, 0, 3, 2]
+                        };
+                        mesh.add_placed(&points, &indices, normal.normalize_or_zero());
+                    };
+                    quad(&mut outer, out);
+                    quad(&mut inner, inn);
+                    // Its head, its foot and its two ends, joining the face out to the face in.
+                    quad(&mut edge, [out[3], out[2], inn[2], inn[3]]);
+                    quad(&mut edge, [out[0], out[1], inn[1], inn[0]]);
+                    quad(&mut edge, [out[0], out[3], inn[3], inn[0]]);
+                    quad(&mut edge, [out[1], out[2], inn[2], inn[1]]);
+                }
+            }
+        }
+        [outer, inner, edge]
     }
 
     /// The underside's steps, lifted by `lift`: upright between two of its faces whose sides' depths differ, along
@@ -1120,7 +1228,7 @@ impl Side {
             from += under;
             let band = Band::of(segment.kind, segment.thickness, from)
                 .filter(|band| {
-                    // Bands start apart, so that each line finds its own by where it took over ([`Side::band_since`]).
+                    // Bands start apart, so that each line finds its own by where it took over ([`Side::segment_since`]).
                     under.is_finite()
                         && under > SAME
                         && band.rise != Some(0.0)
@@ -1150,11 +1258,19 @@ impl Side {
             .unwrap_or(&self.first)
     }
 
-    /// Its band starting at `since` metres above the roof's base, the time its line took over: its first at 0.
-    fn band_since(&self, since: f64) -> Option<&Band> {
+    /// Its segment, from the eaves up, whose band starts at `since` metres above the roof's base, the time its line
+    /// took over: its first at 0.
+    fn segment_since(&self, since: f64) -> Option<usize> {
         std::iter::once(&self.first)
             .chain(&self.above)
-            .find(|band| (band.from - since).abs() < SAME)
+            .position(|band| (band.from - since).abs() < SAME)
+    }
+
+    /// The band of its segment `segment`, from the eaves up, one of its segments.
+    fn band(&self, segment: usize) -> &Band {
+        segment
+            .checked_sub(1)
+            .map_or(&self.first, |above| &self.above[above])
     }
 }
 
@@ -1173,6 +1289,8 @@ struct Slab {
     foot: f64,
     /// How thick it is, metres.
     thickness: f64,
+    /// The segment of its side it stands over, from the eaves up.
+    segment: usize,
 }
 
 /// The roof `roof`'s outline and sides give, at least one side sloped, every side's values within [`Side::of`]'s, the
@@ -1321,16 +1439,17 @@ fn sloped_sheet(
     for (line, shape) in shapes {
         let swept = lines[line];
         let k = swept.edge;
-        let (plane, under, side) = if line < n {
+        let (plane, under, side, segment) = if line < n {
             let (Some(plane), Some(under), Some(side)) = (tops[k], unders[k], carriers[k]) else {
                 continue;
             };
-            (plane, under, side)
+            (plane, under, side, 0)
         } else {
             // A band over a side's first: its plane through where its line took over, rising as it moves.
-            let Some(band) = sides[k].band_since(swept.since) else {
+            let Some(segment) = sides[k].segment_since(swept.since) else {
                 continue;
             };
+            let band = sides[k].band(segment);
             let Some(rise) = band.rise else {
                 continue;
             };
@@ -1342,19 +1461,28 @@ fn sloped_sheet(
                 origin: plane.origin - band.depth,
                 ..plane
             };
-            (plane, under, k)
+            (plane, under, k, segment)
         };
+        let segment = (k, segment);
         sheet.underside.push(Face {
             shape: shape.clone(),
             plane: under,
             side,
+            segment,
         });
-        sheet.top.push(Face { shape, plane, side });
+        sheet.top.push(Face {
+            shape,
+            plane,
+            side,
+            segment,
+        });
     }
     for swept in &lines {
-        let Some(band) = sides[swept.edge].band_since(swept.since) else {
+        let side = &sides[swept.edge];
+        let Some(segment) = side.segment_since(swept.since) else {
             continue;
         };
+        let band = side.band(segment);
         if swept.since > 0.0 && band.rise.is_none() {
             sheet.still.push((swept.normal, swept.offset));
         }
@@ -1366,6 +1494,7 @@ fn sloped_sheet(
                 offset: swept.offset,
                 foot: base + band.from,
                 thickness,
+                segment,
             });
         }
     }
@@ -1620,6 +1749,7 @@ fn flat(eaves: &[DVec2], planes: &[Option<Plane>], carriers: &[Option<usize>]) -
                 },
                 plane,
                 side: carriers[k]?,
+                segment: (k, 0),
             })
         })
         .into_iter()
@@ -3629,6 +3759,141 @@ mod tests {
             "{what} at {point:?}: {top} for {}",
             BASE + height
         );
+    }
+
+    #[test]
+    fn a_segment_is_found_where_tapped_and_drawn_alone() {
+        use super::{roof_segment, roof_segment_at, roof_segment_met};
+        use crate::model::SheetFace;
+
+        let tan = |degrees: f64| degrees.to_radians().tan();
+        // A gambrel: the long sides 60° for 1.5 m, then 30°; gables at the ends.
+        let long = stacked(sloped(60.0, 0.0, 0.2), &[(1.5, slope(30.0))]);
+        let gambrel = ten_by_eight(&[long.clone(), gable(0.0), long, gable(0.0)]);
+        let bend = 1.5 / tan(60.0);
+        assert_eq!(
+            roof_segment_at(&gambrel, DVec2::new(5.0, 0.5)),
+            Some((0, 0))
+        );
+        assert_eq!(
+            roof_segment_at(&gambrel, DVec2::new(5.0, 2.0)),
+            Some((0, 1))
+        );
+        assert_eq!(
+            roof_segment_at(&gambrel, DVec2::new(5.0, 7.5)),
+            Some((2, 0))
+        );
+        assert_eq!(
+            roof_segment_at(&gambrel, DVec2::new(5.0, 9.0)),
+            None,
+            "off the roof"
+        );
+
+        // Each band drawn alone, over its own stretch, with the very points the solid's side draws.
+        let elevation = Length::metres(3.0);
+        let lower = roof_segment(&gambrel, elevation, 0, 0).expect("generated");
+        let upper = roof_segment(&gambrel, elevation, 0, 1).expect("generated");
+        assert!(!lower.is_empty() && !upper.is_empty());
+        assert!(
+            lower.positions.iter().all(|p| p.y <= bend + 1e-9),
+            "{lower:?}"
+        );
+        assert!(
+            upper.positions.iter().all(|p| p.y >= bend - 1e-9),
+            "{upper:?}"
+        );
+        let pieces = generated(&gambrel).expect("a gambrel").pieces(3.0);
+        let (_, _, top) = pieces
+            .iter()
+            .find(|(side, face, _)| (*side, *face) == (0, SheetFace::Top))
+            .expect("side 0's top");
+        assert!(
+            lower
+                .positions
+                .iter()
+                .chain(&upper.positions)
+                .all(|p| top.positions.contains(p)),
+            "drawn again over the solid's own, exactly"
+        );
+        // A gable, a segment past the last: nothing to draw.
+        assert!(
+            roof_segment(&gambrel, elevation, 1, 0)
+                .expect("generated")
+                .is_empty()
+        );
+        assert!(
+            roof_segment(&gambrel, elevation, 0, 2)
+                .expect("generated")
+                .is_empty()
+        );
+
+        // Met in space: the band whose top lies over the tap.
+        assert_eq!(
+            roof_segment_met(&gambrel, elevation, DVec3::new(5.0, 2.0, 0.0)),
+            Some((0, 1))
+        );
+    }
+
+    #[test]
+    fn a_vertical_or_a_flat_roof_s_segment_is_found_and_drawn() {
+        use super::{roof_segment, roof_segment_at, roof_segment_met};
+        use crate::model::RoofFace;
+
+        let tan = |degrees: f64| degrees.to_radians().tan();
+        let elevation = Length::metres(3.0);
+        // A Dutch gable's upright segment: its slab's face out, on the line where it took over.
+        let end = stacked(
+            sloped(35.0, 0.0, 0.2),
+            &[(
+                1.0,
+                RoofSideKind::Slope {
+                    pitch: RoofSideKind::UPRIGHT,
+                },
+            )],
+        );
+        let long = sloped(35.0, 0.0, 0.2);
+        let dutch = ten_by_eight(&[long.clone(), end.clone(), long, end]);
+        let upright = roof_segment(&dutch, elevation, 1, 1).expect("generated");
+        let line = 10.0 - 1.0 / tan(35.0);
+        assert!(!upright.is_empty());
+        assert!(
+            upright.positions.iter().all(|p| (p.x - line).abs() < 1e-9),
+            "{upright:?}"
+        );
+
+        // Met in space: its slab where the tap falls in it.
+        assert_eq!(
+            roof_segment_met(
+                &dutch,
+                elevation,
+                DVec3::new(line - 0.05, 4.0, 3.0 + BASE + 1.2)
+            ),
+            Some((1, 1))
+        );
+
+        // A flat roof's one face is every side's first segment, none found under a tap.
+        let level = ten_by_eight(&[
+            sloped(0.0, 0.3, 0.2),
+            sloped(0.0, 0.3, 0.2),
+            sloped(0.0, 0.3, 0.2),
+            sloped(0.0, 0.3, 0.2),
+        ]);
+        for side in 0..4 {
+            assert!(
+                !roof_segment(&level, elevation, side, 0)
+                    .expect("flat")
+                    .is_empty()
+            );
+        }
+        assert_eq!(roof_segment_at(&level, DVec2::new(5.0, 4.0)), None);
+
+        // A roof keeping LH3D's faces draws those: no segment of ours.
+        let mut imported = dutch;
+        imported.imported_faces = vec![RoofFace {
+            points: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
+            material: None,
+        }];
+        assert_eq!(roof_segment(&imported, elevation, 0, 0), None);
     }
 
     #[test]

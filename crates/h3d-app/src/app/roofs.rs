@@ -16,11 +16,12 @@ use h3d_core::geometry::Polygon;
 use h3d_core::model::{Roof, RoofSide, RoofSideKind};
 use h3d_core::roofing::{self, RoofSettings, RoofShape};
 use h3d_core::snap::Snapped;
-use h3d_core::solid::generates;
+use h3d_core::solid::{generates, roof_segment, roof_segment_met, roof_sides};
 use h3d_core::units::{Angle, Length};
 use h3d_l10n::t;
 
 use super::App;
+use crate::scene::{SEGMENT, SegmentDrawn};
 
 /// What a tap with the Roof tool makes: one choice of five, a radio for a finger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +70,8 @@ pub(super) struct Roofs {
     /// Why the generator refused the drag of a roof's corner under way at its last step, said once the drag ends: the
     /// roof stays as its last step built it.
     pub(super) refused: Option<String>,
+    /// The segment shown, drawn in both views, kept until what it was made for changes (lot 11g).
+    drawn: Option<SegmentDrawn>,
 }
 
 impl Roofs {
@@ -139,6 +142,7 @@ impl Default for Roofs {
             preview: None,
             corner: None,
             refused: None,
+            drawn: None,
         }
     }
 }
@@ -1527,7 +1531,107 @@ impl App {
         self.field_edit(ui.ctx(), &edit, touched);
     }
 
-    /// The side of the roof selected that the side panel shows, drawn along its edge in the plan.
+    /// The side of the roof selected tapped in 3D at `point` shown, `side` the one whose materials dress the part met,
+    /// and the segment met there (lot 11g): a vertical one's slab, or the slope's band over the point; a side in line
+    /// with `side`, whose first band `side`'s materials dress, itself. Where no segment of `side` or of such a side is
+    /// met (the tap on an edge, past the top), `side` shown and its segment shown kept.
+    pub(super) fn show_side_met(&mut self, roof: Id, side: usize, point: glam::DVec3) {
+        let met = self.holding_level(roof).and_then(|(level, reference)| {
+            let held = level.roofs.iter().find(|held| held.id == roof)?;
+            let met = roof_segment_met(held, self.elevation_of(reference), point)?;
+            let carried = || {
+                roof_sides(held)
+                    .and_then(|sides| sides.get(met.0)?.slope_of)
+                    .is_some_and(|of| of == side && met.1 == 0)
+            };
+            (met.0 == side || carried()).then_some(met)
+        });
+        match met {
+            Some((side, segment)) => {
+                self.editing.roofs.show_side(roof, side);
+                self.editing.roofs.segment = segment;
+            }
+            None => self.editing.roofs.show_side(roof, side),
+        }
+    }
+
+    /// The elevation of the level `reference` names, its floor's: the site's at zero, as the solids put it.
+    fn elevation_of(&self, reference: LevelRef) -> Length {
+        match reference {
+            LevelRef::Storey(storey) => self
+                .opened
+                .as_ref()
+                .and_then(|opened| {
+                    opened
+                        .bundle
+                        .project
+                        .storeys
+                        .iter()
+                        .find(|held| held.id == storey)
+                })
+                .map_or(Length::ZERO, |held| held.elevation),
+            LevelRef::Site => Length::ZERO,
+        }
+    }
+
+    /// The segment of the roof selected drawn over it in both views, as its side's index among the roof's sides, its
+    /// own among the side's segments from the eaves up, and its triangles (lot 11g): what the UI tests see of it.
+    #[must_use]
+    pub fn segment_drawn(&self) -> Option<(usize, usize, usize)> {
+        let drawn = self
+            .editing
+            .roofs
+            .drawn
+            .as_ref()
+            .filter(|drawn| !drawn.mesh.is_empty())?;
+        let (_, _, side, segment) = drawn.key;
+        Some((side, segment, drawn.mesh.triangles()))
+    }
+
+    /// The segment of the roof selected that the side panel shows, while the edit mode is on, made again when the
+    /// project, the roof, its side or the segment changed (lot 11g); `None` otherwise, for a segment with no top, or a
+    /// roof that is not generated or keeps LH3D's faces, which is kept too, empty, not to try again each frame.
+    pub(super) fn refresh_segment_shown(&mut self) -> Option<SegmentDrawn> {
+        let made = self.segment_shown();
+        self.editing.roofs.drawn.clone_from(&made);
+        made.filter(|drawn| !drawn.mesh.is_empty())
+    }
+
+    /// The segment shown, for the 3D view: its triangles are the project's as it stands, so over a scene of an earlier
+    /// generation (a drag under way) it is left out until the scene catches up.
+    pub(super) fn segment_in_3d(&mut self) -> Option<SegmentDrawn> {
+        let built = self.scene().map(|scene| scene.generation);
+        self.refresh_segment_shown()
+            .filter(|segment| Some(segment.key.0) == built)
+    }
+
+    /// What [`App::refresh_segment_shown`] keeps, made again if need be: empty for a roof without a segment of ours.
+    fn segment_shown(&self) -> Option<SegmentDrawn> {
+        if !self.editing.on {
+            return None;
+        }
+        let id = self.selected?;
+        let roofs = &self.editing.roofs;
+        if roofs.side_of != Some(id) {
+            return None;
+        }
+        let (level, reference) = self.holding_level(id)?;
+        let roof = level.roofs.iter().find(|roof| roof.id == id)?;
+        let side = roofs.side.min(roof.sides.len().checked_sub(1)?);
+        let key = (self.generation, id, side, roofs.segment);
+        if let Some(drawn) = roofs.drawn.as_ref().filter(|drawn| drawn.key == key) {
+            return Some(drawn.clone());
+        }
+        let mesh = roof_segment(roof, self.elevation_of(reference), side, roofs.segment)
+            .unwrap_or_default();
+        Some(SegmentDrawn {
+            key,
+            mesh: std::sync::Arc::new(mesh),
+        })
+    }
+
+    /// The side of the roof selected that the side panel shows, drawn along its edge in the plan; its segment shown
+    /// filled over it, or along its line for a vertical one (lot 11g).
     pub(super) fn paint_roof_side(&self, painter: &egui::Painter, to_pos: &dyn Fn(DVec2) -> Pos2) {
         let (Some(opened), Some(id)) = (&self.opened, self.selected) else {
             return;
@@ -1540,6 +1644,13 @@ impl App {
             return;
         }
         let side = self.editing.roofs.side.min(points.len() - 1);
+        if let Some(drawn) =
+            self.editing.roofs.drawn.as_ref().filter(|drawn| {
+                drawn.key == (self.generation, id, side, self.editing.roofs.segment)
+            })
+        {
+            paint_segment(painter, to_pos, &drawn.mesh);
+        }
         let (first, second) = (points[side], points[(side + 1) % points.len()]);
         let orange = Color32::from_rgb(230, 120, 20);
         painter.line_segment([to_pos(first), to_pos(second)], Stroke::new(3.0, orange));
@@ -1561,4 +1672,58 @@ impl App {
             Making::Corners => t!("status-roof-corners"),
         }
     }
+}
+
+/// Twice the area, square points, over which a triangle of a segment is seen in plan: a vertical segment's lie flat
+/// on its line, under a point.
+const SEEN: f32 = 1.0;
+
+/// A roof's segment shown (lot 11g) painted in the plan, `to_pos` placing a plan point: its top's triangles filled, or,
+/// for a vertical segment, which covers nothing in plan, a line along it.
+fn paint_segment(
+    painter: &egui::Painter,
+    to_pos: &dyn Fn(DVec2) -> Pos2,
+    mesh: &h3d_core::solid::Mesh,
+) {
+    let [red, green, blue, alpha] = SEGMENT;
+    let colour = Color32::from_rgba_unmultiplied(red, green, blue, alpha);
+    let points: Vec<Pos2> = mesh
+        .positions
+        .iter()
+        .map(|p| to_pos(p.truncate()))
+        .collect();
+    let mut filled = egui::Mesh::default();
+    for &point in &points {
+        filled.colored_vertex(point, colour);
+    }
+    filled.indices.clone_from(&mesh.indices);
+    let covers = mesh.indices.as_chunks::<3>().0.iter().any(|triangle| {
+        let [first, second, third] = triangle.map(|index| points[index as usize]);
+        let (along, across) = (second - first, third - first);
+        (along.x * across.y - along.y * across.x).abs() > SEEN
+    });
+    if covers {
+        painter.add(egui::Shape::mesh(filled));
+        return;
+    }
+    // A vertical segment: its points along its line, from the one farthest back to the one farthest on, whatever
+    // their order (a slab under two faces is two quads).
+    let Some(&start) = points.first() else {
+        return;
+    };
+    let Some(&far) = points
+        .iter()
+        .max_by(|p, q| p.distance_sq(start).total_cmp(&q.distance_sq(start)))
+    else {
+        return;
+    };
+    let direction = (far - start).normalized();
+    let reach = |point: &&Pos2| (**point - start).dot(direction);
+    let (Some(back), Some(on)) = (
+        points.iter().min_by(|p, q| reach(p).total_cmp(&reach(q))),
+        points.iter().max_by(|p, q| reach(p).total_cmp(&reach(q))),
+    ) else {
+        return;
+    };
+    painter.line_segment([*back, *on], Stroke::new(6.0, colour));
 }
