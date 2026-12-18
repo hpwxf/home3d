@@ -106,8 +106,8 @@ a segment); a side's segments (11g); the Roof tool to revisit (11e, 11h); a side
 rework (wave 3). The
 row's other reserves stay in the roadmap until a lot takes them (an imported roof's elevation typed dropping LH3D's
 faces, which 11c makes rare; the gable roof's ridge along the longest side by default; the panel running the
-generator every frame, measured at 11a; LH3D's middle control point read as an apex; the eaves cut plumb and the 75°
-cap by eye; the Materials window's own side picker).
+generator every frame, measured at 11a; LH3D's middle control point read as an apex; the Materials window's own side picker; the eaves cut plumb and the 75°
+cap, seen right at 11f).
 
 ## Risks
 
