@@ -1116,6 +1116,7 @@ mod tests {
                 overhang: Length::metres(0.4),
                 thickness: Length::metres(THICKNESS),
                 turned: false,
+                level_ridges: true,
             },
         )
     }
@@ -1617,6 +1618,7 @@ mod tests {
                 overhang: Length::metres(0.4),
                 thickness: Length::metres(THICKNESS),
                 turned: false,
+                level_ridges: true,
             },
         );
         let points = roof.outline.points().to_vec();
@@ -1799,6 +1801,7 @@ mod tests {
                 overhang: Length::metres(0.4),
                 thickness: Length::metres(THICKNESS),
                 turned: false,
+                level_ridges: true,
             },
         );
         let points = roof.outline.points().to_vec();

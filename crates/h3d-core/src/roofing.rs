@@ -91,6 +91,12 @@ pub struct RoofSettings {
     /// its longest edge slope, rather than those along it. The app makes a roof along its longest edge and turns it
     /// afterwards ([`quarter_turned`], lot 10d).
     pub turned: bool,
+    /// Whether the ridges of an outline's wings of different widths stand at one height (the user's check of 11h):
+    /// each wing's slopes steepened until its ridge reaches the highest at `pitch` (the widest wing's, or a saltbox's
+    /// with its steeper back), never past the generator's steepest, a bay shorter than it is wide no wing; else, or
+    /// where the generator does not build it so ([`levelling_refused`]), every wing at `pitch`, a narrower wing's
+    /// ridge lower, running into a wider one's slope.
+    pub level_ridges: bool,
 }
 
 /// How far from the longest edge's direction, as the sine of the angle, an edge still runs along it (a gable roof's
@@ -102,9 +108,37 @@ const SAME_LENGTH: f64 = 1e-6;
 
 /// A roof `id` over `outline` (taken counter-clockwise), its base `base` above its level's floor (a storey's height:
 /// the roof stands on the storey's top, journal/D-005), each side as `settings` say, with no window and no material.
-/// Its faces are generated (it keeps no imported shape).
+/// Its faces are generated (it keeps no imported shape). Its wings' ridges at one height if `settings` ask it and the
+/// generator builds the roof so, else at the pitch ([`levelling_refused`]).
 #[must_use]
 pub fn over(id: Id, outline: Polygon, base: Length, settings: &RoofSettings) -> Roof {
+    let roof = made(id, outline.clone(), base, settings, settings.level_ridges);
+    if settings.level_ridges && crate::solid::generates(&roof).is_err() {
+        let plain = made(id, outline, base, settings, false);
+        if crate::solid::generates(&plain).is_ok() {
+            return plain;
+        }
+    }
+    roof
+}
+
+/// Whether [`over`] left the wings' ridges of a roof over `outline` at two heights although `settings` asked for one:
+/// the generator builds it at the pitch, not with its ridges levelled (a cross of four arms of different widths, whose
+/// ridges would all meet at one point).
+#[must_use]
+pub fn levelling_refused(outline: &Polygon, base: Length, settings: &RoofSettings) -> bool {
+    let id = Id::from_u128(0);
+    settings.level_ridges && {
+        let levelled = made(id, outline.clone(), base, settings, true);
+        let plain = made(id, outline.clone(), base, settings, false);
+        levelled != plain
+            && crate::solid::generates(&levelled).is_err()
+            && crate::solid::generates(&plain).is_ok()
+    }
+}
+
+/// [`over`]'s roof, its wings' ridges levelled if `level`.
+fn made(id: Id, outline: Polygon, base: Length, settings: &RoofSettings, level: bool) -> Roof {
     let outline = outline.counter_clockwise();
     let points = outline.points();
     let n = points.len();
@@ -161,8 +195,6 @@ pub fn over(id: Id, outline: Polygon, base: Length, settings: &RoofSettings) -> 
     } else {
         settings.pitch
     };
-    // The ridge's height over a gable on edge `k` of a rectangle: half its width up at the pitch.
-    let ridge = |k: usize| edge(k).length() / 2.0 * pitch.in_radians().tan();
     // A saltbox's front: the longest edge's side, else the first sloped.
     let front = if sloped(longest) {
         Some(longest)
@@ -179,15 +211,23 @@ pub fn over(id: Id, outline: Polygon, base: Length, settings: &RoofSettings) -> 
                     < -ALONG
         })
     };
+    let wings: Vec<bool> = (0..n).map(gable_sloped).collect();
+    let backs: Vec<bool> = (0..n).map(|k| sloped(k) && back(k)).collect();
+    let pitches = if level && !matches!(shape, RoofShape::Flat | RoofShape::Shed) {
+        levelled(points, &wings, &backs, shape, pitch)
+    } else {
+        vec![pitch; n]
+    };
     let sides = (0..n)
         .map(|k| {
             let place = Place {
                 sloped: sloped(k),
-                gable_sloped: gable_sloped(k),
-                back: back(k),
-                ridge: Length::metres(ridge(k)),
+                gable_sloped: wings[k],
+                back: backs[k],
+                // The ridge's height over a gable on edge `k` of a rectangle: half its width up at its wing's pitch.
+                ridge: Length::metres(edge(k).length() / 2.0 * pitches[k].in_radians().tan()),
             };
-            let (kind, above) = place.side(shape, pitch, settings.thickness);
+            let (kind, above) = place.side(shape, pitches[k], settings.thickness);
             RoofSide {
                 kind,
                 overhang: settings.overhang,
@@ -208,6 +248,128 @@ pub fn over(id: Id, outline: Polygon, base: Length, settings: &RoofSettings) -> 
         imported_faces: Vec::new(),
         windows: Vec::new(),
     }
+}
+
+/// How many halvings find a wing's pitch ([`levelled`]): a right angle halved 64 times is far below a float's step.
+const HALVINGS: usize = 64;
+
+/// How much two sides must share, metres, along each other to face across a wing, and how far apart they must be: a
+/// side shorter than this, or nearer, is a jog in the outline, no wing's.
+const WING_SLACK: f64 = SAME_LENGTH;
+
+/// Each side's pitch over the outline `points` (counter-clockwise) when the ridges stand at one height: `wings` the
+/// sides along a wing (a gable roof's slopes), `backs` a saltbox's steeper ones, `pitch` the template's.
+///
+/// Two sides face across a wing when each is the other's nearest side running back along it (within `ALONG`), their
+/// stretches sharing more than [`WING_SLACK`]; their distance at the middle of what they share is the wing's width, and
+/// the wing is as long as the longer of them: a stretch shorter than it is wide (a bay) is no wing, a jog facing a far
+/// side is none either. The highest of the wings' ridges at `pitch`, as the template shapes them (a saltbox's with its
+/// steeper back), gives the height; each other wing's pitch, one for its two sides, is raised until its ridge reaches it
+/// (by halving, never past the generator's steepest). A side of no wing takes the pitch of the wing it faces (a jog's
+/// stretch), else its neighbours' steepest (a hip's end), else `pitch`.
+fn levelled(
+    points: &[DVec2],
+    wings: &[bool],
+    backs: &[bool],
+    shape: RoofShape,
+    pitch: Angle,
+) -> Vec<Angle> {
+    let n = points.len();
+    let start = |k: usize| points[k];
+    let along = |k: usize| (points[(k + 1) % n] - points[k]).normalize_or_zero();
+    let length = |k: usize| points[k].distance(points[(k + 1) % n]);
+    // The width across from side `k` to side `j`, at the middle of what they share, if they face each other.
+    let across = |k: usize, j: usize| -> Option<f64> {
+        if along(k).perp_dot(along(j)).abs() >= ALONG || along(k).dot(along(j)) >= 0.0 {
+            return None;
+        }
+        let ends = [start(j), points[(j + 1) % n]].map(|p| (p - start(k)).dot(along(k)));
+        let (from, to) = (
+            ends[0].min(ends[1]).max(0.0),
+            length(k).min(ends[0].max(ends[1])),
+        );
+        let middle = start(k) + along(k) * f64::midpoint(from, to);
+        let width = (start(j) - middle).dot(along(k).perp());
+        (to - from > WING_SLACK && width > WING_SLACK).then_some(width)
+    };
+    let nearest = |k: usize| -> Option<(usize, f64)> {
+        (0..n)
+            .filter(|&j| j != k && wings[j])
+            .filter_map(|j| across(k, j).map(|width| (j, width)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    };
+    let nearest: Vec<Option<(usize, f64)>> = (0..n)
+        .map(|k| wings[k].then(|| nearest(k)).flatten())
+        .collect();
+    // The wings: each pair once, from its first side, mutual and at least as long as wide.
+    let pairs: Vec<(usize, usize, f64)> = (0..n)
+        .filter_map(|k| {
+            let (j, width) = nearest[k]?;
+            let mutual = nearest[j].is_some_and(|(back, _)| back == k);
+            (k < j && mutual && length(k).max(length(j)) >= width).then_some((k, j, width))
+        })
+        .collect();
+    // A wing's ridge height, `width` wide, its sides at `pitch` (one of them a saltbox's back if `back`).
+    let height = |width: f64, back: bool, pitch: Angle| -> f64 {
+        let (tan, steep) = (pitch.in_radians().tan(), steeper(pitch));
+        match shape {
+            RoofShape::Gambrel | RoofShape::Mansard => {
+                let run = SEGMENT_HEIGHT.in_metres() / steep.in_radians().tan();
+                if width / 2.0 <= run {
+                    width / 2.0 * steep.in_radians().tan()
+                } else {
+                    SEGMENT_HEIGHT.in_metres() + (width / 2.0 - run) * tan
+                }
+            }
+            RoofShape::Saltbox if back => {
+                let other = steep.in_radians().tan();
+                width * tan * other / (tan + other)
+            }
+            _ => width / 2.0 * tan,
+        }
+    };
+    let highest = pairs
+        .iter()
+        .map(|&(k, j, width)| height(width, backs[k] || backs[j], pitch))
+        .fold(0.0, f64::max);
+    let steepest = crate::solid::STEEPEST;
+    let mut paired: Vec<Option<Angle>> = vec![None; n];
+    for &(k, j, width) in &pairs {
+        let reaches = |p: Angle| height(width, backs[k] || backs[j], p) >= highest;
+        let found = if reaches(pitch) {
+            pitch
+        } else if !reaches(steepest) {
+            steepest
+        } else {
+            let (mut low, mut high) = (pitch.in_radians(), steepest.in_radians());
+            for _ in 0..HALVINGS {
+                let middle = f64::midpoint(low, high);
+                if reaches(Angle::radians(middle)) {
+                    high = middle;
+                } else {
+                    low = middle;
+                }
+            }
+            Angle::radians(high)
+        };
+        paired[k] = Some(found);
+        paired[j] = Some(found);
+    }
+    // The others from the wings' pitches alone, whatever side the outline starts on: the wing a side faces, else its
+    // neighbours'.
+    (0..n)
+        .map(|k| {
+            paired[k]
+                .or_else(|| nearest[k].and_then(|(j, _)| paired[j]))
+                .or_else(|| {
+                    [paired[(k + n - 1) % n], paired[(k + 1) % n]]
+                        .into_iter()
+                        .flatten()
+                        .max_by(|a, b| a.in_radians().total_cmp(&b.in_radians()))
+                })
+                .unwrap_or(pitch)
+        })
+        .collect()
 }
 
 /// Where a side stands in a template's rule ([`over`]).
@@ -1157,6 +1319,7 @@ mod tests {
             overhang: Length::metres(0.4),
             thickness: Length::metres(0.25),
             turned: false,
+            level_ridges: true,
         }
     }
 
@@ -2030,9 +2193,10 @@ mod tests {
                             Length::metres(2.5),
                             &chosen,
                         );
-                        // A saltbox over the L, its front nearly flat, does not close: the generator says so.
+                        // A saltbox over the L, its front nearly flat, does not close: the generator says so (under
+                        // 8.5° when its wings' ridges are not levelled, 5° when they are).
                         let open =
-                            (o, shape) == (1, RoofShape::Saltbox) && degrees > 0.0 && degrees < 8.5;
+                            (o, shape) == (1, RoofShape::Saltbox) && degrees > 0.0 && degrees < 5.0;
                         let expected = if open {
                             Err(crate::solid::Refused::Open)
                         } else {
@@ -2047,6 +2211,20 @@ mod tests {
                 }
             }
         }
+        // Unlevelled, the saltbox over the L does not close under 8.5°.
+        let mut unlevelled = settings(RoofShape::Saltbox);
+        unlevelled.level_ridges = false;
+        unlevelled.pitch = Angle::degrees(8.0);
+        let roof = over(
+            Id::from_u128(9),
+            template_outlines()[1].clone(),
+            Length::metres(2.5),
+            &unlevelled,
+        );
+        assert_eq!(
+            crate::solid::generates(&roof),
+            Err(crate::solid::Refused::Open)
+        );
         // Each template's rule over the rectangle, its long sides 0 and 2.
         let rectangle = || template_outlines()[0].clone();
         let made = |shape| {
@@ -2246,5 +2424,215 @@ mod tests {
             &settings(RoofShape::Hip),
         );
         assert_eq!(super::quarter_turned(&five), None);
+    }
+
+    /// An L of the check of 11h, its wings 4.2 m (along `x`, sides 0 and 2) and 5.2 m wide (along `y`, sides 3 and 5).
+    fn l_of_two_widths() -> Polygon {
+        Polygon::new(
+            [
+                [-5.0, -5.0],
+                [5.0, -5.0],
+                [5.0, -0.8],
+                [0.2, -0.8],
+                [0.2, 4.0],
+                [-5.0, 4.0],
+            ]
+            .map(DVec2::from)
+            .to_vec(),
+        )
+    }
+
+    #[test]
+    fn the_ridges_of_an_l_s_wings_of_two_widths_stand_at_one_height() {
+        // Each wing's ridge, from the top 0.3 m off it on the outer slope, away from the junction and the ends.
+        let ridge = |roof: &crate::model::Roof, point: DVec2| {
+            let slope = crate::solid::slope_at(roof, point).expect("on the roof");
+            slope.height.in_metres() + 0.3 * slope.pitch.in_radians().tan()
+        };
+        let narrow = DVec2::new(2.0, f64::midpoint(-5.0, -0.8) - 0.3);
+        let wide = DVec2::new(f64::midpoint(-5.0, 0.2) - 0.3, 0.3);
+        let make = |shape, level| {
+            let mut chosen = settings(shape);
+            chosen.level_ridges = level;
+            over(
+                Id::from_u128(9),
+                l_of_two_widths(),
+                Length::metres(2.5),
+                &chosen,
+            )
+        };
+        for shape in [
+            RoofShape::Gable,
+            RoofShape::Hip,
+            RoofShape::Gambrel,
+            RoofShape::Mansard,
+            RoofShape::Jerkinhead,
+            RoofShape::DutchGable,
+        ] {
+            let roof = make(shape, true);
+            assert_eq!(crate::solid::generates(&roof), Ok(()), "{shape:?}");
+            let (low, high) = (ridge(&roof, narrow), ridge(&roof, wide));
+            assert!((low - high).abs() < 1e-9, "{shape:?}: {low} against {high}");
+            // The widest wing keeps the pitch typed.
+            let kept = crate::solid::slope_at(&roof, wide + DVec2::new(-1.0, 0.0)).unwrap();
+            assert_eq!(kept.pitch.in_degrees().round(), 35.0, "{shape:?}");
+            // Unchecked: every wing at the pitch, the narrow one's ridge lower.
+            let roof = make(shape, false);
+            assert!(ridge(&roof, narrow) < ridge(&roof, wide) - 0.1, "{shape:?}");
+        }
+        // A saltbox's wings: the highest ridge, the narrow wing's with its steeper back, gives the height.
+        let roof = make(RoofShape::Saltbox, true);
+        assert_eq!(crate::solid::generates(&roof), Ok(()));
+        let tan = |k: usize| match roof.sides[k].kind {
+            RoofSideKind::Slope { pitch } => pitch.in_radians().tan(),
+            _ => unreachable!("a wing's side slopes"),
+        };
+        let wing = |width: f64, k: usize, j: usize| width * tan(k) * tan(j) / (tan(k) + tan(j));
+        assert!((wing(4.2, 0, 2) - wing(5.2, 3, 5)).abs() < 1e-9);
+        // Whatever corner the outline starts on, each side's pitch is the same.
+        for first in 1..6 {
+            let mut points = l_of_two_widths().points().to_vec();
+            points.rotate_left(first);
+            let turned = over(
+                Id::from_u128(9),
+                Polygon::new(points),
+                Length::metres(2.5),
+                &settings(RoofShape::Hip),
+            );
+            let mut sides = make(RoofShape::Hip, true).sides;
+            sides.rotate_left(first);
+            assert_eq!(turned.sides, sides, "from corner {first}");
+        }
+        // A rectangle and an L of equal wings are as they were, but a saltbox's.
+        for outline in [
+            template_outlines()[0].clone(),
+            template_outlines()[1].clone(),
+        ] {
+            for shape in RoofShape::ALL
+                .into_iter()
+                .filter(|&shape| shape != RoofShape::Saltbox)
+            {
+                let mut unlevelled = settings(shape);
+                unlevelled.level_ridges = false;
+                assert_eq!(
+                    over(
+                        Id::from_u128(9),
+                        outline.clone(),
+                        Length::metres(2.5),
+                        &settings(shape)
+                    ),
+                    over(
+                        Id::from_u128(9),
+                        outline.clone(),
+                        Length::metres(2.5),
+                        &unlevelled
+                    ),
+                    "{shape:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn jogs_bays_and_crosses_level_only_their_wings() {
+        let pitches = |roof: &crate::model::Roof| -> Vec<f64> {
+            roof.sides
+                .iter()
+                .filter_map(|side| match side.kind {
+                    RoofSideKind::Slope { pitch } => {
+                        Some((pitch.in_degrees() * 100.0).round() / 100.0)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let roof_over = |points: &[[f64; 2]], level: bool| {
+            let mut chosen = settings(RoofShape::Gable);
+            chosen.level_ridges = level;
+            let outline = Polygon::new(points.iter().copied().map(DVec2::from).collect());
+            (
+                over(
+                    Id::from_u128(9),
+                    outline.clone(),
+                    Length::metres(2.5),
+                    &chosen,
+                ),
+                outline,
+                chosen,
+            )
+        };
+        // An L whose narrow wing has a 0.1 m jog: the widest wing (6 m) keeps 35°, the narrow one (5 and 5.1 m) at
+        // atan(6 / 5 tan 35°), the jog facing the far side setting nothing.
+        let jog = [
+            [0.0, 0.0],
+            [14.0, 0.0],
+            [14.0, 5.0],
+            [10.0, 5.0],
+            [10.0, 5.1],
+            [6.0, 5.1],
+            [6.0, 12.0],
+            [0.0, 12.0],
+        ];
+        let (roof, _, _) = roof_over(&jog, true);
+        assert_eq!(crate::solid::generates(&roof), Ok(()));
+        let narrow = (6.0 / 5.0 * 35_f64.to_radians().tan()).atan().to_degrees();
+        assert!(
+            pitches(&roof)
+                .iter()
+                .all(|&p| (p - 35.0).abs() < 0.01 || (p - narrow).abs() < 0.01),
+            "{:?}",
+            pitches(&roof)
+        );
+        // A bay 2 m wide and 0.5 m deep is no wing: a gable roof as it was.
+        let bay = [
+            [0.0, 0.0],
+            [4.0, 0.0],
+            [4.0, -0.5],
+            [6.0, -0.5],
+            [6.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 8.0],
+            [0.0, 8.0],
+        ];
+        let (roof, outline, chosen) = roof_over(&bay, true);
+        assert_eq!(roof, roof_over(&bay, false).0);
+        assert!(!super::levelling_refused(
+            &outline,
+            Length::metres(2.5),
+            &chosen
+        ));
+        // A cross whose arms are 4, 4, 4 and 6 m wide: its ridges would all meet at one point, which the generator does
+        // not close; left at the pitch, said.
+        let cross = [
+            [-2.0, -10.0],
+            [2.0, -10.0],
+            [2.0, -2.0],
+            [10.0, -2.0],
+            [10.0, 2.0],
+            [2.0, 2.0],
+            [2.0, 10.0],
+            [-2.0, 10.0],
+            [-2.0, 3.0],
+            [-10.0, 3.0],
+            [-10.0, -3.0],
+            [-2.0, -3.0],
+        ];
+        let (roof, outline, chosen) = roof_over(&cross, true);
+        assert_eq!(crate::solid::generates(&roof), Ok(()));
+        assert_eq!(roof, roof_over(&cross, false).0);
+        assert!(super::levelling_refused(
+            &outline,
+            Length::metres(2.5),
+            &chosen
+        ));
+        let (_, l, chosen) = roof_over(
+            &l_of_two_widths()
+                .points()
+                .iter()
+                .map(|p| [p.x, p.y])
+                .collect::<Vec<_>>(),
+            true,
+        );
+        assert!(!super::levelling_refused(&l, Length::metres(2.5), &chosen));
     }
 }

@@ -828,6 +828,7 @@ mod tests {
                 overhang: crate::units::Length::metres(0.3),
                 thickness: crate::units::Length::metres(0.15),
                 turned: false,
+                level_ridges: true,
             },
         );
         assert_eq!(crate::solid::generates(&roof), Ok(()));
@@ -873,6 +874,7 @@ mod tests {
                 overhang: crate::units::Length::metres(0.3),
                 thickness: crate::units::Length::metres(0.15),
                 turned: false,
+                level_ridges: true,
             },
         );
         assert_eq!(crate::solid::generates(&roof), Ok(()));

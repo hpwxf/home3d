@@ -46,6 +46,8 @@ pub(super) struct Roofs {
     making: Making,
     /// The shape of the roofs it makes.
     shape: RoofShape,
+    /// Whether their wings' ridges stand at one height (the user's check of 11h).
+    level_ridges: bool,
     /// Their sloped sides' pitch, degrees as typed.
     pitch: f64,
     /// Their overhang, metres.
@@ -131,6 +133,7 @@ impl Default for Roofs {
         Self {
             making: Making::OverWalls,
             shape: RoofShape::Gable,
+            level_ridges: true,
             pitch: 35.0,
             overhang: 0.4,
             thickness: 0.25,
@@ -625,6 +628,7 @@ impl App {
             thickness: Length::metres(roofs.thickness),
             // Along the longest side; turned afterwards on the roof selected (lot 10d).
             turned: false,
+            level_ridges: roofs.level_ridges,
         };
         let (id, level) = (project.fresh_id(), LevelRef::Storey(storey.id));
         let roof = roofing::over(id, outline.clone(), base, &settings);
@@ -632,7 +636,24 @@ impl App {
             self.error = Some(t!("roof-no-gable", refused = crate::said::refused(refused)));
             return false;
         }
-        self.put_roof(level, roof, Some(id), ctx)
+        let unlevelled = roofing::levelling_refused(outline, base, &settings);
+        // The edit's own news alone.
+        let earlier = self.saving.notice.take();
+        let put = self.put_roof(level, roof, Some(id), ctx);
+        if !put {
+            self.saving.notice = earlier;
+        } else if unlevelled {
+            self.add_notice(t!("roof-ridges-not-levelled"));
+        }
+        put
+    }
+
+    /// Adds `news` to the notice the edit already gave (the openings a gable's walls gave back).
+    fn add_notice(&mut self, news: String) {
+        self.saving.notice = Some(match self.saving.notice.take() {
+            Some(earlier) => [earlier, news].join(&t!("list-separator")),
+            None => news,
+        });
     }
 
     /// The level whose walls enclose the regions a roof goes over, on the storey shown `index`: its own, or on a storey
@@ -908,8 +929,10 @@ impl App {
             overhang: Length::metres(roofs.overhang),
             thickness: Length::metres(roofs.thickness),
             turned: false,
+            level_ridges: roofs.level_ridges,
         };
         let made = roofing::templated(&roof, &settings);
+        let unlevelled = roofing::levelling_refused(&roof.outline, roof.base, &settings);
         let (windows, panels) = (made.windows_removed, made.panels_removed);
         // The edit's own news alone: the openings a gable's walls gave back, then the windows and panels removed.
         let earlier = self.saving.notice.take();
@@ -917,11 +940,14 @@ impl App {
             // The side shown keeps its place; its segments are the template's, the first shown.
             self.editing.roofs.segment = 0;
             if windows + panels > 0 {
-                let removed = t!("roof-template-removed", windows = windows, panels = panels);
-                self.saving.notice = Some(match self.saving.notice.take() {
-                    Some(gone) => [gone, removed].join(&t!("list-separator")),
-                    None => removed,
-                });
+                self.add_notice(t!(
+                    "roof-template-removed",
+                    windows = windows,
+                    panels = panels
+                ));
+            }
+            if unlevelled {
+                self.add_notice(t!("roof-ridges-not-levelled"));
             }
         } else {
             self.saving.notice = earlier;
@@ -1011,6 +1037,8 @@ impl App {
                 .labelled_by(label.id);
             ui.end_row();
         });
+        ui.checkbox(&mut roofs.level_ridges, t!("roof-level-ridges"))
+            .on_hover_text(t!("roof-level-ridges-hint"));
         let selected = self.selected_roof().is_some();
         if ui
             .add_enabled(selected, egui::Button::new(t!("roof-apply-template")))

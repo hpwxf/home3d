@@ -1892,6 +1892,7 @@ mod tests {
                 overhang: Length::metres(0.4),
                 thickness: Length::metres(0.2),
                 turned: false,
+                level_ridges: true,
             },
         );
         for &k in gables {

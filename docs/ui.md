@@ -301,7 +301,11 @@ all at 0°; gambrel: a gable roof's slopes each a steep band, halfway from the p
 pitch; mansard: a hip roof's alike; jerkinhead: a gable roof's gables two thirds up to the ridge over a rectangle,
 then a small hip at the pitch; Dutch gable: a hip roof whose ends slope half way up, then stand upright; saltbox: a
 gable roof whose back slope is steeper, its ridge off centre; a steeper pitch stops at 75°, and any template at 0° is
-the flat roof), with **Apply to the roof** under it (greyed without one roof selected, of any level): the roof selected
+the flat roof), then **Ridges at one height** (checked: over an L or a T whose wings differ in width, a narrower
+wing's slopes are made steeper until its ridge meets the highest at the pitch, the widest wing's, which keeps it, never
+past 75°, a hip's end at its wing's pitch, a bay shorter than it is wide left at the pitch; where the roof would not
+close so, a cross of arms of different widths, it is made at the pitch, said; unchecked, every wing at the pitch, a
+narrower one's ridge lower, running into the wider one's slope), with **Apply to the roof** under it (greyed without one roof selected, of any level): the roof selected
 made again from the template at the pitch below, one edit, its outline, base, ridge's way and each side's overhang,
 thickness and materials kept, its windows where its side still slopes and the roof still builds with them, its panels
 where its side still slopes, those removed said with the openings its gables' walls gave back; a pitch from 0.5° up to the generator's 75° (under 0.5°

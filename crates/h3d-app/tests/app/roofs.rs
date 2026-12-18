@@ -359,6 +359,7 @@ fn the_roof_tool_s_fields_stay_within_the_field_column() {
         "Over the walls",
         "Over a room",
         "Template",
+        "Ridges at one height",
         "Apply to the roof",
         "Turn a quarter",
         "Pitch (°)",
@@ -1621,6 +1622,7 @@ fn a_template_is_applied_to_the_roof_selected() {
             overhang: h3d_core::units::Length::metres(0.4),
             thickness: h3d_core::units::Length::metres(0.25),
             turned: false,
+            level_ridges: true,
         },
     );
     dressed.sides[0].materials.top = Some(tiles);
@@ -1697,4 +1699,115 @@ fn a_template_is_applied_to_a_roof_of_the_storey_below() {
             .all(|side| matches!(side.kind, RoofSideKind::Slope { .. })),
         "{made:?}"
     );
+}
+
+#[test]
+fn an_l_s_wings_of_two_widths_have_their_ridges_at_one_height_unless_unchecked() {
+    // The user's check of 11h: over an L whose wings are 4.2 and 5.2 m wide, a gable roof's narrow wing made steeper,
+    // its ridge at the wide one's; unchecked, every wing at the pitch typed.
+    let mut bundle = h3d_core::sample::bundle();
+    let outline = h3d_core::geometry::Polygon::new(
+        [
+            [-5.0, -5.0],
+            [5.0, -5.0],
+            [5.0, -0.8],
+            [0.2, -0.8],
+            [0.2, 4.0],
+            [-5.0, 4.0],
+        ]
+        .map(DVec2::from)
+        .to_vec(),
+    );
+    let roof = h3d_core::roofing::over(
+        h3d_core::Id::from_u128(0x7800),
+        outline,
+        h3d_core::units::Length::metres(2.3),
+        &h3d_core::roofing::RoofSettings {
+            shape: h3d_core::roofing::RoofShape::Hip,
+            pitch: h3d_core::Angle::degrees(35.0),
+            overhang: h3d_core::units::Length::metres(0.4),
+            thickness: h3d_core::units::Length::metres(0.25),
+            turned: false,
+            level_ridges: false,
+        },
+    );
+    bundle.project.storeys[1].level.roofs = vec![roof.clone()];
+    let mut harness = roofing_bundle(&bundle);
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    let pitches = |harness: &Harness<'static, App>| -> Vec<i64> {
+        first_floor(harness).roofs[0]
+            .sides
+            .iter()
+            .filter_map(|side| match side.kind {
+                RoofSideKind::Slope { pitch } =>
+                {
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "a pitch in tenths of a degree"
+                    )]
+                    Some((pitch.in_degrees() * 10.0).round() as i64)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    choose_template(&mut harness, "Gable");
+    harness.get_by_label("Apply to the roof").click();
+    harness.run();
+    // The narrow wing (sides 0 and 2) at atan(5.2 / 4.2 tan 35°), about 40.9°.
+    assert_eq!(pitches(&harness), vec![409, 409, 350, 350]);
+    harness.get_by_label("Ridges at one height").click();
+    harness.run();
+    harness.get_by_label("Apply to the roof").click();
+    harness.run();
+    assert_eq!(pitches(&harness), vec![350; 4]);
+}
+
+#[test]
+fn ridges_the_roof_cannot_close_at_one_height_are_left_and_said() {
+    // A cross whose arms are 4, 4, 4 and 6 m wide: its ridges at one height would all meet at one point, which the
+    // generator does not close; the gable roof is made at the pitch, said.
+    let mut bundle = h3d_core::sample::bundle();
+    let outline = h3d_core::geometry::Polygon::new(
+        [
+            [-2.0, -10.0],
+            [2.0, -10.0],
+            [2.0, -2.0],
+            [10.0, -2.0],
+            [10.0, 2.0],
+            [2.0, 2.0],
+            [2.0, 10.0],
+            [-2.0, 10.0],
+            [-2.0, 3.0],
+            [-10.0, 3.0],
+            [-10.0, -3.0],
+            [-2.0, -3.0],
+        ]
+        .map(DVec2::from)
+        .to_vec(),
+    );
+    let roof = h3d_core::roofing::over(
+        h3d_core::Id::from_u128(0x7900),
+        outline,
+        h3d_core::units::Length::metres(2.3),
+        &h3d_core::roofing::RoofSettings {
+            shape: h3d_core::roofing::RoofShape::Hip,
+            pitch: h3d_core::Angle::degrees(35.0),
+            overhang: h3d_core::units::Length::metres(0.4),
+            thickness: h3d_core::units::Length::metres(0.25),
+            turned: false,
+            level_ridges: false,
+        },
+    );
+    bundle.project.storeys[1].level.roofs = vec![roof.clone()];
+    let mut harness = roofing_bundle(&bundle);
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    choose_template(&mut harness, "Gable");
+    harness.get_by_label("Apply to the roof").click();
+    harness.run();
+    let made = first_floor(&harness).roofs[0].clone();
+    assert_eq!(h3d_core::solid::generates(&made), Ok(()));
+    harness.get_by_label_contains("Ridges left at two heights");
 }

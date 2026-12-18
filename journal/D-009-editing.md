@@ -641,7 +641,15 @@ metre high, then the pitch), a mansard (a hip roof's alike), a jerkinhead (a gab
 thirds up to the ridge over a rectangle, then a slope at the pitch), a Dutch gable (a hip roof whose ends slope at the
 pitch half way up, then stand upright, the roof's own) and a saltbox (a gable roof whose slope opposite the longest
 edge's is steeper, halfway to vertical: its ridge off centre). A steeper pitch stops at the generator's steepest, 75°;
-a template at a pitch of 0 is the flat roof. Chosen in a list, they make the roofs the tool makes;
+a template at a pitch of 0 is the flat roof. Over an outline whose wings differ in width (an L, a T), their ridges
+stand at one height unless the user unchecks **Ridges at one height** (the user's check of 11h, on an L whose narrow
+wing's ridge ran into the wide one's slope): two sides face across a wing when each is the other's nearest running
+back along it, their distance at the middle of what they share the wing's width, the wing no shorter than it is wide
+(a bay is none); the highest ridge at the pitch, as the template shapes it (the widest wing's, or a saltbox's with its
+steeper back), gives the height, and each other wing's pitch, one for its two sides, is raised until its ridge
+reaches it, never past 75°; a side of no wing takes the pitch of the wing it faces (a jog), else its neighbours' (a
+hip's end). Where the generator does not close the roof so (a cross of arms of different widths, whose ridges would
+meet at one point), the roof is made at the pitch and that is said. Chosen in a list, they make the roofs the tool makes;
 **Apply to the roof** puts the roof selected, of any level, again with its outline, base and each side's overhang,
 thickness and materials, its sides' kinds and segments the template's at the tool's pitch, its ridge's way kept (of a
 template's two ways over a convex outline, the one sloping more of the sides the roof slopes), as LH3D's Change Roof

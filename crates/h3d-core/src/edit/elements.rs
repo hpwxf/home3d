@@ -853,6 +853,7 @@ mod tests {
             overhang: Length::metres(0.4),
             thickness: Length::metres(0.25),
             turned: false,
+            level_ridges: true,
         };
         let mut roof = crate::roofing::over(
             house.fresh_id(),

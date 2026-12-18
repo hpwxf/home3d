@@ -817,6 +817,7 @@ mod tests {
                 overhang: crate::Length::metres(0.4),
                 thickness: crate::Length::metres(0.25),
                 turned: false,
+                level_ridges: true,
             },
         );
         let id = Id::from_u128(0x5c2);
