@@ -136,6 +136,9 @@ The words the app shows, as the French pack writes them (`crates/h3d-l10n/locale
 | open side, hole (of a roof side) | pan ouvert | a roof side's segment left open, no wall closing it: LH3D's hole (D-005) |
 | vertical side (of a roof) | pan vertical | a roof side's segment at 90°, over another: a slab of the roof's own, as a Dutch gable's (D-008) |
 | gambrel, mansard, jerkinhead, Dutch gable | toit à la Mansart (deux pans), toit à la Mansart (quatre pans), croupe faîtière, pignon à croupe hollandais | roofs whose sides stack two segments: two slopes, the lower steeper (on two sides, or on all four); a gable under a slope (a hipped gable's top); a slope under a vertical side (D-008) |
+| saltbox | toit à pans inégaux | a gable roof whose two slopes differ in pitch, its ridge off centre (lot 11h) |
+| template (of a roof) | modèle (de toit) | a rule giving each side of a roof its kind and segments from its edge: gable, hip, gambrel… (D-009) |
+| quarter turn (of a roof) | quart de tour | each side of a roof of four taking what the side before it held: a gable roof's ridge turned (D-009) |
 | auto roof, custom roof | toit automatique, toit personnalisé | in LH3D, a roof over the external walls that follows them; a roof whose outline is drawn (Pro) |
 | soffit, fascia | sous-face (soffite), bandeau | the underside of a roof's overhang; the board along its eaves |
 | dormer | lucarne | a small roof of its own standing on a slope, round a window |

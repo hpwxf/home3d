@@ -21,7 +21,7 @@ use glam::{DVec2, DVec3};
 pub use mesh::Mesh;
 pub(crate) use meshes::ROOF_WINDOW_KIT;
 pub use roof::{
-    Refused, SideSurfaces, Slope, Stretch, generates, roof_segment, roof_segment_at,
+    Refused, STEEPEST, SideSurfaces, Slope, Stretch, generates, roof_segment, roof_segment_at,
     roof_segment_met, roof_side_at, roof_sides, slope_at, underside_along, underside_stretches,
 };
 

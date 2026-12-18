@@ -212,7 +212,8 @@ fn the_edit_mode_reads_in_french() {
     harness.get_by_label("Toit").click();
     harness.run();
     harness.get_by_label("Outil Toit");
-    harness.get_by_label("Croupes");
+    harness.get_by_label("Modèle");
+    harness.get_by_label("Appliquer au toit");
     harness.get_by_label_contains("Toit\u{a0}: touchez");
     harness.get_by_label("Porte").click();
     harness.run();

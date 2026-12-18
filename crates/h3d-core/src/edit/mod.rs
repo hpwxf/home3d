@@ -427,9 +427,10 @@ pub enum Edit {
         /// The first new wall's identifier, the next ones after it.
         fresh: Id,
     },
-    /// Turns a roof's ridge a quarter (lot 10d, [`crate::roofing::ridge_turned`]), the walls closing its gables
-    /// following: those [`Edit::CloseGables`] raised brought back down, those it put removed, the new gables closed.
-    TurnRidge {
+    /// Turns a roof of four sides a quarter, a gable roof's ridge (lot 10d), any template's (lot 11h,
+    /// [`crate::roofing::quarter_turned`]), the walls closing its gables following: those [`Edit::CloseGables`] raised
+    /// brought back down, those it put removed, the new gables closed.
+    TurnQuarter {
         /// The level holding the roof.
         level: LevelRef,
         /// The roof.
@@ -546,7 +547,7 @@ impl Edit {
             | Self::PutSeveral { level, .. }
             | Self::SetMaterial { level, .. }
             | Self::CloseGables { level, .. }
-            | Self::TurnRidge { level, .. }
+            | Self::TurnQuarter { level, .. }
             | Self::RiseToRoof { level, .. } => vec![*level],
             Self::CopyToLevel { to, .. } => vec![*to],
             Self::SetFloor { storey, .. }
@@ -705,9 +706,9 @@ pub enum EditError {
     /// gables pulled out past the walls, or a roof over a terrace.
     #[error("its gables lie off the storey's floor slab: no wall stands there")]
     GablesOffFloor,
-    /// A ridge turned on a roof that is not of two slopes and two gables alternating (lot 10d).
-    #[error("only a roof of two slopes and two gables has a ridge to turn")]
-    NoRidgeToTurn,
+    /// A quarter turn of a roof whose outline is not of four sides (lot 10d, any template's since 11h).
+    #[error("only a roof of four sides turns a quarter")]
+    NoQuarterTurn,
     /// Gables closed whose walls close another roof's gables already (lot 10d): left to that roof.
     #[error("the walls along its gables close another roof's: they are that roof's")]
     GablesOfAnother,
@@ -813,13 +814,13 @@ fn dispatch(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
             gables::put_roof(level, floor.as_ref(), roof.clone(), fresh)
         }
         // The walls the closing puts stand on the storey's floor slab (the user's check of 11e).
-        Edit::CloseGables { level, roof, fresh } | Edit::TurnRidge { level, roof, fresh } => {
+        Edit::CloseGables { level, roof, fresh } | Edit::TurnQuarter { level, roof, fresh } => {
             let floor = floor_of(project, *level);
             let at = level_of_mut(project, *level).ok_or(EditError::NoLevel)?;
             if matches!(edit, Edit::CloseGables { .. }) {
                 gables::close_gables(at, floor.as_ref(), *roof, *fresh)
             } else {
-                gables::turn_ridge(at, floor.as_ref(), *roof, *fresh)
+                gables::turn_quarter(at, floor.as_ref(), *roof, *fresh)
             }
         }
         _ => change(project, edit),
@@ -970,7 +971,7 @@ fn change(project: &mut Project, edit: &Edit) -> Result<String, EditError> {
             keep, other, force, ..
         } => merge_walls(level, *keep, *other, *force),
         Edit::SetHidden { id, hidden, .. } => set_hidden(level, *id, *hidden),
-        Edit::RiseToRoof { .. } | Edit::CloseGables { .. } | Edit::TurnRidge { .. } => {
+        Edit::RiseToRoof { .. } | Edit::CloseGables { .. } | Edit::TurnQuarter { .. } => {
             unreachable!("dispatched apart, with the project's other parts they read")
         }
         Edit::SetFloor { .. }

@@ -392,6 +392,32 @@ roof-shape-gable = Pignons
 roof-shape-hip = Croupes
 roof-shape-shed = Appentis
 roof-shape-flat = Plat
+roof-shape-gambrel = Mansart (deux pans)
+roof-shape-mansard = Mansart (quatre pans)
+roof-shape-jerkinhead = Croupe faîtière
+roof-shape-dutch-gable = Pignon à croupe hollandais
+roof-shape-saltbox = Pans inégaux
+roof-template = Modèle
+roof-apply-template = Appliquer au toit
+roof-apply-template-hint = Le toit sélectionné refait d'après le modèle et la pente ci-dessous, son faîtage gardé, chaque pan gardant son débord, son épaisseur et ses matériaux, ses fenêtres là où elles tiennent encore et ses panneaux s'il reste en pente
+roof-apply-template-disabled = Sélectionnez d'abord un toit
+roof-template-removed = { $windows ->
+        [0] { $panels ->
+                [0] { "" }
+                [one] Modèle appliqué : les panneaux du pan retirés, le pan n'étant plus en pente
+               *[other] Modèle appliqué : les panneaux de { $panels } pans retirés, ces pans n'étant plus en pente
+            }
+        [one] Modèle appliqué : une fenêtre qui ne tient plus retirée{ $panels ->
+                [0] { "" }
+                [one] , et les panneaux d'un pan qui n'est plus en pente
+               *[other] , et les panneaux de { $panels } pans qui ne sont plus en pente
+            }
+       *[other] Modèle appliqué : { $windows } fenêtres qui ne tiennent plus retirées{ $panels ->
+                [0] { "" }
+                [one] , et les panneaux d'un pan qui n'est plus en pente
+               *[other] , et les panneaux de { $panels } pans qui ne sont plus en pente
+            }
+    }
 roof-pitch = Pente (°)
 roof-overhang = Débord (m)
 roof-thickness = Épaisseur (m)
@@ -439,9 +465,9 @@ roof-side-other = Un pan d'un type donné par Live Home 3D ({ $code }), non cons
 roof-same-for-every-side = Idem pour tous les pans
 roof-same-for-every-side-hint = Le débord et l'épaisseur de ce pan pour tous les pans, sa pente pour tous ceux en pente
 roof-elevation = Élévation (m)
-roof-turn-ridge = Tourner le faîtage
-roof-turn-ridge-hint = Ses pans deviennent des pignons et ses pignons des pans, ses fenêtres tournées avec eux
-roof-turn-ridge-disabled = Un toit construit ici, de deux pans et deux pignons alternés ; modifiez d'abord un pan d'un toit importé
+roof-turn-quarter = Tourner d'un quart
+roof-turn-quarter-hint = Chaque pan prend ce que tenait le pan d'avant, ses segments et ses fenêtres avec lui : le faîtage d'un toit à pignons tourné
+roof-turn-quarter-disabled = Un toit construit ici, de quatre pans ; modifiez d'abord un pan d'un toit importé
 roof-close-gables = Fermer les pignons par des murs
 roof-close-gables-hint = Des murs le long de chaque pignon jusqu'à la sous-face du toit, en rehaussant ceux qui s'y trouvent : une porte ou une fenêtre s'y pose comme dans tout mur
 roof-close-gables-disabled = Un toit construit ici avec un pignon ; modifiez d'abord un pan d'un toit importé
@@ -1070,7 +1096,7 @@ edit-error = { $error ->
         [gables-closed] ses pignons sont déjà fermés
         [gables-under-floor] la sous-face du toit ne monte pas au-dessus du sol le long de ses pignons
         [gables-off-floor] ses pignons sont hors de la dalle de l'étage : aucun mur n'y tient
-        [no-ridge-to-turn] seul un toit de deux pans et deux pignons a un faîtage à tourner
+        [no-quarter-turn] seul un toit de quatre pans tourne d'un quart
        *[gables-of-another] les murs le long de ses pignons ferment ceux d'un autre toit : ils sont à ce toit
     }
 # Why the generator builds no roof.

@@ -418,6 +418,32 @@ roof-shape-gable = Gable
 roof-shape-hip = Hip
 roof-shape-shed = Shed
 roof-shape-flat = Flat
+roof-shape-gambrel = Gambrel
+roof-shape-mansard = Mansard
+roof-shape-jerkinhead = Jerkinhead
+roof-shape-dutch-gable = Dutch gable
+roof-shape-saltbox = Saltbox
+roof-template = Template
+roof-apply-template = Apply to the roof
+roof-apply-template-hint = The roof selected made again from the template and the pitch below, its ridge kept, each side keeping its overhang, thickness and materials, its windows where they still fit and its panels where it still slopes
+roof-apply-template-disabled = Select a roof first
+roof-template-removed = { $windows ->
+        [0] { $panels ->
+                [0] { "" }
+                [one] Template applied: the side's panels removed, the side no longer sloped
+               *[other] Template applied: { $panels } sides' panels removed, those sides no longer sloped
+            }
+        [one] Template applied: a window that no longer fits removed{ $panels ->
+                [0] { "" }
+                [one] , and the panels of a side no longer sloped
+               *[other] , and the panels of { $panels } sides no longer sloped
+            }
+       *[other] Template applied: { $windows } windows that no longer fit removed{ $panels ->
+                [0] { "" }
+                [one] , and the panels of a side no longer sloped
+               *[other] , and the panels of { $panels } sides no longer sloped
+            }
+    }
 roof-pitch = Pitch (°)
 roof-overhang = Overhang (m)
 roof-thickness = Thickness (m)
@@ -467,9 +493,9 @@ roof-side-other = A side of a kind Live Home 3D gave ({ $code }), not built here
 roof-same-for-every-side = Same for every side
 roof-same-for-every-side-hint = This side's overhang and thickness for every side, its pitch for every sloped one
 roof-elevation = Elevation (m)
-roof-turn-ridge = Turn the ridge
-roof-turn-ridge-hint = Its slopes made gables and its gables slopes, its windows turned with them
-roof-turn-ridge-disabled = A roof built here of two slopes and two gables alternating; edit an imported roof's side first
+roof-turn-quarter = Turn a quarter
+roof-turn-quarter-hint = Each side takes what the side before it held, its segments and windows with it: a gable roof's ridge turned
+roof-turn-quarter-disabled = A roof built here of four sides; edit an imported roof's side first
 roof-close-gables = Close the gables with walls
 roof-close-gables-hint = Walls along each gable up to the roof's underside, raising those there: a door or a window goes in them as in any wall
 roof-close-gables-disabled = A roof built here with a gable side; edit an imported roof's side first
@@ -1123,7 +1149,7 @@ edit-error = { $error ->
         [gables-closed] its gables are closed already
         [gables-under-floor] the roof's underside does not rise above the floor along its gables
         [gables-off-floor] its gables lie off the storey's floor slab: no wall stands there
-        [no-ridge-to-turn] only a roof of two slopes and two gables has a ridge to turn
+        [no-quarter-turn] only a roof of four sides turns a quarter
        *[gables-of-another] the walls along its gables close another roof's: they are that roof's
     }
 # Why the generator builds no roof.

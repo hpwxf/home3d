@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-18 (last revision, [R-new-whole](#r-new-whole)) |
+| **Date** | 2026-12-18 (last revision, [R-new-templates](#r-new-templates)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R39](#r39)); measurements' ends following the walls they are bound to, at 6g ([R40](#r40)); walls closing gables bound to their roof, a wall risen to its roof, at 11b and 11c ([R-new-bind](#r-new-bind)); a roof's outline shaped by handles, its gables closed again where their edges change, at 11d and 11e ([R-new-outline](#r-new-outline)); a wall closing a gable left whole where a cut would go through an opening, at 11g ([R-new-whole](#r-new-whole)) |
+| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R39](#r39)); measurements' ends following the walls they are bound to, at 6g ([R40](#r40)); walls closing gables bound to their roof, a wall risen to its roof, at 11b and 11c ([R-new-bind](#r-new-bind)); a roof's outline shaped by handles, its gables closed again where their edges change, at 11d and 11e ([R-new-outline](#r-new-outline)); a wall closing a gable left whole where a cut would go through an opening, at 11g ([R-new-whole](#r-new-whole)); templates, and the quarter turn generalising Turn the ridge, at 11h ([R-new-templates](#r-new-templates)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); D-010 (where the tools and commands sit); D-013 (layers); `docs/ui.md` (the edit mode's tools as built); `docs/plan/avancement/etape-4.md`, `etape-9.md` (the steps) |
 
 ## 1. Context
@@ -170,8 +170,13 @@ Each axis lists its options, the one chosen in bold.
   gable's end by more than its thickness cut there, the part past it keeping its top, free for another roof's gable,
   merged back when the gable opens unless another roof took it meanwhile, others put where none stands, cut where a wall's footprint takes their band, and, on a storey above the ground (`Project::rank_at`), only over its floor slab when it has one (a gable past it left open, refused when all are, `GablesOffFloor`; the ground storey's and those under it stand on the ground, as the user's entrance lean-to's); each bound to the roof
   ([R-new-bind](#r-new-bind)), its top derived from it since, a roof edited later carrying them up or down; their
-  stored top kept as it was set where the roof does not reach; `Edit::TurnRidge` turns a roof's ridge, the walls closing its
-  gables following: those raised brought back down, those put removed, the new gables closed. A roof's outline is
+  stored top kept as it was set where the roof does not reach; `Edit::TurnQuarter` turns a roof of four sides a quarter
+  (its ridge, for a gable roof; any template's, [R-new-templates](#r-new-templates)), the walls closing its
+  gables following: those raised brought back down, those put removed, the new gables closed. A template (flat, shed,
+  gable, hip, gambrel, mansard, jerkinhead, Dutch gable, saltbox: a rule giving each side's segments from its edge) is
+  chosen in the Roof tool for the roofs it makes and applied to a roof selected, a roof put: each side's overhang,
+  thickness and materials kept, its ridge's way too, its windows where it still slopes and they still fit, its panels
+  where it still slopes, the others removed and said ([R-new-templates](#r-new-templates)). A roof's outline is
   shaped by its corners ([R-new-outline](#r-new-outline)), each edit a roof put: a corner moved, a side split at a point
   (both halves keeping its settings), a corner removed (its two sides joined, the first's settings kept); the windows
   on a slope keep their middle's share of their edge, or its place along the edge joined; the outline stays as made,
@@ -626,4 +631,24 @@ but no longer where that cut would go through one of its openings: a gambrel's u
 ridge, over the window a gable holds there, and Close the gables was refused (`CutThroughOpening`), an imported
 gambrel keeping LH3D's faces. The wall is left whole there, bound to the roof (11b), its solid following the underside
 all the same; its stored top, which holds where the roof does not reach, runs through the highest turn.
+
+<a id="r-new-templates"></a>
+### R-new-templates — 2026-12-18
+
+Lot 11h: the Roof tool's shapes become templates, each a rule giving a side's segments from its edge: flat, shed,
+gable and hip as before; a gambrel (a gable roof's slopes each a steep band, halfway from the pitch to vertical, a
+metre high, then the pitch), a mansard (a hip roof's alike), a jerkinhead (a gable roof's gables each a gable two
+thirds up to the ridge over a rectangle, then a slope at the pitch), a Dutch gable (a hip roof whose ends slope at the
+pitch half way up, then stand upright, the roof's own) and a saltbox (a gable roof whose slope opposite the longest
+edge's is steeper, halfway to vertical: its ridge off centre). A steeper pitch stops at the generator's steepest, 75°;
+a template at a pitch of 0 is the flat roof. Chosen in a list, they make the roofs the tool makes;
+**Apply to the roof** puts the roof selected, of any level, again with its outline, base and each side's overhang,
+thickness and materials, its sides' kinds and segments the template's at the tool's pitch, its ridge's way kept (of a
+template's two ways over a convex outline, the one sloping more of the sides the roof slopes), as LH3D's Change Roof
+Type does but keeping what can be kept: the windows of a side that still slopes where the generator still builds them,
+its panels, those removed and their number said. Turn the ridge becomes **Turn a quarter** (`Edit::TurnQuarter`,
+`roofing::quarter_turned`), on any roof of four sides: each side takes all the side before it held, segments included,
+a window keeping its shares along its edge and up its slope where its slope and the opposite one are simple (no
+segments over them), its place otherwise; greyed where the roof would turn into itself. A
+gallery of pictures is left for later: the list's names are the glossary's.
 

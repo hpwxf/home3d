@@ -591,7 +591,7 @@ fn draw_both(
 /// The steepest pitch a sloped side may have for its roof to be generated. The eaves are cut plumb while the
 /// thickness is taken square to the slope: at 75° the edge is already 3.9 times the thickness (57 times at 89°); a
 /// steeper side is a wall, or a gable.
-const STEEPEST: Angle = Angle::radians(75.0 * std::f64::consts::PI / 180.0);
+pub const STEEPEST: Angle = Angle::radians(75.0 * std::f64::consts::PI / 180.0);
 
 /// The gentlest pitch a sloped side may have but none (a flat roof): below, its plane runs over a hundred metres per
 /// metre of height, and the wavefront's points as fast, their rounding past what the closure holds to the micrometre.

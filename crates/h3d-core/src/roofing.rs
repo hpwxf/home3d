@@ -11,10 +11,13 @@ use glam::{DVec2, DVec3};
 
 use crate::geometry::Polygon;
 use crate::id::Id;
-use crate::model::{Level, Roof, RoofSide, RoofSideKind, RoofSideMaterials, SlopeWindow};
+use crate::model::{
+    Level, Roof, RoofSegment, RoofSide, RoofSideKind, RoofSideMaterials, SlopeWindow,
+};
 use crate::units::{Angle, Length};
 
-/// How a roof made over an outline rises: which of its sides slope, the others being gables.
+/// How a roof made over an outline rises, a template (lot 11h): which of its sides slope, the others being gables, and
+/// the segments each side stacks from its edge up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoofShape {
     /// Over a convex outline, the sides along its longest edge slope (square to it, the ridge turned), the others are
@@ -27,6 +30,50 @@ pub enum RoofShape {
     Shed,
     /// Every side slopes at a pitch of 0 (journal/D-005, R14).
     Flat,
+    /// A gable roof whose slopes each rise first in a steep band ([`steeper`], [`SEGMENT_HEIGHT`] high), then at the
+    /// pitch.
+    Gambrel,
+    /// A hip roof whose sides each rise as a gambrel's slopes do.
+    Mansard,
+    /// A gable roof whose gables stop [`JERKINHEAD`] of the way up to the ridge over a rectangle, a small hip at the
+    /// pitch over each.
+    Jerkinhead,
+    /// A hip roof whose ends (a gable roof's gables) slope at the pitch [`DUTCH_GABLE`] of the way up to the ridge over a
+    /// rectangle, then stand upright, a gable of the roof's own ([`RoofSideKind::UPRIGHT`]).
+    DutchGable,
+    /// A gable roof whose slopes facing away from the first (the longest edge's, else the first sloped) are
+    /// [`steeper`]: its ridge off centre.
+    Saltbox,
+}
+
+impl RoofShape {
+    /// Every template, in the order the Roof tool lists them: the plainest first.
+    pub const ALL: [Self; 9] = [
+        Self::Gable,
+        Self::Hip,
+        Self::Shed,
+        Self::Flat,
+        Self::Gambrel,
+        Self::Mansard,
+        Self::Jerkinhead,
+        Self::DutchGable,
+        Self::Saltbox,
+    ];
+}
+
+/// How far up to the ridge over a rectangle a jerkinhead's gables rise, a share of the ridge's height over the gable's
+/// edge.
+pub const JERKINHEAD: f64 = 2.0 / 3.0;
+
+/// How far up to the ridge over a rectangle a Dutch gable's ends slope before they stand upright, a share.
+pub const DUTCH_GABLE: f64 = 0.5;
+
+/// The steeper pitch a gambrel's lower band and a saltbox's back slope take: halfway from `pitch` to vertical, but
+/// never past the generator's steepest ([`crate::solid::STEEPEST`]), which a pitch over 60° would pass.
+#[must_use]
+pub fn steeper(pitch: Angle) -> Angle {
+    let halfway = f64::midpoint(pitch.in_radians(), std::f64::consts::FRAC_PI_2);
+    Angle::radians(halfway.min(crate::solid::STEEPEST.in_radians()))
 }
 
 /// What a roof made over an outline takes for each of its sides.
@@ -42,7 +89,7 @@ pub struct RoofSettings {
     pub thickness: Length,
     /// Whether a gable roof over a convex outline (a rectangle, a square) has its ridge turned: the sides square to
     /// its longest edge slope, rather than those along it. The app makes a roof along its longest edge and turns it
-    /// afterwards ([`ridge_turned`], lot 10d).
+    /// afterwards ([`quarter_turned`], lot 10d).
     pub turned: bool,
 }
 
@@ -62,9 +109,10 @@ pub fn over(id: Id, outline: Polygon, base: Length, settings: &RoofSettings) -> 
     let points = outline.points();
     let n = points.len();
     let edge = |k: usize| points[(k + 1) % n] - points[k];
-    // The first of the longest, where several are as long.
+    // The first of the longest, where several are as long (within `SAME_LENGTH`: a turned outline's float noise
+    // never picks another).
     let longest = (0..n).fold(0, |longest, k| {
-        if edge(k).length() > edge(longest).length() {
+        if edge(k).length() > edge(longest).length() + SAME_LENGTH {
             k
         } else {
             longest
@@ -84,37 +132,71 @@ pub fn over(id: Id, outline: Polygon, base: Length, settings: &RoofSettings) -> 
                 .filter(|&j| between_convex(j))
                 .all(|j| edge(k).length() <= edge(j).length() + SAME_LENGTH)
     };
-    let sloped = |k: usize| match settings.shape {
-        RoofShape::Hip | RoofShape::Flat => true,
-        RoofShape::Gable if convex => {
+    // A gable roof's sloped sides: the others are its gables, a jerkinhead's and a Dutch gable's ends.
+    let gable_sloped = |k: usize| {
+        if convex {
             let along = edge(k).normalize_or_zero();
             if settings.turned {
                 along.dot(direction).abs() < ALONG
             } else {
                 along.perp_dot(direction).abs() < ALONG
             }
+        } else {
+            !wing_end(k)
         }
-        RoofShape::Gable => !wing_end(k),
+    };
+    // A template at a pitch of 0 is the flat roof: its gables and segments would stand on nothing.
+    let shape = settings.shape;
+    let flat = shape == RoofShape::Flat || settings.pitch.in_radians() == 0.0;
+    let shape = if flat { RoofShape::Flat } else { shape };
+    let sloped = |k: usize| match shape {
+        RoofShape::Hip | RoofShape::Flat | RoofShape::Mansard | RoofShape::DutchGable => true,
+        RoofShape::Gable | RoofShape::Gambrel | RoofShape::Jerkinhead | RoofShape::Saltbox => {
+            gable_sloped(k)
+        }
         RoofShape::Shed => k == longest,
     };
-    let pitch = if settings.shape == RoofShape::Flat {
+    let pitch = if flat {
         Angle::radians(0.0)
     } else {
         settings.pitch
     };
+    // The ridge's height over a gable on edge `k` of a rectangle: half its width up at the pitch.
+    let ridge = |k: usize| edge(k).length() / 2.0 * pitch.in_radians().tan();
+    // A saltbox's front: the longest edge's side, else the first sloped.
+    let front = if sloped(longest) {
+        Some(longest)
+    } else {
+        (0..n).find(|&k| sloped(k))
+    };
+    // Facing away from the front: its edge running back along the front's, beyond `ALONG` of square to it.
+    let back = |k: usize| {
+        front.is_some_and(|front| {
+            k != front
+                && edge(k)
+                    .normalize_or_zero()
+                    .dot(edge(front).normalize_or_zero())
+                    < -ALONG
+        })
+    };
     let sides = (0..n)
-        .map(|k| RoofSide {
-            kind: if sloped(k) {
-                RoofSideKind::Slope { pitch }
-            } else {
-                RoofSideKind::Gable
-            },
-            overhang: settings.overhang,
-            thickness: settings.thickness,
-            materials: RoofSideMaterials::default(),
-            panels: None,
-            windows: Vec::new(),
-            above: Vec::new(),
+        .map(|k| {
+            let place = Place {
+                sloped: sloped(k),
+                gable_sloped: gable_sloped(k),
+                back: back(k),
+                ridge: Length::metres(ridge(k)),
+            };
+            let (kind, above) = place.side(shape, pitch, settings.thickness);
+            RoofSide {
+                kind,
+                overhang: settings.overhang,
+                thickness: settings.thickness,
+                materials: RoofSideMaterials::default(),
+                panels: None,
+                windows: Vec::new(),
+                above,
+            }
         })
         .collect();
     Roof {
@@ -125,6 +207,58 @@ pub fn over(id: Id, outline: Polygon, base: Length, settings: &RoofSettings) -> 
         sides,
         imported_faces: Vec::new(),
         windows: Vec::new(),
+    }
+}
+
+/// Where a side stands in a template's rule ([`over`]).
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    /// Whether the template slopes it.
+    sloped: bool,
+    /// Whether a gable roof over the same outline slopes it: the others are its gables.
+    gable_sloped: bool,
+    /// Whether it faces away from a saltbox's front.
+    back: bool,
+    /// The ridge's height over it as a gable of a rectangle.
+    ridge: Length,
+}
+
+impl Place {
+    /// The side's kind and the segments over it, `pitch` the template's, each segment `thickness` thick.
+    fn side(
+        self,
+        shape: RoofShape,
+        pitch: Angle,
+        thickness: Length,
+    ) -> (RoofSideKind, Vec<RoofSegment>) {
+        let slope = |pitch: Angle| RoofSideKind::Slope { pitch };
+        let above = |under: f64, kind: RoofSideKind| {
+            vec![RoofSegment {
+                under: Length::metres(under),
+                kind,
+                thickness,
+            }]
+        };
+        match shape {
+            RoofShape::Gambrel | RoofShape::Mansard if self.sloped => (
+                slope(steeper(pitch)),
+                above(SEGMENT_HEIGHT.in_metres(), slope(pitch)),
+            ),
+            RoofShape::Jerkinhead if !self.sloped => (
+                RoofSideKind::Gable,
+                above(self.ridge.in_metres() * JERKINHEAD, slope(pitch)),
+            ),
+            RoofShape::DutchGable if !self.gable_sloped => (
+                slope(pitch),
+                above(
+                    self.ridge.in_metres() * DUTCH_GABLE,
+                    slope(RoofSideKind::UPRIGHT),
+                ),
+            ),
+            RoofShape::Saltbox if self.sloped && self.back => (slope(steeper(pitch)), Vec::new()),
+            _ if self.sloped => (slope(pitch), Vec::new()),
+            _ => (RoofSideKind::Gable, Vec::new()),
+        }
     }
 }
 
@@ -221,32 +355,15 @@ fn segments_apart((a, b): (DVec2, DVec2), (c, d): (DVec2, DVec2)) -> f64 {
     .fold(f64::INFINITY, f64::min)
 }
 
-/// `roof` with its ridge turned a quarter (lot 10d): over four sides, two slopes and two gables alternating, each side
-/// taking all that the side before it held (its kind and pitch, overhang, thickness, materials, panels and windows),
-/// as if the roof turned on its outline; a window keeps its place on its slope as a share of the edge's length and of
-/// the slope's reach up to the ridge there, its size kept, so that it may no longer fit, which the generator then
-/// says. `None` for any other roof: a hip, a shed, a flat roof, an outline of more sides, a side with segments over its
-/// first.
+/// `roof` turned a quarter on its outline of four sides (lot 10d, any template's since 11h): each side taking all that
+/// the side before it held (its kind and pitch, its segments, overhang, thickness, materials, panels and windows), a
+/// gable roof's ridge turned; a window keeps its place on its slope as a share of the edge's length and of the
+/// slope's reach up to the ridge there, where both its slope and the opposite one are simple slopes (no segments over
+/// them), else its place, its size
+/// kept, so that it may no longer fit, which the generator then says. `None` for an outline of other than four sides.
 #[must_use]
-pub fn ridge_turned(roof: &Roof) -> Option<Roof> {
-    // A side's segments over its first (a jerkinhead's small hips) are a template's to turn (lot 11h).
-    if roof.sides.len() != 4
-        || roof.outline.points().len() != 4
-        || roof.sides.iter().any(|side| !side.above.is_empty())
-    {
-        return None;
-    }
-    let pattern: Vec<Option<bool>> = roof
-        .sides
-        .iter()
-        .map(|side| match side.kind {
-            RoofSideKind::Slope { .. } => Some(true),
-            RoofSideKind::Gable => Some(false),
-            RoofSideKind::Hole | RoofSideKind::Other { .. } => None,
-        })
-        .collect();
-    let alternating = |first: bool| (0..4).all(|k| pattern[k] == Some((k % 2 == 0) == first));
-    if !alternating(true) && !alternating(false) {
+pub fn quarter_turned(roof: &Roof) -> Option<Roof> {
+    if roof.sides.len() != 4 || roof.outline.points().len() != 4 {
         return None;
     }
     let points = roof.outline.points();
@@ -260,13 +377,18 @@ pub fn ridge_turned(roof: &Roof) -> Option<Roof> {
         }
     };
     // How far up a slope reaches, on it, from the point `at` of its edge `k`: where its plane meets the opposite
-    // slope's, in plan, over the cosine of its pitch.
+    // slope's, in plan, over the cosine of its pitch. Only where both are simple slopes: a side's first band of
+    // several never reaches the ridge, and a window there keeps its place.
     let reach = |sides: &[RoofSide], k: usize, at: DVec2| -> Option<f64> {
+        let (side, opposite) = (&sides[k], &sides[(k + 2) % 4]);
         let (RoofSideKind::Slope { pitch }, RoofSideKind::Slope { pitch: other }) =
-            (sides[k].kind, sides[(k + 2) % 4].kind)
+            (side.kind, opposite.kind)
         else {
             return None;
         };
+        if !side.above.is_empty() || !opposite.above.is_empty() {
+            return None;
+        }
         let (rise, opposite) = (pitch.in_radians().tan(), other.in_radians().tan());
         let (n, m) = (inward(k), inward((k + 2) % 4));
         let run = opposite * (at - points[(k + 2) % 4]).dot(m) / (rise - opposite * n.dot(m));
@@ -302,6 +424,112 @@ pub fn ridge_turned(roof: &Roof) -> Option<Roof> {
         }
     }
     Some(turned)
+}
+
+/// A roof made again from a template ([`templated`]), and what of it could not be kept.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Templated {
+    /// The roof.
+    pub roof: Roof,
+    /// How many windows on its slopes were removed: on a side no longer sloped, or where the generator no longer builds
+    /// them (they no longer fit their slope's first segment).
+    pub windows_removed: usize,
+    /// How many sides' panels were removed, the side no longer sloped.
+    pub panels_removed: usize,
+}
+
+/// `roof` made again from the template `settings` give (lot 11h, journal/D-009, R-new-templates): its outline, base,
+/// name and windows in space kept, and each side's overhang, thickness and materials; its sides' kinds and segments the
+/// template's at its pitch over the outline ([`over`]), its ridge kept as the roof had it (of a template's two ways
+/// over a convex outline, the one sloping more of the sides the roof slopes, `settings.turned` on a tie); each side's
+/// windows kept where it still slopes, a window only where the generator still builds the roof with it, the windows
+/// tried in the sides' order; its panels kept where it still slopes. LH3D's faces dropped: the roof is generated.
+#[must_use]
+pub fn templated(roof: &Roof, settings: &RoofSettings) -> Templated {
+    let n = roof.sides.len().min(roof.outline.points().len());
+    // `over` takes the outline counter-clockwise: a clockwise one's edge `j` runs back along its edge `n - 2 - j`.
+    let counter_clockwise = roof.outline.signed_area() >= 0.0;
+    let of = |j: usize| {
+        if counter_clockwise {
+            j
+        } else {
+            (2 * n - 2 - j) % n
+        }
+    };
+    let sloped = |kind: RoofSideKind| matches!(kind, RoofSideKind::Slope { .. });
+    let way = |turned: bool| {
+        over(
+            roof.id,
+            roof.outline.clone(),
+            roof.base,
+            &RoofSettings {
+                turned,
+                ..*settings
+            },
+        )
+    };
+    let kept = |made: &Roof| {
+        (0..n)
+            .filter(|&j| sloped(made.sides[of(j)].kind) == sloped(roof.sides[j].kind))
+            .count()
+    };
+    // `settings.turned` on a tie.
+    let (asked, other) = (way(settings.turned), way(!settings.turned));
+    let made = if kept(&other) > kept(&asked) {
+        other
+    } else {
+        asked
+    };
+    let mut result = roof.clone();
+    result.imported_faces.clear();
+    let mut panels_removed = 0;
+    let mut windows = Vec::new();
+    for (j, side) in result.sides.iter_mut().enumerate().take(n) {
+        let template = &made.sides[of(j)];
+        let sloped = matches!(template.kind, RoofSideKind::Slope { .. });
+        if !sloped && side.panels.is_some() {
+            panels_removed += 1;
+        }
+        let kept = std::mem::take(&mut side.windows);
+        if sloped {
+            windows.extend(kept.into_iter().map(|window| (j, window)));
+        }
+        *side = RoofSide {
+            kind: template.kind,
+            above: template
+                .above
+                .iter()
+                .map(|segment| RoofSegment {
+                    thickness: side.thickness,
+                    ..*segment
+                })
+                .collect(),
+            panels: side.panels.take().filter(|_| sloped),
+            windows: Vec::new(),
+            ..side.clone()
+        };
+    }
+    let total = roof
+        .sides
+        .iter()
+        .map(|side| side.windows.len())
+        .sum::<usize>();
+    let mut kept = 0;
+    if crate::solid::generates(&result).is_ok() {
+        for (j, window) in windows {
+            result.sides[j].windows.push(window);
+            if crate::solid::generates(&result).is_ok() {
+                kept += 1;
+            } else {
+                result.sides[j].windows.pop();
+            }
+        }
+    }
+    Templated {
+        roof: result,
+        windows_removed: total - kept,
+        panels_removed,
+    }
 }
 
 /// Why a tap gives no outline over a storey's walls.
@@ -1629,7 +1857,7 @@ mod tests {
             asset: None,
         });
         assert_eq!(crate::solid::generates(&roof), Ok(()));
-        let turned = super::ridge_turned(&roof).expect("two slopes and two gables");
+        let turned = super::quarter_turned(&roof).expect("two slopes and two gables");
         for (k, side) in turned.sides.iter().enumerate() {
             let before = &roof.sides[(k + 3) % 4];
             assert_eq!(side.kind, before.kind, "side {k}");
@@ -1645,13 +1873,13 @@ mod tests {
         assert_eq!(window.size, size);
         assert_eq!(crate::solid::generates(&turned), Ok(()));
         // Turned twice: its ridge back the way it was, the window on the opposite slope.
-        let back = super::ridge_turned(&turned).unwrap();
+        let back = super::quarter_turned(&turned).unwrap();
         assert_eq!(back.sides[2].windows.len(), 1);
         assert_eq!(crate::solid::generates(&back), Ok(()));
         // Four turns: the roof as it was, its window where it was.
         let mut round = roof.clone();
         for _ in 0..4 {
-            round = super::ridge_turned(&round).unwrap();
+            round = super::quarter_turned(&round).unwrap();
         }
         let (a, b) = (&round.sides[0].windows[0], &roof.sides[0].windows[0]);
         assert!((a.offset - b.offset).length() < 1e-9);
@@ -1661,7 +1889,7 @@ mod tests {
         let mut tiled = roof.clone();
         tiled.sides[0].materials.top = Some(Id::from_u128(11));
         tiled.sides[0].thickness = Length::metres(0.3);
-        let turned = super::ridge_turned(&tiled).unwrap();
+        let turned = super::quarter_turned(&tiled).unwrap();
         assert_eq!(turned.sides[1].materials.top, Some(Id::from_u128(11)));
         assert_eq!(turned.sides[1].thickness, Length::metres(0.3));
         let mut clockwise = roof.clone();
@@ -1672,14 +1900,14 @@ mod tests {
             .iter_mut()
             .for_each(|side| side.windows.clear());
         assert_eq!(crate::solid::generates(&clockwise), Ok(()));
-        let turned = super::ridge_turned(&clockwise).unwrap();
+        let turned = super::quarter_turned(&clockwise).unwrap();
         assert_eq!(crate::solid::generates(&turned), Ok(()));
         // A window as long as the long slope's edge allows no longer fits the short one: the generator says so.
         let mut long = roof.clone();
         long.sides[0].windows[0].size = DVec2::new(7.0, 1.0);
         long.sides[0].windows[0].offset = DVec2::new(0.5, 1.0);
         assert_eq!(crate::solid::generates(&long), Ok(()));
-        let turned = super::ridge_turned(&long).unwrap();
+        let turned = super::quarter_turned(&long).unwrap();
         assert!(crate::solid::generates(&turned).is_err());
         // Slopes not parallel (an outline narrowing to one end): a window near the narrow end, which fits there, still
         // fits once turned, its height up the slope taken from the reach at its place.
@@ -1693,16 +1921,16 @@ mod tests {
         narrowing.sides[0].windows[0].size = DVec2::new(0.8, 0.6);
         narrowing.sides[0].windows[0].offset = DVec2::new(6.6, 2.0);
         assert_eq!(crate::solid::generates(&narrowing), Ok(()));
-        let turned = super::ridge_turned(&narrowing).unwrap();
+        let turned = super::quarter_turned(&narrowing).unwrap();
         assert_eq!(crate::solid::generates(&turned), Ok(()));
-        // A hip roof has no ridge to turn.
+        // A hip roof turns too (lot 11h): its sides alike, it stays as it was.
         let hip = over(
             Id::from_u128(9),
             Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)),
             Length::metres(2.5),
             &settings(RoofShape::Hip),
         );
-        assert_eq!(super::ridge_turned(&hip), None);
+        assert_eq!(super::quarter_turned(&hip), Some(hip));
     }
 
     #[test]
@@ -1758,5 +1986,265 @@ mod tests {
             super::with_segments(&under, &super::segments(&under)),
             under
         );
+    }
+
+    /// The outlines every template is tried over: a rectangle, an L and a skewed quadrilateral, counter-clockwise.
+    fn template_outlines() -> [Polygon; 3] {
+        [
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(10.0, 8.0)),
+            Polygon::new(
+                [
+                    [0.0, 0.0],
+                    [12.0, 0.0],
+                    [12.0, 6.0],
+                    [6.0, 6.0],
+                    [6.0, 12.0],
+                    [0.0, 12.0],
+                ]
+                .map(DVec2::from)
+                .to_vec(),
+            ),
+            Polygon::new(
+                [[0.0, 0.0], [11.0, 1.0], [10.0, 9.0], [1.0, 7.0]]
+                    .map(DVec2::from)
+                    .to_vec(),
+            ),
+        ]
+    }
+
+    #[test]
+    fn each_template_is_generated_over_a_rectangle_an_l_and_a_skewed_outline() {
+        for (o, outline) in template_outlines().into_iter().enumerate() {
+            for shape in RoofShape::ALL {
+                // Turned only over a rectangle: the Roof tool turns a roof made, never makes one turned.
+                for turned in [false, o == 0] {
+                    // From flat to the generator's steepest: a template at 0 is the flat roof, a steeper band never
+                    // past 75°.
+                    for degrees in [0.0, 0.5, 5.0, 20.0, 35.0, 60.0, 75.0] {
+                        let mut chosen = settings(shape);
+                        chosen.turned = turned;
+                        chosen.pitch = Angle::degrees(degrees);
+                        let roof = over(
+                            Id::from_u128(9),
+                            outline.clone(),
+                            Length::metres(2.5),
+                            &chosen,
+                        );
+                        // A saltbox over the L, its front nearly flat, does not close: the generator says so.
+                        let open =
+                            (o, shape) == (1, RoofShape::Saltbox) && degrees > 0.0 && degrees < 8.5;
+                        let expected = if open {
+                            Err(crate::solid::Refused::Open)
+                        } else {
+                            Ok(())
+                        };
+                        assert_eq!(
+                            crate::solid::generates(&roof),
+                            expected,
+                            "{shape:?} over outline {o} at {degrees}°, turned {turned}"
+                        );
+                    }
+                }
+            }
+        }
+        // Each template's rule over the rectangle, its long sides 0 and 2.
+        let rectangle = || template_outlines()[0].clone();
+        let made = |shape| {
+            over(
+                Id::from_u128(9),
+                rectangle(),
+                Length::metres(2.5),
+                &settings(shape),
+            )
+        };
+        let pitch = Angle::degrees(35.0);
+        let slope = |pitch| RoofSideKind::Slope { pitch };
+        let gambrel = made(RoofShape::Gambrel);
+        for k in [0, 2] {
+            assert_eq!(gambrel.sides[k].kind, slope(super::steeper(pitch)));
+            assert_eq!(gambrel.sides[k].above[0].kind, slope(pitch));
+            assert_eq!(gambrel.sides[k].above[0].under, super::SEGMENT_HEIGHT);
+        }
+        assert_eq!(gambrel.sides[1].kind, RoofSideKind::Gable);
+        let mansard = made(RoofShape::Mansard);
+        assert!(mansard.sides.iter().all(|side| side.above.len() == 1));
+        let jerkinhead = made(RoofShape::Jerkinhead);
+        assert_eq!(jerkinhead.sides[1].kind, RoofSideKind::Gable);
+        let rise = 4.0 * 35_f64.to_radians().tan();
+        assert!(
+            (jerkinhead.sides[1].above[0].under.in_metres() - rise * super::JERKINHEAD).abs()
+                < 1e-9
+        );
+        let dutch = made(RoofShape::DutchGable);
+        assert_eq!(dutch.sides[1].kind, slope(pitch));
+        assert_eq!(dutch.sides[1].above[0].kind, slope(RoofSideKind::UPRIGHT));
+        assert_eq!(dutch.sides[0].above, []);
+        // A saltbox over the L turned any way: one back slope steeper, whatever the float noise.
+        for degrees in [0.0, 10.0, 37.0, 45.0, 73.0, 90.0, 200.0] {
+            let (sin, cos) = f64::to_radians(degrees).sin_cos();
+            let turned = Polygon::new(
+                template_outlines()[1]
+                    .points()
+                    .iter()
+                    .map(|p| DVec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos))
+                    .collect(),
+            );
+            let roof = over(
+                Id::from_u128(9),
+                turned,
+                Length::metres(2.5),
+                &settings(RoofShape::Saltbox),
+            );
+            let steep = roof
+                .sides
+                .iter()
+                .filter(|side| side.kind == slope(super::steeper(pitch)))
+                .count();
+            assert_eq!(steep, 1, "turned {degrees}°");
+        }
+        let saltbox = made(RoofShape::Saltbox);
+        assert_eq!(saltbox.sides[0].kind, slope(pitch));
+        assert_eq!(saltbox.sides[2].kind, slope(super::steeper(pitch)));
+        assert!((super::steeper(pitch).in_degrees() - 62.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_template_applied_keeps_the_materials_and_the_windows_that_fit() {
+        // A gable roof over 8 by 6 m, its sides dressed, a window low on its first slope and one high on it, panels on
+        // its far slope.
+        let mut roof = gable_roof();
+        for ((k, side), overhang) in roof.sides.iter_mut().enumerate().zip([0.1, 0.2, 0.3, 0.4]) {
+            side.materials.top = Some(Id::from_u128(100 + k as u128));
+            side.overhang = Length::metres(overhang);
+        }
+        let window = |id: u128, y: f64, height: f64| crate::model::SlopeWindow {
+            id: Id::from_u128(id),
+            name: String::new(),
+            offset: DVec2::new(3.0, y),
+            size: DVec2::new(0.6, height),
+            asset: None,
+        };
+        // The low one's hole through the roof, its underside's too, within the steep band a gambrel's first.
+        roof.sides[0].windows = vec![window(20, 0.05, 0.3), window(21, 2.5, 0.5)];
+        roof.sides[2].panels = Some(crate::model::PanelLayout {
+            size: DVec2::new(1.0, 1.7),
+            columns: 2,
+            rows: 1,
+            gap: Length::metres(0.02),
+            offset: DVec2::new(0.5, 0.5),
+            standoff: Length::metres(0.1),
+            tilt: Angle::radians(0.0),
+            thickness: Length::metres(0.04),
+            materials: crate::model::PanelMaterials::default(),
+        });
+        assert_eq!(crate::solid::generates(&roof), Ok(()));
+
+        // A gambrel: the low window fits its steep band, the high one no longer does.
+        let made = super::templated(&roof, &settings(RoofShape::Gambrel));
+        assert_eq!(crate::solid::generates(&made.roof), Ok(()));
+        assert_eq!((made.windows_removed, made.panels_removed), (1, 0));
+        assert_eq!(made.roof.sides[0].windows, vec![window(20, 0.05, 0.3)]);
+        assert!(made.roof.sides[2].panels.is_some());
+        for (k, side) in made.roof.sides.iter().enumerate() {
+            assert_eq!(side.materials, roof.sides[k].materials, "side {k}");
+            assert_eq!(side.overhang, roof.sides[k].overhang);
+            assert_eq!(side.thickness, roof.sides[k].thickness);
+        }
+        assert_eq!(made.roof.outline, roof.outline);
+        assert_eq!(made.roof.base, roof.base);
+        assert_eq!(made.roof.sides[0].above.len(), 1);
+
+        // A shed: its far slope a gable now, its panels gone.
+        let shed = super::templated(&roof, &settings(RoofShape::Shed));
+        assert_eq!(shed.roof.sides[2].kind, RoofSideKind::Gable);
+        assert_eq!((shed.windows_removed, shed.panels_removed), (0, 1));
+        assert_eq!(shed.roof.sides[0].windows.len(), 2);
+
+        // A gable roof turned keeps its ridge's way: its slopes, its windows on them, slopes still.
+        let turned = super::quarter_turned(&roof).expect("four sides");
+        let made = super::templated(&turned, &settings(RoofShape::Gambrel));
+        assert_eq!(made.windows_removed, 1, "the high window alone");
+        for (k, side) in made.roof.sides.iter().enumerate() {
+            assert_eq!(
+                matches!(side.kind, RoofSideKind::Slope { .. }),
+                matches!(turned.sides[k].kind, RoofSideKind::Slope { .. }),
+                "side {k}"
+            );
+        }
+
+        // A clockwise outline: each side's own kept on it, the template's over its edge.
+        let mut clockwise = roof.clone();
+        clockwise.outline = Polygon::new(roof.outline.points().iter().rev().copied().collect());
+        clockwise.sides = (0..4).map(|k| roof.sides[(6 - k) % 4].clone()).collect();
+        let made = super::templated(&clockwise, &settings(RoofShape::Gambrel));
+        assert_eq!(crate::solid::generates(&made.roof), Ok(()));
+        for (k, side) in made.roof.sides.iter().enumerate() {
+            assert_eq!(side.materials, clockwise.sides[k].materials, "side {k}");
+            let long = clockwise.outline.points()[k]
+                .distance(clockwise.outline.points()[(k + 1) % 4])
+                > 7.0;
+            assert_eq!(side.above.len(), usize::from(long), "side {k}");
+        }
+    }
+
+    #[test]
+    fn a_quarter_turn_four_times_gives_the_roof_back() {
+        // A jerkinhead over 10 by 8 m, a window on its first slope: turned, its gables on the long sides, built;
+        // four times, the roof as it was.
+        let mut roof = over(
+            Id::from_u128(9),
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(10.0, 8.0)),
+            Length::metres(2.5),
+            &settings(RoofShape::Jerkinhead),
+        );
+        roof.sides[0].windows.push(crate::model::SlopeWindow {
+            id: Id::from_u128(10),
+            name: String::new(),
+            offset: DVec2::new(3.0, 1.0),
+            size: DVec2::new(0.8, 1.0),
+            asset: None,
+        });
+        assert_eq!(crate::solid::generates(&roof), Ok(()));
+        let once = super::quarter_turned(&roof).expect("four sides");
+        assert_eq!(once.sides[2].above, roof.sides[1].above);
+        assert_eq!(crate::solid::generates(&once), Ok(()));
+        let mut round = roof.clone();
+        for _ in 0..4 {
+            round = super::quarter_turned(&round).expect("four sides");
+        }
+        let (a, b) = (&round.sides[0].windows[0], &roof.sides[0].windows[0]);
+        assert!((a.offset - b.offset).length() < 1e-9, "{a:?}");
+        round.sides[0].windows[0].offset = b.offset;
+        assert_eq!(round, roof);
+        // A mansard's window in its steep band keeps its place when turned: that band never reaches the ridge.
+        let mut mansard = over(
+            Id::from_u128(9),
+            Polygon::rectangle(DVec2::ZERO, DVec2::new(10.0, 8.0)),
+            Length::metres(2.5),
+            &settings(RoofShape::Mansard),
+        );
+        mansard.sides[0].windows.push(crate::model::SlopeWindow {
+            id: Id::from_u128(11),
+            name: String::new(),
+            offset: DVec2::new(4.0, 0.2),
+            size: DVec2::new(0.6, 0.4),
+            asset: None,
+        });
+        assert_eq!(crate::solid::generates(&mansard), Ok(()));
+        let turned = super::quarter_turned(&mansard).expect("four sides");
+        assert_eq!(turned.sides[1].windows[0].offset.y, 0.2);
+        assert_eq!(crate::solid::generates(&turned), Ok(()));
+        // An outline of five sides does not turn.
+        let five = over(
+            Id::from_u128(9),
+            Polygon::new(
+                [[0.0, 0.0], [8.0, 0.0], [9.0, 3.0], [8.0, 6.0], [0.0, 6.0]]
+                    .map(DVec2::from)
+                    .to_vec(),
+            ),
+            Length::metres(2.5),
+            &settings(RoofShape::Hip),
+        );
+        assert_eq!(super::quarter_turned(&five), None);
     }
 }

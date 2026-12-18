@@ -880,6 +880,54 @@ impl App {
         true
     }
 
+    /// The roof selected alone, and its level's reference: of any level, as its side panel edits it (a roof of the
+    /// storey below drawn with the one shown).
+    fn selected_roof(&self) -> Option<(Roof, LevelRef)> {
+        if self.several_selected() {
+            return None;
+        }
+        let id = self.selected?;
+        let project = &self.opened.as_ref()?.bundle.project;
+        let level = LevelRef::holding(project, id)?;
+        let roof = project
+            .levels()
+            .find_map(|level| level.roofs.iter().find(|roof| roof.id == id))?;
+        Some((roof.clone(), level))
+    }
+
+    /// The roof selected made again from the tool's template at its pitch (lot 11h, [`roofing::templated`]), one edit;
+    /// the windows and panels it could not keep said.
+    fn apply_template(&mut self, ctx: &egui::Context) {
+        let Some((roof, level)) = self.selected_roof() else {
+            return;
+        };
+        let roofs = &self.editing.roofs;
+        let settings = RoofSettings {
+            shape: roofs.shape,
+            pitch: Angle::degrees(roofs.pitch.min(STEEPEST)),
+            overhang: Length::metres(roofs.overhang),
+            thickness: Length::metres(roofs.thickness),
+            turned: false,
+        };
+        let made = roofing::templated(&roof, &settings);
+        let (windows, panels) = (made.windows_removed, made.panels_removed);
+        // The edit's own news alone: the openings a gable's walls gave back, then the windows and panels removed.
+        let earlier = self.saving.notice.take();
+        if self.put_roof(level, made.roof, None, ctx) {
+            // The side shown keeps its place; its segments are the template's, the first shown.
+            self.editing.roofs.segment = 0;
+            if windows + panels > 0 {
+                let removed = t!("roof-template-removed", windows = windows, panels = panels);
+                self.saving.notice = Some(match self.saving.notice.take() {
+                    Some(gone) => [gone, removed].join(&t!("list-separator")),
+                    None => removed,
+                });
+            }
+        } else {
+            self.saving.notice = earlier;
+        }
+    }
+
     /// Puts `roof` in `level`, then selects `selected` if any; or says why the edit was refused. Whether it was put.
     fn put_roof(
         &mut self,
@@ -948,17 +996,31 @@ impl App {
                 self.close_roof_outline(ui.ctx());
             }
         }
+        // The templates (lot 11h): the roofs the tool makes, and the roof selected made again from one.
         let roofs = &mut self.editing.roofs;
-        super::side::in_column(ui, |ui| {
-            for (shape, name) in [
-                (RoofShape::Gable, t!("roof-shape-gable")),
-                (RoofShape::Hip, t!("roof-shape-hip")),
-                (RoofShape::Shed, t!("roof-shape-shed")),
-                (RoofShape::Flat, t!("roof-shape-flat")),
-            ] {
-                ui.radio_value(&mut roofs.shape, shape, name);
-            }
+        egui::Grid::new("roof template").show(ui, |ui| {
+            let label = ui.label(t!("roof-template"));
+            egui::ComboBox::from_id_salt("roof template list")
+                .selected_text(template_name(roofs.shape))
+                .show_ui(ui, |ui| {
+                    for shape in RoofShape::ALL {
+                        ui.selectable_value(&mut roofs.shape, shape, template_name(shape));
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            ui.end_row();
         });
+        let selected = self.selected_roof().is_some();
+        if ui
+            .add_enabled(selected, egui::Button::new(t!("roof-apply-template")))
+            .on_hover_text(t!("roof-apply-template-hint"))
+            .on_disabled_hover_text(t!("roof-apply-template-disabled"))
+            .clicked()
+        {
+            self.apply_template(ui.ctx());
+        }
+        let roofs = &mut self.editing.roofs;
         egui::Grid::new("roof tool").show(ui, |ui| {
             for (name, value, range, speed) in [
                 (t!("roof-pitch"), &mut roofs.pitch, 0.0..=STEEPEST, 0.25),
@@ -1313,7 +1375,7 @@ impl App {
         {
             alike(&mut changed, side);
         }
-        self.turn_ridge_button(ui, level, roof);
+        self.turn_quarter_button(ui, level, roof);
         self.close_gables_button(ui, level, roof);
         if let Some((edited, chosen)) = segment_buttons(ui, current, segment, tool_pitch) {
             changed.sides[side] = edited;
@@ -1377,16 +1439,18 @@ impl App {
         true
     }
 
-    /// The button turning `roof`'s ridge a quarter (lot 10d), always there, greyed but on a roof of two slopes and two
-    /// gables (journal/D-010): its windows turned with it ([`roofing::ridge_turned`]), the generator's refusal said
-    /// where one no longer fits its slope, the walls closing its gables following (`Edit::TurnRidge`).
-    fn turn_ridge_button(&mut self, ui: &mut egui::Ui, level: LevelRef, roof: &Roof) {
+    /// The button turning `roof` a quarter (lot 10d, any template's since 11h), always there, greyed but on a roof of
+    /// four sides built here (journal/D-010): its windows turned with it ([`roofing::quarter_turned`]), the generator's
+    /// refusal said where one no longer fits its slope, the walls closing its gables following (`Edit::TurnQuarter`).
+    fn turn_quarter_button(&mut self, ui: &mut egui::Ui, level: LevelRef, roof: &Roof) {
         // An imported roof's windows stay in space when it is edited: turned, they would hang over a gable.
-        let turned = roofing::ridge_turned(roof).filter(|_| roof.imported_faces.is_empty());
+        // A roof whose sides are alike (a hip, a flat roof) turns into itself: nothing to turn.
+        let turned = roofing::quarter_turned(roof)
+            .filter(|turned| roof.imported_faces.is_empty() && turned != roof);
         if !ui
-            .add_enabled(turned.is_some(), egui::Button::new(t!("roof-turn-ridge")))
-            .on_hover_text(t!("roof-turn-ridge-hint"))
-            .on_disabled_hover_text(t!("roof-turn-ridge-disabled"))
+            .add_enabled(turned.is_some(), egui::Button::new(t!("roof-turn-quarter")))
+            .on_hover_text(t!("roof-turn-quarter-hint"))
+            .on_disabled_hover_text(t!("roof-turn-quarter-disabled"))
             .clicked()
         {
             return;
@@ -1398,7 +1462,7 @@ impl App {
             return;
         };
         // The walls closing its gables follow, in the same edit (the user's check of 10d).
-        let edit = Edit::TurnRidge {
+        let edit = Edit::TurnQuarter {
             level,
             roof: roof.id,
             fresh: opened.bundle.project.fresh_id(),
@@ -1726,4 +1790,19 @@ fn paint_segment(
         return;
     };
     painter.line_segment([*back, *on], Stroke::new(6.0, colour));
+}
+
+/// A template's name, as the Roof tool lists it.
+fn template_name(shape: RoofShape) -> String {
+    match shape {
+        RoofShape::Gable => t!("roof-shape-gable"),
+        RoofShape::Hip => t!("roof-shape-hip"),
+        RoofShape::Shed => t!("roof-shape-shed"),
+        RoofShape::Flat => t!("roof-shape-flat"),
+        RoofShape::Gambrel => t!("roof-shape-gambrel"),
+        RoofShape::Mansard => t!("roof-shape-mansard"),
+        RoofShape::Jerkinhead => t!("roof-shape-jerkinhead"),
+        RoofShape::DutchGable => t!("roof-shape-dutch-gable"),
+        RoofShape::Saltbox => t!("roof-shape-saltbox"),
+    }
 }

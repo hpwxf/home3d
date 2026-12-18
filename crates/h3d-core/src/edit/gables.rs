@@ -886,13 +886,12 @@ fn changed_gables(
     (gone, new)
 }
 
-/// Turns the ridge of the roof `roof` of `level` a quarter ([`crate::roofing::ridge_turned`], lot 10d), the walls
+/// Turns the roof `roof` of `level` a quarter ([`crate::roofing::quarter_turned`], lot 10d, any template's since 11h), the walls
 /// closing its gables following ([`Wall::closes`]): those Close the gables put go, those it raised get their top back
 /// and the parts it cut of one wall are merged again, then the new gables are closed, new walls' identifiers from
 /// `fresh` on, over the floor slab `floor` ([`close_gables`]). No other wall is touched. Refused for a roof keeping
-/// LH3D's faces, one that is not of two slopes and two gables alternating, and one the generator would not build once
-/// turned.
-pub(super) fn turn_ridge(
+/// LH3D's faces, one whose outline is not of four sides, and one the generator would not build once turned.
+pub(super) fn turn_quarter(
     level: &mut Level,
     floor: Option<&Polygon>,
     roof: Id,
@@ -907,7 +906,7 @@ pub(super) fn turn_ridge(
     if !old.imported_faces.is_empty() {
         return Err(EditError::RoofNotGenerated);
     }
-    let turned = crate::roofing::ridge_turned(&old).ok_or(EditError::NoRidgeToTurn)?;
+    let turned = crate::roofing::quarter_turned(&old).ok_or(EditError::NoQuarterTurn)?;
     crate::solid::generates(&turned).map_err(EditError::RoofNotBuilt)?;
     let closed = level
         .walls
@@ -916,7 +915,7 @@ pub(super) fn turn_ridge(
     let (gone, above) = if closed { reopen(level, roof)? } else { (0, 0) };
     level.roofs[index] = turned;
     if !closed {
-        return Ok("turn the ridge".to_owned());
+        return Ok("turn a quarter".to_owned());
     }
     match close_gables(level, floor, roof, fresh) {
         Ok(_)
@@ -925,7 +924,7 @@ pub(super) fn turn_ridge(
         Err(error) => return Err(error),
     }
     Ok(format!(
-        "turn the ridge, the walls closing its gables following{}",
+        "turn a quarter, the walls closing its gables following{}",
         reopened((gone, above))
     ))
 }
@@ -1922,7 +1921,7 @@ mod tests {
         };
         close_gables(&mut level, None, roof.id, Id::from_u128(0x900)).expect("closed");
         no_stub(&level);
-        let turned = crate::roofing::ridge_turned(&roof).expect("a gable roof");
+        let turned = crate::roofing::quarter_turned(&roof).expect("a gable roof");
         level.roofs = vec![turned.clone()];
         close_gables(&mut level, None, turned.id, Id::from_u128(0x910)).expect("closed again");
         no_stub(&level);
@@ -1944,7 +1943,7 @@ mod tests {
     }
 
     #[test]
-    fn the_walls_closing_the_gables_follow_the_ridge_turned() {
+    fn the_walls_closing_the_gables_follow_the_quarter_turned() {
         // Walls 2.3 m high under a roof at 2.5 m, its gables closed, then its ridge turned: the walls of the former
         // gables come back to 2.3 m, one wall each again; the new gables are closed.
         let corners = [[0.0, 0.0], [9.0, 0.0], [9.0, 7.0], [0.0, 7.0]].map(DVec2::from);
@@ -1972,9 +1971,9 @@ mod tests {
             ..Level::default()
         };
         close_gables(&mut level, None, roof.id, Id::from_u128(0x900)).expect("closed");
-        super::turn_ridge(&mut level, None, roof.id, Id::from_u128(0x910)).expect("turned");
+        super::turn_quarter(&mut level, None, roof.id, Id::from_u128(0x910)).expect("turned");
         let turned = &level.roofs[0];
-        assert_eq!(Some(turned.clone()), crate::roofing::ridge_turned(&roof));
+        assert_eq!(Some(turned.clone()), crate::roofing::quarter_turned(&roof));
         // The walls along x, under the eaves now: back to one wall each, 2.3 m high, no apex.
         for x in [0.0, 9.0] {
             let along: Vec<&Wall> = at_x(&level, x);
@@ -1997,7 +1996,7 @@ mod tests {
             ..Level::default()
         };
         close_gables(&mut bare, None, roof.id, Id::from_u128(0x900)).expect("closed");
-        super::turn_ridge(&mut bare, None, roof.id, Id::from_u128(0x910)).expect("turned");
+        super::turn_quarter(&mut bare, None, roof.id, Id::from_u128(0x910)).expect("turned");
         assert_eq!(bare.walls.len(), 2);
         assert!(
             bare.walls
@@ -2009,7 +2008,7 @@ mod tests {
             roofs: vec![roof.clone()],
             ..Level::default()
         };
-        super::turn_ridge(&mut open, None, roof.id, Id::from_u128(0x910)).expect("turned");
+        super::turn_quarter(&mut open, None, roof.id, Id::from_u128(0x910)).expect("turned");
         assert_eq!(open.walls, Vec::new());
     }
 
@@ -2054,7 +2053,7 @@ mod tests {
             let walls = level.walls.clone();
             close_gables(&mut level, None, roof.id, Id::from_u128(0x900)).expect("closed");
             for turn in 0..4_u128 {
-                super::turn_ridge(
+                super::turn_quarter(
                     &mut level,
                     None,
                     roof.id,
@@ -2101,7 +2100,7 @@ mod tests {
         level.walls.push(fence.clone());
         let walls = level.walls.clone();
         close_gables(&mut level, None, roof.id, Id::from_u128(0x900)).expect("closed");
-        super::turn_ridge(&mut level, None, roof.id, Id::from_u128(0x2000)).expect("turned");
+        super::turn_quarter(&mut level, None, roof.id, Id::from_u128(0x2000)).expect("turned");
         super::reopen(&mut level, roof.id).unwrap();
         let sorted = |mut walls: Vec<Wall>| {
             walls.sort_by_key(|w| w.id.as_u128());
@@ -2129,7 +2128,7 @@ mod tests {
         window.outline = Polygon::rectangle(DVec2::new(0.0, 0.3), DVec2::new(0.6, 0.6));
         bare.openings.push(window);
         let name =
-            super::turn_ridge(&mut bare, None, roof.id, Id::from_u128(0x910)).expect("turned");
+            super::turn_quarter(&mut bare, None, roof.id, Id::from_u128(0x910)).expect("turned");
         assert!(
             name.contains("1 door or window in the walls it had put removed"),
             "{name}"
@@ -2142,7 +2141,7 @@ mod tests {
         };
         close_gables(&mut raised, None, roof.id, Id::from_u128(0x900)).expect("closed");
         raised.roofs[0].base = Length::metres(0.5);
-        super::turn_ridge(&mut raised, None, roof.id, Id::from_u128(0x910)).expect("turned");
+        super::turn_quarter(&mut raised, None, roof.id, Id::from_u128(0x910)).expect("turned");
         assert!(
             raised
                 .walls
@@ -2165,7 +2164,7 @@ mod tests {
         high.outline = Polygon::rectangle(DVec2::new(0.0, 2.8), DVec2::new(0.6, 0.6));
         level.openings.push(high);
         let name =
-            super::turn_ridge(&mut level, None, roof.id, Id::from_u128(0x910)).expect("turned");
+            super::turn_quarter(&mut level, None, roof.id, Id::from_u128(0x910)).expect("turned");
         assert!(name.contains("1 opening above its wall now"), "{name}");
         // A turned roof the generator refuses: refused, closed or not, saying why.
         let mut wide = gable_roof(Polygon::rectangle(DVec2::ZERO, DVec2::new(8.0, 6.0)), 0.0);
@@ -2182,7 +2181,7 @@ mod tests {
         };
         close_gables(&mut closed, None, wide.id, Id::from_u128(0x900)).expect("closed");
         assert!(matches!(
-            super::turn_ridge(&mut closed, None, wide.id, Id::from_u128(0x910)),
+            super::turn_quarter(&mut closed, None, wide.id, Id::from_u128(0x910)),
             Err(EditError::RoofNotBuilt(_))
         ));
     }

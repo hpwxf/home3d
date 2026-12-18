@@ -31,7 +31,7 @@ fn roofing() -> Harness<'static, App> {
 #[test]
 fn the_roof_tool_draws_a_gable_roof_on_a_storey() {
     let mut harness = roofing();
-    harness.get_by_label("Gable").click();
+    choose_template(&mut harness, "Gable");
     harness.run();
     // A tap inside the walls: a roof over their outer faces, on the storey's top.
     tap_model(&mut harness, [3.0, 2.0]);
@@ -230,7 +230,7 @@ fn an_l_drawn_askew_is_roofed_as_drawn() {
             [0.0, 8.0],
         ]);
         let mut harness = roofing_bundle(&bundle);
-        harness.get_by_label("Hip").click();
+        choose_template(&mut harness, "Hip");
         harness.run();
         tap_model(&mut harness, [2.0, 2.0]);
         let level = first_floor(&harness);
@@ -358,9 +358,9 @@ fn the_roof_tool_s_fields_stay_within_the_field_column() {
     let labels = [
         "Over the walls",
         "Over a room",
-        "Gable",
-        "Flat",
-        "Turn the ridge",
+        "Template",
+        "Apply to the roof",
+        "Turn a quarter",
         "Pitch (°)",
         "Overhang (m)",
         "Thickness (m)",
@@ -400,7 +400,7 @@ fn a_solar_panel_placed_on_a_slope_lies_on_it() {
     // Lot 9t, at the user's check of 2b: a solar panel is an object of the catalogue, laid on the roof's slope it is
     // placed over, at its pitch, its front down the slope; dragged over another slope, laid on that one.
     let mut harness = roofing();
-    harness.get_by_label("Gable").click();
+    choose_template(&mut harness, "Gable");
     harness.run();
     tap_model(&mut harness, [3.0, 2.0]);
     let roof = first_floor(&harness).roofs.last().unwrap().clone();
@@ -567,7 +567,7 @@ fn gable_roof_alone() -> (Harness<'static, App>, h3d_core::model::Roof) {
     harness.run();
     harness.get_by_label("Delete").click();
     harness.run();
-    harness.get_by_label("Gable").click();
+    choose_template(&mut harness, "Gable");
     harness.run();
     tap_model(&mut harness, [3.0, 2.0]);
     let roofs = first_floor(&harness).roofs;
@@ -884,7 +884,7 @@ fn a_roof_drawn_corner_by_corner_closes_on_its_first_corner() {
     assert!(high.abs_diff_eq(DVec2::new(4.5, 5.0), 1e-6), "{high}");
     assert_eq!(level.roofs[0].base, h3d_core::Length::ZERO);
     // Done closes it too, for a finger: a triangle, a shed roof over it.
-    harness.get_by_label("Shed").click();
+    choose_template(&mut harness, "Shed");
     harness.run();
     for corner in [[6.5, 1.5], [8.0, 1.5], [8.0, 5.0]] {
         tap_model(&mut harness, corner);
@@ -1072,12 +1072,12 @@ fn a_roof_s_ridge_is_turned_from_its_panel() {
     // No such row before the roof is made: the tool makes the ridge along the longest side.
     let mut harness = roofing();
     assert!(
-        harness.query_by_label("Turn the ridge").is_none(),
+        harness.query_by_label("Turn a quarter").is_none(),
         "no longer the tool's"
     );
     tap_model(&mut harness, [3.0, 2.0]);
     let roof = first_floor(&harness).roofs.last().unwrap().clone();
-    harness.get_by_label("Turn the ridge").click();
+    harness.get_by_label("Turn a quarter").click();
     harness.run();
     let turned = first_floor(&harness).roofs.last().unwrap().clone();
     assert_eq!(turned.id, roof.id);
@@ -1107,7 +1107,7 @@ fn a_roof_s_ridge_is_turned_from_its_panel() {
     );
     harness.state_mut().select(Some(roof.id));
     harness.run();
-    harness.get_by_label("Turn the ridge").click();
+    harness.get_by_label("Turn a quarter").click();
     harness.run();
     let turned = first_floor(&harness).roofs.last().unwrap().clone();
     let side = turned
@@ -1121,7 +1121,7 @@ fn a_roof_s_ridge_is_turned_from_its_panel() {
     harness.get_by_label("Close the gables with walls").click();
     harness.run();
     let closed = first_floor(&harness);
-    harness.get_by_label("Turn the ridge").click();
+    harness.get_by_label("Turn a quarter").click();
     harness.run();
     harness.get_by_label_contains("the walls closing its gables following");
     let level = first_floor(&harness);
@@ -1452,7 +1452,7 @@ fn a_roof_selected_shows_its_first_sloped_side() {
     // Its ridge turned: its first side a gable now, its second sloped.
     harness.state_mut().select(Some(roof.id));
     harness.run();
-    harness.get_by_label("Turn the ridge").click();
+    harness.get_by_label("Turn a quarter").click();
     harness.run();
     let turned = first_floor(&harness).roofs[0].clone();
     assert_eq!(turned.sides[0].kind, h3d_core::model::RoofSideKind::Gable);
@@ -1602,5 +1602,99 @@ fn the_segment_shown_is_drawn_and_a_tap_in_3d_chooses_one() {
             .segment_drawn()
             .map(|(side, segment, _)| (side, segment)),
         Some((0, 1))
+    );
+}
+
+#[test]
+fn a_template_is_applied_to_the_roof_selected() {
+    // Lot 11h: a gable roof of ours over the first floor, its first slope dressed, made a gambrel from the template
+    // list, one edit: its slopes two segments, its gables still, its material kept; undone, the gable roof back.
+    let mut bundle = h3d_core::sample::bundle();
+    let tiles = bundle.project.materials[0].id;
+    let mut dressed = h3d_core::roofing::over(
+        h3d_core::Id::from_u128(0x7700),
+        h3d_core::geometry::Polygon::rectangle(DVec2::ZERO, DVec2::new(9.0, 7.0)),
+        h3d_core::units::Length::metres(2.3),
+        &h3d_core::roofing::RoofSettings {
+            shape: h3d_core::roofing::RoofShape::Gable,
+            pitch: h3d_core::Angle::degrees(35.0),
+            overhang: h3d_core::units::Length::metres(0.4),
+            thickness: h3d_core::units::Length::metres(0.25),
+            turned: false,
+        },
+    );
+    dressed.sides[0].materials.top = Some(tiles);
+    // A window high on the first slope: above a gambrel's steep band, it no longer fits.
+    dressed.sides[0].windows.push(h3d_core::model::SlopeWindow {
+        id: h3d_core::Id::from_u128(0x7701),
+        name: String::new(),
+        offset: DVec2::new(4.0, 2.5),
+        size: DVec2::new(0.6, 0.5),
+        asset: None,
+    });
+    bundle.project.storeys[1].level.roofs = vec![dressed.clone()];
+    let mut harness = roofing_bundle(&bundle);
+    let roof = dressed.clone();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    choose_template(&mut harness, "Gambrel");
+    harness.get_by_label("Apply to the roof").click();
+    harness.run();
+    let made = first_floor(&harness).roofs[0].clone();
+    assert_eq!(h3d_core::solid::generates(&made), Ok(()));
+    for (k, side) in made.sides.iter().enumerate() {
+        match dressed.sides[k].kind {
+            RoofSideKind::Slope { .. } => assert_eq!(side.above.len(), 1, "side {k}: {side:?}"),
+            _ => assert_eq!(side.kind, RoofSideKind::Gable, "side {k}"),
+        }
+    }
+    assert_eq!(made.sides[0].materials.top, Some(tiles));
+    assert_eq!(made.sides[0].windows, []);
+    harness.get_by_label_contains("a window that no longer fits removed");
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(first_floor(&harness).roofs[0], dressed);
+}
+
+/// Chooses the Roof tool's template `name` from its list (lot 11h).
+fn choose_template(harness: &mut Harness<'_, App>, name: &str) {
+    harness.get_by_label("Template").click();
+    harness.run();
+    harness.get_by_label(name).click();
+    harness.run();
+}
+
+#[test]
+fn a_template_is_applied_to_a_roof_of_the_storey_below() {
+    // The user's check of 11h: on the roof demo's first floor, a wing's roof of the ground floor, drawn with it, is
+    // selected; Apply to the roof takes it, as its side panel edits it.
+    let mut harness = crate::harness(Capabilities::default());
+    harness.set_size(egui::vec2(1800.0, 1400.0));
+    crate::open_demo(&mut harness, "Roofs");
+    harness.get_by_label("Edit mode").click();
+    harness.run();
+    show_level(&mut harness, "First floor");
+    crate::choose(&mut harness, "Roof");
+    harness.run();
+    let ground = harness.state().project().unwrap().storeys[0].level.clone();
+    let wing = ground.roofs.first().expect("a wing's roof").clone();
+    harness.state_mut().select(Some(wing.id));
+    harness.run();
+    assert!(
+        !harness
+            .get_by_label("Apply to the roof")
+            .accesskit_node()
+            .is_disabled()
+    );
+    choose_template(&mut harness, "Hip");
+    harness.get_by_label("Apply to the roof").click();
+    harness.run();
+    let ground = harness.state().project().unwrap().storeys[0].level.clone();
+    let made = ground.roofs.iter().find(|roof| roof.id == wing.id).unwrap();
+    assert!(
+        made.sides
+            .iter()
+            .all(|side| matches!(side.kind, RoofSideKind::Slope { .. })),
+        "{made:?}"
     );
 }

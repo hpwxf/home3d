@@ -135,7 +135,7 @@ pub fn edit_error(error: &EditError, called: &[(Id, String)]) -> String {
         EditError::GablesClosed => "gables-closed",
         EditError::GablesUnderFloor => "gables-under-floor",
         EditError::GablesOffFloor => "gables-off-floor",
-        EditError::NoRidgeToTurn => "no-ridge-to-turn",
+        EditError::NoQuarterTurn => "no-quarter-turn",
         EditError::GablesOfAnother => "gables-of-another",
     };
     t!("edit-error", error = key)
@@ -304,7 +304,7 @@ mod tests {
             EditError::GablesClosed,
             EditError::GablesUnderFloor,
             EditError::GablesOffFloor,
-            EditError::NoRidgeToTurn,
+            EditError::NoQuarterTurn,
             EditError::GablesOfAnother,
         ] {
             assert_eq!(edit_error(&error, &[]), error.to_string(), "{error:?}");
