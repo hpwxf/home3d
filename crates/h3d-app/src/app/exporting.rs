@@ -1,5 +1,5 @@
 //! File > Export drawing… (journal/D-014, lot 6f): a sheet of the level shown, of a section placed in the
-//! plan or of an elevation, laid out on a paper at a scale, previewed as printed, written as SVG everywhere and as PDF
+//! plan, of an elevation or of the roof plan (lot 11k), laid out on a paper at a scale, previewed as printed, written as SVG everywhere and as PDF
 //! where the platform writes one. Nothing of it is kept in the project: its section lines last the session.
 
 use std::collections::BTreeSet;
@@ -28,6 +28,8 @@ const PREVIEW_WIDTH: f32 = 340.0;
 pub(super) enum View {
     /// The level shown, its plan.
     Plan,
+    /// The tops of every level's roofs from above (lot 11k).
+    RoofPlan,
     /// A section line's section, by its index among the session's.
     Section(usize),
     /// The façade facing a point of the compass, square to the plan's nearest axis.
@@ -138,6 +140,7 @@ impl App {
         ui.label(t!("export-view"));
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut export.view, View::Plan, t!("export-plan"));
+            ui.selectable_value(&mut export.view, View::RoofPlan, t!("export-roof-plan"));
             for (index, line) in export.lines.iter().enumerate() {
                 ui.selectable_value(&mut export.view, View::Section(index), &line.name);
             }
@@ -182,7 +185,7 @@ impl App {
             }
             ui.checkbox(&mut export.landscape, t!("export-landscape"));
         });
-        if export.view != View::Plan {
+        if !matches!(export.view, View::Plan | View::RoofPlan) {
             ui.checkbox(&mut export.site, t!("export-with-site"));
         }
         ui.horizontal(|ui| {
@@ -295,6 +298,12 @@ impl App {
                     Some(project.north),
                 )
             }
+            View::RoofPlan => (
+                sheet::roof_plan_drawing(project),
+                t!("export-roof-plan"),
+                String::new(),
+                Some(project.north),
+            ),
             View::Section(_) => {
                 let line = key.line.as_ref().ok_or_else(|| t!("export-no-line"))?;
                 let plane = CutPlane {

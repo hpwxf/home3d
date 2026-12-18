@@ -496,8 +496,9 @@ impl App {
         }
     }
 
-    /// Placing the underlay `id` of `level` by `method`: the edit mode on, the placing its tool.
+    /// Placing the underlay `id` of `level` by `method`: the edit mode on, the placing its tool, in the level's plan.
     fn begin_placing(&mut self, method: Method, level: LevelRef, id: Id) {
+        self.leave_roof_plan();
         self.editing.on = true;
         self.editing.choose(Tool::Underlay(method));
         self.editing.underlays.underlay = Some((level, id));

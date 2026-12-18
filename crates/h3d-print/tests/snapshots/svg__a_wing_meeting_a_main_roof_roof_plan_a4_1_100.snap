@@ -1,0 +1,41 @@
+---
+source: crates/h3d-print/tests/svg.rs
+expression: "h3d_print::svg::write(&sheet)"
+---
+<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">
+<rect width="210" height="297" fill="#ffffff"/>
+<g font-family="sans-serif" stroke-linejoin="round" stroke-linecap="round">
+<path d="M56 119.5 L56 207.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M56 207.5 L164 207.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M164 207.5 L164 119.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M164 163.5 L56 163.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M164 119.5 L134 119.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M134 119.5 L110 143.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M110 143.5 L86 119.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M86 119.5 L56 119.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M110 59.5 L110 143.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M134 119.5 L134 59.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M134 59.5 L86 59.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M86 59.5 L86 119.5" fill="none" stroke="#000000" stroke-width="0.18"/>
+<path d="M134 119.5 L86 119.5" fill="none" stroke="#000000" stroke-width="0.18" stroke-dasharray="2 1"/>
+<path d="M110 143.5 L110 167.5" fill="none" stroke="#000000" stroke-width="0.18" stroke-dasharray="2 1"/>
+<path d="M86 167.5 L134 167.5" fill="none" stroke="#000000" stroke-width="0.18" stroke-dasharray="2 1"/>
+<path d="M134 167.5 L134 119.5" fill="none" stroke="#000000" stroke-width="0.18" stroke-dasharray="2 1"/>
+<path d="M86 119.5 L86 167.5" fill="none" stroke="#000000" stroke-width="0.18" stroke-dasharray="2 1"/>
+<path d="M20 287 L200 287 L200 10 L20 10 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
+<path d="M80 287 L200 287 L200 257 L80 257 Z" fill="none" stroke="#000000" stroke-width="0.5"/>
+<path d="M80 267 L200 267" fill="none" stroke="#000000" stroke-width="0.25"/>
+<text transform="translate(140 262) rotate(0)" font-size="4.23" fill="#000000" text-anchor="middle"><tspan x="0" dy="1.48">Wing</tspan></text>
+<path d="M80 274 L200 274" fill="none" stroke="#000000" stroke-width="0.25"/>
+<text transform="translate(140 270.5) rotate(0)" font-size="3.53" fill="#000000" text-anchor="middle"><tspan x="0" dy="1.23">Roof plan</tspan></text>
+<path d="M80 281 L200 281" fill="none" stroke="#000000" stroke-width="0.25"/>
+<path d="M140 281 L140 274" fill="none" stroke="#000000" stroke-width="0.25"/>
+<text transform="translate(170 277.5) rotate(0)" font-size="3.18" fill="#000000" text-anchor="middle"><tspan x="0" dy="1.11">Scale 1:100</tspan></text>
+<text transform="translate(110 284) rotate(0)" font-size="2.82" fill="#000000" text-anchor="middle"><tspan x="0" dy="0.99">2026-12-18</tspan></text>
+<path d="M140 287 L140 281" fill="none" stroke="#000000" stroke-width="0.25"/>
+<text transform="translate(170 284) rotate(0)" font-size="2.82" fill="#000000" text-anchor="middle"><tspan x="0" dy="0.99">test</tspan></text>
+<path d="M68 278 L68 266" fill="none" stroke="#000000" stroke-width="0.25"/>
+<path d="M68 266 L66.8 269.6 L69.2 269.6 Z" fill="#000000" fill-rule="evenodd" stroke="#000000" stroke-width="0.1"/>
+<text transform="translate(68 263) rotate(0)" font-size="3.53" fill="#000000" text-anchor="middle"><tspan x="0" dy="1.23">N</tspan></text>
+</g>
+</svg>

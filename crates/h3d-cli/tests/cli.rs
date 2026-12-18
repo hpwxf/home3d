@@ -393,6 +393,39 @@ fn drawing_writes_an_elevation() {
 }
 
 #[test]
+fn drawing_writes_a_roof_plan() {
+    let dir = workspace("roof-plan");
+    assert!(home3d(&dir, &["import", "house.lhzd"]).status.success());
+    // The fixture's roofs from above, titled, north shown as a plan's.
+    let out = home3d(
+        &dir,
+        &["drawing", "house.h3d", "--roof-plan", "-o", "roofs.svg"],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(dir.join("roofs.svg")).unwrap();
+    assert!(
+        svg.contains(">Roof plan<") && svg.contains(">N<") && svg.contains("stroke-width=\"0.18\""),
+        "{svg}"
+    );
+    // Not with a level, a section, an elevation, nor the site's elements.
+    for args in [
+        &["--roof-plan", "--level", "0"][..],
+        &["--roof-plan", "--section", "0,0,1,0"],
+        &["--roof-plan", "--elevation", "south"],
+        &["--roof-plan", "--site"],
+    ] {
+        let mut all = vec!["drawing", "house.h3d", "-o", "x.svg"];
+        all.extend_from_slice(args);
+        assert!(!home3d(&dir, &all).status.success(), "{args:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn mistakes_are_errors() {
     let dir = workspace("errors");
     assert!(!home3d(&dir, &[]).status.success());

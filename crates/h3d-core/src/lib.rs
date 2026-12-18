@@ -13,6 +13,7 @@ pub mod id;
 pub mod library;
 pub mod model;
 pub mod plan;
+pub mod roof_plan;
 pub mod roofing;
 pub mod sample;
 pub mod section;

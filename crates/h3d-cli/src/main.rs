@@ -28,8 +28,8 @@ enum Command {
         /// The bundle to describe.
         bundle: PathBuf,
     },
-    /// Draws a level's plan, a section or an elevation to scale on a sheet, with its frame and its title block, as SVG
-    /// or PDF.
+    /// Draws a level's plan, a section, an elevation or the roof plan to scale on a sheet, with its frame and its title
+    /// block, as SVG or PDF.
     Drawing(DrawingArgs),
 }
 
@@ -65,6 +65,10 @@ struct DrawingArgs {
     /// nearest axis, seen from before it; titled by the point it faces.
     #[arg(long, value_enum, conflicts_with_all = ["level", "section"])]
     elevation: Option<Facing>,
+    /// The roof plan instead of a plan: the tops of every level's roofs seen from above, their ridges, hips and
+    /// valleys, what one roof hides of another dashed.
+    #[arg(long, conflicts_with_all = ["level", "section", "elevation", "site"])]
+    roof_plan: bool,
     /// The site's elements too (its fences, trees, cars) in a section or an elevation, which leave them out otherwise.
     #[arg(long)]
     site: bool,
@@ -235,7 +239,7 @@ fn draw(bundle: &Bundle, dir: &Path) -> Result<()> {
 }
 
 fn drawing(args: &DrawingArgs) -> Result<()> {
-    use h3d_core::sheet::{self, Layout, Orientation, Paper, Scale, Title};
+    use h3d_core::sheet::{self, Layout, Orientation, Paper, Scale};
 
     let output = &args.output;
     let extension = output
@@ -274,7 +278,15 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
         scale: Scale::new(args.scale).context("the scale's denominator must be above 0")?,
     };
     let date = args.date.clone().unwrap_or_else(today);
-    let (name, drawing, title, north) = if let Some(plane) = &plane {
+    let (name, drawing, title, north) = if args.roof_plan {
+        let title = titled(project, "Roof plan".to_owned(), String::new(), date);
+        (
+            "the roof plan".to_owned(),
+            sheet::roof_plan_drawing(project),
+            title,
+            Some(project.north),
+        )
+    } else if let Some(plane) = &plane {
         let drawing = sheet::section_drawing(
             project,
             &bundle.files,
@@ -282,13 +294,7 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
             plane,
             args.site,
         );
-        let title = Title {
-            project: project.name.clone(),
-            view: "Section".to_owned(),
-            level: String::new(),
-            date,
-            build: env!("H3D_VERSION").to_owned(),
-        };
+        let title = titled(project, "Section".to_owned(), String::new(), date);
         ("the section".to_owned(), drawing, title, None)
     } else if let Some(facing) = args.elevation {
         // The plan's axis nearest the compass's point: the house square on the paper.
@@ -300,25 +306,18 @@ fn drawing(args: &DrawingArgs) -> Result<()> {
             -faces,
             args.site,
         );
-        let title = Title {
-            project: project.name.clone(),
-            view: format!("{} elevation", wind(project.north, faces).name()),
-            level: String::new(),
+        let title = titled(
+            project,
+            format!("{} elevation", wind(project.north, faces).name()),
+            String::new(),
             date,
-            build: env!("H3D_VERSION").to_owned(),
-        };
+        );
         ("the elevation".to_owned(), drawing, title, None)
     } else {
         // The level is looked for only for a plan: a section or an elevation draws every level.
         let (name, level) = level_of(project, args.level.as_deref())?;
         let drawing = sheet::plan_drawing(level, h3d_core::plan::Symbols::French, layout.scale);
-        let title = Title {
-            project: project.name.clone(),
-            view: "Plan".to_owned(),
-            level: name.clone(),
-            date,
-            build: env!("H3D_VERSION").to_owned(),
-        };
+        let title = titled(project, "Plan".to_owned(), name.clone(), date);
         (name, drawing, title, Some(project.north))
     };
     let sheet = sheet::view(&drawing, layout, north, &title)
@@ -499,6 +498,22 @@ fn info(path: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The title block of a sheet of `project` showing `view`, of `level` (empty for a view of every level), dated `date`.
+fn titled(
+    project: &h3d_core::Project,
+    view: String,
+    level: String,
+    date: String,
+) -> h3d_core::sheet::Title {
+    h3d_core::sheet::Title {
+        project: project.name.clone(),
+        view,
+        level,
+        date,
+        build: env!("H3D_VERSION").to_owned(),
+    }
 }
 
 #[cfg(test)]

@@ -472,3 +472,45 @@ fn the_diagnostics_name_the_view_measured() {
     harness.run();
     harness.get_by_label_contains("Plan drawn in");
 }
+
+#[test]
+fn the_roof_plan_takes_the_plan_s_pane_from_the_view_menu() {
+    // Lot 11k: the tops of every level's roofs from above, for reading: nothing tapped, the edit mode closed.
+    let mut harness = editing_the_sample();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Roof plan").click();
+    harness.run();
+    close_menus(&mut harness);
+    let plan = harness.state_mut().plan().expect("a project open").clone();
+    assert!(!plan.items.is_empty(), "the sample's roof");
+    assert!(
+        plan.items
+            .iter()
+            .all(|item| { item.family == h3d_core::plan::Family::Roofs && !item.selects })
+    );
+    assert!(harness.query_by_label("Edit mode").is_none());
+    // A tap on the sample's east wall selects nothing: the walls are not drawn.
+    tap_model(&mut harness, [9.0, 1.0]);
+    assert_eq!(harness.state().selection(), Vec::new());
+    // Unticked, the level's plan again, its walls tapped.
+    open_menu(&mut harness, "View");
+    assert_eq!(
+        harness
+            .get_by_label("Roof plan")
+            .accesskit_node()
+            .data()
+            .toggled(),
+        Some(Toggled::True)
+    );
+    harness.get_by_label("Roof plan").click();
+    harness.run();
+    close_menus(&mut harness);
+    let plan = harness.state_mut().plan().expect("a project open").clone();
+    assert!(
+        plan.items
+            .iter()
+            .any(|item| item.family == h3d_core::plan::Family::Walls)
+    );
+    tap_model(&mut harness, [9.0, 1.0]);
+    assert_eq!(harness.state().selection().len(), 1);
+}

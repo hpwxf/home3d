@@ -42,6 +42,7 @@ view-orbit = Orbit
 view-walk = Walk
 view-storeys = Storeys…
 view-plan-content = Plan content
+view-roof-plan = Roof plan
 view-elements = Elements…
 view-diagnostics = Diagnostics…
 # The Level menu, before a project is open; then named after the level shown.
@@ -942,6 +943,7 @@ export-scale = 1:{ $denominator }
 # A section line placed, named by its letter.
 export-section = Section { $letter }
 export-plan = Plan
+export-roof-plan = Roof plan
 # `point`: the point of the compass the façade faces.
 export-elevation = { $point ->
         [north] North
@@ -1031,6 +1033,7 @@ align-done = Aligned with the storey below: { $count } { $count ->
 view-needs-gpu = The 3D view needs a GPU.
 view-title-3d = 3D
 view-title-plan = Plan
+view-title-roof-plan = Roof plan
 # The north arrow's letter.
 north-letter = N
 drop-to-open = Drop a project to open it

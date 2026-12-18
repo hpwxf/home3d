@@ -26,6 +26,8 @@ pub(super) struct Views {
     split: f32,
     /// Where the 3D view and the plan were drawn last, if they were.
     rects: [Option<Rect>; 2],
+    /// Whether the plan's pane shows the roof plan rather than the level's plan (lot 11k).
+    roof_plan: bool,
 }
 
 impl Default for Views {
@@ -34,6 +36,7 @@ impl Default for Views {
             shown: Shown::Both,
             split: 0.5,
             rects: [None; 2],
+            roof_plan: false,
         }
     }
 }
@@ -49,6 +52,52 @@ const LEAST_POINTS: f32 = 200.0;
 const DIVIDER: f32 = 10.0;
 
 impl App {
+    /// Whether the plan's pane shows the roof plan (lot 11k, journal/D-014, R-new-roofplan) rather than the level's
+    /// plan.
+    pub(super) fn roof_plan_shown(&self) -> bool {
+        self.views.roof_plan
+    }
+
+    /// Shows the roof plan in the plan's pane, or the level's plan again, the plan fitted to it. The roof plan is for
+    /// reading: the edit mode closes and the selection is forgotten as it shows, and nothing in it is tapped.
+    pub(super) fn show_roof_plan(&mut self, on: bool, ctx: &egui::Context) {
+        if !on {
+            self.leave_roof_plan();
+            return;
+        }
+        if self.views.roof_plan {
+            return;
+        }
+        self.views.roof_plan = true;
+        if self.editing.on {
+            self.set_edit_mode(false, ctx);
+        }
+        self.select(None);
+        self.refit();
+    }
+
+    /// The level's plan again in the plan's pane, fitted, if the roof plan showed: for what needs the level's plan and
+    /// its taps (an underlay placed, lot 11k's review).
+    pub(super) fn leave_roof_plan(&mut self) {
+        if std::mem::take(&mut self.views.roof_plan) {
+            self.refit();
+        }
+    }
+
+    /// The roof plan of the project open, drawn again when the project changed.
+    pub(super) fn roof_plan(&mut self) -> Option<&h3d_core::plan::Drawing> {
+        let opened = self.opened.as_ref()?;
+        if self
+            .roof_plan_drawn
+            .as_ref()
+            .is_none_or(|(generation, _)| *generation != self.generation)
+        {
+            let drawing = h3d_core::roof_plan::drawing(&opened.bundle.project);
+            self.roof_plan_drawn = Some((self.generation, drawing));
+        }
+        self.roof_plan_drawn.as_ref().map(|(_, drawing)| drawing)
+    }
+
     /// The views shown, as the diagnostics name them.
     pub(super) fn views_named(&self) -> String {
         let key = match self.views.shown {

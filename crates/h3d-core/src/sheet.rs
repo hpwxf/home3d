@@ -278,6 +278,13 @@ pub fn elevation_drawing(
     crate::section::elevation(project, &solids(project, files, library, site), look)
 }
 
+/// The roof plan of `project` as printed: [`crate::roof_plan::drawing`], the tops of its roofs seen from above (journal/
+/// D-014, R-new-roofplan); its north is the project's, as a plan's.
+#[must_use]
+pub fn roof_plan_drawing(project: &crate::model::Project) -> Drawing {
+    crate::roof_plan::drawing(project)
+}
+
 /// A level's plan as printed at `scale`: its drawing, its doors and windows in the convention `symbols`, and the
 /// façades' chained dimensions, their rows the same distance apart on paper at every scale. Its words and numbers (the areas, the dimensions) are in the thread's language (`h3d_l10n::install`), English
 /// where none is installed: a caller keeping the drawing draws it again when the language changes.

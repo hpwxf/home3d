@@ -39,6 +39,7 @@ view-orbit = Orbite
 view-walk = Visite
 view-storeys = Étages…
 view-plan-content = Contenu du plan
+view-roof-plan = Plan de toiture
 view-elements = Éléments…
 view-diagnostics = Diagnostics…
 level-menu = Niveau
@@ -891,6 +892,7 @@ export-view = Vue
 export-scale = 1/{ $denominator }
 export-section = Coupe { $letter }
 export-plan = Plan
+export-roof-plan = Plan de toiture
 export-elevation = Élévation { $point ->
         [north] nord
         [north-east] nord-est
@@ -979,6 +981,7 @@ align-done = Aligné sur l'étage du dessous : { $count ->
 view-needs-gpu = La vue 3D a besoin d'un GPU.
 view-title-3d = 3D
 view-title-plan = Plan
+view-title-roof-plan = Plan de toiture
 north-letter = N
 drop-to-open = Déposez un projet pour l'ouvrir
 dialog-projects = Projets

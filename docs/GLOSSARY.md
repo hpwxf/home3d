@@ -150,6 +150,7 @@ The words the app shows, as the French pack writes them (`crates/h3d-l10n/locale
 | straight skeleton, wavefront | squelette droit, front d'onde | the lines a polygon's edges trace moving inwards square to themselves, each at its own speed (weighted), a gable's at none: a roof's hips, valleys and ridges, the wavefront being the polygon at a height (D-008) |
 | valley | noue | the edge falling to an inner corner where two sloped sides meet (D-008) |
 | eaves | égout (de toit) | the lower edge of a sloped side, past the walls by its overhang (D-008) |
+| roof plan | plan de toiture | the tops of a project's roofs seen from above: their eaves, ridges, hips and valleys, what one roof hides of another dashed (D-014) |
 | imported shape | forme importée | geometry kept from LH3D, drawn instead of what our own code generates until its element is edited; read-only (D-005) |
 | footprint | emprise (d'un mur) | a wall's polygon in plan, after its joins (D-007) |
 | join, node | raccord, nœud | where walls meet: L, T, X or Y; corners derived from geometry (D-007) |

@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-014 |
-| **Date** | 2026-12-16 (last revision, [R-new-joined](#r-new-joined)) |
+| **Date** | 2026-12-18 (last revision, [R-new-roofplan](#r-new-roofplan)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | step 6's plan ([R0](#r0)); lots 6a to 6g; adopted at the user's check, 6h ([R1](#r1)); a section's segments cut at each other's ends, solids meeting joined, at 11c ([R-new-joined](#r-new-joined)) |
+| **Changes** | step 6's plan ([R0](#r0)); lots 6a to 6g; adopted at the user's check, 6h ([R1](#r1)); a section's segments cut at each other's ends, solids meeting joined, at 11c ([R-new-joined](#r-new-joined)); a roof plan, at 11k ([R-new-roofplan](#r-new-roofplan)) |
 | **Relations** | D-002 (the core knows no UI; the `Platform` trait; wasm32 first); D-003 (geometry derived, never stored); D-005 (measurements and their bindings); D-006 (the architecture rules, the definition of done); D-007 (the plan's drawing of primitives, sized in metres or output points); D-008 (the solids, tagged by element and surface) |
 
 ## 1. Context
@@ -120,6 +120,12 @@ Settled by step 6's lots and adopted at the user's check (6h, 2026-12-11).
     untouched (D-005); the ground a heavy line at the project's zero; the storeys' level marks;
   * the site's elements (fences, trees, cars, which may stand far before or beyond the house) in a section or an
     elevation only when asked;
+  * a **roof plan** (`roof_plan::drawing`, `sheet::roof_plan_drawing`; [R-new-roofplan](#r-new-roofplan)): the tops
+    of the project's roofs, of every level, seen from above, their families `Family::Roofs`: each roof's top as
+    generated alone, its faces in one plane merged, its edges drawn (the eaves and gables, its ridges and hips, the
+    holes of its windows), and where another roof cut it ([D-008](D-008-3d-geometry-and-rendering.md)), its valley;
+    an edge's part under another roof's top dashed: the part of a roof another took, or a roof under another's
+    eaves, or under a roof keeping LH3D's faces, which nothing joins; north as a plan's;
 * **Dimensions**: the user's measurements as drawn; on a plan's sheet, the façades' chained dimensions generated
   (`plan::facade_dimensions`, `sheet::plan_drawing`): a façade is a straight side of the outer outline of the walls
   merged; its first row runs corner to corner through the sides of the openings of the walls whose outer face it is,
@@ -132,7 +138,7 @@ Settled by step 6's lots and adopted at the user's check (6h, 2026-12-11).
   (`CI_STEPS`, `ci.yml` and `AGENTS.md` together, D-006), without its feature.
 * **The app**: File > Export drawing… (`app/exporting.rs`, D-010), a window choosing the view (the level shown's
   plan, a section line placed in the plan for the session by two taps, an elevation by a point of the compass or
-  square to the wall selected), the scale, the paper, the site's elements and the format, with the sheet's preview
+  square to the wall selected, the roof plan), the scale, the paper, the site's elements and the format, with the sheet's preview
   painted as printed (`Painting`'s print mode: the pens' greys, paper points scaled); the platform writes it
   (`Platform::export_file`: a file chosen natively, a download of the format's media type in a browser,
   `Delivery::Exported`, the project's Save untouched), PDF where it says it can (`Capabilities::pdf`,
@@ -196,3 +202,20 @@ strip under the roof lower) is triangulated differently on either side, so its s
 each segment is now cut at the ends of the others lying on it first. A roof's hole for a window on its slope is
 closed by the window's lining, a part of the window's: the pieces of walls, or of slabs, left open where they meet
 are joined, as one solid, named after the one with the most segments.
+
+<a id="r-new-roofplan"></a>
+### R-new-roofplan — 2026-12-18
+
+Lot 11k, asked at 11i: once roofs meeting are joined, the level's plan, which dashes each roof's outline, no longer says
+where they meet nor what one hides of another. A roof plan draws the project's roofs from above, as a roofer's plan
+does: each roof's top generated alone gives its lines (faces in one plane merged first, so that only a crease or an end
+is a line; an edge's pieces along one line merged), and the valleys are the edges another roof cut it along. A line's
+part is dashed where it lies in the region another roof took from it, with no tolerance, or where another roof's top
+passes over it by more than a millimetre (two roofs not joined: one under the other's eaves, or one keeping LH3D's
+faces, whose top is its faces facing up that no face of its own covers); a line under its own roof's top is no line of
+the top and is not drawn. The roofs the levels hide are left out, as in 3D. The holes of a slope's windows are lines of
+its top, dashed where another roof took their slope, though the 3D view no longer draws those windows: the plan says
+what lies hidden. The app shows it in the plan's pane, chosen in the View menu, the level's plan put back when it is
+unticked or when an underlay's placing begins; nothing in it is tapped, the edit mode closing and the selection
+forgotten as it shows (the 3D view still selects). It prints as any view: File > Export drawing…'s Roof plan, `home3d
+drawing --roof-plan`.

@@ -2537,6 +2537,158 @@ fn segment_distance(point: DVec2, a: DVec2, b: DVec2) -> f64 {
     point.distance(a + along * t)
 }
 
+/// How far a roof's top must pass over a point of another roof's to hide it from above, metres: a millimetre, past the
+/// micrometres the joins leave between two roofs at their valley, short of any roof's thickness (journal/D-014,
+/// R-new-roofplan).
+pub const HIDES: f64 = 1e-3;
+
+/// A roof's top seen from above, its heights above the project's zero: what a roof plan draws (journal/D-014,
+/// R-new-roofplan).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoofTop {
+    /// The roof.
+    pub roof: crate::id::Id,
+    /// Its top as made alone: a generated roof's before any join; a roof keeping LH3D's faces, those not plumb over
+    /// which none of its own lies higher.
+    pub whole: Vec<TopFace>,
+    /// Its top as drawn, joined to the roofs it crosses (journal/D-008, R-new-roofsmeeting): `whole` where none cut it.
+    pub kept: Vec<TopFace>,
+    /// The region in plan another roof took from it.
+    pub dropped: Vec<Shape>,
+}
+
+/// A face of a roof's top: a region of the plan, holes included, in one plane.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TopFace {
+    /// Its region.
+    pub shape: Shape,
+    /// Its height over the plan's origin, metres above the project's zero.
+    pub origin: f64,
+    /// How much it rises per metre along `x` and along `y`.
+    pub slope: DVec2,
+}
+
+impl TopFace {
+    /// Its height over `point`, metres above the project's zero.
+    #[must_use]
+    pub fn at(&self, point: DVec2) -> f64 {
+        self.origin + self.slope.dot(point)
+    }
+
+    /// Whether it lies in `other`'s plane, to within a nanometre over its own outline's first point (the plan's
+    /// origin being possibly far from it).
+    #[must_use]
+    pub fn shares_plane(&self, other: &Self) -> bool {
+        let near = self.shape.outline.first().copied().unwrap_or_default();
+        (self.slope - other.slope).length() < SAME && (self.at(near) - other.at(near)).abs() < SAME
+    }
+
+    /// Whether `point` lies inside it, out of its holes.
+    #[must_use]
+    pub fn holds(&self, point: DVec2) -> bool {
+        inside(std::slice::from_ref(&self.shape), point)
+    }
+}
+
+/// What a roof plan reads of `level`'s roofs, its floor `elevation` metres above the project's zero: each roof's top
+/// ([`RoofTop`]), `joined` as the 3D view draws them; the roofs the level hides left out, and those not generated.
+pub(super) fn tops(level: &Level, elevation: f64, joined: &Joined) -> Vec<RoofTop> {
+    let hidden = level.hidden_ids();
+    let lifted = |face: &Face| TopFace {
+        shape: face.shape.clone(),
+        origin: face.plane.origin + elevation,
+        slope: face.plane.slope,
+    };
+    level
+        .roofs
+        .iter()
+        .zip(&joined.0)
+        .filter(|(roof, _)| !hidden.contains(&roof.id))
+        .filter_map(|(roof, built)| {
+            if !roof.imported_faces.is_empty() {
+                let faces = imported_top(roof, elevation);
+                return Some(RoofTop {
+                    roof: roof.id,
+                    whole: faces.clone(),
+                    kept: faces,
+                    dropped: Vec::new(),
+                });
+            }
+            let built = built.as_ref()?;
+            let kept: Vec<TopFace> = built.top.iter().map(lifted).collect();
+            // Made again alone only where another roof took a part of it.
+            let whole = if built.dropped.is_empty() {
+                kept.clone()
+            } else {
+                generated(roof).ok()?.top.iter().map(lifted).collect()
+            };
+            Some(RoofTop {
+                roof: roof.id,
+                whole,
+                kept,
+                dropped: built.dropped.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The top of a roof keeping LH3D's faces, lifted by `elevation`: its faces not plumb, over a point inside which none
+/// of its own lies higher by [`HIDES`] (its underside lies under its top, a thickness lower).
+fn imported_top(roof: &Roof, elevation: f64) -> Vec<TopFace> {
+    let faces: Vec<TopFace> = roof
+        .imported_faces
+        .iter()
+        .filter_map(|face| {
+            let normal = newell_of(&face.points);
+            let plan: Vec<DVec2> = face.points.iter().map(|point| point.truncate()).collect();
+            let first = *face.points.first()?;
+            // Plumb, it has no area in plan.
+            if signed_area(&plan).abs() < NO_AREA || normal.z.abs() < SAME {
+                return None;
+            }
+            let slope = DVec2::new(-normal.x / normal.z, -normal.y / normal.z);
+            Some(TopFace {
+                shape: Shape {
+                    outline: plan,
+                    holes: Vec::new(),
+                },
+                origin: first.z + elevation - slope.dot(first.truncate()),
+                slope,
+            })
+        })
+        .collect();
+    faces
+        .iter()
+        .enumerate()
+        .filter(|&(k, face)| {
+            interior(&face.shape.outline).is_none_or(|point| {
+                !faces.iter().enumerate().any(|(j, other)| {
+                    j != k && other.holds(point) && other.at(point) > face.at(point) + HIDES
+                })
+            })
+        })
+        .map(|(_, face)| face.clone())
+        .collect()
+}
+
+/// A point inside the polygon `points`: its corners' mean, else the mean of three corners in a row that lies inside;
+/// `None` if neither does.
+fn interior(points: &[DVec2]) -> Option<DVec2> {
+    let polygon = Polygon::new(points.to_vec());
+    let count = points.len();
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a face has a handful of corners"
+    )]
+    let mean = points.iter().copied().sum::<DVec2>() / count as f64;
+    std::iter::once(mean)
+        .chain(
+            (0..count)
+                .map(|k| (points[k] + points[(k + 1) % count] + points[(k + 2) % count]) / 3.0),
+        )
+        .find(|&point| polygon.contains(point))
+}
+
 #[cfg(test)]
 mod tests {
     use glam::{DVec2, DVec3};

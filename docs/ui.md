@@ -46,6 +46,14 @@ parts of the app not yet translated read in English (step 12's plan says which).
   value's field is one edit; the field never edits the value it shows, so that nothing is clamped unasked (D-009,
   R2). A refused value is said in the status bar. On the iPad, a field's first tap brings up the keyboard
   (`app/typing.rs`).
+* **The roof plan** (View > Roof plan, D-014): the plan's pane shows the tops of every level's roofs from above instead
+  of the level's plan, titled so: each roof's eaves, gables, ridges, hips and the holes of its windows, the valleys
+  where two roofs meet, in full lines; what one roof hides of another dashed (the part another took, or a roof under
+  another's eaves). It is for reading: the edit mode closes and the selection is forgotten as it shows, the edit mode's
+  panel is not drawn, a tap selects nothing, a drag pans; the 3D view still selects, and the side panel edits what it
+  selects. The plan is fitted to it, kept as the level shown changes, and fitted to the level's plan again when it is
+  unticked, or when an underlay's placing begins (Scale, Match), which needs the level's plan. It follows every edit;
+  the roofs their level hides are left out.
 * **The reach** of a tap, and of snapping, is 8 points with a mouse and 12 under a finger, converted to metres by the
   plan's scale.
 
@@ -509,7 +517,8 @@ File > Export drawing… (D-014, D-010) opens a window over the views' top left.
 project at a scale on a paper, previews it as printed, and writes it where the user chooses (natively) or as a
 download (in a browser, into Files on the iPad). Nothing of it is kept in the project.
 
-* **View**: Plan (the level shown); a section line placed this session (Section A, B…); North, South, East or West
+* **View**: Plan (the level shown); Roof plan (every level's roofs from above, as View > Roof plan shows them; north
+  as a plan's); a section line placed this session (Section A, B…); North, South, East or West
   elevation (the façade facing that point by the project's compass, square to the plan's nearest axis, titled by the
   point it truly faces); Elevation square to the wall (the wall selected alone, seen from its right: an outer wall's
   outside).

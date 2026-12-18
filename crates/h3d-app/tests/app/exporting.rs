@@ -158,3 +158,26 @@ fn an_export_follows_the_edits_and_leaves_the_project_unsaved() {
     open_menu(&mut harness, "File");
     assert!(!harness.get_by_label("Save").accesskit_node().is_disabled());
 }
+
+#[test]
+fn the_roof_plan_is_offered_for_export() {
+    // Lot 11k: the tops of every level's roofs from above, north shown as a plan's, the file named after it.
+    let disk = Disk::default();
+    let mut harness = exporting(desktop_with_pdf(), &disk);
+    click(&mut harness, "Roof plan");
+    click(&mut harness, "Export the drawing…");
+    let saved = disk.last_saved();
+    assert!(
+        saved.file.name.ends_with(" - Roof plan.svg"),
+        "{}",
+        saved.file.name
+    );
+    let svg = String::from_utf8(saved.file.bytes).unwrap();
+    assert!(
+        svg.contains(">Roof plan<")
+            && svg.contains(">N<")
+            && !svg.contains(">Level:")
+            && svg.contains("stroke-width=\"0.18\""),
+        "{svg}"
+    );
+}

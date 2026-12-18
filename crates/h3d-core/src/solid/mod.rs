@@ -21,8 +21,9 @@ use glam::{DVec2, DVec3};
 pub use mesh::Mesh;
 pub(crate) use meshes::ROOF_WINDOW_KIT;
 pub use roof::{
-    Refused, STEEPEST, SideSurfaces, Slope, Stretch, generates, roof_segment_at, roof_segment_met,
-    roof_side_at, roof_sides, slope_at, underside_along, underside_stretches,
+    HIDES, Refused, RoofTop, STEEPEST, SideSurfaces, Slope, Stretch, TopFace, generates,
+    roof_segment_at, roof_segment_met, roof_side_at, roof_sides, slope_at, underside_along,
+    underside_stretches,
 };
 
 use crate::id::Id;
@@ -299,6 +300,25 @@ pub fn roof_segment(
         side,
         segment,
     )
+}
+
+/// The tops of `project`'s roofs, of every level, as a roof plan reads them (journal/D-014, R-new-roofplan): joined
+/// as the 3D view draws them, the roofs their level hides left out.
+#[must_use]
+pub fn roof_tops(project: &Project) -> Vec<RoofTop> {
+    project
+        .levels()
+        .enumerate()
+        .flat_map(|(index, level)| {
+            let elevation = elevation_of(project, index);
+            let joined = roof::joined_roofs(
+                level,
+                Length::metres(elevation),
+                &roofs_around(project, index),
+            );
+            roof::tops(level, elevation, &joined)
+        })
+        .collect()
 }
 
 /// The elevation of the level `index` among [`Project::levels`], metres above the ground: the site's is zero.

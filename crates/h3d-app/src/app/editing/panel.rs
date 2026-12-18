@@ -353,13 +353,18 @@ impl App {
             ui.painter().galley(text, galley, visuals.text_color());
         }
         if response.clicked() {
-            self.editing.on = !on;
-            // Selecting several and a kind are the edit mode's: left, it goes back to one at a time, of any kind.
-            self.editing.picking = Picking::One;
-            self.editing.widen();
-            self.end_gesture(ui.ctx());
-            self.editing.forget_gesture();
+            self.set_edit_mode(!on, ui.ctx());
         }
+    }
+
+    /// Turns the edit mode on or off: from its header, or off as the roof plan shows (lot 11k).
+    pub(in crate::app) fn set_edit_mode(&mut self, on: bool, ctx: &egui::Context) {
+        self.editing.on = on;
+        // Selecting several and a kind are the edit mode's: left, it goes back to one at a time, of any kind.
+        self.editing.picking = Picking::One;
+        self.editing.widen();
+        self.end_gesture(ctx);
+        self.editing.forget_gesture();
     }
 
     /// The edit mode's tools: Add and Select, then Split and Merge with…, greyed until the selection is one they act

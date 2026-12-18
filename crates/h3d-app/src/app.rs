@@ -182,6 +182,8 @@ pub struct App {
     /// The language packs the app may speak, built in or added (journal/D-017).
     languages: h3d_l10n::Catalogue,
     plans: Option<Plans>,
+    /// The roof plan (lot 11k), and the generation it was drawn for.
+    roof_plan_drawn: Option<(u64, Drawing)>,
     /// The project in 3D, kept until it changes (journal/D-008).
     scene: Option<Arc<Scene>>,
     /// The levels each view draws besides the level shown, by their eyes in the Storeys window (lot 9y).
@@ -341,6 +343,7 @@ impl App {
             settings: Settings::default(),
             languages: h3d_l10n::Catalogue::built_in(),
             plans: None,
+            roof_plan_drawn: None,
             scene: None,
             shown: shown::Shown::default(),
             textures: Textures::new(cc.wgpu_render_state.clone()),
@@ -667,6 +670,10 @@ impl App {
     /// put back, else the plan fitted to what it draws (its underlays when it draws nothing else), else, a level that
     /// draws nothing, left where it was rather than sent back to the origin.
     fn frame_level(&mut self) {
+        // The roof plan is every level's: its framing kept as the level shown changes.
+        if self.roof_plan_shown() {
+            return;
+        }
         let Some(opened) = &self.opened else { return };
         let shown = h3d_core::edit::LevelRef::at(&opened.bundle.project, opened.level);
         if shown == self.framed {
@@ -1485,8 +1492,12 @@ impl App {
         self.picked_in_3d.extend(id);
     }
 
-    /// The drawing of the level shown, as it is painted; `None` without a project.
+    /// The drawing the plan's pane paints: the level shown's, or the roof plan when chosen (lot 11k); `None` without a
+    /// project.
     pub fn plan(&mut self) -> Option<&Drawing> {
+        if self.roof_plan_shown() {
+            return self.roof_plan();
+        }
         self.plans().map(|plans| &plans.level)
     }
 
@@ -1888,6 +1899,30 @@ impl App {
         }
     }
 
+    /// The roof plan painted (lot 11k): every roof's lines at full strength, whatever the plan content's families, the
+    /// north arrow.
+    fn paint_roof_plan(&mut self, painter: &egui::Painter, rect: Rect, plan: &PlanView) {
+        self.roof_plan();
+        let (Some(opened), Some((_, drawing))) = (&self.opened, &self.roof_plan_drawn) else {
+            return;
+        };
+        let selection = self.selection();
+        let families = BTreeSet::from([Family::Roofs]);
+        Painting {
+            painter,
+            rect,
+            view: plan,
+            families: &families,
+            selected: &selection,
+            opacity: 1.0,
+            hidden: &BTreeSet::new(),
+            walls_see_through: false,
+            print: false,
+        }
+        .paint(drawing, &opened.bundle.files, &mut self.textures);
+        north_arrow(painter, rect, opened.bundle.project.north.in_radians());
+    }
+
     fn view_plan(&mut self, ui: &mut egui::Ui, rect: Rect) {
         if rect.width() < 50.0 {
             // Not drawn: no point of the model is found on screen.
@@ -1895,10 +1930,13 @@ impl App {
             return;
         }
         self.frame_level();
-        let bounds = self
-            .plans()
-            .and_then(|plans| plans.level.bounds())
-            .or_else(|| self.bounds_under());
+        let roof_plan = self.roof_plan_shown();
+        let bounds = if roof_plan {
+            self.roof_plan().and_then(Drawing::bounds)
+        } else {
+            self.plans().and_then(|plans| plans.level.bounds())
+        }
+        .or_else(|| self.bounds_under());
         let size = rect.size();
         if let Some(fitted) = self.plan_fit
             && (fitted - size).length() > 1.0
@@ -1923,7 +1961,8 @@ impl App {
             .unwrap_or_else(|| PlanView::new(HOME, rect.width()));
         let before = plan.clone();
         let response = ui.interact(rect, ui.scope_id().with("plan"), Sense::click_and_drag());
-        let drag_pans = self.edit_drag(ui, &response, rect, &plan);
+        // The roof plan is for reading: a drag pans it.
+        let drag_pans = roof_plan || self.edit_drag(ui, &response, rect, &plan);
         navigate(ui, &response, rect, &mut plan, drag_pans);
         if plan != before {
             self.plan_fit = None;
@@ -1941,8 +1980,8 @@ impl App {
                         .any(|event| matches!(event, egui::Event::Touch { .. }))
             });
             let tolerance = f64::from(tap_tolerance(touch) / plan.scale);
-            if self.export_tap(point) {
-                // A section line's point, placed for the export window (lot 6f).
+            if self.export_tap(point) || roof_plan {
+                // A section line's point, placed for the export window (lot 6f); in the roof plan, nothing tapped.
             } else if !self.edit_tap(point, tolerance, ui.ctx()) {
                 let adding = adding(ui) || self.editing.several();
                 self.select_in_plan(point, tolerance, f64::from(plan.scale), adding);
@@ -1952,27 +1991,42 @@ impl App {
             .hover_pos()
             .map(|pos| plan.to_model(to_glam(pos - rect.center())).as_dvec2());
         let reach = f64::from(tap_tolerance(ui.input(egui::InputState::any_touches)) / plan.scale);
-        self.edit_hover(ui, hovered, reach);
+        if !roof_plan {
+            self.edit_hover(ui, hovered, reach);
+        }
 
         // Drawn again after the drag's step of this frame: the plan under the handles, not one step behind.
         self.plans();
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_rgb(250, 250, 246));
         grid(&painter, rect, &plan);
-        self.paint_plan(&painter, rect, &plan);
+        if roof_plan {
+            self.paint_roof_plan(&painter, rect, &plan);
+        } else {
+            self.paint_plan(&painter, rect, &plan);
+        }
         painter.rect_stroke(
             rect,
             0.0,
             Stroke::new(1.0, Color32::GRAY),
             StrokeKind::Inside,
         );
-        self.refresh_segment_shown();
-        self.paint_edit(&painter, rect, &plan);
+        if !roof_plan {
+            self.refresh_segment_shown();
+            self.paint_edit(&painter, rect, &plan);
+        }
         self.paint_section_lines(&painter, rect, &plan);
-        view_title(&painter, rect, &t!("view-title-plan"));
+        let title = if roof_plan {
+            t!("view-title-roof-plan")
+        } else {
+            t!("view-title-plan")
+        };
+        view_title(&painter, rect, &title);
         self.plan = Some(plan);
         self.plan_rect = Some(rect);
-        self.edit_panel(ui, rect);
+        if !roof_plan {
+            self.edit_panel(ui, rect);
+        }
     }
 }
 

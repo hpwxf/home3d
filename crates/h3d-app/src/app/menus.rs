@@ -241,6 +241,17 @@ impl App {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
             )
             .ui(ui, |ui| self.families_ui(ui));
+        // The tops of every level's roofs from above, in the plan's pane (lot 11k).
+        let mut roof_plan = self.roof_plan_shown();
+        if ui
+            .add_enabled(
+                self.opened.is_some(),
+                egui::Checkbox::new(&mut roof_plan, t!("view-roof-plan")),
+            )
+            .changed()
+        {
+            self.show_roof_plan(roof_plan, ui.ctx());
+        }
         if ui.button(t!("view-elements")).clicked() {
             self.windows.open(Window::Elements);
             // Opened, it scrolls to the selection.

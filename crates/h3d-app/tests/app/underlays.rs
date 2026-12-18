@@ -452,3 +452,37 @@ fn a_large_replacing_picture_is_reduced_and_said() {
         "scan.png: the underlay's new picture (reduced from 5000 × 20 px to 4096 × 16)",
     );
 }
+
+#[test]
+fn placing_an_underlay_leaves_the_roof_plan() {
+    // Found at 11k's review: the roof plan is for reading, its taps nobody's; placing an underlay needs the level's
+    // plan and its taps.
+    let (mut harness, underlay) = imported();
+    open_menu(&mut harness, "View");
+    harness.get_by_label("Roof plan").click();
+    harness.run();
+    close_menus(&mut harness);
+    // Showing it forgets the selection; the underlay chosen again, from the 3D view as the Storeys window would.
+    assert_eq!(harness.state().selection(), Vec::new());
+    harness.state_mut().select_in_3d(Some(underlay.id));
+    harness.run();
+    harness.get_by_label("Scale by two points").click();
+    harness.run();
+    harness.get_by_label_contains("Scale: tap a first point of the picture");
+    let plan = harness.state_mut().plan().expect("a project open").clone();
+    assert!(
+        plan.items
+            .iter()
+            .any(|item| item.family == h3d_core::plan::Family::Walls),
+        "the level's plan again"
+    );
+    open_menu(&mut harness, "View");
+    assert_eq!(
+        harness
+            .get_by_label("Roof plan")
+            .accesskit_node()
+            .data()
+            .toggled(),
+        Some(egui::accesskit::Toggled::False)
+    );
+}
