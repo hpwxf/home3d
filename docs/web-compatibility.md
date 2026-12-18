@@ -126,7 +126,7 @@ tables above, the minimum, its date and build, the imports' list and the README'
 Open the build, served or published, and check at the least:
 
 1. the page gets past "Loading home3d…";
-2. the sample house (File > Open the sample house): its plan and 3D views draw;
+2. the sample house (File > Demos > A sample house): its plan and 3D views draw;
 3. an edit, and its undo;
 4. a project kept in the browser (File > Save), the page reloaded, the project opened again;
 5. a file opened from the disk (File > Open…, a `.h3d` exported before).

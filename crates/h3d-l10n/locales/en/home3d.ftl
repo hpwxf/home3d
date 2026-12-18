@@ -18,7 +18,9 @@ menu-settings = Settings…
 menu-version = v{ $version }
 file-new = New
 file-open = Open…
-file-open-sample = Open the sample house
+file-demos = Demos
+file-demo-sample = A sample house
+file-demo-roofs = Roofs
 file-import-assets = Import assets…
 file-save = Save
 file-save-as = Save as…
@@ -84,7 +86,7 @@ window-message = Message
 
 ## The status bar
 
-status-no-project = Open a project from the File menu, or the sample house
+status-no-project = Open a project from the File menu, or one of its demos
 status-3d = 3D view: drag to turn, two fingers or a right drag to pan, pinch or scroll to zoom; tap to select
 status-plan = In the plan, tap to select, drag to pan, pinch or scroll to zoom; Edit mode to change it
 # `count` elements copied to the level named `level`.

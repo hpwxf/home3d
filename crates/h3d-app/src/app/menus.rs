@@ -103,9 +103,15 @@ impl App {
             self.underlay_unread();
             self.platform.pick_file(&self.inbox, ui.ctx());
         }
-        if ui.button(t!("file-open-sample")).clicked() {
-            self.request_open(Opened::sample(), ui.ctx());
-        }
+        // The projects of our own the app holds, in a menu of their own rather than one entry each in File's.
+        ui.menu_button(t!("file-demos"), |ui| {
+            if ui.button(t!("file-demo-sample")).clicked() {
+                self.request_open(Opened::sample(), ui.ctx());
+            }
+            if ui.button(t!("file-demo-roofs")).clicked() {
+                self.request_open(Opened::roof_demo(), ui.ctx());
+            }
+        });
         // Our assets not embedded, from the disk: an export, or a zip of a tree of them (journal/D-011).
         if ui.button(t!("file-import-assets")).clicked() {
             self.underlay_unread();

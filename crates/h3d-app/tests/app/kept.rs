@@ -632,9 +632,7 @@ fn save_as_keeps_a_copy_under_the_name_typed_the_project_following_it() {
 fn save_as_names_only_the_project_it_was_asked_for() {
     let disk = Disk::browser();
     let mut harness = harness_on(Capabilities::default(), None, disk.clone());
-    open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_demo(&mut harness, "A sample house");
     open_menu(&mut harness, "File");
     harness.get_by_label("Save as…").click();
     harness.run();

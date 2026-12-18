@@ -5,6 +5,7 @@
 pub mod align;
 pub mod bundle;
 pub mod cleanup;
+pub mod demo;
 pub mod edit;
 pub mod floors;
 pub mod geometry;

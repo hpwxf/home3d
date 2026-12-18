@@ -18,7 +18,9 @@ fn the_menu_bar_holds_the_project_s_actions() {
     open_menu(&mut harness, "File");
     harness.get_by_label("Open…");
     harness.get_by_label("Settings…");
-    harness.get_by_label("Open the sample house").click();
+    harness.get_by_label("Demos").click();
+    harness.run();
+    harness.get_by_label("A sample house").click();
     harness.run();
     assert!(harness.state().project().is_some());
     open_menu(&mut harness, "Edit");
@@ -88,6 +90,21 @@ fn the_menu_bar_holds_the_project_s_actions() {
     // Undo and Redo stay at hand, a tap away.
     harness.get_by_label("Undo");
     harness.get_by_label("Redo");
+}
+
+#[test]
+fn the_roof_demo_opens_from_the_file_menu_s_demos() {
+    let mut harness = harness(Capabilities::default());
+    crate::open_demo(&mut harness, "Roofs");
+    let project = harness.state().project().expect("the demo open");
+    assert_eq!(project.name, "Roof demo");
+    assert_eq!(
+        project
+            .levels()
+            .map(|level| level.roofs.len())
+            .sum::<usize>(),
+        5
+    );
 }
 
 #[test]

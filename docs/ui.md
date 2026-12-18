@@ -24,7 +24,7 @@ parts of the app not yet translated read in English (step 12's plan says which).
 
 ## Views and gestures
 
-* **A project opens on its site** (a file, the sample, a project kept in the browser), the 3D view showing every level
+* **A project opens on its site** (a file, the sample, the roof demo, a project kept in the browser), the 3D view showing every level
   from it, the plan fitted to its lowest storey that draws something when the site draws nothing; a new project
   (File > New) opens on its storey, where its walls go.
 * **Outside the edit mode**, in the plan, one finger (or the mouse) pans and a tap selects; two fingers pan and zoom
@@ -268,6 +268,12 @@ width, going and a U's well; each riser's height on the level shown. On a level 
 tool says so and places nothing. Escape drops a stair's start, the tool staying chosen (D-009, R32).
 
 ### Roof
+
+**File > Demos > Roofs** opens (Demos holding the sample house too) a house of our own (`h3d_core::demo`) showing what a roof does: a cross of two
+storeys, the ground floor's arms longer; the first floor's roof a gambrel on every arm's sides, its ends a gable and a
+jerkinhead closed by walls, a Dutch gable with a window on its hip, a bellcast eaves; each ground-floor arm past the
+first floor roofed against its wall, that side open: a gambrel ending in a gable, a lean-to, a mansard, a hip with
+bellcast sides and a window on its front (lot 11g).
 
 The Roof tool (D-009, R29; `app/roofs.rs`) has five choices in the side panel, on the storey shown, never the site:
 

@@ -15,7 +15,9 @@ menu-settings = Réglages…
 menu-version = v{ $version }
 file-new = Nouveau
 file-open = Ouvrir…
-file-open-sample = Ouvrir la maison exemple
+file-demos = Démos
+file-demo-sample = Une maison exemple
+file-demo-roofs = Toits
 file-import-assets = Importer des assets…
 file-save = Enregistrer
 file-save-as = Enregistrer sous…
@@ -79,7 +81,7 @@ window-message = Message
 
 ## The status bar
 
-status-no-project = Ouvrez un projet depuis le menu Fichier, ou la maison exemple
+status-no-project = Ouvrez un projet depuis le menu Fichier, ou l'une de ses démos
 status-3d = Vue 3D : glissez pour tourner, deux doigts ou un glisser avec le bouton droit pour déplacer la vue, pincez ou faites défiler pour zoomer ; touchez pour sélectionner
 status-plan = Dans le plan, touchez pour sélectionner, glissez pour déplacer la vue, pincez ou faites défiler pour zoomer ; le mode édition pour le modifier
 news-copied = { $count ->

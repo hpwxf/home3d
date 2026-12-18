@@ -354,9 +354,7 @@ fn another_project_opened_follows_the_level_shown_again() {
     harness.get_by_label("Site in 3D").click();
     harness.run();
     assert_eq!(harness.state().levels_in_3d(), [1]);
-    crate::open_menu(&mut harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    crate::open_demo(&mut harness, "A sample house");
     assert_eq!(harness.state().levels_in_3d(), [0, 1, 2]);
     assert!(
         harness

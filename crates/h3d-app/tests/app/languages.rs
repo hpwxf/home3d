@@ -136,7 +136,9 @@ fn the_menus_read_in_french() {
     open_menu(&mut harness, "Fichier");
     harness.get_by_label("Nouveau");
     harness.get_by_label("Ouvrir…");
-    harness.get_by_label("Ouvrir la maison exemple").click();
+    harness.get_by_label("Démos").click();
+    harness.run();
+    harness.get_by_label("Une maison exemple").click();
     harness.run();
     open_menu(&mut harness, "Fichier");
     harness.get_by_label("Enregistrer");
@@ -160,9 +162,11 @@ fn the_menus_read_in_french() {
 #[test]
 fn the_status_bar_reads_in_french() {
     let mut harness = preferring(&["fr"], None);
-    harness.get_by_label("Ouvrez un projet depuis le menu Fichier, ou la maison exemple");
+    harness.get_by_label("Ouvrez un projet depuis le menu Fichier, ou l'une de ses démos");
     open_menu(&mut harness, "Fichier");
-    harness.get_by_label("Ouvrir la maison exemple").click();
+    harness.get_by_label("Démos").click();
+    harness.run();
+    harness.get_by_label("Une maison exemple").click();
     harness.run();
     harness.get_by_label(
         "Dans le plan, touchez pour sélectionner, glissez pour déplacer la vue, pincez ou faites défiler pour \
@@ -174,7 +178,9 @@ fn the_status_bar_reads_in_french() {
 fn editing_in_french() -> Harness<'static, App> {
     let mut harness = preferring(&["fr"], None);
     open_menu(&mut harness, "Fichier");
-    harness.get_by_label("Ouvrir la maison exemple").click();
+    harness.get_by_label("Démos").click();
+    harness.run();
+    harness.get_by_label("Une maison exemple").click();
     harness.run();
     harness.get_by_label("Mode édition").click();
     harness.run();
@@ -230,7 +236,9 @@ fn select_narrowed_to_a_kind_reads_in_french() {
 fn sample_in_french() -> Harness<'static, App> {
     let mut harness = preferring(&["fr"], None);
     open_menu(&mut harness, "Fichier");
-    harness.get_by_label("Ouvrir la maison exemple").click();
+    harness.get_by_label("Démos").click();
+    harness.run();
+    harness.get_by_label("Une maison exemple").click();
     harness.run();
     // Opened on its site: its ground floor shown.
     harness.get_by_label_contains("Niveau\u{a0}: ").click();

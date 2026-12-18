@@ -527,9 +527,7 @@ fn plan_centre(harness: &Harness<'static, App>) -> egui::Pos2 {
 /// Opens the sample house from the File menu, then shows its ground floor, a project opening on its site; unless the
 /// question before changes are lost waits for an answer.
 fn open_sample(harness: &mut Harness<'_, App>) {
-    open_menu(harness, "File");
-    harness.get_by_label("Open the sample house").click();
-    harness.run();
+    open_demo(harness, "A sample house");
     if harness.query_by_label("Save the changes?").is_none() {
         show_level(harness, "Ground floor");
     }
@@ -669,6 +667,15 @@ fn open_menu(harness: &mut Harness<'_, App>, name: &str) {
         egui::Popup::close_all(&harness.ctx);
         harness.run();
     }
+    harness.get_by_label(name).click();
+    harness.run();
+}
+
+/// Opens the demo `name` from File > Demos.
+fn open_demo(harness: &mut Harness<'_, App>, name: &str) {
+    open_menu(harness, "File");
+    harness.get_by_label("Demos").click();
+    harness.run();
     harness.get_by_label(name).click();
     harness.run();
 }

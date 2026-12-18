@@ -146,6 +146,12 @@ impl Opened {
         Self::on_site(h3d_core::sample::bundle())
     }
 
+    /// The roof demo (`h3d_core::demo`): a house on a cross plan showing what a roof does, its site shown.
+    #[must_use]
+    pub fn roof_demo() -> Self {
+        Self::on_site(h3d_core::demo::bundle())
+    }
+
     /// A project begun from scratch (File > New, lot 9i): the site and one storey, shown.
     #[must_use]
     pub fn new_project() -> Self {
