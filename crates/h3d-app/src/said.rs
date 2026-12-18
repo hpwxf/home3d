@@ -71,6 +71,7 @@ pub fn refused(refused: Refused) -> String {
         Refused::NearGable => "near-gable",
         Refused::Unbounded => "unbounded",
         Refused::Open => "open",
+        Refused::Segment => "segment",
         Refused::Window => "window",
     };
     t!("roof-refused", why = key)
@@ -263,6 +264,7 @@ mod tests {
             Refused::NearGable,
             Refused::Unbounded,
             Refused::Open,
+            Refused::Segment,
             Refused::Window,
         ] {
             assert_eq!(super::refused(refused), refused.to_string(), "{refused:?}");

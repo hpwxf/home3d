@@ -7,6 +7,9 @@
 //!
 //! Every event is found afresh after each one, over the whole wavefront: a roof has a few dozen edges, and nothing
 //! is kept that an event could leave stale. Edges that never move (gables) let the vertices slide along them.
+//!
+//! An edge may change speed at a time given (a side's segments stacked from the eaves up, journal/D-008,
+//! R-new-bands): from then on its line is a new one, from where the old one stands, and sweeps a face of its own.
 
 use glam::DVec2;
 
@@ -41,13 +44,88 @@ pub(super) fn skeleton(
     speeds: &[f64],
     stop: Option<f64>,
 ) -> Result<Vec<Vec<Vec<DVec2>>>, Failed> {
+    Ok(banded(points, speeds, &[], stop)?.faces)
+}
+
+/// An edge of the polygon taking a new speed at a time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Change {
+    /// When, in the wavefront's time.
+    pub(super) time: f64,
+    /// The edge, its index in the polygon.
+    pub(super) edge: usize,
+    /// Its speed from then on.
+    pub(super) speed: f64,
+}
+
+/// A line the wavefront moved, an edge's from its start or from a [`Change`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Swept {
+    /// The polygon's edge it moved.
+    pub(super) edge: usize,
+    /// Its inward unit normal.
+    pub(super) normal: DVec2,
+    /// `normal · x` for the points `x` of the line at time 0, where it would have stood had it always moved at its
+    /// speed: at time `t` it holds the points where `normal · x` is `offset + speed · t`.
+    pub(super) offset: f64,
+    /// How far it moves inwards per unit of time.
+    pub(super) speed: f64,
+    /// From when it moves (0 for the polygon's own edges).
+    pub(super) since: f64,
+}
+
+/// A skeleton whose edges may change speed: the faces each line swept, in [`Banded::lines`]' order.
+#[derive(Debug, Clone)]
+pub(super) struct Banded {
+    /// Each line's faces, as [`skeleton`]'s.
+    pub(super) faces: Vec<Vec<Vec<DVec2>>>,
+    /// The lines: the polygon's edges first, in order, then one per change that met its edge still on the wavefront.
+    pub(super) lines: Vec<Swept>,
+}
+
+/// [`skeleton`], each of `changes` giving its edge a new speed from its time on (none past `stop`, nor for an edge
+/// gone by then).
+///
+/// # Errors
+///
+/// [`Failed`] where no skeleton is defined.
+pub(super) fn banded(
+    points: &[DVec2],
+    speeds: &[f64],
+    changes: &[Change],
+    stop: Option<f64>,
+) -> Result<Banded, Failed> {
     let n = points.len();
     assert_eq!(n, speeds.len(), "a speed per edge");
+    let mut changes: Vec<Change> = changes
+        .iter()
+        .copied()
+        .filter(|change| stop.is_none_or(|stop| change.time < stop))
+        .collect();
+    changes.sort_by(|a, b| a.time.total_cmp(&b.time));
+    let mut changes = changes.into_iter().peekable();
     let mut front = Wavefront::new(points, speeds)?;
-    // An event at least removes a vertex or parts the wavefront: a bound well past what they need.
-    let bound = 8 * n * n + 64;
+    // An event at least removes a vertex or parts the wavefront, a change replaces a line: a bound well past what they
+    // need.
+    let bound = 8 * n * n + 64 + changes.len();
     for _ in 0..bound {
-        match front.next() {
+        let event = front.next();
+        // A change at the time of an event goes first: the event then sees the new speeds.
+        if let Some(change) =
+            changes.next_if(|change| event.is_none_or(|(time, _)| change.time <= time))
+        {
+            let time = change.time;
+            front.advance(time);
+            front.change(change);
+            // Those at the same time all made before the vertices move again: two edges in line changing together
+            // stay in line, never one moving at its new speed beside the other at its old.
+            while let Some(change) = changes.next_if(|change| change.time <= time) {
+                front.change(change);
+            }
+            front.refresh()?;
+            continue;
+        }
+        match event {
             Some((time, event)) if stop.is_none_or(|stop| time < stop) => {
                 front.advance(time);
                 match event {
@@ -59,13 +137,13 @@ pub(super) fn skeleton(
             _ if stop.is_some() => {
                 front.advance(stop.unwrap_or(0.0));
                 front.stop();
-                return Ok(front.faces());
+                return Ok(front.banded());
             }
             _ => {
                 return if front.alive().next().is_some() {
                     Err(Failed::Unbounded)
                 } else {
-                    Ok(front.faces())
+                    Ok(front.banded())
                 };
             }
         }
@@ -102,10 +180,14 @@ struct Line {
     direction: DVec2,
     /// Square to it, inwards (to its left, the polygon turning counter-clockwise).
     normal: DVec2,
-    /// `normal · x` for the points `x` of the line where it starts.
+    /// `normal · x` for the points `x` of the line at time 0 (where it starts, for the polygon's own edges).
     offset: f64,
     /// How far it moves inwards per unit of time.
     speed: f64,
+    /// The polygon's edge it moves.
+    edge: usize,
+    /// From when it moves.
+    since: f64,
 }
 
 impl Line {
@@ -166,9 +248,14 @@ struct Wavefront {
     vertices: Vec<Vertex>,
     nodes: Vec<DVec2>,
     arcs: Vec<Arc>,
-    /// Stretches of the wavefront where it stopped, as `(edge, from, to)` between nodes, its edge's face on the left
-    /// going from `from` to `to`.
+    /// Stretches of the wavefront where it stopped, or where a line gave way to another, as `(line, from, to)`
+    /// between nodes, its line's face on the left going from `from` to `to`.
     stopped: Vec<(usize, usize, usize)>,
+    /// Stretches where a line starts, as `(line, from, to)` between nodes, its face on the left: the polygon's edges,
+    /// and the wavefront where a line takes over from another.
+    starts: Vec<(usize, usize, usize)>,
+    /// Each edge of the polygon's line now.
+    current: Vec<usize>,
     time: f64,
     /// The polygon's size: its box's diagonal.
     size: f64,
@@ -186,6 +273,8 @@ impl Wavefront {
                     normal,
                     offset: normal.dot(points[k]),
                     speed: speeds[k],
+                    edge: k,
+                    since: 0.0,
                 }
             })
             .collect();
@@ -211,6 +300,8 @@ impl Wavefront {
             nodes: points.to_vec(),
             arcs: Vec::new(),
             stopped: Vec::new(),
+            starts: (0..n).map(|k| (k, k, (k + 1) % n)).collect(),
+            current: (0..n).collect(),
             time: 0.0,
             size: (high - low).length(),
         };
@@ -437,13 +528,70 @@ impl Wavefront {
         }
     }
 
-    /// Each edge's faces, from the traces round it: its own stretch of the polygon, the traces of the vertices at
-    /// its end walked forwards and those at its start backwards, the wavefront where it stopped.
+    /// From now on, `change`'s edge moves at its speed: a new line where its line stands, the wavefront there the
+    /// end of the old line's face and the start of the new one's.
+    fn change(&mut self, change: Change) {
+        let old = self.current[change.edge];
+        let along: Vec<usize> = self
+            .alive()
+            .filter(|&i| self.vertices[i].right == old)
+            .collect();
+        if along.is_empty() {
+            return;
+        }
+        for &i in &along {
+            self.close(i);
+            let next = self.vertices[i].next;
+            self.close(next);
+        }
+        let line = self.lines[old];
+        let new = self.lines.len();
+        self.lines.push(Line {
+            offset: line.offset_at(self.time) - change.speed * self.time,
+            speed: change.speed,
+            since: self.time,
+            ..line
+        });
+        self.current[change.edge] = new;
+        for i in along {
+            let (from, to) = (
+                self.vertices[i].node,
+                self.vertices[self.vertices[i].next].node,
+            );
+            self.stopped.push((old, to, from));
+            self.starts.push((new, from, to));
+            self.vertices[i].right = new;
+            let next = self.vertices[i].next;
+            self.vertices[next].left = new;
+        }
+    }
+
+    /// Its faces and lines, once it has stopped or closed.
+    fn banded(&self) -> Banded {
+        Banded {
+            faces: self.faces(),
+            lines: self
+                .lines
+                .iter()
+                .map(|line| Swept {
+                    edge: line.edge,
+                    normal: line.normal,
+                    offset: line.offset,
+                    speed: line.speed,
+                    since: line.since,
+                })
+                .collect(),
+        }
+    }
+
+    /// Each line's faces, from the traces round it: where it starts (its own stretch of the polygon, or the wavefront
+    /// where it took over), the traces of the vertices at its end walked forwards and those at its start backwards,
+    /// the wavefront where it stopped.
     fn faces(&self) -> Vec<Vec<Vec<DVec2>>> {
-        let edges = self.lines.len();
-        let mut stretches: Vec<Vec<(usize, usize)>> = vec![Vec::new(); edges];
-        for (k, stretch) in stretches.iter_mut().enumerate() {
-            stretch.push((k, (k + 1) % edges));
+        let lines = self.lines.len();
+        let mut stretches: Vec<Vec<(usize, usize)>> = vec![Vec::new(); lines];
+        for &(line, from, to) in &self.starts {
+            stretches[line].push((from, to));
         }
         for arc in &self.arcs {
             stretches[arc.left].push((arc.from, arc.to));

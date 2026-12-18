@@ -7,8 +7,8 @@ use glam::{DVec2, DVec3};
 use h3d_core::bundle::Bundle;
 use h3d_core::model::{
     AssetRef, Binding, Filling, FillingKind, FloorSlab, HingeEnd, Leaf, LeafKind, Level,
-    Measurement, Object, Opening, Project, Roof, RoofSide, RoofSideKind, RoofSideMaterials, Room,
-    SlabOpening, Storey, Underlay, Wall, WallFace,
+    Measurement, Object, Opening, Project, Roof, RoofSegment, RoofSide, RoofSideKind,
+    RoofSideMaterials, Room, SlabOpening, Storey, Underlay, Wall, WallFace,
 };
 use h3d_core::{Angle, Id, Length, Polygon};
 use roxmltree::Node;
@@ -1138,27 +1138,7 @@ impl Importer<'_> {
         base: f64,
         slots: [Option<Id>; 3],
     ) -> Result<RoofSideRead, Error> {
-        let attributes = child(node, "roofAttributes")
-            .and_then(|list| list.attribute("_0"))
-            .map_or_else(Vec::new, numbers);
-        let [kind, value, _, thickness, overhang, ..] = attributes.as_slice() else {
-            return Err(Error::Unexpected(format!(
-                "roof side {} without its five attributes",
-                guid(node)?
-            )));
-        };
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a small code written as a number"
-        )]
-        let code = *kind as i32;
-        let kind = match code {
-            0 if *value > 0.0 => RoofSideKind::Slope {
-                pitch: Angle::radians(value.recip().atan()),
-            },
-            1 => RoofSideKind::Gable,
-            _ => RoofSideKind::Other { code },
-        };
+        let (kind, thickness, overhang, above) = segments_of(node)?;
         let base_point = point3(node.attribute("roofBasePt0").unwrap_or("0,0,0"))?;
         let orientation = match numbers(node.attribute("roofBaseOri").unwrap_or("1,0")).as_slice() {
             [x, y, ..] => DVec2::new(*x, *y).normalize_or(DVec2::X),
@@ -1215,8 +1195,8 @@ impl Importer<'_> {
         Ok((
             RoofSide {
                 kind,
-                overhang: Length::metres(*overhang),
-                thickness: Length::metres(*thickness),
+                overhang: Length::metres(overhang),
+                thickness: Length::metres(thickness),
                 // A generated roof's, as LH3D dresses its faces.
                 materials: RoofSideMaterials {
                     top: slots[0],
@@ -1225,6 +1205,7 @@ impl Importer<'_> {
                 },
                 panels: None,
                 windows: Vec::new(),
+                above,
             },
             faces,
             (start, along),
@@ -1716,6 +1697,72 @@ impl Symbol {
             },
         }
     }
+}
+
+/// An LH3D roof side's segments, from its `roofAttributes`: its first one's kind, thickness and overhang, and those
+/// over it (journal/D-005, R-new-segments).
+fn segments_of(node: Node<'_, '_>) -> Result<(RoofSideKind, f64, f64, Vec<RoofSegment>), Error> {
+    // Its segments from the eaves up, each `kind,value,height,thickness,overhang` (`docs/lh3d-format.md`).
+    let list = child(node, "roofAttributes");
+    let segments: Vec<Vec<f64>> = (0..)
+        .map_while(|k| list.and_then(|list| list.attribute(format!("_{k}").as_str())))
+        .map(numbers)
+        .collect();
+    let read = |attributes: &[f64]| match attributes {
+        [kind, value, height, thickness, overhang, ..] => {
+            Some((*kind, *value, *height, *thickness, *overhang))
+        }
+        _ => None,
+    };
+    let Some((kind, value, mut height, thickness, overhang)) =
+        segments.first().and_then(|first| read(first))
+    else {
+        return Err(Error::Unexpected(format!(
+            "roof side {} without its five attributes",
+            guid(node)?
+        )));
+    };
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a small code written as a number"
+    )]
+    let code = |kind: f64| kind as i32;
+    let kind = match code(kind) {
+        0 if value > 0.0 => RoofSideKind::Slope {
+            pitch: Angle::radians(value.recip().atan()),
+        },
+        1 => RoofSideKind::Gable,
+        RoofSideKind::LH3D_HOLE => RoofSideKind::Hole,
+        code => RoofSideKind::Other { code },
+    };
+    // Those over the first (journal/D-005, R-new-segments): each starting at the height of the one under it, a
+    // gable there the roof's own vertical side (a gable closed by walls stands on the floor); its overhang left,
+    // the generator taking a side's first one's.
+    let mut above = Vec::new();
+    for segment in &segments[1..] {
+        let Some((kind, value, next, thickness, _)) = read(segment) else {
+            return Err(Error::Unexpected(format!(
+                "a segment of roof side {} without its five attributes",
+                guid(node)?
+            )));
+        };
+        above.push(RoofSegment {
+            under: Length::metres(height),
+            kind: match code(kind) {
+                0 if value > 0.0 => RoofSideKind::Slope {
+                    pitch: Angle::radians(value.recip().atan()),
+                },
+                0 | 1 => RoofSideKind::Slope {
+                    pitch: RoofSideKind::UPRIGHT,
+                },
+                RoofSideKind::LH3D_HOLE => RoofSideKind::Hole,
+                code => RoofSideKind::Other { code },
+            },
+            thickness: Length::metres(thickness),
+        });
+        height = next;
+    }
+    Ok((kind, thickness, overhang, above))
 }
 
 #[cfg(test)]

@@ -49,6 +49,6 @@ Details and dependencies: `docs/plan/roadmap.md`.
 
 Step 11, on the line `step-11` ([its plan](docs/plan/etape-11-roofs.md)): wave 1 done (11a–11f, any outline, walls
 rising to their roof, LH3D's roofs generated, the outline and sides shaped by hand, the user's check;
-[progress](docs/plan/avancement/etape-11.md)). Wave 2: 11g a side's stack of segments, 11h templates, 11i roofs
+[progress](docs/plan/avancement/etape-11.md)). Wave 2: 11g done (a side's stack of segments); 11h templates, 11i roofs
 meeting roofs, 11j the user's check. Wave 3 (soffits, fascias, dormers, vertical steps between
 sides, outlines with holes) after it.

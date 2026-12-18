@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-009 |
-| **Date** | 2026-12-17 (last revision, [R-new-outline](#r-new-outline)) |
+| **Date** | 2026-12-18 (last revision, [R-new-whole](#r-new-whole)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R39](#r39)); measurements' ends following the walls they are bound to, at 6g ([R40](#r40)); walls closing gables bound to their roof, a wall risen to its roof, at 11b and 11c ([R-new-bind](#r-new-bind)); a roof's outline shaped by handles, its gables closed again where their edges change, at 11d and 11e ([R-new-outline](#r-new-outline)) |
+| **Changes** | lot 4a ([R0](#r0)); step 4's lots 4b to 4y ([R1](#r1) to [R12](#r12)); walls aligned with the storey below, outside a step ([R13](#r13)); the site's objects in a storey's plan, at step 5 ([R14](#r14)); step 9's lots 9b to 9za and the user's checks ([R15](#r15) to [R37](#r37)); the text in force restructured, the edit mode's details moved to `docs/ui.md` ([R38](#r38)); a roof's gables closed by walls, at 10b ([R39](#r39)); measurements' ends following the walls they are bound to, at 6g ([R40](#r40)); walls closing gables bound to their roof, a wall risen to its roof, at 11b and 11c ([R-new-bind](#r-new-bind)); a roof's outline shaped by handles, its gables closed again where their edges change, at 11d and 11e ([R-new-outline](#r-new-outline)); a wall closing a gable left whole where a cut would go through an opening, at 11g ([R-new-whole](#r-new-whole)) |
 | **Relations** | D-002 (the core knows no UI; native and web through `Platform`); D-003 (geometry derived, never stored); D-005 (the model edited: rooms as polygons, imported shapes dropped once edited, measurements' bindings); D-007 (joins derived from the walls' ends, selection in plan); D-008 (solids derived per level); D-010 (where the tools and commands sit); D-013 (layers); `docs/ui.md` (the edit mode's tools as built); `docs/plan/avancement/etape-4.md`, `etape-9.md` (the steps) |
 
 ## 1. Context
@@ -163,7 +163,9 @@ Each axis lists its options, the one chosen in bold.
   an imported roof drops LH3D's faces (D-005). Windows on a slope are placed by the Window tool and removed alone; an
   imported roof window goes only with its roof while that keeps LH3D's faces ([R34](#r34)). `Edit::CloseGables`
   closes a generated roof's gables with walls rising to its underside ([R39](#r39)): those standing
-  along a gable (within their thickness of its edge, either side) raised, never lowered, those reaching its underside
+  along a gable (within their thickness of its edge, either side) raised, never lowered, cut where its top would turn
+  a second time but not through an opening (left whole there, its stored top through the highest turn,
+  [R-new-whole](#r-new-whole)), those reaching its underside
   already bound, those passing its top left as they are (the roof leans against them), a wall raised running past a
   gable's end by more than its thickness cut there, the part past it keeping its top, free for another roof's gable,
   merged back when the gable opens unless another roof took it meanwhile, others put where none stands, cut where a wall's footprint takes their band, and, on a storey above the ground (`Project::rank_at`), only over its floor slab when it has one (a gable past it left open, refused when all are, `GablesOffFloor`; the ground storey's and those under it stand on the ground, as the user's entrance lean-to's); each bound to the roof
@@ -615,3 +617,13 @@ tap inside its outline where nothing else is, a room there keeping it, and anywh
 (step 9's reserve): rooms fill a storey under its roof, and taking the roof over them would leave them to the Elements
 window. A tap near a side's edge on a roof selected, or on its face in the 3D view, shows that side. The outline is stored, not
 following the walls: LH3D's auto roof is not made (to be asked again at the user's check of the step).
+
+<a id="r-new-whole"></a>
+### R-new-whole — 2026-12-18
+
+Lot 11g: a wall raised to close a gable is cut where its top would turn a second time (a wall takes one apex, 10b),
+but no longer where that cut would go through one of its openings: a gambrel's underside turns at its bends and at the
+ridge, over the window a gable holds there, and Close the gables was refused (`CutThroughOpening`), an imported
+gambrel keeping LH3D's faces. The wall is left whole there, bound to the roof (11b), its solid following the underside
+all the same; its stored top, which holds where the roof does not reach, runs through the highest turn.
+

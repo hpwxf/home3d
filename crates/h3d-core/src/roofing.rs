@@ -114,6 +114,7 @@ pub fn over(id: Id, outline: Polygon, base: Length, settings: &RoofSettings) -> 
             materials: RoofSideMaterials::default(),
             panels: None,
             windows: Vec::new(),
+            above: Vec::new(),
         })
         .collect();
     Roof {
@@ -224,10 +225,15 @@ fn segments_apart((a, b): (DVec2, DVec2), (c, d): (DVec2, DVec2)) -> f64 {
 /// taking all that the side before it held (its kind and pitch, overhang, thickness, materials, panels and windows),
 /// as if the roof turned on its outline; a window keeps its place on its slope as a share of the edge's length and of
 /// the slope's reach up to the ridge there, its size kept, so that it may no longer fit, which the generator then
-/// says. `None` for any other roof: a hip, a shed, a flat roof, an outline of more sides.
+/// says. `None` for any other roof: a hip, a shed, a flat roof, an outline of more sides, a side with segments over its
+/// first.
 #[must_use]
 pub fn ridge_turned(roof: &Roof) -> Option<Roof> {
-    if roof.sides.len() != 4 || roof.outline.points().len() != 4 {
+    // A side's segments over its first (a jerkinhead's small hips) are a template's to turn (lot 11h).
+    if roof.sides.len() != 4
+        || roof.outline.points().len() != 4
+        || roof.sides.iter().any(|side| !side.above.is_empty())
+    {
         return None;
     }
     let pattern: Vec<Option<bool>> = roof
@@ -236,7 +242,7 @@ pub fn ridge_turned(roof: &Roof) -> Option<Roof> {
         .map(|side| match side.kind {
             RoofSideKind::Slope { .. } => Some(true),
             RoofSideKind::Gable => Some(false),
-            RoofSideKind::Other { .. } => None,
+            RoofSideKind::Hole | RoofSideKind::Other { .. } => None,
         })
         .collect();
     let alternating = |first: bool| (0..4).all(|k| pattern[k] == Some((k % 2 == 0) == first));
@@ -766,6 +772,119 @@ impl<'a> RoofsOver<'a> {
             .find(|(roof, _)| crate::solid::underside_along(roof, wall.start, wall.end).is_some())
             .map(|(roof, _)| roof.id)
     }
+}
+
+/// A segment of a roof's side as the side panel lists them, from the eaves up (journal/D-005, R-new-segments): its
+/// kind and thickness, and its height, which the top one has not (it rises as far as the roof does).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Segment {
+    /// A slope (vertical at [`RoofSideKind::UPRIGHT`]), a gable (the first only) or a hole.
+    pub kind: RoofSideKind,
+    /// The roof's thickness over it, square to its slope.
+    pub thickness: Length,
+    /// How high it rises, vertically, before the next starts; `None` for the top one.
+    pub height: Option<Length>,
+}
+
+/// The height a segment added is given, or the top one when one is added over it.
+pub const SEGMENT_HEIGHT: Length = Length::metres(1.0);
+
+/// `side`'s segments, from the eaves up: its first, then those over it.
+#[must_use]
+pub fn segments(side: &RoofSide) -> Vec<Segment> {
+    let kinds = std::iter::once((side.kind, side.thickness)).chain(
+        side.above
+            .iter()
+            .map(|segment| (segment.kind, segment.thickness)),
+    );
+    let heights = side
+        .above
+        .iter()
+        .map(|segment| Some(segment.under))
+        .chain([None]);
+    kinds
+        .zip(heights)
+        .map(|((kind, thickness), height)| Segment {
+            kind,
+            thickness,
+            height,
+        })
+        .collect()
+}
+
+/// `side` with `segments` for its own, from the eaves up: the first its kind and thickness, the others over it, each
+/// starting at the height of the one under it ([`SEGMENT_HEIGHT`] where that one has none). `side` unchanged when
+/// `segments` is empty.
+#[must_use]
+pub fn with_segments(side: &RoofSide, segments: &[Segment]) -> RoofSide {
+    let Some((first, rest)) = segments.split_first() else {
+        return side.clone();
+    };
+    let mut under = first.height;
+    RoofSide {
+        kind: first.kind,
+        thickness: first.thickness,
+        above: rest
+            .iter()
+            .map(|segment| {
+                let made = crate::model::RoofSegment {
+                    under: under.unwrap_or(SEGMENT_HEIGHT),
+                    kind: segment.kind,
+                    thickness: segment.thickness,
+                };
+                under = segment.height;
+                made
+            })
+            .collect(),
+        ..side.clone()
+    }
+}
+
+/// `side` with a segment of `kind` added over its segment `at` (`over`) or under it, the side's thickness: [`SEGMENT_HEIGHT`]
+/// high, but over the top one, which takes that height and leaves the new one the top. `None` past its segments.
+#[must_use]
+pub fn segment_added(
+    side: &RoofSide,
+    at: usize,
+    over: bool,
+    kind: RoofSideKind,
+) -> Option<RoofSide> {
+    let mut list = segments(side);
+    let thickness = list.get(at)?.thickness;
+    let added = Segment {
+        kind,
+        thickness,
+        height: Some(SEGMENT_HEIGHT),
+    };
+    if over {
+        if list[at].height.is_none() {
+            list[at].height = Some(SEGMENT_HEIGHT);
+            list.push(Segment {
+                height: None,
+                ..added
+            });
+        } else {
+            list.insert(at + 1, added);
+        }
+    } else {
+        list.insert(at, added);
+    }
+    Some(with_segments(side, &list))
+}
+
+/// `side` without its segment `at`, the one under it then the top if it was; `None` past its segments or for its only
+/// one.
+#[must_use]
+pub fn segment_removed(side: &RoofSide, at: usize) -> Option<RoofSide> {
+    let mut list = segments(side);
+    if list.len() < 2 || at >= list.len() {
+        return None;
+    }
+    list.remove(at);
+    if let Some(top) = list.last_mut() {
+        top.height = None;
+    }
+    Some(with_segments(side, &list))
 }
 
 #[cfg(test)]
@@ -1584,5 +1703,60 @@ mod tests {
             &settings(RoofShape::Hip),
         );
         assert_eq!(super::ridge_turned(&hip), None);
+    }
+
+    #[test]
+    fn a_side_s_segments_are_added_over_and_under_and_removed() {
+        let slope = |degrees: f64| RoofSideKind::Slope {
+            pitch: Angle::degrees(degrees),
+        };
+        let side = crate::model::RoofSide {
+            kind: slope(60.0),
+            overhang: Length::metres(0.3),
+            thickness: Length::metres(0.2),
+            materials: crate::model::RoofSideMaterials::default(),
+            panels: None,
+            windows: Vec::new(),
+            above: Vec::new(),
+        };
+        // Over the only one: it takes the height, the new one the top (a gambrel).
+        let gambrel = super::segment_added(&side, 0, true, slope(30.0)).expect("added over");
+        assert_eq!(gambrel.kind, slope(60.0));
+        assert_eq!(gambrel.above.len(), 1);
+        assert_eq!(gambrel.above[0].under, super::SEGMENT_HEIGHT);
+        assert_eq!(gambrel.above[0].kind, slope(30.0));
+        // Under the first: the new one first, the old one over it.
+        let under =
+            super::segment_added(&gambrel, 0, false, RoofSideKind::Gable).expect("added under");
+        let list = super::segments(&under);
+        assert_eq!(
+            list.iter().map(|segment| segment.kind).collect::<Vec<_>>(),
+            [RoofSideKind::Gable, slope(60.0), slope(30.0)]
+        );
+        assert_eq!(
+            list.iter()
+                .map(|segment| segment.height)
+                .collect::<Vec<_>>(),
+            [
+                Some(super::SEGMENT_HEIGHT),
+                Some(super::SEGMENT_HEIGHT),
+                None
+            ]
+        );
+        // The top removed: the one under it the top, its height gone.
+        let removed = super::segment_removed(&under, 2).expect("removed");
+        assert_eq!(super::segments(&removed).last().unwrap().height, None);
+        assert_eq!(removed.above.len(), 1);
+        // Down to one, no more removed; past them, nothing.
+        let one = super::segment_removed(&removed, 0).expect("removed");
+        assert_eq!(one.above, Vec::new());
+        assert_eq!(one.kind, slope(60.0));
+        assert_eq!(super::segment_removed(&one, 0), None);
+        assert_eq!(super::segment_added(&one, 3, true, slope(30.0)), None);
+        // Read back, written again: the same side.
+        assert_eq!(
+            super::with_segments(&under, &super::segments(&under)),
+            under
+        );
     }
 }

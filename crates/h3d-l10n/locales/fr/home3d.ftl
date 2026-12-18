@@ -396,7 +396,6 @@ roof-thickness = Épaisseur (m)
 roof-side-pitch = Pente du pan (°)
 roof-side-overhang = Débord du pan (m)
 roof-side-thickness = Épaisseur du pan (m)
-roof-gable-no-pitch = Un pignon n'a pas de pente
 roof-window = Fenêtre de toit
 roof-window-width = Largeur (m)
 roof-window-length = Longueur dans la pente (m)
@@ -420,7 +419,20 @@ roof-remove-corner = Retirer le coin
 roof-remove-corner-hint = Joint les deux pans qui se rencontrent au coin choisi, les réglages du premier gardés ; un coin se choisit en le touchant en mode édition
 roof-sloped-side = Pan en pente
 roof-gable-side = Pignon
-roof-side-hole = Un trou, tel que Live Home 3D l'a donné : laissé ouvert, sans mur pour le fermer
+roof-side-hole = Un pan ouvert : laissé ouvert, sans mur pour le fermer
+roof-upright-side = Pan vertical
+roof-upright-over-another = Un pan vertical repose sur un autre segment : premier segment d'un pan, c'est un pignon
+roof-no-pitch = Seul un pan en pente a une pente
+roof-open-side = Pan ouvert
+roof-gable-first-only = Un pignon repose sur le plancher, fermé par des murs : seulement le premier segment d'un pan ; au-dessus d'un autre, un pan vertical appartient au toit
+roof-lower-segment = Segment du dessous
+roof-higher-segment = Segment du dessus
+roof-segment-of = Segment { $segment } sur { $count }, depuis l'égout
+roof-add-segment-above = Ajouter un segment au-dessus
+roof-add-segment-below = Ajouter un segment en dessous
+roof-remove-segment = Retirer le segment
+roof-segment-height = Hauteur du segment (m)
+roof-top-segment-no-height = Le segment du haut monte aussi haut que le toit
 roof-side-other = Un pan d'un type donné par Live Home 3D ({ $code }), non construit ici : un pignon dès que le toit est modifié
 roof-same-for-every-side = Idem pour tous les pans
 roof-same-for-every-side-hint = Le débord et l'épaisseur de ce pan pour tous les pans, sa pente pour tous ceux en pente
@@ -433,8 +445,8 @@ roof-close-gables-hint = Des murs le long de chaque pignon jusqu'à la sous-face
 roof-close-gables-disabled = Un toit construit ici avec un pignon ; modifiez d'abord un pan d'un toit importé
 roof-gables-closed = { $edit } : ils montent jusqu'au toit et le suivent s'il change
 roof-made-gables = Le toit est désormais construit par ses pans : { $count ->
-        [one] { $count } pan d'un type donné par Live Home 3D est devenu un pignon
-       *[other] { $count } pans d'un type donné par Live Home 3D sont devenus des pignons
+        [one] { $count } pan d'un type donné par Live Home 3D est devenu un pignon, ou un pan vertical au-dessus d'un autre segment
+       *[other] { $count } pans d'un type donné par Live Home 3D sont devenus des pignons, ou des pans verticaux au-dessus d'un autre segment
     }
 roof-closing-openings-gone = Les murs fermant un pignon disparu ont été rendus : { $count ->
         [one] { $count } porte ou fenêtre des murs que la fermeture avait posés supprimée
@@ -1068,6 +1080,7 @@ roof-refused = { $why ->
         [in-line] deux pans alignés ont des pentes différentes : donnez-leur une même pente, ou faites deux toits avec un mur entre eux
         [near-gable] un pignon est presque aligné avec un pan en pente : mettez-le en pente, ou retirez le coin entre eux
         [unbounded] une partie se trouve entre des pignons seuls et monterait sans fin
+        [segment] un segment au-dessus du premier d'un pan est plat, un pignon, pentu de plus de 75° sans être vertical, ou ne monte pas au-dessus de celui du dessous
         [open] ses faces ne se ferment pas : un pignon le long d'un côté dont le contour rentre le décale, ou deux pans alignés ont des pentes différentes
        *[window] une fenêtre de toit doit rester dans le versant de son pan, à l'écart des autres
     }

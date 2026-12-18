@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-15 (last revision, [R-new-walltop](#r-new-walltop)) |
+| **Date** | 2026-12-18 (last revision, [R-new-bands](#r-new-bands)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)); any set of levels shown by their eyes, at 9y ([R20](#r20)); roofs over any simple outline by a weighted straight skeleton, at 11a ([R-new-skeleton](#r-new-skeleton)); walls rising to their roof built under its underside, at 11b ([R-new-walltop](#r-new-walltop)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)); any set of levels shown by their eyes, at 9y ([R20](#r20)); roofs over any simple outline by a weighted straight skeleton, at 11a ([R-new-skeleton](#r-new-skeleton)); walls rising to their roof built under its underside, at 11b ([R-new-walltop](#r-new-walltop)); a side's segments as bands of the skeleton, a vertical side's slab, at 11g ([R-new-bands](#r-new-bands)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -166,7 +166,13 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
     its eaves, the roof over the overhangs, the lower plane at a hip, the higher at a valley, an edge its neighbours
     close over before the eaves gone under them; each side's regions joined and cut by the eaves (the outline pushed
     out by each side's overhang), the booleans' points put back on the exact ones within 10 µm (their grid over the
-    sine of an edge grazing the eaves). The **underside** is the top's faces, each under its side's plane lowered by
+    sine of an edge grazing the eaves). A side's **segments** (D-005) make bands ([R-new-bands](#r-new-bands)): at
+    the height each starts, its edge's line in the wavefront takes the segment's speed from where it stands, a line of
+    its own sweeping a face in a plane of its own, through where it took over; a hole's or a vertical side's line stays
+    put while its band lasts, the neighbours' planes running on over it, and the top ends there (an edge from its
+    underside up, on either side, where the faces do not run on), a vertical side then a slab of its own on that line,
+    its thickness inwards, from the band's start up to the underside over the line, in the side's materials. The
+    **underside** is the top's faces, each under its side's plane lowered by
     its thickness square to its slope: never above the top, stepped (upright, in the lower side's edge material) along
     a ridge, hip or valley between sides of different depths; a wall closing a gable rises to the higher of the two
     where it steps, into the thicker side's slab (through its top, by a centimetre or so, where the gable runs askew
@@ -175,7 +181,9 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
   * not generated: a pitch neither 0 nor from 0.5° to 75° (below 0.5°, a flat roof's slope, a plane runs over a
     hundred metres per metre of height and the wavefront's points as fast, their rounding past what the closure holds;
     past 75°, the eaves are cut plumb, the thickness taken square to the slope: the edge grows as the slope's secant);
-    a side at 0° beside one pitched; two sides in line (to a micrometre a metre) of different pitches, or a gable in
+    a side at 0° beside one pitched; a segment over a side's first flat, a gable, pitched past 75° but not upright, or
+    starting no higher than the one under it, and any on a flat roof (`Segment`); two sides in line (to a micrometre a
+    metre) of different pitches, or a gable in
     line with a slope (`InLine`: the planes part there, and a vertical face would have to join them; two roofs with a
     wall between do it); a gable within about 6° of in line with a slope (the sine under a tenth: `NearGable`, its rake
     meeting the slope's eaves past ten overhangs); these refused by the user's choice (2026-12-15), to be reworked
@@ -622,3 +630,19 @@ Lot 11b: a wall rising to its roof (D-005) is built under the roof's underside: 
 faces, each piece a prism up to that face's plane, square to the slope across the wall as along it; the rest up to
 its stored top. Rather than a top along the axis carried across the wall, which leaves a gap on one face and pokes
 into the slab on the other under a slope running across it.
+
+<a id="r-new-bands"></a>
+### R-new-bands — 2026-12-18
+
+Lot 11g: a side's segments (D-005) are bands of one skeleton rather than a skeleton per band: an edge changes speed at
+the height its next segment starts, from where its line stands, the new line sweeping a face of its own in its own
+plane; the wavefront is never cut and restarted, so the bands meet at their heights exactly, a gambrel's or a mansard's
+bend a line both faces share. A hole's or a vertical side's line does not move while its band lasts; there alone the
+top may end inside the eaves (the faces either side at different heights), drawn as an edge on each, and the
+underside's steps leave it: elsewhere a roof that would step is refused as before. A vertical side of the roof's own is
+a slab on that line, apart from the closed solid, from the band's start up to the underside over it. A segment out of
+range, a gable over another, a flat one, or any on a flat roof is refused (`Segment`); a vertical side as a side's
+first is refused (`Side`). Sides in line, or nearly, are compared band by band: refused by name (`InLine`,
+`NearGable`) where the bands in force at some height differ as the first bands would be; changes at the same height
+are made together, so that sides in line changing together stay one line.
+

@@ -922,6 +922,23 @@ pub struct RoofSide {
     /// [`Roof::windows`]; none in bundles before schema 7.
     #[serde(default)]
     pub windows: Vec<SlopeWindow>,
+    /// The segments stacked over the first, which `kind` and `thickness` describe, from the eaves up (journal/D-005,
+    /// R-new-segments): a gambrel's, a mansard's steeper slope under a gentler one, a jerkinhead's gable under a
+    /// slope. Its panels and windows lie on the first. None in bundles before schema 13.
+    #[serde(default)]
+    pub above: Vec<RoofSegment>,
+}
+
+/// A segment of a roof's side over its first, its band of the roof starting where the segment under it ends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoofSegment {
+    /// The height of the segment under it, vertically: this one starts that high above where that one starts (the
+    /// first at the roof's base).
+    pub under: Length,
+    /// A slope (vertical at 90°: a side of the roof's own), or a hole; a gable, closed by walls, is only the first.
+    pub kind: RoofSideKind,
+    /// The roof's thickness over it, square to its slope.
+    pub thickness: Length,
 }
 
 /// A window placed on a roof side's slope by its parameters, its outline in space derived from the slope
@@ -990,6 +1007,8 @@ pub enum RoofSideKind {
     },
     /// A vertical side: a gable wall closes the roof.
     Gable,
+    /// A side left open, under the planes of its neighbours, as a gable no wall closes (LH3D's hole).
+    Hole,
     /// A kind the importer does not understand yet; LH3D's code is kept.
     Other {
         /// LH3D's code for the side.
@@ -998,9 +1017,13 @@ pub enum RoofSideKind {
 }
 
 impl RoofSideKind {
-    /// LH3D's code for its hole (`docs/lh3d-format.md`): a side left open, generated as a gable no wall closes (lot
-    /// 11c, journal/D-005, R-new-generated), until a side's segments give it a kind of its own (lot 11g).
+    /// LH3D's code for its hole (`docs/lh3d-format.md`), kept as [`RoofSideKind::Other`] by bundles before schema 13
+    /// and read as [`RoofSideKind::Hole`] since.
     pub const LH3D_HOLE: i32 = 2;
+
+    /// The pitch of a vertical slope: a side of the roof's own, as LH3D's gable segment over another (journal/D-005,
+    /// R-new-segments); a gable closed by walls is [`RoofSideKind::Gable`].
+    pub const UPRIGHT: Angle = Angle::radians(std::f64::consts::FRAC_PI_2);
 }
 
 impl PanelLayout {
@@ -1865,13 +1888,26 @@ impl Level {
     fn validate_roofs(&self, issues: &mut Vec<Issue>) {
         for roof in &self.roofs {
             let sides = roof.sides.iter().all(|side| {
-                let pitch = match side.kind {
+                let pitch = |kind: RoofSideKind| match kind {
                     RoofSideKind::Slope { pitch } => pitch.in_radians(),
-                    RoofSideKind::Gable | RoofSideKind::Other { .. } => 0.0,
+                    RoofSideKind::Gable | RoofSideKind::Hole | RoofSideKind::Other { .. } => 0.0,
                 };
-                [pitch, side.overhang.in_metres(), side.thickness.in_metres()]
-                    .iter()
-                    .all(|value| value.is_finite())
+                [
+                    pitch(side.kind),
+                    side.overhang.in_metres(),
+                    side.thickness.in_metres(),
+                ]
+                .iter()
+                .all(|value| value.is_finite())
+                    && side.above.iter().all(|segment| {
+                        [
+                            pitch(segment.kind),
+                            segment.under.in_metres(),
+                            segment.thickness.in_metres(),
+                        ]
+                        .iter()
+                        .all(|value| value.is_finite())
+                    })
             });
             if !roof.base.in_metres().is_finite() || !sides {
                 issues.push(issue(roof.id, Problem::NotANumber));

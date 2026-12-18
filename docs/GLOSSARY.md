@@ -132,8 +132,10 @@ The words the app shows, as the French pack writes them (`crates/h3d-l10n/locale
 | gable | pignon | a roof side that stays vertical; LH3D's roof closes it with a slab of its own, home3d with walls rising to the slopes' underside |
 | apex (of a wall) | sommet (d'un mur) | the point along a wall where its top turns, a gable's wall rising to it under the ridge (D-005) |
 | rake | rive | the sloped edge of a roof over a gable, reaching past it by the side's overhang |
-| roof segment | segment (de pan de toit) | in LH3D, one of the parts a roof side stacks from the eaves up, each a slope, a gable or a hole, of its own height (`docs/research/lh3d-roofs.md`) |
-| hole (of a roof side) | ouverture (d'un pan de toit) | in LH3D, a segment of a roof side that draws nothing |
+| roof segment | segment (de pan de toit) | one of the parts a roof side stacks from the eaves up, each a slope, a gable (the first only), a vertical side or an open side, starting at its own height (LH3D's, `docs/research/lh3d-roofs.md`; D-005) |
+| open side, hole (of a roof side) | pan ouvert | a roof side's segment left open, no wall closing it: LH3D's hole (D-005) |
+| vertical side (of a roof) | pan vertical | a roof side's segment at 90°, over another: a slab of the roof's own, as a Dutch gable's (D-008) |
+| gambrel, mansard, jerkinhead, Dutch gable | toit à la Mansart (deux pans), toit à la Mansart (quatre pans), croupe faîtière, pignon à croupe hollandais | roofs whose sides stack two segments: two slopes, the lower steeper (on two sides, or on all four); a gable under a slope (a hipped gable's top); a slope under a vertical side (D-008) |
 | auto roof, custom roof | toit automatique, toit personnalisé | in LH3D, a roof over the external walls that follows them; a roof whose outline is drawn (Pro) |
 | soffit, fascia | sous-face (soffite), bandeau | the underside of a roof's overhang; the board along its eaves |
 | dormer | lucarne | a small roof of its own standing on a slope, round a window |

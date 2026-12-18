@@ -422,7 +422,6 @@ roof-thickness = Thickness (m)
 roof-side-pitch = Side pitch (°)
 roof-side-overhang = Side overhang (m)
 roof-side-thickness = Side thickness (m)
-roof-gable-no-pitch = A gable has no pitch
 roof-window = Roof window
 roof-window-width = Width (m)
 roof-window-length = Length up the slope (m)
@@ -448,7 +447,20 @@ roof-remove-corner-hint = Joins the two sides meeting at the corner chosen, the 
 roof-sloped-side = Sloped side
 roof-gable-side = Gable side
 # `code`: the kind's number in the LH3D file.
-roof-side-hole = A hole, as Live Home 3D gave it: left open, no wall closing it
+roof-side-hole = An open side: left open, no wall closing it
+roof-upright-side = Vertical side
+roof-upright-over-another = A vertical side stands over another segment: as a side's first, it is a gable
+roof-no-pitch = Only a sloped side has a pitch
+roof-open-side = Open side
+roof-gable-first-only = A gable stands on the floor, closed by walls: only a side's first segment; over another, a vertical side is the roof's own
+roof-lower-segment = Lower segment
+roof-higher-segment = Higher segment
+roof-segment-of = Segment { $segment } of { $count }, from the eaves
+roof-add-segment-above = Add a segment above
+roof-add-segment-below = Add a segment below
+roof-remove-segment = Remove the segment
+roof-segment-height = Segment height (m)
+roof-top-segment-no-height = The top segment rises as far as the roof does
 roof-side-other = A side of a kind Live Home 3D gave ({ $code }), not built here: a gable once the roof is edited
 roof-same-for-every-side = Same for every side
 roof-same-for-every-side-hint = This side's overhang and thickness for every side, its pitch for every sloped one
@@ -461,7 +473,7 @@ roof-close-gables-hint = Walls along each gable up to the roof's underside, rais
 roof-close-gables-disabled = A roof built here with a gable side; edit an imported roof's side first
 # `edit`: the edit's name, said as done.
 roof-gables-closed = { $edit }: they rise to the roof, following it if it changes
-roof-made-gables = The roof is built from its sides now: { $count } of a kind Live Home 3D gave made gables
+roof-made-gables = The roof is built from its sides now: { $count } of a kind Live Home 3D gave made gables, or vertical sides over another segment
 roof-closing-openings-gone = The walls closing a gable no longer there were given back: { $count ->
         [one] { $count } door or window in the walls the closing had put removed
        *[other] { $count } doors or windows in the walls the closing had put removed
@@ -1121,6 +1133,7 @@ roof-refused = { $why ->
         [in-line] two sides in line slope differently: give them one pitch, or make two roofs with a wall between them
         [near-gable] a gable lies nearly in line with a sloped side: make it slope, or take the corner between them away
         [unbounded] a part of it lies between gables alone and would rise for ever
+        [segment] a segment over a side's first is flat, a gable, pitched past 75° but not upright, or not above the one under it
         [open] its faces do not close: a gable along a side the outline turns in from steps it, or two sides in line slope differently
        *[window] a roof window must lie within its side's slope, apart from the others
     }

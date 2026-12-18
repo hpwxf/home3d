@@ -388,8 +388,15 @@ kind and identifier, Delete, Copy id, Hide or Show, Layer, then the fields). By 
   face in the 3D view (a generated roof's: one keeping LH3D's faces has no side there), the roof staying selected, or by
   Previous
   side and Next side (the side drawn along its edge in the plan from its first point; another roof selected shows its
-  first); Sloped side or Gable side (an imported side of another kind shown as neither); its pitch, overhang and
-  thickness, a drag one edit; Same for every side copies them to the others. A side made a gable or a slope, or a
+  first); its segments, from the eaves up (lot 11g): **Lower segment** and **Higher segment**, greyed at either end,
+  and which is shown (Segment 1 of 2, from the eaves), the first when another side is shown; the segment's kind:
+  Sloped side, Gable side (a side's first segment only: a gable stands on the floor, closed by walls), Vertical side (a
+  side of the roof's own, a slope at 90°, over another segment only) or Open side (left open, no wall closing it; LH3D's hole), an imported
+  segment of another kind shown as none of them; **Add a segment above** and **Add a segment below** (sloped at the
+  tool's pitch, a metre high; above the top one, that one a metre high and the new one the top), **Remove the
+  segment**, greyed for a side's only one; the segment's pitch, the side's overhang, the segment's thickness and its
+  height (greyed for the top one, which rises as far as the roof does), a drag one edit. Same for every side copies
+  the first segment's pitch, the overhang and the thickness to the others. A side made a gable or a slope, or a
   gable's edge moved by the outline's handles, on a roof whose gables walls close, takes the closing again in the same
   edit: the walls along a gable no longer there given back (the doors and windows in the walls the closing put going
   with them, said), the new gable closed; the walls of a gable whose edge stays are left where they stand, their doors

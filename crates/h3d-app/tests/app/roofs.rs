@@ -315,11 +315,10 @@ fn an_imported_side_of_another_kind_becomes_a_gable() {
 
 #[test]
 fn an_imported_hole_is_said_left_open_and_kept() {
-    // LH3D's hole, built since lot 11c as a gable left open (11c's review): said so, kept a hole by an edit.
+    // LH3D's hole, built since lot 11c as a gable left open (11c's review), an open side of its own since 11g: said
+    // so, kept a hole by an edit.
     let mut bundle = h3d_core::sample::bundle();
-    bundle.project.storeys[1].level.roofs[0].sides[1].kind = RoofSideKind::Other {
-        code: RoofSideKind::LH3D_HOLE,
-    };
+    bundle.project.storeys[1].level.roofs[0].sides[1].kind = RoofSideKind::Hole;
     let mut harness = roofing_bundle(&bundle);
     let roof = first_floor(&harness).roofs[0].clone();
     harness.state_mut().select(Some(roof.id));
@@ -332,13 +331,7 @@ fn an_imported_hole_is_said_left_open_and_kept() {
     type_into(&mut harness, "Side overhang (m)", "0.5");
     let edited = first_floor(&harness).roofs[0].clone();
     assert_eq!(edited.imported_faces.len(), 0);
-    assert_eq!(
-        edited.sides[1].kind,
-        RoofSideKind::Other {
-            code: RoofSideKind::LH3D_HOLE
-        },
-        "still a hole"
-    );
+    assert_eq!(edited.sides[1].kind, RoofSideKind::Hole, "still a hole");
     assert_eq!(h3d_core::solid::generates(&edited), Ok(()));
 }
 
@@ -1488,4 +1481,50 @@ fn the_pitch_of_every_slope_is_set_at_once() {
             _ => assert_eq!(side.kind, was.kind),
         }
     }
+}
+
+#[test]
+fn a_segment_is_added_above_and_its_pitch_set() {
+    // A side's segments (lot 11g): the sample roof's first slope given a segment over it, a gambrel's gentler slope,
+    // its pitch typed; the lower one chosen again, its height typed. Each an edit the generator builds.
+    let bundle = h3d_core::sample::bundle();
+    let mut harness = roofing_bundle(&bundle);
+    let roof = first_floor(&harness).roofs[0].clone();
+    harness.state_mut().select(Some(roof.id));
+    harness.run();
+    harness.get_by_label_contains("Segment 1 of 1");
+    harness.get_by_label("Add a segment above").click();
+    harness.run();
+    harness.get_by_label_contains("Segment 2 of 2");
+    type_into(&mut harness, "Side pitch (°)", "20");
+    let edited = first_floor(&harness).roofs[0].clone();
+    let side = &edited.sides[0];
+    assert_eq!(side.above.len(), 1, "{side:?}");
+    assert_eq!(
+        side.above[0].kind,
+        RoofSideKind::Slope {
+            pitch: h3d_core::units::Angle::degrees(20.0)
+        }
+    );
+    assert_eq!(side.above[0].under, h3d_core::roofing::SEGMENT_HEIGHT);
+    assert_eq!(h3d_core::solid::generates(&edited), Ok(()));
+    harness.get_by_label("Lower segment").click();
+    harness.run();
+    harness.get_by_label_contains("Segment 1 of 2");
+    type_into(&mut harness, "Segment height (m)", "1.5");
+    let edited = first_floor(&harness).roofs[0].clone();
+    assert_eq!(
+        edited.sides[0].above[0].under,
+        h3d_core::units::Length::metres(1.5)
+    );
+    assert_eq!(h3d_core::solid::generates(&edited), Ok(()));
+    // The top one has no height of its own: greyed.
+    harness.get_by_label("Higher segment").click();
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("Segment height (m)")
+            .accesskit_node()
+            .is_disabled()
+    );
 }

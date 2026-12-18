@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
-use crate::model::{AssetRef, Project};
+use crate::model::{AssetRef, Project, RoofSideKind};
 
 /// The model's schema version; a reader refuses a newer one rather than misread it. 2: materials, roof faces with
 /// theirs. 3: materials' textures and levels' panels, which an older reader would drop without a word (journal/D-005,
@@ -27,8 +27,10 @@ use crate::model::{AssetRef, Project};
 /// wall's apex (journal/D-005, R24), which an older reader would drop, a gable's wall then cutting through its
 /// roof. 11: a window with no leaf, fixed glazing (journal/D-005, R26), which an older reader would draw
 /// hinged and refuse as an issue. 12: a wall rising to a roof (journal/D-005, R-new-bound), which an older reader would drop,
-/// the wall then at its stored top.
-pub const SCHEMA_VERSION: u32 = 12;
+/// the wall then at its stored top. 13: a roof side's segments over its first, and LH3D's hole a kind of its own
+/// (journal/D-005, R-new-segments), which an older reader would drop and refuse; a hole an older bundle keeps as LH3D's
+/// code is read as that kind.
+pub const SCHEMA_VERSION: u32 = 13;
 
 /// The oldest schema read: from it, every later version reads the user's bundles, a change of schema adding fields
 /// with defaults or migrating the one before (journal/D-003, R2). Older ones came before the user saved any
@@ -184,10 +186,23 @@ impl Bundle {
         let Document { project, .. } =
             serde_json::from_value(header).map_err(BundleError::Model)?;
         // A bundle before schema 9 holds no layer: Main given (journal/D-013).
-        let bundle = Self {
-            project: project.with_layers(),
-            files,
-        };
+        let mut project = project.with_layers();
+        // A bundle before schema 13 keeps LH3D's hole as its code: the kind of its own since.
+        for roof in std::iter::once(&mut project.site)
+            .chain(project.storeys.iter_mut().map(|storey| &mut storey.level))
+            .flat_map(|level| &mut level.roofs)
+        {
+            for side in &mut roof.sides {
+                if side.kind
+                    == (RoofSideKind::Other {
+                        code: RoofSideKind::LH3D_HOLE,
+                    })
+                {
+                    side.kind = RoofSideKind::Hole;
+                }
+            }
+        }
+        let bundle = Self { project, files };
         bundle.check_files()?;
         Ok(bundle)
     }
@@ -566,6 +581,34 @@ mod tests {
             Bundle::read(&newer),
             Err(BundleError::NewerVersion(_))
         ));
+    }
+
+    #[test]
+    fn a_hole_kept_as_lh3d_s_code_is_read_as_a_hole() {
+        // Schema 12 kept LH3D's hole as its code (lot 11c); schema 13 gives it a kind of its own.
+        let mut bundle = sample_bundle();
+        let roof = bundle
+            .project
+            .storeys
+            .iter_mut()
+            .flat_map(|storey| &mut storey.level.roofs)
+            .next()
+            .expect("the sample's roof");
+        roof.sides[1].kind = crate::model::RoofSideKind::Other {
+            code: crate::model::RoofSideKind::LH3D_HOLE,
+        };
+        let bytes = bundle.write().unwrap();
+        let text = String::from_utf8_lossy(&unzip_model(&bytes))
+            .replace(&format!("\"version\": {SCHEMA_VERSION}"), "\"version\": 12");
+        let read = Bundle::read(&rezip_model(&bytes, text.as_bytes())).unwrap();
+        let roof = read
+            .project
+            .storeys
+            .iter()
+            .flat_map(|storey| &storey.level.roofs)
+            .next()
+            .unwrap();
+        assert_eq!(roof.sides[1].kind, crate::model::RoofSideKind::Hole);
     }
 
     #[test]

@@ -178,6 +178,65 @@ fn fixture_with_a_gable_roof(top: f64) -> String {
 }
 
 #[test]
+fn an_imported_gambrel_is_generated() {
+    // The gable roof's slopes each two segments (journal/D-005, R-new-segments): 60° for 1 m, then 30°, LH3D's faces
+    // of both drawn where ours lie; its skylight left out, placed for the 35° slope. Generated, its sides' segments
+    // read, its gables closed by walls bound to it.
+    let rise = 1.428_148_f64.recip();
+    let (steep, gentle) = (60_f64.to_radians().tan(), 30_f64.to_radians().tan());
+    let bend = 1.0 / steep;
+    let plain = format!(
+        r#"<roofFaces count="1"><_0 segment="0" kind="2" matrix4="1,0,0,0,0,1,0,0,0,{rise},1,0,0,0,0,1" height="2.17"><polyContour count="1" _0="-0.4,-0.4,8.6,-0.4,8.6,3.1,-0.4,3.1" /></_0></roofFaces>"#
+    );
+    let lower = bend;
+    let faces = format!(
+        r#"<roofFaces count="2"><_0 segment="0" kind="2" matrix4="1,0,0,0,0,1,0,0,0,{steep},1,{l0},0,0,0,1"><polyContour count="1" _0="-0.4,-0.4,8.6,-0.4,8.6,{lower},-0.4,{lower}" /></_0><_1 segment="1" kind="2" matrix4="1,0,0,0,0,1,0,0,0,{gentle},1,{l1},0,0,0,1"><polyContour count="1" _0="-0.4,{lower},8.6,{lower},8.6,3.1,-0.4,3.1" /></_1></roofFaces>"#,
+        // In the side's frame: `y` inwards from the outline's edge, where the roof's base is.
+        l0 = 0.0,
+        l1 = 1.0 - gentle * bend,
+    );
+    let attributes = r#"<roofAttributes count="1" _0="0,1.428148,2,0.2,0.4" />"#;
+    let segments = format!(
+        r#"<roofAttributes count="2" _0="0,{},1,0.2,0.4" _1="0,{},2,0.2,0.4" />"#,
+        steep.recip(),
+        gentle.recip()
+    );
+    let mut xml = fixture_with_a_gable_roof(0.0);
+    assert_eq!(xml.matches(attributes).count(), 2);
+    assert_eq!(xml.matches(&plain).count(), 2);
+    xml = xml.replace(attributes, &segments).replace(&plain, &faces);
+    let roof = xml.find(r#"<_8 class="Roof""#).unwrap();
+    let skylight = roof + xml[roof..].find(r#"<_4 class="Opening""#).unwrap();
+    let end = skylight + xml[skylight..].find("</_4>").unwrap() + "</_4>".len();
+    xml.replace_range(skylight..end, "");
+    let imported = import(&Lh3dFile::read(&common::fixture_lhzd_with(&xml)).unwrap()).unwrap();
+    let level = &imported.bundle.project.storeys[0].level;
+    let roof = &level.roofs[0];
+    assert!(
+        roof.imported_faces.is_empty(),
+        "generated: {:#?}",
+        imported.report
+    );
+    for k in [0, 2] {
+        let side = &roof.sides[k];
+        assert_eq!(side.above.len(), 1, "side {k}: {side:?}");
+        assert!((side.above[0].under.in_metres() - 1.0).abs() < 1e-12);
+        let RoofSideKind::Slope { pitch } = side.above[0].kind else {
+            panic!("side {k}'s upper segment sloped: {side:?}");
+        };
+        assert!((pitch.in_degrees() - 30.0).abs() < 1e-9);
+    }
+    for x in [0.0, 8.0] {
+        assert!(
+            level.walls.iter().any(|wall| wall.roof == Some(roof.id)
+                && (wall.start.x - x).abs() < 1e-9
+                && (wall.end.x - x).abs() < 1e-9),
+            "a wall at x = {x} bound to the roof"
+        );
+    }
+}
+
+#[test]
 fn a_roof_whose_gables_another_closed_is_generated() {
     // Two roofs over the same walls, the second without windows (11c's review): the first closes the gables, its walls
     // bound to it; the second, nothing left to close, is generated all the same, its gables left to the first.
@@ -755,7 +814,7 @@ fn the_user_s_gables_are_walls_bound_to_their_roof() {
                         );
                     }
                     // LH3D's hole: left open, no wall put or raised to the roof along it.
-                    RoofSideKind::Other { code: 2 } => {
+                    RoofSideKind::Hole => {
                         let bound = level.walls.iter().any(|wall| {
                             wall.roof == Some(roof.id)
                                 && closes(wall, (from, to), side.thickness, roof.id, &under)

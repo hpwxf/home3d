@@ -376,6 +376,19 @@ fn on_every_surface(project: &mut h3d_core::Project, material: Option<Id>, windo
             });
             roof.sides[1].kind = RoofSideKind::Gable;
             roof.sides[3].kind = RoofSideKind::Other { code: 7 };
+            // A jerkinhead's small hip over the gable, and a hole over a slope (journal/D-005, R-new-segments).
+            roof.sides[1].above.push(h3d_core::model::RoofSegment {
+                under: Length::metres(1.2),
+                kind: RoofSideKind::Slope {
+                    pitch: Angle::degrees(40.0),
+                },
+                thickness: Length::metres(0.2),
+            });
+            roof.sides[2].above.push(h3d_core::model::RoofSegment {
+                under: Length::metres(0.8),
+                kind: RoofSideKind::Hole,
+                thickness: Length::metres(0.2),
+            });
             for face in &mut roof.imported_faces {
                 face.material = material;
             }

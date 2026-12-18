@@ -94,7 +94,12 @@ A storey's `place` gives its elevation (`location` `z`); its content's positions
   cotangent (5.671282 for 10°, 3.73205 for 15°), 1 a gable, 2 a hole (LH3D's Slope, Gable and Hole; the hole seen
   once, on a side a couple of metres long, which has no face: the lean-to left open there; a side a couple of
   centimetres long beside it is a gable); `value` is 1 on a gable or a hole; `height` is 2
-  on every side seen, LH3D's Height, which it does not let the top or a sole segment set. `roofFaces` hold the faces
+  on every side seen, LH3D's Height, which it does not let the top or a sole segment set. The importer reads every
+  segment (lot 11g): over the first, a slope stays one, a gable becomes a vertical side of the roof's own (a slope at
+  90°), a hole stays one; each starts where the one under it ends, that segment's `height` read as its own, summed
+  from the roof's base (not checked against a project of LH3D's with segments: the user's has none; to check at 11j:
+  the two readings, a segment's own height or a height above the base, agree up to two segments only), and its
+  `overhang` is not kept, the side's being its first segment's. `roofFaces` hold the faces
   LH3D computed: a `segment`, a `kind`, a `matrix4` and a `polyContour` each (below, "Roof faces").
 * **Measurement**: `measurementLimits` holds the two ends, each a `spatialPoint`, bound to an element
   (`isBoundToElement`, `boundElementGUID`, `measurementPointIndex`) or free; `distanceToLine` offsets the line. For

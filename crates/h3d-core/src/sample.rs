@@ -197,6 +197,7 @@ fn first_floor(ids: &mut Ids) -> Level {
         materials: RoofSideMaterials::default(),
         panels: None,
         windows: Vec::new(),
+        above: Vec::new(),
     };
     let gable = RoofSide {
         kind: RoofSideKind::Gable,

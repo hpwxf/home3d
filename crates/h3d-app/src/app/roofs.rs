@@ -13,7 +13,7 @@ use glam::DVec2;
 use h3d_core::Id;
 use h3d_core::edit::{Edit, Element, LevelRef};
 use h3d_core::geometry::Polygon;
-use h3d_core::model::{Roof, RoofSideKind};
+use h3d_core::model::{Roof, RoofSide, RoofSideKind};
 use h3d_core::roofing::{self, RoofSettings, RoofShape};
 use h3d_core::snap::Snapped;
 use h3d_core::solid::generates;
@@ -53,6 +53,8 @@ pub(super) struct Roofs {
     thickness: f64,
     /// The side of the roof selected shown in the side panel, by its index among the roof's sides.
     side: usize,
+    /// The segment of that side shown, from the eaves up (lot 11g): the first when another side is shown.
+    segment: usize,
     /// The roof whose side that is: another roof selected, or this one selected anew, shows its first sloped side.
     side_of: Option<Id>,
     /// The corners of the outline being drawn; with Over regions, a point in each region chosen.
@@ -95,6 +97,9 @@ impl Roofs {
 
     /// `roof`'s side `side` the one the side panel shows (lot 11e).
     pub(super) fn show_side(&mut self, roof: Id, side: usize) {
+        if self.side_of != Some(roof) || self.side != side {
+            self.segment = 0;
+        }
         self.side_of = Some(roof);
         self.side = side;
     }
@@ -127,6 +132,7 @@ impl Default for Roofs {
             overhang: 0.4,
             thickness: 0.25,
             side: 0,
+            segment: 0,
             side_of: None,
             corners: Vec::new(),
             regions: Vec::new(),
@@ -140,14 +146,15 @@ impl Default for Roofs {
 /// The steepest pitch typed or dragged, degrees: the generator's (journal/D-008, R12).
 const STEEPEST: f64 = 75.0;
 
-/// A roof side's pitch (degrees, greyed unless `sloped`), overhang and thickness (metres), shown as `values` are, in
-/// a grid of its own for the roof and side `grid` names: the one the user typed or dragged, as [`super::length_fields`]
-/// tells it, so that a drag is one edit.
+/// A roof side's segment's pitch (degrees, greyed unless `sloped`), the side's overhang, the segment's thickness and
+/// its height (metres, greyed unless `high`: the top one rises as far as the roof does), shown as `values` are, in a
+/// grid of its own for the roof, side and segment `grid` names: the one the user typed or dragged, as
+/// [`super::length_fields`] tells it, so that a drag is one edit.
 fn side_fields(
     ui: &mut egui::Ui,
-    grid: (Id, usize),
-    values: [f64; 3],
-    sloped: bool,
+    grid: (Id, usize, usize),
+    values: [f64; 4],
+    (sloped, high): (bool, bool),
 ) -> Option<super::Touched> {
     let mut touched = None;
     egui::Grid::new(("roof side", grid)).show(ui, |ui| {
@@ -155,15 +162,21 @@ fn side_fields(
             (t!("roof-side-pitch"), 0.0..=STEEPEST, 0.25),
             (t!("roof-side-overhang"), 0.0..=5.0, 0.005),
             (t!("roof-side-thickness"), 0.01..=2.0, 0.005),
+            (t!("roof-segment-height"), 0.01..=50.0, 0.005),
         ]
         .into_iter()
         .enumerate()
         {
             let label = ui.label(name);
             let mut value = values[index];
+            let enabled = match index {
+                0 => sloped,
+                3 => high,
+                _ => true,
+            };
             let response = ui
                 .add_enabled_typed(
-                    index != 0 || sloped,
+                    enabled,
                     crate::app::typing::number(&mut value)
                         .speed(speed)
                         .range(range)
@@ -172,7 +185,11 @@ fn side_fields(
                         .update_while_editing(false)
                         .max_decimals(2),
                 )
-                .on_disabled_hover_text(t!("roof-gable-no-pitch"))
+                .on_disabled_hover_text(if index == 0 {
+                    t!("roof-no-pitch")
+                } else {
+                    t!("roof-top-segment-no-height")
+                })
                 .labelled_by(label.id);
             if (value - values[index]).abs() > 1e-9 || response.drag_stopped() {
                 touched = Some(super::Touched {
@@ -188,9 +205,9 @@ fn side_fields(
     touched
 }
 
-/// `roof` made ours to build, as its first edit does (journal/D-005, R14): LH3D's faces dropped, and its sides of a
-/// kind the generator does not build (LH3D's other kinds but its hole, built as a gable left open since lot 11c) made
-/// gables. How many were.
+/// `roof` made ours to build, as its first edit does (journal/D-005, R14): LH3D's faces dropped, and its sides' segments
+/// of a kind the generator does not build (LH3D's other kinds) made gables, those over another vertical sides, as the
+/// importer reads LH3D's gable there (R-new-segments). How many were.
 pub(super) fn ours(roof: &mut Roof) -> usize {
     if roof.imported_faces.is_empty() {
         return 0;
@@ -198,12 +215,168 @@ pub(super) fn ours(roof: &mut Roof) -> usize {
     roof.imported_faces.clear();
     let mut made = 0;
     for side in &mut roof.sides {
-        if matches!(side.kind, RoofSideKind::Other { code } if code != RoofSideKind::LH3D_HOLE) {
+        if matches!(side.kind, RoofSideKind::Other { .. }) {
             side.kind = RoofSideKind::Gable;
             made += 1;
         }
+        for segment in &mut side.above {
+            if matches!(segment.kind, RoofSideKind::Other { .. }) {
+                segment.kind = RoofSideKind::Slope {
+                    pitch: RoofSideKind::UPRIGHT,
+                };
+                made += 1;
+            }
+        }
     }
     made
+}
+
+/// The segment of a side the side panel shows, among `count` from the eaves up, `segment` the one shown: the buttons
+/// choosing the one under or over it, always there, greyed at either end (journal/D-010), and which it is. The one
+/// chosen.
+fn segment_chooser(ui: &mut egui::Ui, segment: usize, count: usize) -> usize {
+    let mut chosen = segment;
+    super::side::in_column(ui, |ui| {
+        if ui
+            .add_enabled(segment > 0, egui::Button::new(t!("roof-lower-segment")))
+            .clicked()
+        {
+            chosen = segment - 1;
+        }
+        if ui
+            .add_enabled(
+                segment + 1 < count,
+                egui::Button::new(t!("roof-higher-segment")),
+            )
+            .clicked()
+        {
+            chosen = segment + 1;
+        }
+    });
+    ui.label(t!("roof-segment-of", segment = chosen + 1, count = count));
+    chosen
+}
+
+/// The kinds a side's segment `segment` may take, `kind` the one it has: sloped (at `pitch` degrees when made so), a
+/// gable (its first only: closed by walls standing on the floor), vertical (the roof's own) or open; and what an
+/// imported kind shows. The kind chosen, if another.
+fn segment_kind(
+    ui: &mut egui::Ui,
+    kind: RoofSideKind,
+    segment: usize,
+    pitch: f64,
+) -> Option<RoofSideKind> {
+    let upright = RoofSideKind::Slope {
+        pitch: RoofSideKind::UPRIGHT,
+    };
+    let sloped = matches!(kind, RoofSideKind::Slope { .. }) && kind != upright;
+    let mut chosen = None;
+    super::side::in_column(ui, |ui| {
+        if ui.radio(sloped, t!("roof-sloped-side")).clicked() && !sloped {
+            chosen = Some(RoofSideKind::Slope {
+                pitch: Angle::degrees(pitch),
+            });
+        }
+        let gable = kind == RoofSideKind::Gable;
+        if ui
+            .add_enabled(
+                segment == 0,
+                egui::RadioButton::new(gable, t!("roof-gable-side")),
+            )
+            .on_disabled_hover_text(t!("roof-gable-first-only"))
+            .clicked()
+        {
+            chosen = Some(RoofSideKind::Gable);
+        }
+        if ui
+            .add_enabled(
+                segment > 0,
+                egui::RadioButton::new(kind == upright, t!("roof-upright-side")),
+            )
+            .on_disabled_hover_text(t!("roof-upright-over-another"))
+            .clicked()
+        {
+            chosen = Some(upright);
+        }
+        if ui
+            .radio(kind == RoofSideKind::Hole, t!("roof-open-side"))
+            .clicked()
+        {
+            chosen = Some(RoofSideKind::Hole);
+        }
+    });
+    match kind {
+        RoofSideKind::Hole => {
+            ui.label(t!("roof-side-hole"));
+        }
+        RoofSideKind::Other { code } => {
+            ui.label(t!("roof-side-other", code = code.to_string()));
+        }
+        _ => {}
+    }
+    chosen.filter(|chosen| *chosen != kind)
+}
+
+/// `side`, whose segments are `list`, with the value `touched` of [`side_fields`] set: its segment `segment`'s pitch,
+/// thickness or height, or the side's overhang.
+fn typed(
+    side: &RoofSide,
+    mut list: Vec<roofing::Segment>,
+    segment: usize,
+    touched: &super::Touched,
+) -> RoofSide {
+    let value = touched.value;
+    match touched.index {
+        0 => {
+            list[segment].kind = RoofSideKind::Slope {
+                pitch: Angle::degrees(value),
+            };
+        }
+        1 => {}
+        2 => list[segment].thickness = Length::metres(value),
+        _ => list[segment].height = Some(Length::metres(value)),
+    }
+    let mut typed = roofing::with_segments(side, &list);
+    if touched.index == 1 {
+        typed.overhang = Length::metres(value);
+    }
+    typed
+}
+
+/// The buttons adding a segment to `side` over or under its segment `segment`, sloped at `pitch` degrees, or removing
+/// it (greyed for a side's only one): the side so changed, and the segment then shown, the one added or the one under
+/// the one removed.
+fn segment_buttons(
+    ui: &mut egui::Ui,
+    side: &RoofSide,
+    segment: usize,
+    pitch: f64,
+) -> Option<(RoofSide, usize)> {
+    let sloped = RoofSideKind::Slope {
+        pitch: Angle::degrees(pitch),
+    };
+    let mut edited = None;
+    super::side::in_column(ui, |ui| {
+        if ui.button(t!("roof-add-segment-above")).clicked() {
+            edited =
+                roofing::segment_added(side, segment, true, sloped).map(|side| (side, segment + 1));
+        }
+        if ui.button(t!("roof-add-segment-below")).clicked() {
+            edited =
+                roofing::segment_added(side, segment, false, sloped).map(|side| (side, segment));
+        }
+        if ui
+            .add_enabled(
+                !side.above.is_empty(),
+                egui::Button::new(t!("roof-remove-segment")),
+            )
+            .clicked()
+        {
+            edited = roofing::segment_removed(side, segment)
+                .map(|side| (side, segment.saturating_sub(1)));
+        }
+    });
+    edited
 }
 
 /// `roof`'s side `side`'s overhang and thickness given to every side, its pitch to every sloped one.
@@ -1104,37 +1277,30 @@ impl App {
                 chosen = (side + 1) % count;
             }
         });
+        if chosen != side {
+            roofs.segment = 0;
+        }
         roofs.side = chosen;
         let side = chosen;
         ui.label(t!("roof-side-of", side = side + 1, count = count));
-        let mut changed = roof.clone();
         let current = &roof.sides[side];
-        let sloped = matches!(current.kind, RoofSideKind::Slope { .. });
-        let gable = current.kind == RoofSideKind::Gable;
-        let pitch = match current.kind {
-            RoofSideKind::Slope { pitch } => pitch.in_degrees(),
-            _ => roofs.pitch.min(STEEPEST),
+        // Its segments from the eaves up, the one shown chosen (lot 11g); the fields below are its.
+        let mut list = roofing::segments(current);
+        let segment = segment_chooser(ui, roofs.segment.min(list.len() - 1), list.len());
+        roofs.segment = segment;
+        let tool_pitch = roofs.pitch.min(STEEPEST);
+        let mut changed = roof.clone();
+        let shown = list[segment];
+        let sloped =
+            matches!(shown.kind, RoofSideKind::Slope { pitch } if pitch != RoofSideKind::UPRIGHT);
+        let pitch = match shown.kind {
+            RoofSideKind::Slope { pitch } if sloped => pitch.in_degrees(),
+            _ => tool_pitch,
         };
-        super::side::in_column(ui, |ui| {
-            if ui.radio(sloped, t!("roof-sloped-side")).clicked() && !sloped {
-                changed.sides[side].kind = RoofSideKind::Slope {
-                    pitch: Angle::degrees(pitch),
-                };
-            }
-            if ui.radio(gable, t!("roof-gable-side")).clicked() && !gable {
-                changed.sides[side].kind = RoofSideKind::Gable;
-            }
-        });
-        match current.kind {
-            RoofSideKind::Other {
-                code: RoofSideKind::LH3D_HOLE,
-            } => {
-                ui.label(t!("roof-side-hole"));
-            }
-            RoofSideKind::Other { code } => {
-                ui.label(t!("roof-side-other", code = code.to_string()));
-            }
-            _ => {}
+        let kind = segment_kind(ui, shown.kind, segment, pitch);
+        if let Some(kind) = kind {
+            list[segment].kind = kind;
+            changed.sides[side] = roofing::with_segments(current, &list);
         }
         if ui
             .button(t!("roof-same-for-every-side"))
@@ -1145,26 +1311,27 @@ impl App {
         }
         self.turn_ridge_button(ui, level, roof);
         self.close_gables_button(ui, level, roof);
+        if let Some((edited, chosen)) = segment_buttons(ui, current, segment, tool_pitch) {
+            changed.sides[side] = edited;
+            self.editing.roofs.segment = chosen;
+        }
         let values = [
             pitch,
             current.overhang.in_metres(),
-            current.thickness.in_metres(),
+            shown.thickness.in_metres(),
+            shown.height.map_or(0.0, Length::in_metres),
         ];
-        let touched = side_fields(ui, (roof.id, side), values, sloped);
+        let touched = side_fields(
+            ui,
+            (roof.id, side, segment),
+            values,
+            (sloped, shown.height.is_some()),
+        );
         if elevated {
             return;
         }
         if let Some(touched) = touched {
-            let side_of = &mut changed.sides[side];
-            match touched.index {
-                0 => {
-                    side_of.kind = RoofSideKind::Slope {
-                        pitch: Angle::degrees(touched.value),
-                    };
-                }
-                1 => side_of.overhang = Length::metres(touched.value),
-                _ => side_of.thickness = Length::metres(touched.value),
-            }
+            changed.sides[side] = typed(current, list, segment, &touched);
             let made = ours(&mut changed);
             let edit = Edit::Put {
                 level,

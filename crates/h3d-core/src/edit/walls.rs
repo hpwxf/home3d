@@ -156,6 +156,10 @@ fn closing_cut(
     (part(false), part(true))
 }
 
+/// How near, in metres, a cut must come to an opening's side to be taken onto it: a cut a millimetre into a door
+/// would leave a sliver of it in each part.
+pub(super) const ONTO_SIDE: f64 = 1e-3;
+
 /// Cuts the wall `wall` of `level` at `at` along its axis: it runs from its start to the cut, the new wall `new` from
 /// the cut to its end, with the same thickness and materials, their heights taken along the top, the apex with the
 /// part it lies in;
@@ -191,7 +195,7 @@ pub(super) fn split_wall(
     let cut = sides
         .iter()
         .copied()
-        .filter(|side| (side - at.in_metres()).abs() < 1e-3)
+        .filter(|side| (side - at.in_metres()).abs() < ONTO_SIDE)
         .min_by(|a, b| {
             (a - at.in_metres())
                 .abs()
