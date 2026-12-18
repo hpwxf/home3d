@@ -21,8 +21,8 @@ use glam::{DVec2, DVec3};
 pub use mesh::Mesh;
 pub(crate) use meshes::ROOF_WINDOW_KIT;
 pub use roof::{
-    Refused, STEEPEST, SideSurfaces, Slope, Stretch, generates, roof_segment, roof_segment_at,
-    roof_segment_met, roof_side_at, roof_sides, slope_at, underside_along, underside_stretches,
+    Refused, STEEPEST, SideSurfaces, Slope, Stretch, generates, roof_segment_at, roof_segment_met,
+    roof_side_at, roof_sides, slope_at, underside_along, underside_stretches,
 };
 
 use crate::id::Id;
@@ -274,6 +274,41 @@ pub fn level_at(
     Some(assembled(&at, files, &project.materials, library))
 }
 
+/// The triangles of the side `side`'s segment `segment` of the roof `roof` of the level `index` (among
+/// [`Project::levels`]), from the eaves up (lot 11g): its top's faces and a vertical segment's outer face, for the front
+/// end to draw again, tinted, over them; the very triangles of the roof's solid, joined to the roofs it crosses
+/// (journal/D-008, R-new-roofsmeeting), so that the two never flicker in one plane. Empty for a segment with no top (a
+/// gable, a hole); a flat roof's one face for every side's first segment. `None` when the level or the roof is not
+/// there, the roof is not generated, or it keeps LH3D's faces, which it draws instead.
+#[must_use]
+pub fn roof_segment(
+    project: &Project,
+    index: usize,
+    roof: Id,
+    side: usize,
+    segment: usize,
+) -> Option<Mesh> {
+    let level = project.levels().nth(index)?;
+    let at = level.roofs.iter().position(|held| held.id == roof)?;
+    let elevation = Length::metres(elevation_of(project, index));
+    roof::joined_segment(
+        level,
+        elevation,
+        &roofs_around(project, index),
+        at,
+        side,
+        segment,
+    )
+}
+
+/// The elevation of the level `index` among [`Project::levels`], metres above the ground: the site's is zero.
+fn elevation_of(project: &Project, index: usize) -> f64 {
+    index
+        .checked_sub(1)
+        .and_then(|storey| project.storeys.get(storey))
+        .map_or(0.0, |storey| storey.elevation.in_metres())
+}
+
 /// The roofs of `project`'s levels but the one at `index` (as [`level_at`] counts them), those the user hid left out,
 /// each with its level's elevation, metres above the ground (the site's 0).
 fn roofs_around(project: &Project, index: usize) -> Vec<(&Roof, f64)> {
@@ -282,10 +317,7 @@ fn roofs_around(project: &Project, index: usize) -> Vec<(&Roof, f64)> {
         .enumerate()
         .filter(|&(at, _)| at != index)
         .flat_map(|(at, level)| {
-            let elevation = at
-                .checked_sub(1)
-                .and_then(|storey| project.storeys.get(storey))
-                .map_or(0.0, |storey| storey.elevation.in_metres());
+            let elevation = elevation_of(project, at);
             let hidden = level.hidden_ids();
             level
                 .roofs
@@ -2763,5 +2795,92 @@ mod tests {
             let solids = super::level(&level, Length::ZERO, None, &BTreeMap::new(), &[], &Library::default());
             assert_walls_hold_their_footprints(&level, &solids);
         }
+    }
+
+    #[test]
+    fn a_roof_s_segment_is_the_very_triangles_of_its_joined_solid() {
+        // The user's check of 11i: a roof's segment, drawn again tinted over it in the edit mode, was read from the
+        // roof alone; joined to another, its triangles were not the solid's, and the two flickered in one plane.
+        use crate::roofing::{RoofSettings, RoofShape};
+        let roof = |id: u128, low: [f64; 2], high: [f64; 2]| {
+            crate::roofing::over(
+                Id::from_u128(id),
+                Polygon::rectangle(DVec2::from(low), DVec2::from(high) - DVec2::from(low)),
+                crate::units::Length::metres(2.7),
+                &RoofSettings {
+                    shape: RoofShape::Gable,
+                    pitch: crate::units::Angle::degrees(35.0),
+                    overhang: crate::units::Length::metres(0.4),
+                    thickness: crate::units::Length::metres(0.25),
+                    turned: false,
+                    level_ridges: false,
+                },
+            )
+        };
+        let mut project = sample::house();
+        project.storeys[0].level.roofs = vec![
+            roof(0x71, [0.0, 0.0], [10.0, 8.0]),
+            roof(0x72, [3.0, 4.0], [7.0, 14.0]),
+        ];
+        let wing = Id::from_u128(0x72);
+        let solids = super::level_at(&project, 1, &BTreeMap::new(), &Library::default())
+            .expect("the storey's solids");
+        let key = |corners: [DVec3; 3]| corners.map(|p| p.to_array().map(f64::to_bits));
+        let drawn: std::collections::BTreeSet<_> = solids
+            .of(wing)
+            .flat_map(|part| part.mesh.corners().map(key))
+            .collect();
+        // Each sloped side's first segment: the wing's sides 1 and 3 slope (its gables at its ends).
+        for side in 0..4 {
+            let segment = super::roof_segment(&project, 1, wing, side, 0).expect("generated");
+            for corners in segment.corners() {
+                assert!(drawn.contains(&key(corners)), "side {side}: {corners:?}");
+            }
+        }
+        for side in [1, 3] {
+            let sloped = super::roof_segment(&project, 1, wing, side, 0).expect("generated");
+            assert!(sloped.triangles() > 0);
+        }
+        // Found at the review: the same across levels, the main roof on the storey above, lowered by its elevation to
+        // stand where it stood, the wing joined to it there.
+        let mut main = project.storeys[0].level.roofs.remove(0);
+        let above = project.storeys[1].elevation;
+        main.base = main.base - above;
+        project.storeys[1].level.roofs.push(main);
+        let solids = super::level_at(&project, 1, &BTreeMap::new(), &Library::default())
+            .expect("the storey's solids");
+        let drawn: std::collections::BTreeSet<_> = solids
+            .of(wing)
+            .flat_map(|part| part.mesh.corners().map(key))
+            .collect();
+        for side in [1, 3] {
+            let segment = super::roof_segment(&project, 1, wing, side, 0).expect("generated");
+            assert!(segment.triangles() > 0);
+            for corners in segment.corners() {
+                assert!(drawn.contains(&key(corners)), "side {side}: {corners:?}");
+            }
+        }
+        // Cut by it: the wing's top stops short of its own south end, under the main roof.
+        let alone = super::level_at(
+            &{
+                let mut alone = project.clone();
+                alone.storeys[1].level.roofs.clear();
+                alone
+            },
+            1,
+            &BTreeMap::new(),
+            &Library::default(),
+        )
+        .expect("the storey's solids");
+        assert_ne!(
+            alone
+                .of(wing)
+                .map(|part| part.mesh.triangles())
+                .sum::<usize>(),
+            solids
+                .of(wing)
+                .map(|part| part.mesh.triangles())
+                .sum::<usize>()
+        );
     }
 }

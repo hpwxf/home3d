@@ -1693,11 +1693,17 @@ impl App {
     /// generation (a drag under way) it is left out until the scene catches up.
     pub(super) fn segment_in_3d(&mut self) -> Option<SegmentDrawn> {
         let built = self.scene().map(|scene| scene.generation);
+        // Not made for a scene behind: it would be thrown away (a segment joins its roof to the others, journal/D-008,
+        // R-new-roofsmeeting).
+        if built != Some(self.generation) {
+            return None;
+        }
         self.refresh_segment_shown()
             .filter(|segment| Some(segment.key.0) == built)
     }
 
-    /// What [`App::refresh_segment_shown`] keeps, made again if need be: empty for a roof without a segment of ours.
+    /// What [`App::refresh_segment_shown`] keeps, made again if need be: empty for a roof without a segment of ours, as
+    /// for one refused, or not found on its level.
     fn segment_shown(&self) -> Option<SegmentDrawn> {
         if !self.editing.on {
             return None;
@@ -1714,7 +1720,10 @@ impl App {
         if let Some(drawn) = roofs.drawn.as_ref().filter(|drawn| drawn.key == key) {
             return Some(drawn.clone());
         }
-        let mesh = roof_segment(roof, self.elevation_of(reference), side, roofs.segment)
+        // The roof as its solid draws it, joined to those it crosses: the very triangles, never flickering over them.
+        let opened = self.opened.as_ref()?;
+        let index = opened.index_of(reference)?;
+        let mesh = roof_segment(&opened.bundle.project, index, id, side, roofs.segment)
             .unwrap_or_default();
         Some(SegmentDrawn {
             key,

@@ -1086,7 +1086,8 @@ mod tests {
         let scene = Scene::of(&bundle, 1);
         let storey = &bundle.project.storeys[1];
         let roof = &storey.level.roofs[0];
-        let mesh = h3d_core::solid::roof_segment(roof, storey.elevation, 0, 0).expect("generated");
+        let mesh =
+            h3d_core::solid::roof_segment(&bundle.project, 2, roof.id, 0, 0).expect("generated");
         assert!(mesh.triangles() > 0);
         let segment = super::SegmentDrawn {
             key: (scene.generation, roof.id, 0, 0),

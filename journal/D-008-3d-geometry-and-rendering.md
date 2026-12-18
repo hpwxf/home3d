@@ -676,5 +676,6 @@ is, its lining drawn apart) is not made, the two roofs left crossing (one case i
 Roofs that do not cross are untouched, and so are roofs keeping LH3D's faces, which LH3D did not join (the user's
 choice: editing one generates it, and joins it). The core knows no view: a roof on a layer hidden in 3D, or on a level
 whose eye is off, still cuts, and takes a slope it shares. The queries on one roof (its top at a point, its underside
-under walls rising to it, its segments shown) read it alone. The plan draws roofs as before: a roof plan, the tops seen
-from above with their valleys, is a lot of its own (11k), the user's choice.
+under walls rising to it) read it alone; the segment the edit mode shows, drawn again tinted over the roof's solid,
+reads it joined, its very triangles: two triangulations of one plane flicker (the user's check). The plan draws roofs as
+before: a roof plan, the tops seen from above with their valleys, is a lot of its own (11k), the user's choice.

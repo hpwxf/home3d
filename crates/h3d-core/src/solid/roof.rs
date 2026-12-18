@@ -38,49 +38,65 @@ pub(super) struct Joined(Vec<Option<Generated>>);
 /// The generated roofs of `level`, whose floor stands at `elevation`, joined to each other and to `around`, the roofs
 /// of the other levels, each with its level's elevation, metres above the ground (journal/D-008, R-new-roofsmeeting).
 pub(super) fn joined_roofs(level: &Level, elevation: Length, around: &[(&Roof, f64)]) -> Joined {
-    let at = elevation.in_metres();
-    let own: Vec<Option<Generated>> = level
-        .roofs
-        .iter()
-        .map(|roof| {
-            roof.imported_faces
-                .is_empty()
-                .then(|| generated(roof).ok())
-                .flatten()
-        })
-        .collect();
-    let hidden = level.hidden_ids();
-    // The generated roofs that cut: LH3D's faces were not joined, and a refused roof draws nothing.
-    let others: Vec<(Generated, f64, crate::id::Id)> = around
-        .iter()
-        .filter(|(roof, _)| roof.imported_faces.is_empty())
-        .filter_map(|&(roof, at)| Some((generated(roof).ok()?, at, roof.id)))
-        .collect();
+    let made = Made::of(level, around);
     Joined(
-        own.iter()
-            .enumerate()
-            .map(|(k, built)| {
-                let built = built.clone()?;
-                // On a plane two roofs share, the one of the greater identifier yields: one order for all.
-                let covers: Vec<Cover<'_>> = own
-                    .iter()
-                    .enumerate()
-                    .filter(|&(j, other)| {
-                        j != k && other.is_some() && !hidden.contains(&level.roofs[j].id)
-                    })
-                    .filter_map(|(j, other)| {
-                        Some((other.as_ref()?, at, level.roofs[j].id < level.roofs[k].id))
-                    })
-                    .chain(
-                        others
-                            .iter()
-                            .map(|(other, at, id)| (other, *at, *id < level.roofs[k].id)),
-                    )
-                    .collect();
-                Some(joined(built, at, &covers))
-            })
+        (0..level.roofs.len())
+            .map(|k| made.joined(level, elevation, k))
             .collect(),
     )
+}
+
+/// The generated roofs a join reads: `level`'s own, by their index (`None` for a roof keeping LH3D's faces, or
+/// refused), and those of the other levels, `around`, that cut, each with its level's elevation and its identifier.
+struct Made {
+    own: Vec<Option<Generated>>,
+    others: Vec<(Generated, f64, crate::id::Id)>,
+}
+
+impl Made {
+    fn of(level: &Level, around: &[(&Roof, f64)]) -> Self {
+        let own = level
+            .roofs
+            .iter()
+            .map(|roof| {
+                roof.imported_faces
+                    .is_empty()
+                    .then(|| generated(roof).ok())
+                    .flatten()
+            })
+            .collect();
+        // The generated roofs that cut: LH3D's faces were not joined, and a refused roof draws nothing.
+        let others = around
+            .iter()
+            .filter(|(roof, _)| roof.imported_faces.is_empty())
+            .filter_map(|&(roof, at)| Some((generated(roof).ok()?, at, roof.id)))
+            .collect();
+        Self { own, others }
+    }
+
+    /// The roof of index `k` among `level`'s, whose floor stands at `elevation`, joined to the others: the level's own
+    /// but those the user hid, and those of the other levels.
+    fn joined(&self, level: &Level, elevation: Length, k: usize) -> Option<Generated> {
+        let at = elevation.in_metres();
+        let hidden = level.hidden_ids();
+        let built = self.own.get(k)?.clone()?;
+        // On a plane two roofs share, the one of the greater identifier yields: one order for all.
+        let covers: Vec<Cover<'_>> = self
+            .own
+            .iter()
+            .enumerate()
+            .filter(|&(j, other)| j != k && other.is_some() && !hidden.contains(&level.roofs[j].id))
+            .filter_map(|(j, other)| {
+                Some((other.as_ref()?, at, level.roofs[j].id < level.roofs[k].id))
+            })
+            .chain(
+                self.others
+                    .iter()
+                    .map(|(other, at, id)| (other, *at, *id < level.roofs[k].id)),
+            )
+            .collect();
+        Some(joined(built, at, &covers))
+    }
 }
 
 /// The parts of every roof of `level`, whose floor stands at `elevation`: an imported roof's one per material its
@@ -273,19 +289,40 @@ pub fn roof_segment_met(roof: &Roof, elevation: Length, point: DVec3) -> Option<
     }
 }
 
-/// What shows the segment `segment` of `roof`'s side `side`, from the eaves up (lot 11g): its top's faces, or a
-/// vertical segment's face out, the triangles the roof's solid draws, lifted by `elevation`, its level's floor's, for
-/// the front end to draw again, tinted, over them; the roof read alone, before another roof cuts it (journal/D-008,
-/// R-new-roofsmeeting): where one did, the tint shows the part dropped. Empty for a segment with no top (a gable, a
-/// hole); a flat roof's
-/// one face for every side's first segment. `None` when the roof is not generated, or keeps LH3D's faces, which it
-/// draws instead.
-#[must_use]
-pub fn roof_segment(roof: &Roof, elevation: Length, side: usize, segment: usize) -> Option<Mesh> {
+/// `roof` alone, before another roof cuts it: what [`segment_mesh`] gives of it, for the tests of one roof. `None` when
+/// the roof is not generated, or keeps LH3D's faces.
+#[cfg(test)]
+fn roof_segment(roof: &Roof, elevation: Length, side: usize, segment: usize) -> Option<Mesh> {
     if !roof.imported_faces.is_empty() {
         return None;
     }
-    let generated = generated(roof).ok()?;
+    Some(segment_mesh(
+        &generated(roof).ok()?,
+        elevation,
+        side,
+        segment,
+    ))
+}
+
+/// What [`segment_mesh`] gives of the roof of index `at` among `level`'s, whose floor stands at `elevation`, joined
+/// as [`joined_roofs`] joins it to the others and to `around`, that roof alone joined: `None` as [`Joined`] says.
+pub(super) fn joined_segment(
+    level: &Level,
+    elevation: Length,
+    around: &[(&Roof, f64)],
+    at: usize,
+    side: usize,
+    segment: usize,
+) -> Option<Mesh> {
+    let built = Made::of(level, around).joined(level, elevation, at)?;
+    Some(segment_mesh(&built, elevation, side, segment))
+}
+
+/// What shows the segment `segment` of a roof's side `side`, from the eaves up (lot 11g): its top's faces, or a
+/// vertical segment's face out, the triangles the roof's solid draws, `generated` (joined, as [`super::roof_segment`]
+/// reads it), lifted by `elevation`, its level's floor's. Empty for a segment with no top (a gable, a hole); a flat
+/// roof's one face for every side's first segment.
+fn segment_mesh(generated: &Generated, elevation: Length, side: usize, segment: usize) -> Mesh {
     let lift = elevation.in_metres();
     let mut mesh = Mesh::default();
     // A flat roof's one face, every side's first segment.
@@ -304,7 +341,7 @@ pub fn roof_segment(roof: &Roof, elevation: Length, side: usize, segment: usize)
         let [outer, _, _] = generated.slab_meshes(slab, lift);
         mesh.append(&outer);
     }
-    Some(mesh)
+    mesh
 }
 
 /// `roof`'s generated underside along the plan segment from `from` to `to`, stretch by stretch: each stretch's
