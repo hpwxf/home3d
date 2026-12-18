@@ -208,9 +208,10 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
     is a mirror;
   * two generated roofs whose solids cross, of any levels, at their heights above the ground, are joined
     ([R-new-roofsmeeting](#r-new-roofsmeeting)): each drops the part of its top, and of its underside under it, that
-    lies under the other's top, a vertical edge closing it along the cut, so that the two tops meet at their valley,
-    the windows on its slopes there not drawn; roofs that do not cross (apart, or one wholly above the other's top or
-    below its underside), roofs keeping LH3D's faces, and a join that would not close are left whole;
+    lies under the other's top, a vertical edge closing it along the cut, so that the two tops meet at their valley, the
+    windows on its slopes there not drawn, a slope two roofs share drawn by one; roofs that do not cross (apart, or one
+    wholly above the other's top or below its underside), roofs keeping LH3D's faces, and a join that would not close
+    are left whole;
 
   a **stair** ([R14](#r14)) is each flight a closed solid, the sawtooth of its treads and risers seen from
   its side over a waist 15 cm thick square to its slope, laid across its width, its first riser on the floor (the
@@ -654,23 +655,26 @@ are made together, so that sides in line changing together stay one line.
 <a id="r-new-roofsmeeting"></a>
 ### R-new-roofsmeeting — 2026-12-18
 
-Lot 11i: roofs meeting roofs. LH3D leaves two roofs crossing whole, each reaching inside the other (seen on an
-imported project); ours are joined, as real roofs are: a wing's roof running into the main slope stops at their
-valley, a porch roof under higher eaves is cut by them. Each generated roof is a solid between its underside and its
-top over the same region in plan, its edges plumb. For two roofs of the project (of any levels, at their heights above
-the ground, those the user hid left out) whose solids cross (somewhere one's top passes between the other's underside
-and top), each drops the region in plan where its top lies under the other's: its top's and underside's faces cut
-there, and a vertical edge, in the edge material of the side it ends, closing the solid along the cut. The region is
-found face by face, the faces taken whole (a window's hole goes with the slope around it), the difference of two planes
-being linear: a face's part over another's where the other lies higher; two faces within a nanometre of one plane keep
-both. A vertical side's slab rises only under the underside left; an end of a hole is cut where the region takes it; a
-window on a slope whose middle lies in the region is not drawn, its hole gone with it. The overlay rounds its points to
-a grid finer than a micrometre: the region is widened by ten micrometres, so that its pieces overlap and reach past the
-eaves, the faces kept are cut by what is left of the eaves, a region thinner than a micrometre is none, a face's
-corners within a micrometre of the line through their neighbours are dropped, and a step between two undersides of
-less is none. A join that would leave the solid open is not made, the two roofs left crossing (one case in the 2,739 of
-the templates' test). Roofs that do not cross are untouched, and so are roofs keeping LH3D's faces, which LH3D did not
-join (the user's choice: editing one generates it, and joins it). The core knows no view: a roof on a layer hidden in 3D,
-or on a level whose eye is off, still cuts. The queries on one roof (its top at a point, its underside under walls
-rising to it, its segments shown) read it alone. The plan draws roofs as before: a roof plan, the tops seen from above
-with their valleys, is a lot of its own (11k), the user's choice.
+Lot 11i: roofs meeting roofs. LH3D leaves two roofs crossing whole, each reaching inside the other (seen on an imported
+project); ours are joined, as real roofs are: a wing's roof running into the main slope stops at their valley, a porch
+roof under higher eaves is cut by them. Each generated roof is a solid between its underside and its top over the same
+region in plan, its edges plumb. For two roofs of the project (of any levels, at their heights above the ground, those
+the user hid left out) whose solids cross (somewhere one's top passes between the other's underside and top), each drops
+the region in plan where its top lies under the other's: its top's and underside's faces cut there, and a vertical edge,
+in the edge material of the side it ends, closing the solid along the cut. The region is found face by face, the faces
+taken whole (a window's hole goes with the slope around it), the difference of two planes being linear: a face's part
+over another's where the other lies higher. Two faces within a nanometre of one plane would draw one surface twice,
+flickering (the user's check: two hipped roofs, their sides on one line at one pitch): the roof of the greater
+identifier yields, taking the other as higher where it lies within that nanometre, the other only past it, so that one
+of them draws the slope, however many share it. A vertical side's slab rises only under the underside left; an end of a
+hole is cut where the region takes it; a window on a slope whose middle lies in the region is not drawn, its hole gone
+with it. The overlay rounds its points to a grid finer than a micrometre: the region is widened by ten micrometres, so
+that its pieces overlap and reach past the eaves, the faces kept are cut by what is left of the eaves, a region thinner
+than a micrometre is none, a face's corners within a micrometre of the line through their neighbours are dropped, and a
+step between two undersides of less is none. A join that would leave the solid open where it was not (a window's hole
+is, its lining drawn apart) is not made, the two roofs left crossing (one case in the 2,739 of the templates' test).
+Roofs that do not cross are untouched, and so are roofs keeping LH3D's faces, which LH3D did not join (the user's
+choice: editing one generates it, and joins it). The core knows no view: a roof on a layer hidden in 3D, or on a level
+whose eye is off, still cuts, and takes a slope it shares. The queries on one roof (its top at a point, its underside
+under walls rising to it, its segments shown) read it alone. The plan draws roofs as before: a roof plan, the tops seen
+from above with their valleys, is a lot of its own (11k), the user's choice.

@@ -78,6 +78,13 @@ impl Mesh {
     /// one.
     #[must_use]
     pub fn is_closed(&self, tolerance: f64) -> bool {
+        self.open_edges(tolerance).is_empty()
+    }
+
+    /// The edges that leave it open, as [`Mesh::is_closed`] cuts them, each its two ends as a triangle walks it: met
+    /// more often that way than the other.
+    #[must_use]
+    pub fn open_edges(&self, tolerance: f64) -> Vec<[DVec3; 2]> {
         let mut points: Vec<DVec3> = Vec::new();
         let mut triangles = Vec::new();
         for corners in self.corners() {
@@ -121,7 +128,9 @@ impl Mesh {
         }
         edges
             .iter()
-            .all(|(&(a, b), &count)| edges.get(&(b, a)) == Some(&count))
+            .filter(|&(&(a, b), &count)| count > edges.get(&(b, a)).copied().unwrap_or(0))
+            .map(|(&(a, b), _)| [points[a], points[b]])
+            .collect()
     }
 
     /// Whether each triangle turns the way its vertices' normals point: counter-clockwise seen from where they

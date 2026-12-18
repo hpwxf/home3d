@@ -51,24 +51,31 @@ pub(super) fn joined_roofs(level: &Level, elevation: Length, around: &[(&Roof, f
         .collect();
     let hidden = level.hidden_ids();
     // The generated roofs that cut: LH3D's faces were not joined, and a refused roof draws nothing.
-    let others: Vec<(Generated, f64)> = around
+    let others: Vec<(Generated, f64, crate::id::Id)> = around
         .iter()
         .filter(|(roof, _)| roof.imported_faces.is_empty())
-        .filter_map(|&(roof, at)| Some((generated(roof).ok()?, at)))
+        .filter_map(|&(roof, at)| Some((generated(roof).ok()?, at, roof.id)))
         .collect();
     Joined(
         own.iter()
             .enumerate()
             .map(|(k, built)| {
                 let built = built.clone()?;
-                let covers: Vec<(&Generated, f64)> = own
+                // On a plane two roofs share, the one of the greater identifier yields: one order for all.
+                let covers: Vec<Cover<'_>> = own
                     .iter()
                     .enumerate()
                     .filter(|&(j, other)| {
                         j != k && other.is_some() && !hidden.contains(&level.roofs[j].id)
                     })
-                    .filter_map(|(_, other)| Some((other.as_ref()?, at)))
-                    .chain(others.iter().map(|(other, at)| (other, *at)))
+                    .filter_map(|(j, other)| {
+                        Some((other.as_ref()?, at, level.roofs[j].id < level.roofs[k].id))
+                    })
+                    .chain(
+                        others
+                            .iter()
+                            .map(|(other, at, id)| (other, *at, *id < level.roofs[k].id)),
+                    )
                     .collect();
                 Some(joined(built, at, &covers))
             })
@@ -829,42 +836,52 @@ fn tidied(shape: Shape) -> Option<Shape> {
 /// their own, and far below what a roof shows.
 pub(super) const WIDENING: f64 = 10.0 * ON;
 
+/// A roof another is joined to ([`joined`]): its solid, its level's elevation, metres above the ground, and whether the
+/// roof joined yields to it where their faces lie in one plane (within [`SAME`]), one of the two then drawing that part
+/// alone.
+type Cover<'a> = (&'a Generated, f64, bool);
+
 /// How many times at most [`settled`] lays a face's pieces again: once parts what tidying left running back along
 /// itself; the rest only guards against a rounding that would not settle.
 const SETTLINGS: usize = 3;
 
 /// `own`, a roof of a level at `elevation` metres above the ground, joined to `covers`, other roofs each with its
 /// level's elevation (journal/D-008, R-new-roofsmeeting), as [`cut_by`] makes it; itself if that would leave its solid
-/// open, the two roofs then crossing as LH3D leaves them.
-fn joined(own: Generated, elevation: f64, covers: &[(&Generated, f64)]) -> Generated {
+/// open where it was not, the two roofs then crossing as LH3D leaves them.
+fn joined(own: Generated, elevation: f64, covers: &[Cover<'_>]) -> Generated {
     let cut = cut_by(&own, elevation, covers);
-    if cut == own || cut.mesh(0.0).is_closed(ON) {
-        cut
-    } else {
-        own
+    if cut == own {
+        return cut;
     }
+    // Open only where the roof was: its windows' holes, which their linings close, drawn apart.
+    let was = own.mesh(0.0).open_edges(ON);
+    let holds = cut.mesh(0.0).open_edges(ON).iter().all(|edge| {
+        was.iter()
+            .any(|other| edge[0].distance(other[0]) < ON && edge[1].distance(other[1]) < ON)
+    });
+    if holds { cut } else { own }
 }
 
 /// `own` cut by `covers`: of each it crosses (somewhere one's top passes between the other's underside and top), it
 /// drops the region in plan where its top lies under the other's ([`Generated::dropped`]), its top's and underside's
 /// faces cut there, an edge along the cut closing it ([`Generated::cuts`]); its ends of a hole or a vertical side cut
 /// there too, its slabs following the underside they rise to.
-fn cut_by(own: &Generated, elevation: f64, covers: &[(&Generated, f64)]) -> Generated {
+fn cut_by(own: &Generated, elevation: f64, covers: &[Cover<'_>]) -> Generated {
     let mut own = own.clone();
     let reach = bounds(&own.eaves);
     let mut dropped: Vec<Shape> = Vec::new();
-    for &(other, other_elevation) in covers {
+    for &(other, other_elevation, yields) in covers {
         if !meet(reach, bounds(&other.eaves)) {
             continue;
         }
         // The other's heights in this roof's frame.
         let shift = other_elevation - elevation;
-        let under = own.under(other, shift);
+        let under = own.under(other, shift, yields);
         if under.is_empty() {
             continue;
         }
         if passes_through(&under, other, shift)
-            || passes_through(&other.under(&own, -shift), &own, -shift)
+            || passes_through(&other.under(&own, -shift, !yields), &own, -shift)
         {
             dropped.extend(under.into_iter().map(|(shape, _)| shape));
         }
@@ -1086,9 +1103,10 @@ fn bounds<'a>(points: impl IntoIterator<Item = &'a DVec2>) -> [DVec2; 2] {
 }
 
 impl Generated {
-    /// Where its top lies under `other`'s, raised by `shift` metres: pieces of its faces, each with its face's plane.
-    /// The faces are taken whole, their holes filled: a window's, which goes with the slope around it.
-    fn under(&self, other: &Self, shift: f64) -> Vec<(Shape, Plane)> {
+    /// Where its top lies under `other`'s, raised by `shift` metres, and if it `yields`, where the two lie in one
+    /// plane: pieces of its faces, each with its face's plane. The faces are taken whole, their holes filled: a
+    /// window's, which goes with the slope around it.
+    fn under(&self, other: &Self, shift: f64, yields: bool) -> Vec<(Shape, Plane)> {
         let mut pieces = Vec::new();
         for face in &self.top {
             let [low, high] = bounds(&face.shape.outline);
@@ -1098,13 +1116,17 @@ impl Generated {
                 if within[0].x >= within[1].x || within[0].y >= within[1].y {
                     continue;
                 }
-                let Some(half) = above(face.plane, over.plane, shift, within) else {
+                // In one plane, the two would draw the same surface, flickering: the one that yields takes the other
+                // as higher where it lies within [`SAME`] of it, the other as higher only past that, so that between
+                // them one draws it.
+                let margin = if yields { 2.0 * SAME } else { 0.0 };
+                let Some(half) = above(face.plane, over.plane, shift + margin, within) else {
                     continue;
                 };
                 let both = shapes_within(&[whole(face)], &[whole(over)]);
+                let part = shapes_within(&both, &[half]);
                 pieces.extend(
-                    shapes_within(&both, &[half])
-                        .into_iter()
+                    part.into_iter()
                         .filter(|shape| !thin(shape))
                         .map(|shape| (shape, face.plane)),
                 );
@@ -4668,8 +4690,12 @@ mod tests {
     fn joined_pair(a: &Roof, b: &Roof, elevations: [f64; 2]) -> (Generated, Generated) {
         let (first, second) = (generated(a).expect("built"), generated(b).expect("built"));
         (
-            super::joined(first.clone(), elevations[0], &[(&second, elevations[1])]),
-            super::joined(second, elevations[1], &[(&first, elevations[0])]),
+            super::joined(
+                first.clone(),
+                elevations[0],
+                &[(&second, elevations[1], false)],
+            ),
+            super::joined(second, elevations[1], &[(&first, elevations[0], true)]),
         )
     }
 
@@ -4798,13 +4824,14 @@ mod tests {
                         let Ok(other_built) = generated(&other) else {
                             continue;
                         };
-                        for (own, cover) in
-                            [(&main_built, &other_built), (&other_built, &main_built)]
-                        {
-                            let cut = super::cut_by(own, 0.0, &[(cover, 0.0)]);
+                        for (own, cover, yields) in [
+                            (&main_built, &other_built, false),
+                            (&other_built, &main_built, true),
+                        ] {
+                            let cut = super::cut_by(own, 0.0, &[(cover, 0.0, yields)]);
                             if cut != *own {
                                 joins += 1;
-                                let made = super::joined(own.clone(), 0.0, &[(cover, 0.0)]);
+                                let made = super::joined(own.clone(), 0.0, &[(cover, 0.0, yields)]);
                                 assert!(
                                     closed(&made),
                                     "{main_shape:?} and {shape:?} at {low:?}, {size:?}, {pitch}°"
@@ -4835,7 +4862,11 @@ mod tests {
         let porch = template([2.0, -3.0], [18.0, 0.0], RoofShape::Shed, 10.0, BASE);
         let [west, east, porch] =
             [&west, &east, &porch].map(|roof| generated(roof).expect("built"));
-        let cut = super::joined(porch.clone(), 0.0, &[(&west, 0.0), (&east, 0.0)]);
+        let cut = super::joined(
+            porch.clone(),
+            0.0,
+            &[(&west, 0.0, false), (&east, 0.0, false)],
+        );
         assert!(closed(&cut));
         assert!(!covered(&cut.top, DVec2::new(4.0, 0.0)));
         assert!(!covered(&cut.top, DVec2::new(16.0, 0.0)));
@@ -4895,12 +4926,128 @@ mod tests {
         let wing = template([8.0, 6.0], [13.0, 11.0], RoofShape::DutchGable, 20.0, 2.2);
         let (main, wing) = (generated(&main).unwrap(), generated(&wing).unwrap());
         assert!(!wing.ends.is_empty(), "a Dutch gable has ends");
-        let cut = super::cut_by(&wing, 0.0, &[(&main, 0.0)]);
+        let cut = super::cut_by(&wing, 0.0, &[(&main, 0.0, false)]);
         assert_ne!(cut, wing);
         assert!(closed(&cut));
         for end in &cut.ends {
             let middle = end.points[0].truncate().midpoint(end.points[1].truncate());
             assert!(!super::inside(&cut.dropped, middle), "{end:?}");
+        }
+    }
+
+    #[test]
+    fn roofs_sharing_a_slope_draw_it_once() {
+        use crate::roofing::RoofShape;
+        // The user's check of 11i: two hipped roofs of one level, their south sides on one line at one pitch, the
+        // slope they share drawn by both, flickering in the 3D view. Where their faces lie in one plane, one yields.
+        let west = template([-5.0, -3.0], [0.0, 3.0], RoofShape::Hip, 35.0, BASE);
+        let east = template([-2.0, -3.0], [5.0, 0.0], RoofShape::Hip, 35.0, BASE);
+        let (west, east) = joined_pair(&west, &east, [0.0, 0.0]);
+        assert!(closed(&west) && closed(&east));
+        // On the slope they share, one of them only.
+        for point in [DVec2::new(-1.0, -3.2), DVec2::new(-1.0, -2.6)] {
+            assert!(
+                covered(&west.top, point) != covered(&east.top, point),
+                "{point}: west {}, east {}",
+                covered(&west.top, point),
+                covered(&east.top, point)
+            );
+        }
+        // Elsewhere, each its own.
+        assert!(covered(&west.top, DVec2::new(-4.0, 0.0)));
+        assert!(covered(&east.top, DVec2::new(4.0, -1.5)));
+    }
+
+    /// A hipped roof at 35° over the rectangle from `low` to `high`, its base [`BASE`] up, named `id`.
+    fn hipped(low: [f64; 2], high: [f64; 2], id: u128) -> Roof {
+        let mut roof = template(low, high, crate::roofing::RoofShape::Hip, 35.0, BASE);
+        roof.id = Id::from_u128(id);
+        roof
+    }
+
+    #[test]
+    fn the_roof_yielding_a_shared_slope_yields_it_with_a_window_on_it() {
+        // Found at the review of the fix: a roof with a window on a slope, open where the window's lining is drawn
+        // apart, was never joined.
+        let west = hipped([-5.0, -3.0], [0.0, 3.0], 1);
+        let mut east = hipped([-2.0, -3.0], [5.0, 0.0], 2);
+        east.sides[0].windows.push(crate::model::SlopeWindow {
+            id: Id::from_u128(9),
+            name: String::new(),
+            offset: DVec2::new(5.0, 0.6),
+            size: DVec2::new(0.6, 0.8),
+            asset: None,
+        });
+        let level = crate::model::Level {
+            roofs: vec![east, west],
+            ..crate::model::Level::default()
+        };
+        let joined = super::joined_roofs(&level, Length::ZERO, &[]);
+        let [east, west] = [0, 1].map(|k| joined.0[k].clone().expect("built"));
+        assert!(
+            !covered(&east.top, DVec2::new(-1.0, -2.6)),
+            "the greater identifier yields"
+        );
+        assert!(covered(&west.top, DVec2::new(-1.0, -2.6)));
+        assert!(covered(&east.top, DVec2::new(4.0, -1.5)));
+    }
+
+    #[test]
+    fn three_roofs_sharing_a_slope_leave_it_to_one() {
+        // Found at the review of the fix: yielding by order on a level and by identifier across levels let three
+        // roofs all yield. By identifier alone, one draws it.
+        let a = hipped([-5.0, -3.0], [0.0, 3.0], 3);
+        let b = hipped([-2.0, -3.0], [5.0, 0.0], 1);
+        let c = hipped([-3.0, -3.0], [1.0, 2.0], 2);
+        let one = crate::model::Level {
+            roofs: vec![a.clone(), b.clone()],
+            ..crate::model::Level::default()
+        };
+        let other = crate::model::Level {
+            roofs: vec![c.clone()],
+            ..crate::model::Level::default()
+        };
+        let first = super::joined_roofs(&one, Length::ZERO, &[(&c, 0.0)]);
+        let second = super::joined_roofs(&other, Length::ZERO, &[(&a, 0.0), (&b, 0.0)]);
+        let tops: Vec<&Generated> = first.0.iter().chain(&second.0).flatten().collect();
+        assert_eq!(tops.len(), 3);
+        for point in [DVec2::new(-1.0, -2.9), DVec2::new(-0.5, -3.2)] {
+            let drawing = tops.iter().filter(|roof| covered(&roof.top, point)).count();
+            assert_eq!(drawing, 1, "{point}");
+        }
+    }
+
+    #[test]
+    fn slopes_a_hair_apart_are_drawn_once() {
+        // Found at the review of the fix: two pitches a ten-millionth of a degree apart, neither one plane nor one
+        // above the other, were drawn by both.
+        let west = hipped([-5.0, -3.0], [0.0, 3.0], 1);
+        let mut east = hipped([-2.0, -3.0], [5.0, 0.0], 2);
+        east = crate::roofing::over(
+            east.id,
+            east.outline.clone(),
+            east.base,
+            &crate::roofing::RoofSettings {
+                shape: crate::roofing::RoofShape::Hip,
+                pitch: Angle::degrees(35.0 + 1e-7),
+                overhang: Length::metres(0.4),
+                thickness: Length::metres(0.25),
+                turned: false,
+                level_ridges: false,
+            },
+        );
+        let level = crate::model::Level {
+            roofs: vec![west, east],
+            ..crate::model::Level::default()
+        };
+        let joined = super::joined_roofs(&level, Length::ZERO, &[]);
+        let tops: Vec<&Generated> = joined.0.iter().flatten().collect();
+        for x in [-1.5, -1.0, -0.5] {
+            for y in [-3.3, -3.0, -2.8, -2.6] {
+                let point = DVec2::new(x, y);
+                let drawing = tops.iter().filter(|roof| covered(&roof.top, point)).count();
+                assert_eq!(drawing, 1, "{point}");
+            }
         }
     }
 }
