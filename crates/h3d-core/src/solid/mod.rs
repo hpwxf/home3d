@@ -27,7 +27,7 @@ pub use roof::{
 
 use crate::id::Id;
 use crate::library::Library;
-use crate::model::{Colour, FloorSlab, Level, Material, MaterialSlot, Project, WallFace};
+use crate::model::{Colour, FloorSlab, Level, Material, MaterialSlot, Project, Roof, WallFace};
 use crate::units::Length;
 
 /// What a part of a solid is: for the front end's palette, where the model gives the part no colour.
@@ -199,6 +199,7 @@ pub fn level(
         below: None,
         bearing: Vec::new(),
         above: None,
+        around: Vec::new(),
     };
     assembled(&at, files, materials, library)
 }
@@ -215,6 +216,7 @@ pub fn level_at(
     files: &BTreeMap<String, Vec<u8>>,
     library: &Library,
 ) -> Option<Solids> {
+    let around = roofs_around(project, index);
     let at = match index.checked_sub(1) {
         None => Placed {
             level: &project.site,
@@ -228,6 +230,7 @@ pub fn level_at(
                 .storeys
                 .first()
                 .map(|above| (&above.level, above.elevation.in_metres())),
+            around,
         },
         Some(storey) => {
             let below = project.levels().nth(storey);
@@ -264,10 +267,33 @@ pub fn level_at(
                         (above.elevation - storey.elevation).in_metres(),
                     )
                 }),
+                around,
             }
         }
     };
     Some(assembled(&at, files, &project.materials, library))
+}
+
+/// The roofs of `project`'s levels but the one at `index` (as [`level_at`] counts them), those the user hid left out,
+/// each with its level's elevation, metres above the ground (the site's 0).
+fn roofs_around(project: &Project, index: usize) -> Vec<(&Roof, f64)> {
+    project
+        .levels()
+        .enumerate()
+        .filter(|&(at, _)| at != index)
+        .flat_map(|(at, level)| {
+            let elevation = at
+                .checked_sub(1)
+                .and_then(|storey| project.storeys.get(storey))
+                .map_or(0.0, |storey| storey.elevation.in_metres());
+            let hidden = level.hidden_ids();
+            level
+                .roofs
+                .iter()
+                .filter(move |roof| !hidden.contains(&roof.id))
+                .map(move |roof| (roof, elevation))
+        })
+        .collect()
 }
 
 /// A level placed among the others: its floor's elevation and slab, the identifier its slab's parts carry (its
@@ -284,6 +310,9 @@ struct Placed<'a> {
     /// rise to (journal/D-005, R-new-bound).
     above: Option<(&'a Level, f64)>,
     bearing: Vec<Vec<DVec2>>,
+    /// The roofs of the other levels its own are joined to, each with its level's elevation, metres above the ground
+    /// (journal/D-008, R-new-roofsmeeting): those the user hid left out.
+    around: Vec<(&'a Roof, f64)>,
 }
 
 /// The solids of the level `at` places, as [`level`] and [`level_at`] say.
@@ -317,13 +346,16 @@ fn assembled(
     if let Some(floors) = &floors {
         parts.extend(riser::risers(floors, elevation));
     }
-    parts.extend(roof::roofs(level, elevation, colours));
+    let joined = roof::joined_roofs(level, elevation, &at.around);
+    parts.extend(roof::roofs(level, elevation, &joined, colours));
     parts.extend(meshes::meshes(&standing, elevation, files, library));
     parts.extend(panel::panels(level, elevation, colours));
     if let Some(rise) = at.rise {
         parts.extend(stair::stairs(level, elevation, rise, colours));
     }
-    parts.extend(roof::slope_windows(level, elevation, library, colours));
+    parts.extend(roof::slope_windows(
+        level, elevation, &joined, library, colours,
+    ));
     // What the user hid is drawn in no 3D view (journal/D-005, R11).
     let hidden = level.hidden_ids();
     if !hidden.is_empty() {
@@ -1161,6 +1193,66 @@ mod tests {
             .hit(DVec3::new(4.5, 3.5, -5.0), DVec3::Z)
             .expect("the slab");
         assert_eq!(hit, Some(house.storeys[0].id));
+    }
+
+    #[test]
+    fn a_roof_is_joined_to_the_roofs_of_the_other_levels_but_those_hidden() {
+        use crate::roofing::{RoofSettings, RoofShape, over};
+        use crate::units::Angle;
+        let settings = |shape, degrees| RoofSettings {
+            shape,
+            pitch: Angle::degrees(degrees),
+            overhang: Length::metres(0.4),
+            thickness: Length::metres(0.25),
+            turned: false,
+            level_ridges: false,
+        };
+        // A porch on the ground floor, rising north into the eaves of the main roof, a storey up.
+        let mut house = crate::model::Project::default();
+        for (elevation, roof) in [
+            (
+                0.0,
+                over(
+                    fresh(),
+                    Polygon::rectangle(DVec2::new(3.0, -3.0), DVec2::new(4.0, 3.0)),
+                    Length::metres(2.5),
+                    &settings(RoofShape::Shed, 10.0),
+                ),
+            ),
+            (
+                2.5,
+                over(
+                    fresh(),
+                    Polygon::rectangle(DVec2::ZERO, DVec2::new(10.0, 8.0)),
+                    Length::metres(1.0),
+                    &settings(RoofShape::Gable, 35.0),
+                ),
+            ),
+        ] {
+            let mut level = Level::default();
+            level.roofs.push(roof);
+            house.storeys.push(crate::model::Storey {
+                id: fresh(),
+                name: format!("At {elevation}"),
+                elevation: Length::metres(elevation),
+                height: Length::metres(2.5),
+                floor: None,
+                level,
+            });
+        }
+        let porch_reach = |house: &crate::model::Project| {
+            let porch = house.storeys[0].level.roofs[0].id;
+            project(house, &BTreeMap::new(), &Library::default())[1]
+                .of(porch)
+                .filter_map(|part| part.mesh.bounds())
+                .fold(f64::NEG_INFINITY, |reach, (_, high)| reach.max(high.y))
+        };
+        // It stops at the main roof's eaves.
+        assert!((porch_reach(&house) - -0.4).abs() < 2.0 * super::roof::WIDENING);
+        // The main roof hidden, it runs whole under it.
+        let main = house.storeys[1].level.roofs[0].id;
+        house.storeys[1].level.hidden.insert(main);
+        assert!((porch_reach(&house) - 0.4).abs() < 1e-6);
     }
 
     #[test]

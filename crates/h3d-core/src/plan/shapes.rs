@@ -5,6 +5,8 @@ use glam::DVec2;
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::float::single::SingleFloatOverlay;
+use i_overlay::mesh::float::outline::offset::OutlineOffset;
+use i_overlay::mesh::float::style::OutlineStyle;
 use i_triangle::float::triangulatable::Triangulatable;
 
 /// A filled region: an outline and its holes. The outline runs counter-clockwise, the holes clockwise.
@@ -104,6 +106,65 @@ pub fn union(regions: &[Vec<DVec2>]) -> Vec<Shape> {
 #[must_use]
 pub fn intersection(regions: &[Vec<DVec2>], clip: &[Vec<DVec2>]) -> Vec<Shape> {
     overlay(regions, clip, OverlayRule::Intersect)
+}
+
+/// The part of `shapes` within `clip`, both shapes with holes (their outlines counter-clockwise, their holes
+/// clockwise, as [`Shape`] keeps them).
+#[must_use]
+pub fn shapes_within(shapes: &[Shape], clip: &[Shape]) -> Vec<Shape> {
+    shapes_overlay(shapes, clip, OverlayRule::Intersect)
+}
+
+/// `shapes` less `cuts`, both shapes with holes, as [`shapes_within`] takes them.
+#[must_use]
+pub fn shapes_less(shapes: &[Shape], cuts: &[Shape]) -> Vec<Shape> {
+    shapes_overlay(shapes, cuts, OverlayRule::Difference)
+}
+
+/// `shapes` grown by `by` metres all round, their corners bevelled.
+#[must_use]
+pub fn widened(shapes: &[Shape], by: f64) -> Vec<Shape> {
+    let source: Vec<Vec<Vec<[f64; 2]>>> = shapes
+        .iter()
+        .map(|shape| shape.contours().map(to_arrays).collect())
+        .collect();
+    source
+        .outline(&OutlineStyle::new(by))
+        .into_iter()
+        .filter_map(|contours| {
+            let mut contours = contours
+                .into_iter()
+                .map(|contour| contour.into_iter().map(DVec2::from).collect::<Vec<_>>());
+            Some(Shape {
+                outline: contours.next()?,
+                holes: contours.collect(),
+            })
+        })
+        .collect()
+}
+
+/// The overlay of two sets of shapes, their contours kept as they turn, so that a hole takes away under the non-zero
+/// rule.
+fn shapes_overlay(shapes: &[Shape], others: &[Shape], rule: OverlayRule) -> Vec<Shape> {
+    let contours = |shapes: &[Shape]| -> Vec<Vec<[f64; 2]>> {
+        shapes
+            .iter()
+            .flat_map(|shape| shape.contours().map(to_arrays))
+            .collect()
+    };
+    contours(shapes)
+        .overlay(&contours(others), rule, FillRule::NonZero)
+        .into_iter()
+        .filter_map(|contours| {
+            let mut contours = contours
+                .into_iter()
+                .map(|contour| contour.into_iter().map(DVec2::from).collect::<Vec<_>>());
+            Some(Shape {
+                outline: contours.next()?,
+                holes: contours.collect(),
+            })
+        })
+        .collect()
 }
 
 /// The polygon counter-clockwise, so that overlapping regions add up under the non-zero rule.

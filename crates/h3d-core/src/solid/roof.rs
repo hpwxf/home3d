@@ -17,7 +17,9 @@ use glam::{DVec2, DVec3};
 use crate::geometry::Polygon;
 use crate::model::{Level, MaterialSlot, Roof, RoofSide, RoofSideKind, SheetFace};
 use crate::plan::Shape;
-use crate::plan::shapes::{difference, intersection, signed_area, union};
+use crate::plan::shapes::{
+    difference, intersection, shapes_less, shapes_within, signed_area, union, widened,
+};
 use crate::units::{Angle, Length};
 
 use super::mesh::{Mesh, reversed, snapped, triangles};
@@ -27,17 +29,69 @@ use super::{Colours, Part, Surface};
 /// A face whose area is under this, square metres, draws nothing.
 const NO_AREA: f64 = 1e-12;
 
+/// A level's generated roofs, by their index among its roofs, each joined to those it crosses ([`joined`]): the
+/// level's own but those the user hid, and the roofs of the other levels given; `None` for a roof keeping LH3D's faces,
+/// or refused. What [`roofs`] and [`slope_windows`] draw, made once.
+#[derive(Debug)]
+pub(super) struct Joined(Vec<Option<Generated>>);
+
+/// The generated roofs of `level`, whose floor stands at `elevation`, joined to each other and to `around`, the roofs
+/// of the other levels, each with its level's elevation, metres above the ground (journal/D-008, R-new-roofsmeeting).
+pub(super) fn joined_roofs(level: &Level, elevation: Length, around: &[(&Roof, f64)]) -> Joined {
+    let at = elevation.in_metres();
+    let own: Vec<Option<Generated>> = level
+        .roofs
+        .iter()
+        .map(|roof| {
+            roof.imported_faces
+                .is_empty()
+                .then(|| generated(roof).ok())
+                .flatten()
+        })
+        .collect();
+    let hidden = level.hidden_ids();
+    // The generated roofs that cut: LH3D's faces were not joined, and a refused roof draws nothing.
+    let others: Vec<(Generated, f64)> = around
+        .iter()
+        .filter(|(roof, _)| roof.imported_faces.is_empty())
+        .filter_map(|&(roof, at)| Some((generated(roof).ok()?, at)))
+        .collect();
+    Joined(
+        own.iter()
+            .enumerate()
+            .map(|(k, built)| {
+                let built = built.clone()?;
+                let covers: Vec<(&Generated, f64)> = own
+                    .iter()
+                    .enumerate()
+                    .filter(|&(j, other)| {
+                        j != k && other.is_some() && !hidden.contains(&level.roofs[j].id)
+                    })
+                    .filter_map(|(_, other)| Some((other.as_ref()?, at)))
+                    .chain(others.iter().map(|(other, at)| (other, *at)))
+                    .collect();
+                Some(joined(built, at, &covers))
+            })
+            .collect(),
+    )
+}
+
 /// The parts of every roof of `level`, whose floor stands at `elevation`: an imported roof's one per material its
-/// faces name, a generated roof's one per surface (top, underside, edge) of each of its sides.
-pub(super) fn roofs(level: &Level, elevation: Length, colours: Colours<'_>) -> Vec<Part> {
+/// faces name, a generated roof's (`joined`'s) one per surface (top, underside, edge) of each of its sides.
+pub(super) fn roofs(
+    level: &Level,
+    elevation: Length,
+    joined: &Joined,
+    colours: Colours<'_>,
+) -> Vec<Part> {
     let lift = DVec3::Z * elevation.in_metres();
     let mut parts = Vec::new();
-    for roof in &level.roofs {
+    for (roof, built) in level.roofs.iter().zip(&joined.0) {
         // LH3D's faces while the roof keeps them, until it is edited (journal/D-005); ours otherwise, each side's
         // top, underside and edge in the side's materials, the front end's palette where it names none.
         if roof.imported_faces.is_empty() {
             // Refused, it draws nothing: a tool editing it says why (9l).
-            if let Ok(generated) = generated(roof) {
+            if let Some(generated) = built {
                 parts.extend(generated.pieces(elevation.in_metres()).into_iter().map(
                     |(side, face, mesh)| {
                         let materials = roof.sides[side].materials;
@@ -213,8 +267,10 @@ pub fn roof_segment_met(roof: &Roof, elevation: Length, point: DVec3) -> Option<
 }
 
 /// What shows the segment `segment` of `roof`'s side `side`, from the eaves up (lot 11g): its top's faces, or a
-/// vertical segment's face out, the very triangles the roof's solid draws, lifted by `elevation`, its level's floor's,
-/// for the front end to draw again, tinted, over them. Empty for a segment with no top (a gable, a hole); a flat roof's
+/// vertical segment's face out, the triangles the roof's solid draws, lifted by `elevation`, its level's floor's, for
+/// the front end to draw again, tinted, over them; the roof read alone, before another roof cuts it (journal/D-008,
+/// R-new-roofsmeeting): where one did, the tint shows the part dropped. Empty for a segment with no top (a gable, a
+/// hole); a flat roof's
 /// one face for every side's first segment. `None` when the roof is not generated, or keeps LH3D's faces, which it
 /// draws instead.
 #[must_use]
@@ -703,6 +759,11 @@ struct Generated {
     ends: Vec<End>,
     /// The vertical sides of the roof's own.
     slabs: Vec<Slab>,
+    /// Where another roof cut it ([`joined`]): the edges of the region it keeps that lie inside its eaves, each with
+    /// the region on its left, as the eaves run.
+    cuts: Vec<(DVec2, DVec2)>,
+    /// The region in plan another roof took ([`joined`]): the windows on its slopes there are not drawn.
+    dropped: Vec<Shape>,
 }
 
 /// An edge of a face of the top inside the eaves where no face runs on from it: its end, from its underside up.
@@ -716,7 +777,342 @@ struct End {
     out: DVec3,
 }
 
+/// Whether `shape` is no region at all: thinner than [`ON`] across, its area less than that times its perimeter (a
+/// strip's is half its width times its perimeter). The overlay rounds its points to a grid finer than [`ON`]: two
+/// regions sharing a line part along it by such strips.
+fn thin(shape: &Shape) -> bool {
+    let perimeter: f64 = shape
+        .contours()
+        .map(|contour| {
+            (0..contour.len())
+                .map(|i| contour[i].distance(contour[(i + 1) % contour.len()]))
+                .sum::<f64>()
+        })
+        .sum();
+    shape.area().abs() < ON * perimeter
+}
+
+/// `shape` without the corners lying within [`ON`] of the line through their neighbours (or whose neighbours are one
+/// point): the spikes of no width the overlay's rounding leaves where a cut runs along an edge, and points along
+/// straight edges. `None` if its outline goes, or what is left is [`thin`].
+fn tidied(shape: Shape) -> Option<Shape> {
+    fn contour(mut points: Vec<DVec2>) -> Option<Vec<DVec2>> {
+        let mut i = 0;
+        while points.len() >= 3 && i < points.len() {
+            let n = points.len();
+            let (before, after) = (points[(i + n - 1) % n], points[(i + 1) % n]);
+            let across = after - before;
+            let off = if across.length() < ON {
+                0.0
+            } else {
+                across.perp_dot(points[i] - before).abs() / across.length()
+            };
+            if off < ON {
+                points.remove(i);
+                i = i.saturating_sub(1);
+            } else {
+                i += 1;
+            }
+        }
+        (points.len() >= 3).then_some(points)
+    }
+    let tidy = Shape {
+        outline: contour(shape.outline)?,
+        holes: shape.holes.into_iter().filter_map(contour).collect(),
+    };
+    (!thin(&tidy)).then_some(tidy)
+}
+
+/// How far, metres, the region a roof drops under another ([`cut_by`]) is widened: its pieces, of pairs of faces, each
+/// rounded by the overlay, then overlap, and where they reach the eaves they reach past them, leaving no strip of the
+/// rounding's width; well above what the solid closes to ([`ON`]), so that the corners the widening bevels are edges of
+/// their own, and far below what a roof shows.
+pub(super) const WIDENING: f64 = 10.0 * ON;
+
+/// How many times at most [`settled`] lays a face's pieces again: once parts what tidying left running back along
+/// itself; the rest only guards against a rounding that would not settle.
+const SETTLINGS: usize = 3;
+
+/// `own`, a roof of a level at `elevation` metres above the ground, joined to `covers`, other roofs each with its
+/// level's elevation (journal/D-008, R-new-roofsmeeting), as [`cut_by`] makes it; itself if that would leave its solid
+/// open, the two roofs then crossing as LH3D leaves them.
+fn joined(own: Generated, elevation: f64, covers: &[(&Generated, f64)]) -> Generated {
+    let cut = cut_by(&own, elevation, covers);
+    if cut == own || cut.mesh(0.0).is_closed(ON) {
+        cut
+    } else {
+        own
+    }
+}
+
+/// `own` cut by `covers`: of each it crosses (somewhere one's top passes between the other's underside and top), it
+/// drops the region in plan where its top lies under the other's ([`Generated::dropped`]), its top's and underside's
+/// faces cut there, an edge along the cut closing it ([`Generated::cuts`]); its ends of a hole or a vertical side cut
+/// there too, its slabs following the underside they rise to.
+fn cut_by(own: &Generated, elevation: f64, covers: &[(&Generated, f64)]) -> Generated {
+    let mut own = own.clone();
+    let reach = bounds(&own.eaves);
+    let mut dropped: Vec<Shape> = Vec::new();
+    for &(other, other_elevation) in covers {
+        if !meet(reach, bounds(&other.eaves)) {
+            continue;
+        }
+        // The other's heights in this roof's frame.
+        let shift = other_elevation - elevation;
+        let under = own.under(other, shift);
+        if under.is_empty() {
+            continue;
+        }
+        if passes_through(&under, other, shift)
+            || passes_through(&other.under(&own, -shift), &own, -shift)
+        {
+            dropped.extend(under.into_iter().map(|(shape, _)| shape));
+        }
+    }
+    if dropped.is_empty() {
+        return own;
+    }
+    let dropped = settled(widened(&shapes_less(&dropped, &[]), WIDENING));
+    let boxes: Vec<[DVec2; 2]> = dropped.iter().map(|shape| bounds(&shape.outline)).collect();
+    let eaves = Shape {
+        outline: own.eaves.clone(),
+        holes: Vec::new(),
+    };
+    // The region it keeps: each face cut by it, not by the region dropped, so that where that region reaches the eaves
+    // no strip of the rounding's width is left along them.
+    let kept = settled(shapes_less(&[eaves], &dropped));
+    let cut = |faces: &[Face]| -> Vec<Face> {
+        faces
+            .iter()
+            .flat_map(|face| {
+                // A face the region does not reach is left as it is, its points not rounded again.
+                let near = bounds(&face.shape.outline);
+                if !boxes.iter().any(|&other| meet(near, other)) {
+                    return vec![face.clone()];
+                }
+                settled(shapes_within(std::slice::from_ref(&face.shape), &kept))
+                    .into_iter()
+                    .map(|shape| Face {
+                        shape,
+                        ..face.clone()
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    own.top = cut(&own.top);
+    own.underside = cut(&own.underside);
+    own.ends = own
+        .ends
+        .iter()
+        .flat_map(|end| clipped(end, &dropped))
+        .collect();
+    let m = own.eaves.len();
+    let on_eaves = |p: DVec2, q: DVec2| {
+        (0..m).any(|e| {
+            let (a, b) = (own.eaves[e], own.eaves[(e + 1) % m]);
+            segment_distance(p, a, b) < ON && segment_distance(q, a, b) < ON
+        })
+    };
+    let mut cuts = Vec::new();
+    for region in &kept {
+        for contour in region.contours() {
+            let n = contour.len();
+            for i in 0..n {
+                let (p, q) = (contour[i], contour[(i + 1) % n]);
+                if p.distance(q) >= SAME && !on_eaves(p, q) {
+                    cuts.push((p, q));
+                }
+            }
+        }
+    }
+    own.cuts = cuts;
+    own.dropped = dropped;
+    own
+}
+
+/// Adds to `mesh` the edge whose corners are `corners`, counter-clockwise seen from `out`: a triangle where two
+/// corners are one (within [`ON`]: the top meets the underside there), nothing where fewer than three are left.
+fn add_edge(mesh: &mut Mesh, corners: [DVec3; 4], out: DVec3) {
+    let mut kept: Vec<DVec3> = Vec::with_capacity(4);
+    for corner in corners {
+        if kept.last().is_none_or(|last| last.distance(corner) >= ON) {
+            kept.push(corner);
+        }
+    }
+    if kept.len() > 1 && kept[0].distance(kept[kept.len() - 1]) < ON {
+        kept.pop();
+    }
+    match kept.len() {
+        4 => mesh.add_placed(&kept, &[0, 1, 2, 0, 2, 3], out),
+        3 => mesh.add_placed(&kept, &[0, 1, 2], out),
+        _ => {}
+    }
+}
+
+/// Whether two boxes, each its lower and upper corners, overlap, or touch within [`ON`].
+fn meet(one: [DVec2; 2], other: [DVec2; 2]) -> bool {
+    one[0].x <= other[1].x + ON
+        && other[0].x <= one[1].x + ON
+        && one[0].y <= other[1].y + ON
+        && other[0].y <= one[1].y + ON
+}
+
+/// Whether `point` lies inside one of `shapes`, not in its holes.
+fn inside(shapes: &[Shape], point: DVec2) -> bool {
+    shapes.iter().any(|shape| {
+        Polygon::new(shape.outline.clone()).contains(point)
+            && !shape
+                .holes
+                .iter()
+                .any(|hole| Polygon::new(hole.clone()).contains(point))
+    })
+}
+
+/// The stretches of `end` outside `dropped`, each with its heights along it as `end`'s.
+fn clipped(end: &End, dropped: &[Shape]) -> Vec<End> {
+    let (p, q) = (end.points[0].truncate(), end.points[1].truncate());
+    let along = q - p;
+    if along.length() < SAME {
+        return Vec::new();
+    }
+    let mut at: Vec<f64> = dropped
+        .iter()
+        .flat_map(Shape::contours)
+        .flat_map(|contour| {
+            (0..contour.len()).filter_map(move |i| {
+                crossing((p, q), (contour[i], contour[(i + 1) % contour.len()]))
+            })
+        })
+        .map(|point| (point - p).dot(along) / along.length_squared())
+        .chain([0.0, 1.0])
+        .collect();
+    at.sort_by(f64::total_cmp);
+    at.dedup_by(|x, y| (*x - *y).abs() * along.length() < SAME);
+    let [bottom_p, bottom_q, top_q, top_p] = end.points;
+    at.windows(2)
+        .filter(|stretch| !inside(dropped, p + along * f64::midpoint(stretch[0], stretch[1])))
+        .map(|stretch| End {
+            points: [
+                bottom_p.lerp(bottom_q, stretch[0]),
+                bottom_p.lerp(bottom_q, stretch[1]),
+                top_p.lerp(top_q, stretch[1]),
+                top_p.lerp(top_q, stretch[0]),
+            ],
+            ..*end
+        })
+        .collect()
+}
+
+/// `shapes` tidied ([`tidied`]), then laid again by the overlay until that changes nothing ([`SETTLINGS`] times at
+/// most): a spike tidied away may leave a contour running out and back along one line, a bridge of no width, which the
+/// overlay parts.
+fn settled(shapes: Vec<Shape>) -> Vec<Shape> {
+    let mut shapes: Vec<Shape> = shapes.into_iter().filter_map(tidied).collect();
+    for _ in 0..SETTLINGS {
+        let again: Vec<Shape> = shapes_less(&shapes, &[])
+            .into_iter()
+            .filter_map(tidied)
+            .collect();
+        if again == shapes {
+            break;
+        }
+        shapes = again;
+    }
+    shapes
+}
+
+/// The region of `within` where `upper`, raised by `shift` metres, lies above `lower`, as a convex polygon; `None`
+/// where it lies nowhere above.
+fn above(lower: Plane, upper: Plane, shift: f64, within: [DVec2; 2]) -> Option<Shape> {
+    let [low, high] = within;
+    let rise = |p: DVec2| upper.at(p) + shift - lower.at(p);
+    let corners = [
+        low,
+        DVec2::new(high.x, low.y),
+        high,
+        DVec2::new(low.x, high.y),
+    ];
+    // The rectangle clipped by the line where they meet, the two planes' difference being linear.
+    let mut clipped = Vec::new();
+    for i in 0..4 {
+        let (p, q) = (corners[i], corners[(i + 1) % 4]);
+        let (rp, rq) = (rise(p), rise(q));
+        // Two planes within [`SAME`] of each other are one: neither lies above.
+        if rp > SAME {
+            clipped.push(p);
+        }
+        if (rp > SAME) != (rq > SAME) {
+            clipped.push(p + (q - p) * ((rp - SAME) / (rp - rq)));
+        }
+    }
+    let half = Shape {
+        outline: clipped,
+        holes: Vec::new(),
+    };
+    (half.outline.len() >= 3 && !thin(&half)).then_some(half)
+}
+
+/// Whether, among `under` (where a roof's top lies under `other`'s, [`Generated::under`]), that top lies anywhere
+/// above `other`'s underside, raised by `shift` metres: between the other's underside and top.
+fn passes_through(under: &[(Shape, Plane)], other: &Generated, shift: f64) -> bool {
+    under.iter().any(|(piece, plane)| {
+        let [low, high] = bounds(&piece.outline);
+        other.underside.iter().any(|beneath| {
+            above(beneath.plane, *plane, -shift, [low, high]).is_some_and(|half| {
+                let both = shapes_within(std::slice::from_ref(piece), &[whole(beneath)]);
+                shapes_within(&both, &[half])
+                    .iter()
+                    .any(|shape| !thin(shape))
+            })
+        })
+    })
+}
+
+/// `face`'s region, its holes (its windows') filled.
+fn whole(face: &Face) -> Shape {
+    Shape {
+        outline: face.shape.outline.clone(),
+        holes: Vec::new(),
+    }
+}
+
+/// The lower and upper corners of the box around `points`.
+fn bounds<'a>(points: impl IntoIterator<Item = &'a DVec2>) -> [DVec2; 2] {
+    points.into_iter().fold(
+        [DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)],
+        |[low, high], &p| [low.min(p), high.max(p)],
+    )
+}
+
 impl Generated {
+    /// Where its top lies under `other`'s, raised by `shift` metres: pieces of its faces, each with its face's plane.
+    /// The faces are taken whole, their holes filled: a window's, which goes with the slope around it.
+    fn under(&self, other: &Self, shift: f64) -> Vec<(Shape, Plane)> {
+        let mut pieces = Vec::new();
+        for face in &self.top {
+            let [low, high] = bounds(&face.shape.outline);
+            for over in &other.top {
+                let [other_low, other_high] = bounds(&over.shape.outline);
+                let within = [low.max(other_low), high.min(other_high)];
+                if within[0].x >= within[1].x || within[0].y >= within[1].y {
+                    continue;
+                }
+                let Some(half) = above(face.plane, over.plane, shift, within) else {
+                    continue;
+                };
+                let both = shapes_within(&[whole(face)], &[whole(over)]);
+                pieces.extend(
+                    shapes_within(&both, &[half])
+                        .into_iter()
+                        .filter(|shape| !thin(shape))
+                        .map(|shape| (shape, face.plane)),
+                );
+            }
+        }
+        pieces
+    }
+
     /// The side, its index among the roof's sides, and the segment `face` lies over; `None` for a flat roof's, level,
     /// which is every side's.
     fn segment_of(&self, face: &Face) -> Option<(usize, usize)> {
@@ -772,8 +1168,12 @@ impl Generated {
             }
         }
         let n = self.eaves.len();
-        for k in 0..n {
-            let (start, end) = (self.eaves[k], self.eaves[(k + 1) % n]);
+        // Round the eaves, each edge its side's, then along the cuts another roof made, each stretch the side of the
+        // face it ends.
+        let edges = (0..n)
+            .map(|k| (self.eaves[k], self.eaves[(k + 1) % n], Some(self.sides[k])))
+            .chain(self.cuts.iter().map(|&(p, q)| (p, q, None)));
+        for (start, end, side) in edges {
             let along = end - start;
             // Every point of a face on this edge: where the top or the underside changes plane along it.
             let mut at: Vec<f64> = self
@@ -798,22 +1198,23 @@ impl Generated {
                     faces
                         .iter()
                         .find(|face| face.height_on(middle).is_some())
-                        .map(|face| (face.plane.at(p), face.plane.at(q)))
+                        .map(|face| (face.plane.at(p), face.plane.at(q), face.side))
                 };
-                let (Some((p_top, q_top)), Some((p_under, q_under))) =
+                let (Some((p_top, q_top, carrier)), Some((p_under, q_under, _))) =
                     (over(&self.top), over(&self.underside))
                 else {
                     continue;
                 };
+                let side = side.unwrap_or(self.sides[carrier]);
                 // Counter-clockwise seen from outside: along the eaves at the bottom, back along them at the top.
-                piece(&mut pieces, self.sides[k], SheetFace::Edge).add_placed(
-                    &[
+                add_edge(
+                    piece(&mut pieces, side, SheetFace::Edge),
+                    [
                         p.extend(p_under + lift),
                         q.extend(q_under + lift),
                         q.extend(q_top + lift),
                         p.extend(p_top + lift),
                     ],
-                    &[0, 1, 2, 0, 2, 3],
                     out,
                 );
             }
@@ -1049,8 +1450,9 @@ impl Generated {
                             other.plane.at(p),
                             other.plane.at(q),
                         );
-                        // No step where their depths are one.
-                        if (pa - pb).abs() < SAME && (qa - qb).abs() < SAME {
+                        // No step where their depths are one, to within what the solid closes to: a face cut by another
+                        // roof has its corners rounded by the overlay (journal/D-008, R-new-roofsmeeting).
+                        if (pa - pb).abs() < ON && (qa - qb).abs() < ON {
                             continue;
                         }
                         let lower = if pa + qa < pb + qb {
@@ -1380,6 +1782,8 @@ fn generated(roof: &Roof) -> Result<Generated, Refused> {
         carriers,
         ends: Vec::new(),
         slabs: sheet.slabs,
+        cuts: Vec::new(),
+        dropped: Vec::new(),
     };
     generated.ends = generated.ends(&sheet.still);
     if generated.mesh(0.0).is_closed(ON) {
@@ -1924,19 +2328,16 @@ impl Generated {
 pub(super) fn slope_windows(
     level: &Level,
     elevation: Length,
+    joined: &Joined,
     library: &crate::library::Library,
     colours: Colours<'_>,
 ) -> Vec<Part> {
     let lift = DVec3::Z * elevation.in_metres();
     let mut parts = Vec::new();
-    for roof in level
-        .roofs
-        .iter()
-        .filter(|roof| roof.imported_faces.is_empty())
-    {
-        if generated(roof).is_err() {
+    for (roof, built) in level.roofs.iter().zip(&joined.0) {
+        let Some(built) = built else {
             continue;
-        }
+        };
         for (side, window) in roof
             .sides
             .iter()
@@ -1949,6 +2350,13 @@ pub(super) fn slope_windows(
             ) else {
                 continue;
             };
+            // Where another roof took the slope (journal/D-008, R-new-roofsmeeting), its hole went with it.
+            if inside(
+                &built.dropped,
+                (corners.iter().sum::<DVec3>() / 4.0).truncate(),
+            ) {
+                continue;
+            }
             // The lining, each side of the hole facing into it: from the top face's corners down to the underside's.
             let through = frame.out * roof.sides[side].thickness.in_metres();
             let middle = corners.iter().sum::<DVec3>() / 4.0 + lift;
@@ -2249,7 +2657,12 @@ mod tests {
                 roofs: vec![roof.clone()],
                 ..Level::default()
             };
-            let parts = roofs(&level, Length::ZERO, Colours(&materials));
+            let parts = roofs(
+                &level,
+                Length::ZERO,
+                &super::joined_roofs(&level, Length::ZERO, &[]),
+                Colours(&materials),
+            );
             let mut whole = super::Mesh::default();
             for part in &parts {
                 whole.append(&part.mesh);
@@ -2645,7 +3058,12 @@ mod tests {
             .iter()
             .flat_map(|face| face.points.clone())
             .collect();
-        let drawn = roofs(&level, Length::ZERO, Colours(&house.materials));
+        let drawn = roofs(
+            &level,
+            Length::ZERO,
+            &super::joined_roofs(&level, Length::ZERO, &[]),
+            Colours(&house.materials),
+        );
         assert_eq!(drawn.len(), 1, "one part, of one material");
         for part in &drawn {
             assert!(part.mesh.positions.iter().all(|&p| holds(&imported, p)));
@@ -2654,7 +3072,12 @@ mod tests {
         let mut edited = level;
         edited.roofs[0].imported_faces.clear();
         // One part per side's surface (lot 9k): two slopes' tops, undersides and edges, two gables' edges.
-        let drawn = roofs(&edited, Length::ZERO, Colours(&house.materials));
+        let drawn = roofs(
+            &edited,
+            Length::ZERO,
+            &super::joined_roofs(&edited, Length::ZERO, &[]),
+            Colours(&house.materials),
+        );
         assert_eq!(drawn.len(), 8);
         let mut whole = super::Mesh::default();
         for part in &drawn {
@@ -3560,7 +3983,12 @@ mod tests {
                 ..crate::model::Level::default()
             };
             let mut whole = super::Mesh::default();
-            for part in roofs(&level, Length::ZERO, Colours(&[])) {
+            for part in roofs(
+                &level,
+                Length::ZERO,
+                &super::joined_roofs(&level, Length::ZERO, &[]),
+                Colours(&[]),
+            ) {
                 whole.append(&part.mesh);
             }
             assert!(
@@ -3570,6 +3998,7 @@ mod tests {
             let windows = super::slope_windows(
                 &level,
                 Length::ZERO,
+                &super::joined_roofs(&level, Length::ZERO, &[]),
                 &roof_window_kit(),
                 super::Colours(&[]),
             );
@@ -4204,6 +4633,274 @@ mod tests {
                 (banded.lines[4 + k].edge, banded.lines[4 + k].since),
                 (k, 1.0)
             );
+        }
+    }
+
+    /// How far from where two roofs meet a join cuts them, metres: the region dropped is widened, its bevelled corners
+    /// by up to twice that.
+    const CUT: f64 = 2.0 * super::WIDENING;
+
+    /// A roof over the rectangle from `low` to `high`, of `shape` at `degrees`, its base `base` above its level's floor,
+    /// overhanging 0.4 m, 0.25 m thick, its ridges left as the template makes them.
+    fn template(
+        low: [f64; 2],
+        high: [f64; 2],
+        shape: crate::roofing::RoofShape,
+        degrees: f64,
+        base: f64,
+    ) -> Roof {
+        crate::roofing::over(
+            Id::from_u128(1),
+            Polygon::rectangle(DVec2::from(low), DVec2::from(high) - DVec2::from(low)),
+            Length::metres(base),
+            &crate::roofing::RoofSettings {
+                shape,
+                pitch: Angle::degrees(degrees),
+                overhang: Length::metres(0.4),
+                thickness: Length::metres(0.25),
+                turned: false,
+                level_ridges: false,
+            },
+        )
+    }
+
+    /// Each of two roofs, of levels at `elevations`, joined to the other.
+    fn joined_pair(a: &Roof, b: &Roof, elevations: [f64; 2]) -> (Generated, Generated) {
+        let (first, second) = (generated(a).expect("built"), generated(b).expect("built"));
+        (
+            super::joined(first.clone(), elevations[0], &[(&second, elevations[1])]),
+            super::joined(second, elevations[1], &[(&first, elevations[0])]),
+        )
+    }
+
+    /// Whether a face of `faces` holds `point` inside it.
+    fn covered(faces: &[super::Face], point: DVec2) -> bool {
+        faces.iter().any(|face| {
+            Polygon::new(face.shape.outline.clone()).contains(point)
+                && !face
+                    .shape
+                    .holes
+                    .iter()
+                    .any(|hole| Polygon::new(hole.clone()).contains(point))
+        })
+    }
+
+    /// Every corner of `faces`.
+    fn corners(faces: &[super::Face]) -> Vec<DVec2> {
+        faces
+            .iter()
+            .flat_map(|face| face.shape.contours().flatten().copied())
+            .collect()
+    }
+
+    /// Whether its solid closes, and its parts (its slabs among them) turn their triangles as their normals.
+    fn closed(roof: &Generated) -> bool {
+        let mut parts = super::Mesh::default();
+        for (_, _, piece) in roof.pieces(0.0) {
+            parts.append(&piece);
+        }
+        roof.mesh(0.0).is_closed(super::ON) && parts.normals_agree()
+    }
+
+    #[test]
+    fn a_wing_s_roof_running_into_the_main_slope_stops_at_their_valley() {
+        use crate::roofing::RoofShape;
+        // A main gable roof over 10 by 8 m, its ridge along `x`; a wing 4 m wide running north from inside it, its
+        // ridge along `y`, lower: its slopes meet the main north slope along y = 11 - x and y = x + 1.
+        let main = template([0.0, 0.0], [10.0, 8.0], RoofShape::Gable, 35.0, BASE);
+        let wing = template([3.0, 4.0], [7.0, 14.0], RoofShape::Gable, 35.0, BASE);
+        let (main_joined, wing_joined) = joined_pair(&main, &wing, [0.0, 0.0]);
+        assert!(closed(&main_joined) && closed(&wing_joined));
+        // The wing stops at the valley, its ridge running into the main slope at (5, 6).
+        for corner in corners(&wing_joined.top) {
+            assert!(
+                corner.y > (11.0 - corner.x).max(corner.x + 1.0) - CUT,
+                "{corner}"
+            );
+        }
+        assert!(
+            corners(&wing_joined.top)
+                .iter()
+                .any(|c| c.distance(DVec2::new(5.0, 6.0)) < CUT)
+        );
+        // The main slope gives way to the wing beyond the valley, and stays elsewhere.
+        assert!(!covered(&main_joined.top, DVec2::new(5.0, 7.5)));
+        assert!(covered(&main_joined.top, DVec2::new(5.0, 5.0)));
+        assert!(covered(&main_joined.top, DVec2::new(1.0, 7.5)));
+        // The two tops meet: the valley's points are both roofs'.
+        assert!(
+            corners(&main_joined.top)
+                .iter()
+                .any(|c| c.distance(DVec2::new(5.0, 6.0)) < CUT)
+        );
+    }
+
+    #[test]
+    fn a_porch_roof_under_higher_eaves_is_cut_by_them() {
+        use crate::roofing::RoofShape;
+        // A main gable roof whose south eaves, 0.4 m past y = 0, stand from about 2.92 to 3.22 m; a lean-to porch
+        // south of it rising north at 10°, reaching 2.96 m at those eaves: it runs into them and stops there.
+        let main = template([0.0, 0.0], [10.0, 8.0], RoofShape::Gable, 35.0, 3.5);
+        let porch = template([3.0, -3.0], [7.0, 0.0], RoofShape::Shed, 10.0, BASE);
+        let (main_joined, porch_joined) = joined_pair(&main, &porch, [0.0, 0.0]);
+        assert!(closed(&main_joined) && closed(&porch_joined));
+        for corner in corners(&porch_joined.top) {
+            assert!(corner.y < -0.4 + CUT, "{corner}");
+        }
+        assert!(covered(&porch_joined.top, DVec2::new(5.0, -1.0)));
+        assert_eq!(main_joined, generated(&main).unwrap());
+        // On levels of their own: the porch's a storey lower, its base as high above the ground.
+        let lower = template([3.0, -3.0], [7.0, 0.0], RoofShape::Shed, 10.0, BASE - 2.0);
+        let (_, porch_joined) = joined_pair(&main, &lower, [0.0, 2.0]);
+        assert!(corners(&porch_joined.top).iter().all(|c| c.y < -0.4 + CUT));
+    }
+
+    #[test]
+    fn roofs_apart_are_untouched() {
+        use crate::roofing::RoofShape;
+        let main = template([0.0, 0.0], [10.0, 8.0], RoofShape::Gable, 35.0, BASE);
+        // Apart in plan.
+        let shed = template([20.0, 0.0], [24.0, 3.0], RoofShape::Shed, 10.0, BASE);
+        // Over the main roof, wholly above its top (a cupola's), and wholly under its underside (in its attic).
+        let cupola = template([4.0, 3.0], [6.0, 5.0], RoofShape::Hip, 35.0, 6.0);
+        let attic = template([4.0, 3.0], [6.0, 5.0], RoofShape::Hip, 20.0, 0.5);
+        for other in [&shed, &cupola, &attic] {
+            let (main_joined, other_joined) = joined_pair(&main, other, [0.0, 0.0]);
+            assert_eq!(main_joined, generated(&main).unwrap());
+            assert_eq!(other_joined, generated(other).unwrap());
+        }
+    }
+
+    #[test]
+    fn every_template_joined_to_a_main_roof_stays_closed() {
+        use crate::roofing::RoofShape;
+        // Found at 11i's review: the overlay's rounding left bridges of no width along the eaves, and edges of no height.
+        // A join that would not close falls back to the roofs crossing (`joined`): rare, checked as such.
+        let (mut joins, mut fallbacks) = (0, 0);
+        for main_shape in RoofShape::ALL {
+            let main = template([0.0, 0.0], [10.0, 8.0], main_shape, 35.0, BASE);
+            let Ok(main_built) = generated(&main) else {
+                continue;
+            };
+            for shape in RoofShape::ALL {
+                for (low, size, base) in [
+                    ([3.0, 4.0], [4.0, 10.0], 2.5),
+                    ([2.0, 5.0], [3.0, 6.0], 2.0),
+                    ([-2.0, 2.0], [5.0, 4.0], 2.8),
+                    ([6.5, -3.0], [4.0, 6.0], 1.5),
+                    ([3.0, -3.0], [4.0, 3.0], 3.0),
+                    ([1.0, 1.0], [8.0, 6.0], 3.2),
+                    ([8.0, 6.0], [5.0, 5.0], 2.2),
+                ] {
+                    for pitch in [20.0, 35.0, 50.0] {
+                        let high = [low[0] + size[0], low[1] + size[1]];
+                        let other = template(low, high, shape, pitch, base);
+                        let Ok(other_built) = generated(&other) else {
+                            continue;
+                        };
+                        for (own, cover) in
+                            [(&main_built, &other_built), (&other_built, &main_built)]
+                        {
+                            let cut = super::cut_by(own, 0.0, &[(cover, 0.0)]);
+                            if cut != *own {
+                                joins += 1;
+                                let made = super::joined(own.clone(), 0.0, &[(cover, 0.0)]);
+                                assert!(
+                                    closed(&made),
+                                    "{main_shape:?} and {shape:?} at {low:?}, {size:?}, {pitch}°"
+                                );
+                                if made == *own {
+                                    fallbacks += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(joins > 1000, "{joins} joins");
+        // One in 2,739 when written: a sliver along a hip, its corners two micrometres apart.
+        assert!(
+            fallbacks * 200 < joins,
+            "{fallbacks} of {joins} joins not made"
+        );
+    }
+
+    #[test]
+    fn a_roof_crossing_two_roofs_is_cut_by_both() {
+        use crate::roofing::RoofShape;
+        // A long porch under the eaves of two main roofs side by side, apart: cut along both eaves, whole between.
+        let west = template([0.0, 0.0], [8.0, 8.0], RoofShape::Gable, 35.0, 3.5);
+        let east = template([12.0, 0.0], [20.0, 8.0], RoofShape::Gable, 35.0, 3.5);
+        let porch = template([2.0, -3.0], [18.0, 0.0], RoofShape::Shed, 10.0, BASE);
+        let [west, east, porch] =
+            [&west, &east, &porch].map(|roof| generated(roof).expect("built"));
+        let cut = super::joined(porch.clone(), 0.0, &[(&west, 0.0), (&east, 0.0)]);
+        assert!(closed(&cut));
+        assert!(!covered(&cut.top, DVec2::new(4.0, 0.0)));
+        assert!(!covered(&cut.top, DVec2::new(16.0, 0.0)));
+        assert!(covered(&cut.top, DVec2::new(10.0, 0.0)));
+        assert!(covered(&cut.top, DVec2::new(4.0, -1.0)));
+    }
+
+    #[test]
+    fn a_window_on_a_slope_another_roof_took_is_not_drawn() {
+        use crate::roofing::RoofShape;
+        // The porch of `a_porch_roof_under_higher_eaves_is_cut_by_them`, a window high on its slope, under the eaves.
+        let main = template([0.0, 0.0], [10.0, 8.0], RoofShape::Gable, 35.0, 3.5);
+        let mut porch = template([3.0, -3.0], [7.0, 0.0], RoofShape::Shed, 10.0, BASE);
+        // From 2.75 m up its slope, its outline's edge at y = -3: from about y = -0.29 to 0.10, past the eaves at -0.4.
+        porch.sides[0].windows.push(crate::model::SlopeWindow {
+            id: Id::from_u128(9),
+            name: String::new(),
+            offset: DVec2::new(1.5, 2.75),
+            size: DVec2::new(0.6, 0.4),
+            asset: None,
+        });
+        assert!(
+            super::generated(&porch).is_ok(),
+            "the window lies on the slope"
+        );
+        let level = crate::model::Level {
+            roofs: vec![main, porch],
+            ..crate::model::Level::default()
+        };
+        let drawn = super::slope_windows(
+            &level,
+            Length::ZERO,
+            &super::joined_roofs(&level, Length::ZERO, &[]),
+            &roof_window_kit(),
+            Colours(&[]),
+        );
+        assert_eq!(drawn.len(), 0);
+        let alone = crate::model::Level {
+            roofs: vec![level.roofs[1].clone()],
+            ..crate::model::Level::default()
+        };
+        let drawn = super::slope_windows(
+            &alone,
+            Length::ZERO,
+            &super::joined_roofs(&alone, Length::ZERO, &[]),
+            &roof_window_kit(),
+            Colours(&[]),
+        );
+        assert_ne!(drawn.len(), 0);
+    }
+
+    #[test]
+    fn an_end_partly_under_another_roof_is_cut_with_it() {
+        use crate::roofing::RoofShape;
+        // Found at 11i's review: a Dutch gable's ends (its gable standing on its hip) crossing the main roof's eaves.
+        let main = template([0.0, 0.0], [10.0, 8.0], RoofShape::Gable, 35.0, BASE);
+        let wing = template([8.0, 6.0], [13.0, 11.0], RoofShape::DutchGable, 20.0, 2.2);
+        let (main, wing) = (generated(&main).unwrap(), generated(&wing).unwrap());
+        assert!(!wing.ends.is_empty(), "a Dutch gable has ends");
+        let cut = super::cut_by(&wing, 0.0, &[(&main, 0.0)]);
+        assert_ne!(cut, wing);
+        assert!(closed(&cut));
+        for end in &cut.ends {
+            let middle = end.points[0].truncate().midpoint(end.points[1].truncate());
+            assert!(!super::inside(&cut.dropped, middle), "{end:?}");
         }
     }
 }

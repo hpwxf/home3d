@@ -342,6 +342,8 @@ pub(crate) struct Scene {
     /// changed is built again, its floor opened where they reach it (lot 9m), and so is one whose walls or hidden
     /// marks changed, its slab cut by the walls it rests on (D-008, R18).
     under: Vec<Under>,
+    /// Each level's roofs that cut the others (journal/D-008, R-new-roofsmeeting): those not hidden.
+    cutting: Vec<Vec<h3d_core::model::Roof>>,
     /// The textures, shared by the scenes of one project opened.
     pub(crate) textures: Arc<SceneTextures>,
     /// The corners of the box around every level, metres, or `None` for a project with nothing to show.
@@ -456,8 +458,10 @@ impl Scene {
         let project = &bundle.project;
         let count = project.levels().count();
         let under: Vec<Under> = project.levels().map(Under::of).collect();
+        let (cutting, roofed) = cutting(project, previous);
         let reused = |index: usize| {
             previous
+                .filter(|_| !roofed[index])
                 // A level whose stairs, walls or hidden marks changed changes the one above, whose floor its stairs
                 // open (lot 9m) and its walls cut (D-008, R18).
                 .filter(|(scene, changed)| {
@@ -550,6 +554,7 @@ impl Scene {
             levels,
             solids: all,
             under,
+            cutting,
             textures,
             bounds,
             report,
@@ -676,6 +681,37 @@ impl Under {
             hidden: level.hidden_ids(),
         }
     }
+}
+
+/// Each level's roofs that cut the others ([`cutting_roofs`]), and the levels to build again for them: a level's roofs
+/// join those of every other level, so if those of a level `previous` names changed, every level holding a roof.
+fn cutting(
+    project: &h3d_core::Project,
+    previous: Option<(&Scene, &[usize])>,
+) -> (Vec<Vec<h3d_core::model::Roof>>, Vec<bool>) {
+    let cutting: Vec<Vec<h3d_core::model::Roof>> = project.levels().map(cutting_roofs).collect();
+    let changed = previous.is_some_and(|(scene, changed)| {
+        changed
+            .iter()
+            .any(|&level| scene.cutting.get(level) != cutting.get(level))
+    });
+    let roofed = project
+        .levels()
+        .map(|level| changed && !level.roofs.is_empty())
+        .collect();
+    (cutting, roofed)
+}
+
+/// The roofs of `level` that cut the roofs they cross, of any level: those not hidden (journal/D-008,
+/// R-new-roofsmeeting).
+fn cutting_roofs(level: &h3d_core::model::Level) -> Vec<h3d_core::model::Roof> {
+    let hidden = level.hidden_ids();
+    level
+        .roofs
+        .iter()
+        .filter(|roof| !hidden.contains(&roof.id))
+        .cloned()
+        .collect()
 }
 
 /// The solids of the level at `index` among `bundle`'s project's levels (0 the site), with what the levels around
@@ -827,6 +863,56 @@ mod tests {
         }
         let raised = scene.rebuilt(&bundle, library, 2, (&[1], &HashSet::new()), vec![0; 3]);
         assert!(slab(&raised) < whole - 1e-3, "{} of {whole}", slab(&raised));
+    }
+
+    #[test]
+    fn a_roof_joined_to_a_roof_of_another_level_follows_it_in_the_scene() {
+        // Found at 11i's review: a porch on the ground floor cut by the main roof of the first floor is built again
+        // when that roof changes, though the edit names the first floor alone.
+        use h3d_core::roofing::{RoofSettings, RoofShape, over};
+        use h3d_core::{Angle, Length};
+        let settings = |shape, degrees| RoofSettings {
+            shape,
+            pitch: Angle::degrees(degrees),
+            overhang: Length::metres(0.4),
+            thickness: Length::metres(0.25),
+            turned: false,
+            level_ridges: false,
+        };
+        let mut bundle = h3d_core::sample::bundle();
+        let library = (crate::library::embedded(), 0);
+        let [ground, first] = [0, 1].map(|storey| bundle.project.storeys[storey].elevation);
+        let porch = over(
+            h3d_core::Id::from_u128(0x11),
+            h3d_core::geometry::Polygon::rectangle(
+                glam::DVec2::new(3.0, -3.0),
+                glam::DVec2::new(4.0, 3.0),
+            ),
+            Length::metres(2.5) - (ground - Length::ZERO),
+            &settings(RoofShape::Shed, 10.0),
+        );
+        let main = over(
+            h3d_core::Id::from_u128(0x12),
+            h3d_core::geometry::Polygon::rectangle(glam::DVec2::ZERO, glam::DVec2::new(10.0, 8.0)),
+            Length::metres(3.5) - (first - Length::ZERO),
+            &settings(RoofShape::Gable, 35.0),
+        );
+        let (porch_id, main_id) = (porch.id, main.id);
+        bundle.project.storeys[0].level.roofs = vec![porch];
+        bundle.project.storeys[1].level.roofs = vec![main];
+        let reach = |scene: &Scene| {
+            scene.solids[1]
+                .of(porch_id)
+                .filter_map(|part| part.mesh.bounds())
+                .map(|(_, high)| high.y)
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        let scene = Scene::of(&bundle, 1);
+        // The join cuts a few micrometres off where the roofs meet (journal/D-008, R-new-roofsmeeting).
+        assert!((reach(&scene) - -0.4).abs() < 1e-4, "{}", reach(&scene));
+        bundle.project.storeys[1].level.hidden.insert(main_id);
+        let hidden = scene.rebuilt(&bundle, library, 2, (&[2], &HashSet::new()), vec![0; 3]);
+        assert!((reach(&hidden) - 0.4).abs() < 1e-6, "{}", reach(&hidden));
     }
 
     #[test]

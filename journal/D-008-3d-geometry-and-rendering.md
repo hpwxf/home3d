@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Identifier** | D-008 |
-| **Date** | 2026-12-18 (last revision, [R-new-bands](#r-new-bands)) |
+| **Date** | 2026-12-18 (last revision, [R-new-roofsmeeting](#r-new-roofsmeeting)) |
 | **Author** | Pascal Havé |
 | **Status** | adopted, revised |
-| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)); any set of levels shown by their eyes, at 9y ([R20](#r20)); roofs over any simple outline by a weighted straight skeleton, at 11a ([R-new-skeleton](#r-new-skeleton)); walls rising to their roof built under its underside, at 11b ([R-new-walltop](#r-new-walltop)); a side's segments as bands of the skeleton, a vertical side's slab, at 11g ([R-new-bands](#r-new-bands)) |
+| **Changes** | lot 3a; the code from 3b; the user's answers on storeys and the walk, the site showing every level, one sample where four are refused, the grid under the ground, at 3b ([R1](#r1)); where a cut reaches the floor, the top or a square end, at 3c ([R2](#r2)); roofs on both sides, rooms' floors, at 3d ([R3](#r3)); walls in bands cut by every opening, at 3c's close ([R4](#r4)); objects, doors and windows placed, a box for a missing mesh, at 3e ([R5](#r5)); colours from the model's materials, glass blended last, at 3f ([R6](#r6)); roof windows, at 3j ([R7](#r7)); picking, the selection and the walk as built, at 3g ([R8](#r8)); textures, at 3k ([R9](#r9)); panels at 3l ([R10](#r10)); an opening wholly past its wall cutting nothing, at 4p ([R11](#r11)); roofs generated from their outline and sides, at 9a ([R12](#r12)); a generated roof's sides in their materials, a part naming its surface, at 9k ([R13](#r13)); stairs built, the void they open in the slab above derived, at 9m ([R14](#r14)); a storey's floor slab picked, at 9u ([R15](#r15)); split levels, at 9x ([R16](#r16)); windows on a slope cutting a generated roof, sharp corners refused, at 9l ([R17](#r17)); a slab cut by the walls it rests on, at the user's check of 2b ([R18](#r18)); a roof window of ours on an imported roof built from the kit, at the user's check of 9t ([R19](#r19)); any set of levels shown by their eyes, at 9y ([R20](#r20)); roofs over any simple outline by a weighted straight skeleton, at 11a ([R-new-skeleton](#r-new-skeleton)); walls rising to their roof built under its underside, at 11b ([R-new-walltop](#r-new-walltop)); a side's segments as bands of the skeleton, a vertical side's slab, at 11g ([R-new-bands](#r-new-bands)); roofs meeting roofs joined, at 11i ([R-new-roofsmeeting](#r-new-roofsmeeting)) |
 | **Relations** | D-002 (the core knows no UI; our `wgpu` renderer in an egui paint callback, within WebGL2); D-003 (geometry derived, never stored; glTF meshes in the bundle); D-004 (our assets exported as `.glb` by Blender); D-005 (the elements the meshes are derived from; imported roof faces); D-007 (wall footprints from joins, `i_overlay` and `i_triangle`, selection in plan); `docs/plan/avancement/etape-3.md` (the step) |
 
 ## 1. Context
@@ -206,6 +206,11 @@ What a level's solids need of the levels around it ([R14](#r14)): a stair climbs
     thickness; the hole's lining joins them, square to the slope, in the roof's colour, a part of the window's; the
     window itself is our roof window kit (D-011) carried onto the slope's frame (D-005), turned back where the frame
     is a mirror;
+  * two generated roofs whose solids cross, of any levels, at their heights above the ground, are joined
+    ([R-new-roofsmeeting](#r-new-roofsmeeting)): each drops the part of its top, and of its underside under it, that
+    lies under the other's top, a vertical edge closing it along the cut, so that the two tops meet at their valley,
+    the windows on its slopes there not drawn; roofs that do not cross (apart, or one wholly above the other's top or
+    below its underside), roofs keeping LH3D's faces, and a join that would not close are left whole;
 
   a **stair** ([R14](#r14)) is each flight a closed solid, the sawtooth of its treads and risers seen from
   its side over a waist 15 cm thick square to its slope, laid across its width, its first riser on the floor (the
@@ -646,3 +651,26 @@ first is refused (`Side`). Sides in line, or nearly, are compared band by band: 
 `NearGable`) where the bands in force at some height differ as the first bands would be; changes at the same height
 are made together, so that sides in line changing together stay one line.
 
+<a id="r-new-roofsmeeting"></a>
+### R-new-roofsmeeting — 2026-12-18
+
+Lot 11i: roofs meeting roofs. LH3D leaves two roofs crossing whole, each reaching inside the other (seen on an
+imported project); ours are joined, as real roofs are: a wing's roof running into the main slope stops at their
+valley, a porch roof under higher eaves is cut by them. Each generated roof is a solid between its underside and its
+top over the same region in plan, its edges plumb. For two roofs of the project (of any levels, at their heights above
+the ground, those the user hid left out) whose solids cross (somewhere one's top passes between the other's underside
+and top), each drops the region in plan where its top lies under the other's: its top's and underside's faces cut
+there, and a vertical edge, in the edge material of the side it ends, closing the solid along the cut. The region is
+found face by face, the faces taken whole (a window's hole goes with the slope around it), the difference of two planes
+being linear: a face's part over another's where the other lies higher; two faces within a nanometre of one plane keep
+both. A vertical side's slab rises only under the underside left; an end of a hole is cut where the region takes it; a
+window on a slope whose middle lies in the region is not drawn, its hole gone with it. The overlay rounds its points to
+a grid finer than a micrometre: the region is widened by ten micrometres, so that its pieces overlap and reach past the
+eaves, the faces kept are cut by what is left of the eaves, a region thinner than a micrometre is none, a face's
+corners within a micrometre of the line through their neighbours are dropped, and a step between two undersides of
+less is none. A join that would leave the solid open is not made, the two roofs left crossing (one case in the 2,739 of
+the templates' test). Roofs that do not cross are untouched, and so are roofs keeping LH3D's faces, which LH3D did not
+join (the user's choice: editing one generates it, and joins it). The core knows no view: a roof on a layer hidden in 3D,
+or on a level whose eye is off, still cuts. The queries on one roof (its top at a point, its underside under walls
+rising to it, its segments shown) read it alone. The plan draws roofs as before: a roof plan, the tops seen from above
+with their valleys, is a lot of its own (11k), the user's choice.
